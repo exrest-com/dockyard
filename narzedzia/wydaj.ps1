@@ -56,8 +56,16 @@ try {
 
   $poprzednia = git tag --list 'v*' --merged HEAD --sort=-v:refname | Select-Object -First 1
   $zakres = if ($poprzednia) { "$poprzednia..HEAD" } else { 'HEAD' }
-  $notatki = @(git log --no-merges '--format=- %s' $zakres)
-  if (-not $notatki) { $klopoty += "od $poprzednia nie ma zadnych zmian" }
+  $zmiany = @(git log --no-merges '--format=- %s' $zakres)
+  if (-not $zmiany) { $klopoty += "od $poprzednia nie ma zadnych zmian" }
+
+  # Opis wydania: angielski na gorze, polski pod naglowkiem. Centrum pokazuje tylko polski (polish w src/update.rs).
+  $notatki = ''
+  $plikOpisu = "docs/releases/$Wersja.md"
+  if (Test-Path -LiteralPath "$folder\$plikOpisu") {
+    $notatki = [IO.File]::ReadAllText("$folder\$plikOpisu", $utf8).Trim()
+    if ($notatki -notmatch '(?s)\S.*\n## Po polsku\r?\n.*\S') { $klopoty += "$plikOpisu ma miec opis po angielsku, a pod nim naglowek '## Po polsku' i opis po polsku" }
+  } else { $klopoty += "nie ma opisu wydania $plikOpisu" }
 
   $wyniki = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { "$folder\target" }
   $kopia = Join-Path ([IO.Path]::GetTempPath()) "dockyard-wydanie-$Wersja-$PID"
@@ -70,7 +78,7 @@ try {
     ,@('cargo', 'build', '--release', '--locked')
   )
   $wydanie = @(
-    ,@('git', 'commit', '-q', '-m', "Wersja $Wersja", '--', 'Cargo.toml', 'Cargo.lock', 'tauri.conf.json')
+    ,@('git', 'commit', '-q', '-m', "Version $Wersja", '--', 'Cargo.toml', 'Cargo.lock', 'tauri.conf.json')
     ,@('git', 'tag', '-a', $etykieta, '-m', "Dockyard $Wersja")
     ,($git + @('push', '--atomic', 'origin', 'HEAD:refs/heads/main', "refs/tags/$etykieta"))
     ,@('gh', 'release', 'create', $etykieta, $exe, '--repo', $repo, '--title', "Dockyard $Wersja", '--notes-file', $opis, '--verify-tag', '--latest')
@@ -85,7 +93,8 @@ try {
 
   "wersja: $obecna -> $Wersja w plikach: $($wzory.Keys -join ', ')"
   "zmiany od: $(if ($poprzednia) { $poprzednia } else { 'poczatku, bo nie ma jeszcze zadnej etykiety' })"
-  $notatki | ForEach-Object { "  $_" }
+  $zmiany | ForEach-Object { "  $_" }
+  if ($notatki) { "opis z ${plikOpisu}:"; $notatki -split '\r?\n' | ForEach-Object { "  $_" } }
   if ($Sprawdz) { "kroki, w kopii ${kopia}:"; $budowa + $wydanie | ForEach-Object { "  $(Format-Krok $_)" } }
   if ($klopoty) { 'tak sie nie da wydac:'; $klopoty | ForEach-Object { "  - $_" }; exit 1 }
   if ($Sprawdz) { 'wszystko gotowe do wydania'; exit 0 }
@@ -105,7 +114,7 @@ try {
       foreach ($krok in $budowa) { Invoke-Krok $krok }
       New-Item -ItemType Directory -Force (Split-Path $exe) | Out-Null
       Copy-Item -LiteralPath "$wyniki\release\dockyard.exe" $exe -Force
-      [IO.File]::WriteAllText($opis, ($notatki -join "`n"), $utf8)
+      [IO.File]::WriteAllText($opis, $notatki, $utf8)
       # To samo pytanie zada nowemu plikowi dzialajacy Dockyard, zanim sie podmieni.
       $proba = Start-Process -FilePath $exe -ArgumentList '--wersja', $Wersja -Wait -PassThru
       if ($proba.ExitCode -ne 0) { throw "Zbudowany plik nie przedstawia sie jako $Wersja" }

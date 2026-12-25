@@ -40,6 +40,8 @@ const FRESH: Duration = Duration::from_secs(10 * 60);
 
 /// Tyle znaków opisu wydania pokazuje Centrum.
 const NOTES: usize = 4000;
+/// Nagłówek polskiej części w `docs/releases`; pilnuje go też `narzedzia/wydaj.ps1`.
+const POLISH: &str = "## Po polsku";
 /// Program ma kilka megabajtów. Dużo większy plik to pomyłka.
 const LARGEST: u64 = 200 * 1024 * 1024;
 const SILENCE: Duration = Duration::from_secs(60);
@@ -199,11 +201,21 @@ fn newer(release: Option<Release>) -> Reply<Option<Found>> {
     let Some(release) = release else { return Ok(None) };
     let Some(version) = numbers(&release.tag).filter(|version| Some(*version) > numbers(VERSION)) else { return Ok(None) };
     let version = version.map(|part| part.to_string()).join(".");
-    let notes = release.notes.chars().take(NOTES).collect();
+    let notes = polish(&release.notes).chars().take(NOTES).collect();
     let Some(file) = release.file else {
         return Err(format!("Wersja {version} nie ma jeszcze pliku programu. Spróbuj później."));
     };
     Ok(Some(Found { news: News { version, notes, when: release.when }, file }))
+}
+
+/// Polska część opisu wydania. Na GitHubie stoi pod angielską, a gdy jej nie ma, zostaje cały opis.
+fn polish(notes: &str) -> &str {
+    let mut end = 0;
+    let start = notes.split_inclusive('\n').find_map(|line| {
+        end += line.len();
+        (line.trim() == POLISH).then_some(end)
+    });
+    notes[start.unwrap_or(0)..].trim()
 }
 
 /// `v0.10.0` → `[0, 10, 0]`; `None` dla wszystkiego, co nie jest zwykłą wersją.
@@ -368,6 +380,23 @@ mod tests {
         assert!(newer(Some(unfinished)).unwrap_err().contains("999.0.0"));
         let old = Release { file: None, ..release("v0.0.1") };
         assert_eq!(newer(Some(old)), Ok(None));
+    }
+
+    #[test]
+    fn center_shows_only_the_polish_notes() {
+        for end in ["\n", "\r\n"] {
+            let notes = ["- New menu, ## Po polsku", "", "## Po polsku", "", "- Nowe menu", "- Żółw"].join(end);
+            assert_eq!(polish(&notes), format!("- Nowe menu{end}- Żółw"));
+        }
+        assert_eq!(polish("- stary opis\n"), "- stary opis");
+        assert_eq!(polish("- New\n## Po polsku"), "");
+        let long = Release { notes: format!("{}\n## Po polsku\n- krótko", "x".repeat(NOTES * 2)), ..release("v999.0.0") };
+        assert_eq!(newer(Some(long)).unwrap().unwrap().news.notes, "- krótko");
+        // Opisy leżące w projekcie mają obie części.
+        for file in std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/releases")).unwrap() {
+            let text = std::fs::read_to_string(file.unwrap().path()).unwrap();
+            assert!(!polish(&text).is_empty() && polish(&text).len() < text.trim().len());
+        }
     }
 
     #[test]
