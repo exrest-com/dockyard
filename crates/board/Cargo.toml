@@ -1,0 +1,21 @@
+[package]
+name = "board"
+version = "0.1.0"
+description = "Płyta główna i procesor przez PawnIO: temperatury, obroty i wypełnienie wentylatorów. Sam odczyt"
+edition = "2021"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+windows-registry = "0.6"
+
+[dependencies.windows]
+version = "0.61"
+features = [
+  "Win32_Foundation",
+  "Win32_Security",
+  "Win32_Security_Authorization",
+  "Win32_Storage_FileSystem",
+  "Win32_System_IO",
+  "Win32_System_SystemInformation",
+  "Win32_System_Threading",
+]
