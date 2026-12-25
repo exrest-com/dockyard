@@ -1,3 +1,4 @@
+# How many seconds ago someone last used the computer.
 Add-Type @"
 using System; using System.Runtime.InteropServices;
 public class I { [StructLayout(LayoutKind.Sequential)] public struct L { public uint s; public uint t; } [DllImport("user32.dll")] public static extern bool GetLastInputInfo(ref L l); }

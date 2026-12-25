@@ -1,5 +1,5 @@
 //! Podmiana pliku programu. Działającego pliku Windows nie da skasować ani nadpisać, ale pozwala go przemianować,
-//! więc stary odchodzi na bok, a nowy staje na jego miejscu. Nazwy są te same co w narzedzia/podmien.ps1.
+//! więc stary odchodzi na bok, a nowy staje na jego miejscu. Nazwy są te same co w tools/swap.ps1.
 
 use crate::Reply;
 use sha2::{Digest, Sha256};
@@ -40,7 +40,7 @@ impl Place {
         &self.exe
     }
 
-    /// Tu czeka nowy plik: obok, czyli na tym samym dysku. Inaczej niż w podmien.ps1, żeby nie weszły sobie w drogę.
+    /// Tu czeka nowy plik: obok, czyli na tym samym dysku. Inaczej niż w tools/swap.ps1, żeby nie weszły sobie w drogę.
     pub fn fresh(&self) -> PathBuf {
         self.exe.with_file_name(format!("{}-nowy.exe", self.stem()))
     }

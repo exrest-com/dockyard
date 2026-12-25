@@ -22,7 +22,7 @@ use swap::{explain, Place};
 use tauri::{async_runtime::spawn_blocking, AppHandle, Emitter, Manager};
 
 const REPO: &str = "exrest-com/dockyard";
-/// Pod taką nazwą wydaje go narzedzia/wydaj.ps1.
+/// Pod taką nazwą wydaje go tools/release.ps1.
 const FILE: &str = "Dockyard.exe";
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const LABEL: &str = "center";
@@ -40,7 +40,7 @@ const FRESH: Duration = Duration::from_secs(10 * 60);
 
 /// Tyle znaków opisu wydania pokazuje Centrum.
 const NOTES: usize = 4000;
-/// Nagłówek polskiej części w `docs/releases`; pilnuje go też `narzedzia/wydaj.ps1`.
+/// Nagłówek polskiej części w `docs/releases`; pilnuje go też `tools/release.ps1`.
 const POLISH: &str = "## Po polsku";
 /// Program ma kilka megabajtów. Dużo większy plik to pomyłka.
 const LARGEST: u64 = 200 * 1024 * 1024;

@@ -1,8 +1,8 @@
-// Grafiki do README: nagłówek i Centrum w obu motywach. Uruchom po zmianie wyglądu, zapisuje do docs/images.
-// Nagłówek jest narysowany na wzór paska, osobno po angielsku i po polsku, Centrum to prawdziwa strona z udawanym programem. Ikony kafelków leżą obok jako SVG.
-import fs from "node:fs"; import { look, end } from "./podglad.mjs"; import { answers, all, centre } from "./komputer.mjs";
+// Images for the README: the header and Dockyard Center in both themes. Run it after changing the look; it writes to docs/images.
+// The header is drawn to look like the bar, in English and in Polish. Dockyard Center is the real page with a fake program. The tile icons lie next to them as SVG.
+import fs from "node:fs"; import { look, end } from "./preview.mjs"; import { answers, all, centre } from "./computer.mjs";
 const OUT = "docs/images"; fs.mkdirSync(OUT, { recursive: true });
-/** Zrzut w podwójnej gęstości, z przezroczystymi rogami. WebP, bo jest kilka razy lżejszy od PNG. */
+/** A screenshot at double density, with transparent corners. WebP, because it is several times lighter than PNG. */
 async function save(page, name, clip) {
   await page.send("Emulation.setDefaultBackgroundColorOverride", { color: { r: 0, g: 0, b: 0, a: 0 } });
   const { result } = await page.send("Page.captureScreenshot", { format: "webp", quality: 92, clip: { ...clip, scale: 1 } });
@@ -10,7 +10,7 @@ async function save(page, name, clip) {
 }
 const size = (page, width, height) => page.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 2, mobile: false });
 
-/* ---- nagłówek ---- */
+/* ---- header ---- */
 const [W, H] = [1080, 400];
 const head = await look("theme.css", answers(all), "center", W, H); await size(head, W, H);
 const css = `
@@ -52,13 +52,13 @@ for (const [name, words] of [
   await save(head, name, { x: 0, y: 0, width: W, height: H });
 }
 
-/* ---- Centrum ---- */
+/* ---- Dockyard Center ---- */
 const wall = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="960" height="540"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1d3b46"/><stop offset=".55" stop-color="#3f7f7a"/><stop offset="1" stop-color="#e0a95a"/></linearGradient></defs><rect width="960" height="540" fill="url(#g)"/></svg>');
 const more = { backdrop: { image: wall, stretch: true }, github_news: { on: true, ready: true, latest: { repo: "exrest-com/dockyard" } }, music_state: { ...answers(all).music_state, track: { title: "Nocny kurs", artist: "Zespół" } } };
 const logs = [...head.log];
 for (const [scheme, name, solid] of [["dark", "center-dark", "#17181b"], ["light", "center-light", "#f6f6f7"]]) {
   const page = await centre(undefined, { scheme, more }); await size(page, 1096, 630);
-  // Tło w `html` zatrzymuje tło okna w środku; bez niego rozlałoby się na całą stronę i zostawiło kwadratową ramkę.
+  // The background on `html` keeps the window background inside; without it, it would spill over the whole page and leave a square frame.
   const box = await page.run(`const s = document.createElement("style"); s.textContent = ":root { color-scheme: normal !important; } html { background: linear-gradient(transparent, transparent) !important; } body.glass { background: ${solid} !important; box-shadow: none !important; }"; document.head.append(s);
     document.querySelector("#time").textContent = "19:27";
     const tints = ["#4a8fe0", "#f2b84b", "#5fb3a3", "#e8705a", "#8a6cf0"]; document.querySelectorAll(".shelf img").forEach((n, i) => (n.src = decodeURIComponent(n.src).replace(/fill="#[0-9a-f]+"/, 'fill="' + tints[i % 5] + '"').replaceAll("#", "%23")));

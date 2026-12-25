@@ -1,4 +1,4 @@
-//! Czyta prawdziwe konto i wypisuje same liczby oraz czasy: `cargo run -p github --example spojrz`.
+//! Czyta prawdziwe konto i wypisuje same liczby oraz czasy: `cargo run -p github --example account`.
 use github::{now, Ask, Gh, Watch};
 use std::{sync::Arc, time::Instant};
 

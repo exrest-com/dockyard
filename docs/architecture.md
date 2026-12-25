@@ -2,7 +2,7 @@
 
 For anyone who wants to look inside. For a short introduction, see the [README](../README.md).
 
-The interface, the code comments and the script names are in Polish. The names of the interface parts below are translated, with the original in brackets where it helps.
+The interface and the code comments are in Polish. The names of the interface parts below are translated, with the original in brackets where it helps.
 
 ## What it does
 
@@ -42,8 +42,8 @@ Tests that touch real windows, accounts or the microphone are marked `#[ignore]`
 ## Releases and updates
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File narzedzia\wydaj.ps1 -Wersja 0.3.0 -Sprawdz
-powershell -NoProfile -ExecutionPolicy Bypass -File narzedzia\wydaj.ps1 -Wersja 0.3.0
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\release.ps1 -Version 0.3.0 -Check
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\release.ps1 -Version 0.3.0
 ```
 
 The first command only says what would happen. The second one needs a clean `main` that matches GitHub. It raises the version number, runs
@@ -71,13 +71,13 @@ from GitHub, tries to run it and swaps it in. The program restarts, and if anyth
 | `crates/board` | motherboard and processor through PawnIO: readings and header speeds; partly MPL-2.0, with LGPL-2.1 modules in `modules` |
 | `crates/pipe` | a named pipe between two Dockyard processes |
 | `crates/github` | changes and repository contents, read-only, through the `gh` program |
-| `narzedzia` | tools: page previews without running the program, swapping the running program, releases, measurements |
+| `tools` | tools: page previews without running the program, swapping the running program, releases, measurements |
 | `docs` | this description, [fan control](fans.md), release notes and images for the README |
 | `LICENSES` | licences of third-party parts, summed up in [THIRD-PARTY.md](../THIRD-PARTY.md) |
 
 Working rules, pitfalls and the list of things not yet checked on real hardware are in [AGENTS.md](../AGENTS.md).
 
-After changing dependencies, run `node narzedzia\licencje.mjs` to refresh `LICENSES/rust-crates.txt`.
+After changing dependencies, run `node tools\licences.mjs` to refresh `LICENSES/rust-crates.txt`.
 
 ## Keeping it light
 
