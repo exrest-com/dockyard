@@ -5,6 +5,7 @@
 //! wymaga to ponownej zgody administratora.
 
 use crate::{
+    engine::Engine,
     journal::Journal,
     server::{self, PACE, PIPE},
     Nvidia,
@@ -53,6 +54,7 @@ enum Fault {
     Busy,
     Copy,
     Service,
+    Held,
 }
 
 impl Fault {
@@ -63,6 +65,7 @@ impl Fault {
             22 => "Poprzedni pomocnik nie chce się zatrzymać. Spróbuj po ponownym uruchomieniu komputera.",
             23 => "Nie udało się skopiować pomocnika do Program Files. Mógł go zatrzymać program antywirusowy.",
             24 => "Windows nie pozwolił założyć albo usunąć pomocnika.",
+            25 => "Karta nie odpowiada i nie przejęła jeszcze wentylatorów, więc pomocnik musi zostać. Uruchom komputer ponownie i spróbuj jeszcze raz.",
             _ => "Pomocnik nie dokończył pracy.",
         }
     }
@@ -178,6 +181,10 @@ fn folder() -> Win<PathBuf> {
     }
 }
 
+fn journal() -> Win<Journal> {
+    Ok(Journal::open(folder()?.join("wentylatory.txt")))
+}
+
 fn is_administrator() -> bool {
     unsafe {
         let mut token = HANDLE::default();
@@ -213,24 +220,29 @@ fn install() -> Result<(), Fault> {
 }
 
 fn set_up(old: Option<Service>, command: &HSTRING) -> Win<()> {
+    let (kind, start, error) = (SERVICE_WIN32_OWN_PROCESS, SERVICE_DEMAND_START, SERVICE_ERROR_NORMAL);
     unsafe {
-        let service = match old {
-            Some(service) => {
-                let (kind, start, error) = (SERVICE_WIN32_OWN_PROCESS, SERVICE_DEMAND_START, SERVICE_ERROR_NORMAL);
-                ChangeServiceConfigW(service.0, kind, start, error, command, None, None, None, w!("LocalSystem"), None, TITLE)?;
-                service
-            }
-            None => {
-                let manager = Service(OpenSCManagerW(None, None, SC_MANAGER_CONNECT | SC_MANAGER_CREATE_SERVICE)?);
-                let (kind, start, error) = (SERVICE_WIN32_OWN_PROCESS, SERVICE_DEMAND_START, SERVICE_ERROR_NORMAL);
-                // Bez podanego konta usługa działa jako system.
-                Service(CreateServiceW(manager.0, NAME, TITLE, SERVICE_ALL_ACCESS, kind, start, error, command, None, None, None, None, None)?)
-            }
-        };
+        if let Some(service) = old {
+            ChangeServiceConfigW(service.0, kind, start, error, command, None, None, None, w!("LocalSystem"), None, TITLE)?;
+            return finish(&service);
+        }
+        let manager = Service(OpenSCManagerW(None, None, SC_MANAGER_CONNECT | SC_MANAGER_CREATE_SERVICE)?);
+        // Bez podanego konta usługa działa jako system.
+        let service = Service(CreateServiceW(manager.0, NAME, TITLE, SERVICE_ALL_ACCESS, kind, start, error, command, None, None, None, None, None)?);
+        // Założona do połowy wyglądałaby na gotową i nikt by jej już nie naprawił.
+        finish(&service).inspect_err(|_| {
+            let _ = DeleteService(service.0);
+        })
+    }
+}
+
+/// Opis, wstawanie po awarii i to, kto może usługę uruchomić.
+fn finish(service: &Service) -> Win<()> {
+    unsafe {
         let about = SERVICE_DESCRIPTIONW { lpDescription: PWSTR(ABOUT.0 as *mut u16) };
         ChangeServiceConfig2W(service.0, SERVICE_CONFIG_DESCRIPTION, Some(&raw const about as *const c_void))?;
-        // Po awarii wstaje, oddaje wentylatory i czeka na program.
-        let mut again = [500, 1000, 5000].map(|delay| SC_ACTION { Type: SC_ACTION_RESTART, Delay: delay });
+        // Po awarii wstaje, oddaje wentylatory i czeka na program. Ostatni odstęp powtarza się do skutku.
+        let mut again = [500, 5000, 30_000].map(|delay| SC_ACTION { Type: SC_ACTION_RESTART, Delay: delay });
         let rescue = SERVICE_FAILURE_ACTIONSW { dwResetPeriod: 300, cActions: again.len() as u32, lpsaActions: again.as_mut_ptr(), ..Default::default() };
         ChangeServiceConfig2W(service.0, SERVICE_CONFIG_FAILURE_ACTIONS, Some(&raw const rescue as *const c_void))?;
         let mut access = PSECURITY_DESCRIPTOR::default();
@@ -247,6 +259,8 @@ fn remove() -> Result<(), Fault> {
     }
     if let Ok(service) = open(SC_MANAGER_CONNECT, SERVICE_ALL_ACCESS) {
         stop(&service)?;
+        return_fans()?;
+        stop(&service)?; // po awarii Windows mógł ją w tym czasie wznowić
         unsafe { DeleteService(service.0) }.map_err(|_| Fault::Service)?;
     }
     if let Ok(folder) = folder() {
@@ -254,8 +268,23 @@ fn remove() -> Result<(), Fault> {
             Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
             _ => Ok(()),
         });
-        // Dziennik zostaje, jeśli usługa nie zdołała czegoś oddać; wtedy folder nie jest pusty.
         let _ = fs::remove_dir(folder);
+    }
+    Ok(())
+}
+
+/// Usługa mogła paść, zanim oddała wentylatory. Po jej usunięciu nie miałby już kto tego zrobić.
+fn return_fans() -> Result<(), Fault> {
+    let mut engine = Engine::new(journal().map_err(|_| Fault::Folder)?);
+    let start = Instant::now();
+    while !engine.is_clear() && Nvidia::is_present() {
+        if start.elapsed() > Duration::from_secs(10) {
+            return Err(Fault::Held);
+        }
+        match Nvidia::open() {
+            Ok(mut card) => engine.give_back_all(&mut card),
+            Err(_) => thread::sleep(Duration::from_millis(500)), // sterownik karty może właśnie wstawać
+        }
     }
     Ok(())
 }
@@ -307,33 +336,47 @@ extern "system" fn main(_: u32, _: *mut PWSTR) {
     let Ok(status) = (unsafe { RegisterServiceCtrlHandlerExW(NAME, Some(control), None) }) else { return };
     STATUS.store(status.0, SeqCst);
     report(SERVICE_START_PENDING);
-    if let Err(code) = work() {
-        eprintln!("wentylatory: {code}");
+    if work() {
+        report(SERVICE_STOPPED);
+    } else {
+        // Zwykły koniec znaczyłby dla Windows, że wszystko w porządku. Po awarii uruchomi nas jeszcze raz.
+        die();
     }
-    report(SERVICE_STOPPED);
 }
 
-fn work() -> Result<(), String> {
-    let stop = Event::new().map_err(|e| e.to_string())?;
+/// Zwraca, czy nie zostawiamy za sobą żadnego wentylatora.
+fn work() -> bool {
+    let (Ok(stop), Ok(journal)) = (Event::new(), journal()) else { return true };
     let stop = STOP.get_or_init(|| stop);
     server::alive();
     thread::spawn(watch_over);
-    let mut card = Nvidia::open()?;
-    let folder = folder().map_err(|e| e.message())?;
-    let listener = Listener::system(PIPE).map_err(|e| e.to_string())?;
-    report(SERVICE_RUNNING);
-    server::serve(listener, stop, &mut card, Journal::open(folder.join("wentylatory.txt")), &PACE);
-    Ok(())
+    let mut engine = Engine::new(journal);
+    let Ok(mut card) = Nvidia::open() else {
+        return engine.is_clear() || !Nvidia::is_present(); // sterownik karty może właśnie wstawać
+    };
+    // Najpierw porządek po poprzedniej usłudze, dopiero potem to, w czym ktoś mógłby przeszkodzić.
+    engine.give_back_all(&mut card);
+    server::alive();
+    if let Ok(listener) = Listener::system(PIPE) {
+        report(SERVICE_RUNNING);
+        server::serve(listener, stop, &mut card, &mut engine, &PACE);
+    }
+    engine.is_clear()
 }
 
-/// Zawieszony sterownik karty zatrzymałby pętlę z ręcznymi obrotami. Zwykłe wyjście też mogłoby na nim utknąć.
+/// Koniec bez pożegnania: zwykłe wyjście mogłoby utknąć na sterowniku karty.
+fn die() {
+    unsafe {
+        let _ = TerminateProcess(GetCurrentProcess(), 1);
+    }
+}
+
+/// Zawieszony sterownik karty zatrzymałby pętlę z ręcznymi obrotami.
 fn watch_over() {
     loop {
         thread::sleep(Duration::from_secs(2));
         if server::silent_for() > HUNG {
-            unsafe {
-                let _ = TerminateProcess(GetCurrentProcess(), 1);
-            }
+            die();
         }
     }
 }
@@ -380,7 +423,7 @@ mod tests {
         assert_eq!(helper(Some(REMOVE)), Some(Fault::Rights as i32));
         assert_eq!(helper(Some(RUN)), Some(1), "poza usługą nie działa");
         assert_eq!((helper(Some("--mcp")), helper(None)), (None, None));
-        let all = [Fault::Rights, Fault::Folder, Fault::Busy, Fault::Copy, Fault::Service];
+        let all = [Fault::Rights, Fault::Folder, Fault::Busy, Fault::Copy, Fault::Service, Fault::Held];
         let told: std::collections::BTreeSet<_> = all.iter().map(|fault| Fault::told(*fault as u32)).collect();
         assert!(told.len() == all.len() && !told.contains(Fault::told(1)));
     }

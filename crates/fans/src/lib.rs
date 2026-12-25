@@ -22,7 +22,8 @@ pub use service::{helper, install_elevated, is_installed, remove_elevated, start
 
 use serde::{Deserialize, Serialize};
 
-/// Umowa między programem a usługą. Inny numer znaczy, że usługę trzeba odświeżyć.
+/// Wersja usługi. Podnieś ją przy każdej zmianie tego, co robi albo mówi: zainstalowana usługa nie zmienia się
+/// razem z programem i dopiero inny numer każe człowiekowi ją odświeżyć.
 pub const VERSION: u32 = 1;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

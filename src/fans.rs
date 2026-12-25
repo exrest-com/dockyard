@@ -9,6 +9,7 @@ use std::{
     collections::BTreeMap,
     io,
     sync::{
+        atomic::{AtomicBool, Ordering::SeqCst},
         mpsc::{channel, Receiver, RecvTimeoutError, Sender},
         Mutex,
     },
@@ -98,11 +99,21 @@ struct Board {
     state: Option<State>,
 }
 
+/// Co budzi wątek.
+enum Wake {
+    /// Człowiek coś zmienił.
+    Change,
+    /// Ktoś ogląda kartę i trzeba ją będzie zamknąć.
+    Peek,
+}
+
 pub struct Fans {
     board: Mutex<Board>,
-    wake: Sender<()>,
+    wake: Sender<Wake>,
     /// Czekamy na zgodę administratora.
-    asking: Mutex<()>,
+    asking: AtomicBool,
+    /// Człowiek wyłączył sterowanie. Działa także wtedy, gdy ustawień nie udało się zapisać.
+    halted: AtomicBool,
     /// Karta otwarta tylko do czytania, gdy usługa nie działa, i kiedy ktoś ostatnio na nią patrzył.
     peek: Mutex<Option<(Nvidia, Instant)>>,
 }
@@ -138,7 +149,7 @@ fn view(app: &AppHandle) -> View {
         let board = fans.board.lock().unwrap();
         (board.status, board.trouble.clone(), board.outdated, board.state.clone())
     };
-    let waiting = fans.asking.try_lock().is_err();
+    let waiting = fans.asking.load(SeqCst);
     let (state, support) = match state {
         Some(state) => (state, None),
         None => match fans.look() {
@@ -154,7 +165,7 @@ fn view(app: &AppHandle) -> View {
         Seen { fan: shown.fan, driven: shown.driven, wish, curve, sensors }
     };
     View {
-        on: options.on,
+        on: options.on && !fans.halted.load(SeqCst),
         status: if waiting { Status::Starting } else { status },
         trouble: trouble.or(state.trouble.clone()),
         installed: fans::is_installed(),
@@ -173,14 +184,20 @@ fn unattended(reading: Reading) -> State {
 
 impl Fans {
     fn wake(&self) {
-        let _ = self.wake.send(());
+        let _ = self.wake.send(Wake::Change);
+    }
+
+    /// Najpierw oddaje wentylatory, a dopiero potem cokolwiek zapisuje.
+    fn halt(&self) {
+        self.halted.store(true, SeqCst);
+        self.wake();
     }
 
     fn look(&self) -> Reply<Reading> {
         let mut peek = self.peek.lock().unwrap();
         if peek.is_none() {
             *peek = Some((Nvidia::open()?, Instant::now()));
-            self.wake(); // wątek zamknie kartę, gdy nikt już nie patrzy
+            let _ = self.wake.send(Wake::Peek);
         }
         let (card, seen) = peek.as_mut().expect("przed chwilą otwarta");
         *seen = Instant::now();
@@ -205,20 +222,19 @@ impl Fans {
 
 pub fn start(app: &AppHandle) {
     let (wake, woken) = channel();
-    app.manage(Fans { board: Mutex::default(), wake, asking: Mutex::default(), peek: Mutex::default() });
+    app.manage(Fans { board: Mutex::default(), wake, asking: false.into(), halted: false.into(), peek: Mutex::default() });
     let app = app.clone();
     thread::spawn(move || run(&app, &woken));
 }
 
-fn run(app: &AppHandle, woken: &Receiver<()>) {
+fn run(app: &AppHandle, woken: &Receiver<Wake>) {
     let fans = app.state::<Fans>();
     let mut client = None;
     let mut failures = 0;
     loop {
-        let on = LIVE && app.state::<Store>().peek(|config| config.fans.on);
+        let on = LIVE && !fans.halted.load(SeqCst) && app.state::<Store>().peek(|config| config.fans.on);
         // W trakcie instalacji usługa musi być wolna.
-        let pause = if on && fans.asking.try_lock().is_ok() {
-            *fans.peek.lock().unwrap() = None;
+        let pause = if on && !fans.asking.load(SeqCst) {
             if client.is_none() && failures == 0 {
                 fans.board.lock().unwrap().status = Status::Starting;
             }
@@ -245,18 +261,35 @@ fn run(app: &AppHandle, woken: &Receiver<()>) {
             client = None; // rozłączona usługa oddaje wentylatory i się kończy
             failures = 0;
             *fans.board.lock().unwrap() = Board::default();
-            fans.forget().then_some(PEEK)
+            None
         };
-        let woke = match pause {
-            Some(pause) => woken.recv_timeout(pause),
+        match rest(woken, pause, || fans.forget()) {
+            Ok(true) => failures = 0,
+            Ok(false) => {}
+            Err(_) => return,
+        }
+    }
+}
+
+/// Śpi do końca przerwy albo do zmiany; bez `pause` tylko do zmiany. Zwraca, czy to była zmiana.
+/// `forget` zamyka nieoglądaną kartę i mówi, czy jest jeszcze czego pilnować.
+fn rest(woken: &Receiver<Wake>, pause: Option<Duration>, forget: impl Fn() -> bool) -> Result<bool, RecvTimeoutError> {
+    let start = Instant::now();
+    loop {
+        let left = pause.map(|pause| pause.saturating_sub(start.elapsed()));
+        let watch = forget().then_some(PEEK);
+        let woke = match left.into_iter().chain(watch).min() {
+            Some(time) => woken.recv_timeout(time),
             None => woken.recv().map_err(|_| RecvTimeoutError::Disconnected),
         };
-        if woke == Err(RecvTimeoutError::Disconnected) {
-            return;
-        }
-        if woke.is_ok() {
-            failures = 0;
-            while woken.try_recv().is_ok() {}
+        match woke {
+            Ok(Wake::Change) => {
+                while woken.try_recv().is_ok() {}
+                return Ok(true);
+            }
+            Err(RecvTimeoutError::Disconnected) => return Err(RecvTimeoutError::Disconnected),
+            _ if pause.is_some_and(|pause| start.elapsed() >= pause) => return Ok(false),
+            _ => {}
         }
     }
 }
@@ -317,17 +350,19 @@ pub async fn fans_state(app: AppHandle) -> Reply<View> {
 pub async fn fans_switch(app: AppHandle, on: bool) -> Reply<View> {
     blocking(move || {
         let fans = app.state::<Fans>();
-        if on {
-            let outdated = fans.board.lock().unwrap().outdated;
-            if outdated || !fans::is_installed() {
-                administer(&fans, fans::install_elevated)?;
-            }
+        if !on {
+            fans.halt();
+            app.state::<Store>().update(|config| config.fans.on = false)?;
+            return Ok(view(&app));
         }
-        app.state::<Store>().update(|config| config.fans.on = on)?;
+        let outdated = fans.board.lock().unwrap().outdated;
+        if outdated || !fans::is_installed() {
+            administer(&fans, fans::install_elevated)?;
+        }
+        app.state::<Store>().update(|config| config.fans.on = true)?;
+        fans.halted.store(false, SeqCst);
+        fans.board.lock().unwrap().status = Status::Starting;
         fans.wake();
-        if on {
-            fans.board.lock().unwrap().status = Status::Starting;
-        }
         Ok(view(&app))
     })
     .await?
@@ -338,8 +373,8 @@ pub async fn fans_switch(app: AppHandle, on: bool) -> Reply<View> {
 pub async fn fans_remove(app: AppHandle) -> Reply<View> {
     blocking(move || {
         let fans = app.state::<Fans>();
+        fans.halt();
         app.state::<Store>().update(|config| config.fans.on = false)?;
-        fans.wake();
         administer(&fans, fans::remove_elevated)?;
         Ok(view(&app))
     })
@@ -350,11 +385,14 @@ fn administer(fans: &Fans, work: fn() -> Reply<()>) -> Reply<()> {
     if !LIVE {
         return Err("Kopia do prób nie zmienia usług Windows.".into());
     }
-    let Ok(_asking) = fans.asking.try_lock() else {
+    if fans.asking.swap(true, SeqCst) {
         return Err("Windows czeka już na zgodę administratora.".into());
-    };
+    }
     fans.wake(); // działająca usługa ma się rozłączyć, zanim wymienimy jej plik
-    work()
+    let done = work();
+    fans.asking.store(false, SeqCst);
+    fans.wake(); // także po odmowie: to, co działało przedtem, ma działać dalej
+    done
 }
 
 /// Krzywa i czujniki jednego wentylatora, a bez `fan` wspólne dla wszystkich.
@@ -431,6 +469,23 @@ mod tests {
         let options = Options { sensors: vec!["woda".into()], ..Options::default() };
         assert_eq!(rule(&flat(40), &options, &fan("a"), &sensors()).unwrap().sensors, ["karta"]);
         assert_eq!(rule(&flat(40), &options, &fan("a"), &[]), None, "bez żadnego czujnika nie sterujemy");
+    }
+
+    #[test]
+    fn looking_at_the_card_does_not_shorten_a_pause() {
+        let (wake, woken) = channel();
+        let pause = Duration::from_millis(60);
+        let start = Instant::now();
+        wake.send(Wake::Peek).unwrap();
+        assert_eq!(rest(&woken, Some(pause), || true), Ok(false));
+        assert!(start.elapsed() >= pause);
+        for wakes in [vec![Wake::Change, Wake::Peek, Wake::Change], vec![Wake::Peek, Wake::Change]] {
+            wakes.into_iter().for_each(|one| wake.send(one).unwrap());
+            assert_eq!(rest(&woken, None, || false), Ok(true));
+            assert!(woken.try_recv().is_err(), "kilka zmian naraz to jedna");
+        }
+        drop(wake);
+        assert!(rest(&woken, None, || true).is_err());
     }
 
     #[test]

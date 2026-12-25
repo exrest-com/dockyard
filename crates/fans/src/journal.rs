@@ -25,6 +25,10 @@ impl Journal {
         self.taken.iter().cloned().collect()
     }
 
+    pub fn is_empty(&self) -> bool {
+        self.taken.is_empty()
+    }
+
     pub fn holds(&self, fan: &str) -> bool {
         self.taken.contains(fan)
     }

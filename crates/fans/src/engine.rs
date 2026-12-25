@@ -79,7 +79,7 @@ impl Engine {
             let goal = drive.aim(fan, rule, &reading);
             let wish = drive.heat.map(|heat| rule.curve.at(heat));
             let driven = match goal {
-                _ if drive.yields(source, &mut self.journal, fan, now) => Some(Driven::Other),
+                Some(_) if drive.yields(source, &mut self.journal, fan, now) => Some(Driven::Other),
                 Some(goal) => drive.follow(goal, source, &mut self.journal, fan, now).unwrap_or_else(|message| {
                     trouble = Some(message);
                     drive.set.map(|_| Driven::Curve)
@@ -92,9 +92,23 @@ impl Engine {
         State { version: VERSION, sensors: reading.sensors, fans, trouble }
     }
 
+    /// Czy nie trzymamy już żadnego wentylatora.
+    pub fn is_clear(&self) -> bool {
+        self.journal.is_empty()
+    }
+
     /// Oddaje wszystko, co trzymamy, także po poprzedniej usłudze, która nie zdążyła.
     pub fn give_back_all(&mut self, source: &mut dyn Source) {
+        if self.is_clear() {
+            return;
+        }
+        let reading = source.read();
+        let alive = reading.sensors.iter().any(|sensor| sensor.heat.is_some());
         for id in self.journal.taken() {
+            if alive && !reading.fans.iter().any(|fan| fan.id == id) {
+                self.journal.give_back(&id); // karty nie ma już w komputerze
+                continue;
+            }
             let drive = self.drives.entry(id.clone()).or_default();
             let done = (0..RETRIES + 2).any(|turn| {
                 thread::sleep(Duration::from_millis(if turn == 0 { 0 } else { 200 }));
@@ -145,39 +159,40 @@ impl Drive {
 
     /// Czy wentylator należy teraz do innego programu.
     fn yields(&mut self, source: &mut dyn Source, journal: &mut Journal, fan: &Fan, now: Instant) -> bool {
-        if let Some(quiet) = &mut self.other {
-            *quiet = if fan.hands == Some(Hands::Manual) { 0 } else { *quiet + 1 };
-            if *quiet < LATER {
-                return true;
+        self.pushes.retain(|push| now.duration_since(*push) < CONTEST);
+        if let Some(set) = self.set {
+            let same = fan.target.map(|target| target.abs_diff(set) <= 1);
+            self.echoes |= same == Some(true);
+            if fan.hands == Some(Hands::Auto) || self.echoes && same == Some(false) {
+                // Tak samo wygląda powrót ze snu, więc najpierw po prostu ustawiamy jeszcze raz.
+                self.set = None;
+                self.pushes.push(now);
             }
-            self.other = None;
-            self.pushes.clear();
+        } else if self.other.is_none() && fan.hands == Some(Hands::Manual) && !journal.holds(&fan.id) {
+            self.other = Some(0); // ręczny, choć nie nasz
         }
-        let Some(set) = self.set else {
-            // Ręczny, choć nie nasz. Nasz mógłby być tylko wtedy, gdy jest w dzienniku.
-            if fan.hands == Some(Hands::Manual) && !journal.holds(&fan.id) {
-                self.other = Some(0);
-            }
-            return self.other.is_some();
-        };
-        let same = fan.target.map(|target| target.abs_diff(set) <= 1);
-        self.echoes |= same == Some(true);
-        if fan.hands != Some(Hands::Auto) && !(self.echoes && same == Some(false)) {
+        if self.alarm {
+            self.other = None; // nasz czy cudzy, przegrzać niczego nie może
             return false;
         }
-        // Tak samo wygląda powrót ze snu, więc najpierw po prostu ustawiamy jeszcze raz.
-        self.set = None;
-        self.pushes.retain(|push| now.duration_since(*push) < CONTEST);
-        self.pushes.push(now);
-        if self.pushes.len() > PUSHES {
-            let _ = give_back(source, journal, self, &fan.id);
+        if self.other.is_none() && self.pushes.len() > PUSHES {
+            self.pushes.clear();
+            if give_back(source, journal, self, &fan.id).is_err() {
+                return false; // nie dał się oddać, więc dalej za niego odpowiadamy
+            }
             self.other = Some(0);
         }
-        self.other.is_some()
+        let Some(quiet) = &mut self.other else { return false };
+        *quiet = if fan.hands == Some(Hands::Manual) { 0 } else { *quiet + 1 };
+        if *quiet < LATER {
+            return true;
+        }
+        self.other = None;
+        false
     }
 
     fn follow(&mut self, goal: Goal, source: &mut dyn Source, journal: &mut Journal, fan: &Fan, now: Instant) -> Result<Option<Driven>, String> {
-        if self.pause > 0 {
+        if self.pause > 0 && !self.alarm {
             self.pause -= 1;
             return Err(self.trouble.clone());
         }
@@ -215,8 +230,8 @@ impl Drive {
             Err(message) => {
                 self.failures += 1;
                 // Lepszy fabryczny automat niż obroty, które stoją w miejscu, gdy robi się cieplej.
-                if self.set.is_none() || self.failures >= RETRIES {
-                    let _ = give_back(source, journal, self, &fan.id);
+                // Wentylatora, którego nie da się oddać, pilnujemy bez przerwy.
+                if (self.set.is_none() || self.failures >= RETRIES) && give_back(source, journal, self, &fan.id).is_ok() {
                     (self.pause, self.trouble) = (LATER, message.clone());
                 }
                 Err(message)
@@ -417,6 +432,41 @@ mod tests {
     }
 
     #[test]
+    fn overheating_beats_another_program_too() {
+        let mut scene = Scene::new(70);
+        scene.card.manual[0] = Some(35);
+        assert_eq!(scene.tick().driven, Some(Driven::Other));
+        assert_eq!((scene.at(88), scene.tick().driven), (Some(100), Some(Driven::Full)));
+        for _ in 0..PUSHES + 2 {
+            scene.card.manual[0] = Some(35); // tamten nie ustępuje
+            assert_eq!((scene.tick().driven, scene.card.manual[0]), (Some(Driven::Full), Some(100)));
+        }
+        scene.card.core = Some(60);
+        assert_eq!(scene.tick().driven, Some(Driven::Other), "chłodniej, więc znowu mu ustępujemy");
+        assert!(scene.engine.is_clear());
+    }
+
+    #[test]
+    fn a_fan_that_cannot_be_returned_is_still_driven() {
+        let mut scene = Scene::new(70);
+        scene.tick();
+        scene.tick(); // karta powtórzyła nasze obroty, więc inne będą cudze
+        scene.card.deny_release = true;
+        for _ in 0..PUSHES * 3 {
+            scene.card.manual[0] = Some(35);
+            assert_eq!((scene.tick().driven, scene.card.manual[0]), (Some(Driven::Curve), Some(70)), "nie oddany, więc nasz");
+        }
+        scene.card.deny_set = true;
+        for _ in 0..5 {
+            scene.card.core = Some(88);
+            scene.tick();
+        }
+        assert_eq!(scene.card.calls.iter().filter(|call| *call == "fan0=100").count(), 5, "próbujemy za każdym razem");
+        scene.card.deny_set = false;
+        assert_eq!((scene.tick().driven, scene.card.manual[0]), (Some(Driven::Full), Some(100)));
+    }
+
+    #[test]
     fn a_refused_change_returns_the_fan() {
         let mut scene = Scene::new(70);
         scene.card.deny_set = true;
@@ -461,7 +511,17 @@ mod tests {
         journal.take("fan1").unwrap();
         let mut engine = Engine::new(journal);
         engine.give_back_all(&mut card);
-        assert_eq!((card.manual[1], engine.journal.taken().len()), (None, 0));
+        assert_eq!((card.manual[1], engine.is_clear()), (None, true));
+
+        let mut gone = Journal::default();
+        gone.take("wyjęta karta/fan0").unwrap();
+        let mut engine = Engine::new(gone);
+        (card.core, card.cpu, card.deny_release) = (None, None, true);
+        engine.give_back_all(&mut card);
+        assert!(!engine.is_clear(), "sterownik jeszcze wstaje, więc nie wiadomo");
+        card.core = Some(50);
+        engine.give_back_all(&mut card);
+        assert!(engine.is_clear(), "nie ma czego oddawać");
     }
 
     #[test]

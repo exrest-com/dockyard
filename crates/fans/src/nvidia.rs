@@ -101,13 +101,20 @@ pub struct Nvidia {
 unsafe impl Send for Nvidia {}
 
 impl Nvidia {
+    /// Czy w systemie w ogóle jest sterownik NVIDIA.
+    pub fn is_present() -> bool {
+        load().map(|module| unsafe { FreeLibrary(module) }).is_ok()
+    }
+
     /// Błąd mówi człowiekowi, czemu Dockyard nie może sterować kartą.
     pub fn open() -> Result<Self, String> {
         let missing = || "Na razie Dockyard steruje tylko kartami NVIDIA z zainstalowanym sterownikiem.".to_owned();
         let library = unsafe {
-            // Tylko z folderu systemu: podłożona obok biblioteka dostałaby prawa usługi.
-            let module = LoadLibraryExW(w!("nvml.dll"), None, LOAD_LIBRARY_SEARCH_SYSTEM32).map_err(|_| missing())?;
-            Library::bind(module).ok_or_else(missing)?
+            let module = load().map_err(|_| missing())?;
+            Library::bind(module).ok_or_else(|| {
+                let _ = FreeLibrary(module);
+                missing()
+            })?
         };
         if unsafe { (library.init)() } != FINE {
             return Err(missing());
@@ -132,8 +139,9 @@ impl Nvidia {
         let id = text(|buffer, size| unsafe { (library.uuid)(card, buffer, size) })?;
         let name = text(|buffer, size| unsafe { (library.name)(card, buffer, size) }).unwrap_or_else(|| "Karta NVIDIA".into());
         let limit = library.threshold.and_then(|get| ask(|slot| unsafe { get(card, GPU_MAX, slot) }));
-        // Bez zakresu obrotów albo bez drogi powrotnej do automatu nie zaczynamy.
-        let whole = library.set.and(library.set_default).and(library.range);
+        // Bez zakresu obrotów albo bez pewnej drogi powrotnej do automatu nie zaczynamy.
+        let policy = library.policy.and_then(|get| ask(|slot| unsafe { get(card, 0, slot) }));
+        let whole = policy.and(library.set).and(library.set_default).and(library.range);
         let range = whole.and_then(|get| {
             let (mut low, mut high) = (0, 0);
             (unsafe { get(card, &mut low, &mut high) } == FINE && 0 < low && low < high && high <= 100).then_some((low as u8, high as u8))
@@ -213,16 +221,21 @@ impl Source for Nvidia {
         let (device, index) = self.find(fan)?;
         let give = self.library.set_default.ok_or("Sterownik karty jest za stary.")?;
         understand(unsafe { give(device.card, index) })?;
-        let manual = || self.fan(device, index).hands == Some(Hands::Manual);
-        if let Some(policy) = self.library.set_policy.filter(|_| manual()) {
+        let returned = || self.fan(device, index).hands == Some(Hands::Auto);
+        if let Some(policy) = self.library.set_policy.filter(|_| !returned()) {
             // Część sterowników po powrocie do zwykłych obrotów i tak zostaje w trybie ręcznym.
             unsafe { policy(device.card, index, AUTO) };
         }
-        match manual() {
-            true => Err("Karta nie chce wrócić do własnego sterowania.".into()),
-            false => Ok(()),
+        match returned() {
+            true => Ok(()),
+            false => Err("Karta nie chce wrócić do własnego sterowania.".into()),
         }
     }
+}
+
+/// Tylko z folderu systemu: podłożona obok programu biblioteka dostałaby prawa usługi.
+fn load() -> windows::core::Result<HMODULE> {
+    unsafe { LoadLibraryExW(w!("nvml.dll"), None, LOAD_LIBRARY_SEARCH_SYSTEM32) }
 }
 
 fn ask(get: impl FnOnce(*mut u32) -> u32) -> Option<u32> {

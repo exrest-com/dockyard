@@ -10,7 +10,7 @@ czego w Windows brakuje:
 - **Widgety**: pogoda, muzyka, zmiany z GitHuba, obciążenie i temperatury komputera.
 - **GitHub w okienku**: kod, pull requesty z różnicami w plikach, zgłoszenia, testy z logami i wydania, bez przeglądarki. Przycisk w rogu otwiera to samo miejsce w dużym oknie.
 - **Centrum Dockyard**: w dziale Wygląd każdą z tych części można włączyć i wyłączyć na podglądzie pulpitu. Temperatury
-  pokazują odczyty karty graficznej i krzywą jej wentylatora, która na razie tylko się zapisuje i niczym nie steruje.
+  pokazują odczyty karty graficznej i pozwalają sterować jej wentylatorami według własnych krzywych (na razie tylko NVIDIA, domyślnie wyłączone).
   Ustawienia zbierają resztę: asystenta, autostart, aktualizacje, pogodę i muzykę. Nowy dział to jeden wpis w `SECTIONS`
   w `ui/center.js`.
 - **Asystent**: rozmowa i sterowanie komputerem głosem albo tekstem, z pytaniem o zgodę przy poważnych krokach.
@@ -60,15 +60,18 @@ kontrolną z GitHuba, próbuje uruchomić i podmienia. Program uruchamia się wt
 | `crates/chat`, `crates/codex` | rozmowa przez Claude Code i przez Codex |
 | `crates/voice` | słuchanie i mówienie na komputerze, bez internetu |
 | `crates/controls` | głośność, jasność, Wi-Fi, Bluetooth, muzyka, obciążenie |
+| `crates/fans` | wentylatory: krzywe, zabezpieczenia i usługa, która zmienia obroty |
+| `crates/board` | odczyt płyty głównej i procesora przez PawnIO, jeszcze nieużywany; częściowo na licencji MPL-2.0 |
+| `crates/pipe` | rozmowa dwóch procesów Dockyarda przez nazwany potok |
 | `crates/github` | zmiany i wnętrze repozytoriów, tylko do odczytu, przez program `gh` |
 | `narzedzia` | podgląd stron bez uruchamiania programu, podmiana działającego programu, wydawanie, pomiary |
-| `docs` | plany; najbliższy to [sterowanie wentylatorami](docs/wentylatory.md) |
+| `docs` | plany i ustalenia: [sterowanie wentylatorami](docs/wentylatory.md) |
 
 Zasady pracy, pułapki i to, czego jeszcze nie sprawdzono na żywo, są w [AGENTS.md](AGENTS.md).
 
 ## Żeby zostało lekkie
 
-Cały program to jeden proces stron na wszystkie okna, ok. 200 MB. Nowa rzecz dokłada kilka megabajtów, jeśli trzyma się tych zasad:
+Cały program to jeden proces stron na wszystkie okna, ok. 200 MB. Usługa wentylatorów działa tylko przy włączonym sterowaniu. Nowa rzecz dokłada kilka megabajtów, jeśli trzyma się tych zasad:
 
 - Okno powstaje przez `page::window`. Inaczej dostaje własny proces, czyli kolejne 25–45 MB.
 - Okienko otwierane z paska dopisuje się do `Popup`, a wtedy samo zasypia po schowaniu.

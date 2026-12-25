@@ -1,6 +1,6 @@
 //! Strona usługi: jeden klient, jeden wątek. Bez klienta wentylatory należą do automatu.
 
-use crate::{engine::Engine, journal::Journal, Ask, Rule, Source};
+use crate::{engine::Engine, Ask, Rule, Source};
 use pipe::{Event, Listener, Pipe};
 use std::{
     io::{self, ErrorKind},
@@ -27,12 +27,9 @@ pub const PACE: Pace = Pace { every: Duration::from_millis(1500), first: Duratio
 const DEAD: u32 = 8;
 
 /// Obsługuje jednego klienta od początku do końca. Zawsze kończy oddaniem wentylatorów.
-pub fn serve(mut listener: Listener, stop: &Event, source: &mut dyn Source, journal: Journal, pace: &Pace) {
-    let mut engine = Engine::new(journal);
-    engine.give_back_all(source);
-    alive();
+pub fn serve(mut listener: Listener, stop: &Event, source: &mut dyn Source, engine: &mut Engine, pace: &Pace) {
     if let Ok(pipe) = listener.accept_within(stop, pace.first) {
-        let _ = talk(&pipe, stop, source, &mut engine, pace);
+        let _ = talk(&pipe, stop, source, engine, pace);
     }
     engine.give_back_all(source);
 }
@@ -103,7 +100,7 @@ fn awake() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{client::Client, Curve, Driven, Fan, Hands, Reading, Sensor, State};
+    use crate::{client::Client, journal::Journal, Curve, Driven, Fan, Hands, Reading, Sensor, State};
     use std::{sync::Arc, sync::Mutex, thread};
 
     #[derive(Default)]
@@ -150,7 +147,7 @@ mod tests {
         let (manual, stop) = (card.manual.clone(), Arc::new(Event::new().unwrap()));
         let listener = Listener::new(&name).unwrap();
         let ending = stop.clone();
-        let helper = thread::spawn(move || serve(listener, &ending, &mut card, Journal::default(), &QUICK));
+        let helper = thread::spawn(move || serve(listener, &ending, &mut card, &mut Engine::new(Journal::default()), &QUICK));
         Scene { name, manual, stop, helper }
     }
 
@@ -251,7 +248,7 @@ mod tests {
         let listener = Listener::new(&name).unwrap();
         let helper = thread::spawn(move || {
             let mut card = crate::Nvidia::open().unwrap();
-            serve(listener, &Event::new().unwrap(), &mut card, Journal::default(), &PACE);
+            serve(listener, &Event::new().unwrap(), &mut card, &mut Engine::new(Journal::default()), &PACE);
         });
         let mut client = Client::over(pipe::connect(&name).unwrap());
         let state = client.ask(&[]).unwrap();
