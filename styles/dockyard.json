@@ -1,0 +1,19 @@
+{
+  "format": 1,
+  "name": "Dockyard",
+  "author": "Dockyard",
+  "about": "Pasek na dole, półka nad nim",
+  "bar": {
+    "edge": "bottom",
+    "look": "islands",
+    "height": 48,
+    "left": ["weather", "music", "github"],
+    "center": ["start", "search", "assistant", "apps"],
+    "right": ["meters", "tray", "status", "clock", "desktop"]
+  },
+  "widths": { "weather": null, "music": null, "github": null },
+  "dock": { "apps": false, "icon": 32, "zoom": 1.2 },
+  "glass": null,
+  "corners": 12,
+  "colors": { "dark": {}, "light": {} }
+}

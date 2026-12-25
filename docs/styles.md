@@ -1,0 +1,97 @@
+# Make your own style
+
+A style decides where the bar stands, what lies on it and in which order, how wide the widgets are, and which colours, glass and corners the whole
+program uses. Dockyard comes with two: **Dockyard** (a bar at the bottom with a shelf above it) and **macOS** (a thin bar at the top and a dock with
+the running programs at the bottom).
+
+## Without writing anything
+
+1. Open Dockyard Center and go to Look (Wygląd).
+2. Pick a style, then drag things on the preview, change widths by the edges of a widget, and set the colours below.
+3. Save it under your own name (“Zapisz jako własny”).
+
+The style is now a file. The folder button in the same place opens the folder with it.
+
+## Sharing
+
+One style is one `.json` file. Send it to anyone. They put it in their own styles folder (the same button opens it), and it appears in Dockyard Center.
+
+A style is data only. It cannot run code, load anything from the internet or read anything from the computer, so a style from a stranger is safe to try.
+Dockyard skips fields and pieces it does not know and brings numbers back within limits. A file it cannot read, for example with a word where a number belongs,
+is listed with the reason, and the other styles keep working. It reads up to 200 files, each up to 64 KB.
+
+To have a style built into the program, add the file to [`styles`](../styles) and to `BUILT_IN` in `src/style.rs`, and open a pull request.
+
+## The file
+
+Start from [`styles/dockyard.json`](../styles/dockyard.json) or [`styles/macos.json`](../styles/macos.json). Every field is optional. What you leave out is as in Dockyard.
+Do not name the file `dockyard.json` or `macos.json`, because those names belong to the built-in styles.
+
+```json
+{
+  "format": 1,
+  "name": "Evening",
+  "author": "Your name",
+  "about": "One line about the style",
+  "bar": {
+    "edge": "top",
+    "look": "strip",
+    "height": 32,
+    "left": ["start", "title", "weather", "music", "github"],
+    "center": ["apps"],
+    "right": ["meters", "tray", "search", "assistant", "status", "clock"]
+  },
+  "widths": { "weather": null, "music": 220, "github": 260 },
+  "dock": { "apps": true, "icon": 44, "zoom": 1.5 },
+  "glass": 58,
+  "corners": 14,
+  "colors": {
+    "dark": { "accent": "#3b9bff", "tint": "#141417" },
+    "light": { "accent": "#0a6fdc" }
+  }
+}
+```
+
+| Field | Values | What it does |
+|---|---|---|
+| `format` | `1` | version of this format |
+| `name`, `author` | up to 40 characters | shown on the card |
+| `about` | up to 120 characters | one line under the name |
+| `bar.edge` | `bottom`, `top` | where the bar stands |
+| `bar.look` | `islands`, `strip` | separate pieces of glass, or one strip across the screen |
+| `bar.height` | 28 to 48 | height of the bar. At the bottom only the pieces get lower, because Windows keeps 48 pixels there anyway |
+| `bar.left`, `bar.center`, `bar.right` | lists of pieces | what stands where, from left to right |
+| `widths.weather` | 64 to 360, or `null` | width of the weather widget; `null` means automatic |
+| `widths.music`, `widths.github` | 42, 150 to 480, or `null` | the same; 42 leaves only the picture |
+| `dock.apps` | `true`, `false` | whether running programs stand in the dock. Works only with the bar at the top |
+| `dock.icon` | 24 to 64 | size of the icons on the shelf or in the dock |
+| `dock.zoom` | 1 to 2 | how much an icon grows under the mouse |
+| `glass` | 0 to 100, or `null` | how strongly the glass covers the wallpaper; `null` means the usual strength |
+| `corners` | 0 to 20 | how round the corners are |
+| `colors.dark`, `colors.light` | see below | colours for the dark and the light Windows theme |
+| `accent` | `#rrggbb` | switches, the active program, links |
+| `tint` | `#rrggbb` | colour of the glass. Keep it dark in `dark` and light in `light`, because the text does not change |
+
+### Pieces
+
+| Name | What it is |
+|---|---|
+| `start` | Start button |
+| `search` | search button |
+| `assistant` | assistant button |
+| `apps` | running programs. With `dock.apps` they move to the dock and this place stays empty |
+| `weather`, `music`, `github` | widgets |
+| `meters` | system load |
+| `tray` | hidden icons |
+| `status` | network, sound and battery |
+| `clock` | time and date |
+| `title` | name of the program in use |
+| `desktop` | a thin edge that shows the desktop |
+
+Everything except `title` and `desktop` always has a place: a piece you leave out is added at the end of its usual area. Those two appear only when you list them.
+Whether a piece is visible is not part of a style. Each person turns pieces on and off in Dockyard Center.
+
+After editing a file by hand, click its card in Dockyard Center to load it again.
+
+Dockyard Center never writes over a file that has an `author`. If you change such a style and save it, you get an unsigned copy next to it, so nobody's name stays
+under changes they did not make. Add `author` when your style is ready to share.

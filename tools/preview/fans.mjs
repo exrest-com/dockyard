@@ -8,7 +8,7 @@ const logs = [];
 async function heat(rig, options) {
   const P = await centre(rig, options);
   logs.push(P.log);
-  await P.run(`document.querySelectorAll(".section")[2].click(); await new Promise((r) => setTimeout(r, 300))`);
+  await P.run(`document.querySelectorAll(".section")[3].click(); await new Promise((r) => setTimeout(r, 300))`);
   const see = () => P.run(`const $ = (s) => document.querySelector(s), shown = (n) => n && n.offsetHeight > 0, card = $(".controls .card"), input = card.querySelector("input");
     return { on: input.checked, locked: input.disabled, says: card.querySelector("small").textContent, buttons: [...card.querySelectorAll("button")].filter(shown).map((n) => n.textContent), note: $("#note").textContent,
       picks: [...document.querySelectorAll(".picks button")].filter(shown).map((n) => (n.ariaPressed === "true" ? "*" : "") + n.textContent), ears: shown($(".heard")) ? [...document.querySelectorAll(".heard button")].map((n) => (n.ariaPressed === "true" ? "*" : "") + n.textContent) : [],

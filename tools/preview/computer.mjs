@@ -1,8 +1,9 @@
 // A fake computer for trying out Dockyard Center.
-import { look, sleep } from "./preview.mjs";
+import { look, sleep, style } from "./preview.mjs";
 export const all = Object.fromEntries("bar shelf always start search quick calendar preview weather music github meters assistant autostart".split(" ").map((k) => [k, true]));
 const icon = (c) => "data:image/svg+xml," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="${c}"/></svg>`);
-export const answers = (parts) => ({ center_state: parts, current_popup: "center", icon: icon("#4a8fe0"), items: ["Kod", "Notatki", "Poczta", "Muzyka", "Pliki"].map((name) => ({ name, target: name })),
+export const answers = (parts) => ({ center_state: parts, current_popup: "center", icon: icon("#4a8fe0"), items: ["Kod", "Notatki", "Poczta", "Muzyka", "Pliki"].map((name) => ({ name, target: name, also: name === "Kod" ? ["code.exe"] : [] })),
+  groups: [["code.exe", "Kod", true], ["Pliki", "Pliki", false], ["edge.exe", "Edge", false], ["term.exe", "Terminal", false]].map(([target, name, active], i) => ({ target, name, active, windows: [{ id: i + 1, title: name }] })),
   weather: { place: { name: "Przykładowo" }, show_place: true, data: { current: { temperature_2m: 3.4, weather_code: 3, is_day: 1 } } }, place_kept: { place: "Przykładowo", show_place: true }, music_state: { place: "aeri", others: false, places: [{ id: "aeri", name: "Aeri" }, { id: "edge", name: "Microsoft Edge" }, { id: "own", name: "Osobne okno" }], track: { title: "Przykładowy utwór", artist: "Ktoś" } }, load_state: { cpu: 9, cpu_heat: null, memory: { used: 1, total: 2 }, disks: [], gpu: { name: "NVIDIA GeForce RTX 5070", heat: 60, fan: 0 } }, github_news: { on: true, ready: true, latest: { repo: "acme/panel" } } });
 
 /* ---- fans ---- */
@@ -76,10 +77,68 @@ function rigged(rig, usual, seen) {
   };
 }
 
+/* ---- styles ---- */
+
+/** Fakes the styles_* commands: use, change, save and remove work on `styleRig`, with the same limits as src/style.rs. The page can set `slow` and `refuseStyles`. */
+function styled(rig) {
+  window.styleRig = rig;
+  const { core } = window.__TAURI__, rest = core.invoke, nap = (ms) => new Promise((r) => setTimeout(r, ms));
+  const within = (value, low, high) => Math.min(Math.max(value, low), high);
+  const usual = { left: ["weather", "music", "github"], center: ["start", "search", "assistant", "apps"], right: ["meters", "tray", "status", "clock"] };
+  const tidy = (from) => {
+    const style = structuredClone(from), { bar, widths, dock } = style, placed = new Set();
+    for (const area of Object.keys(usual)) bar[area] = bar[area].filter((piece) => !placed.has(piece) && placed.add(piece));
+    for (const area of Object.keys(usual)) bar[area].push(...usual[area].filter((piece) => !placed.has(piece)));
+    bar.height = within(bar.height, 28, 48);
+    if (widths.weather !== null) widths.weather = within(widths.weather, 64, 360);
+    for (const name of ["music", "github"]) if (widths[name] !== null) widths[name] = widths[name] < 96 ? 42 : within(widths[name], 150, 480);
+    dock.apps = dock.apps && bar.edge === "top";
+    return style;
+  };
+  const bare = ({ name, author, about, ...rest }) => JSON.stringify(rest);
+  const docked = () => rig.style.dock.apps && rig.parts.bar && rig.parts.shelf;
+  const state = () => {
+    const base = rig.styles.find(({ id }) => id === rig.base) ?? rig.styles[0];
+    return structuredClone({ style: rig.style, base: base.id, changed: bare(base.style) !== bare(rig.style), docked: docked(), styles: rig.styles, broken: rig.broken });
+  };
+  core.invoke = async (name, args) => {
+    if (name === "look") return structuredClone({ style: rig.style, docked: docked() });
+    if (name === "center_set") rig.parts[args.part] = args.on;
+    if (!name.startsWith("styles_")) return rest(name, args);
+    window.calls.push([name, structuredClone(args)]);
+    if (name === "styles_folder") return null;
+    await nap(window.slow?.[name] ?? 0);
+    if (window.refuseStyles && name !== "styles_state") throw window.refuseStyles;
+    if (name === "styles_use") {
+      const entry = rig.styles.find(({ id }) => id === args.id);
+      if (!entry) throw "Nie ma już takiego stylu.";
+      Object.assign(rig, { base: entry.id, style: structuredClone(entry.style) });
+    }
+    if (name === "styles_change") rig.style = tidy(args.style);
+    if (name === "styles_save") {
+      const style = { ...rig.style, name: args.name, author: "", about: "" };
+      rig.styles = [...rig.styles.filter(({ own, id }) => !own || id !== args.name), { id: args.name, own: true, style }];
+      Object.assign(rig, { base: args.name, style: structuredClone(style) });
+    }
+    if (name === "styles_remove") {
+      if (!rig.styles.some(({ own, id }) => own && id === args.id)) throw "Tego stylu nie da się usunąć.";
+      rig.styles = rig.styles.filter(({ id }) => id !== args.id);
+    }
+    if (name !== "styles_state") window.fire("look", structuredClone({ style: rig.style, docked: docked() }));
+    return state();
+  };
+}
+const builtIn = () => ["dockyard", "macos"].map((id) => ({ id, own: false, style: style(id) }));
+/** The state of styles; `base` is the one in use. */
+export const styles = ({ base = "dockyard", own = [], broken = [] } = {}) => {
+  const all = [...builtIn(), ...own.map(({ id, ...more }) => ({ id, own: true, style: { ...style("dockyard"), author: "", about: "", name: id, ...more } }))];
+  return { base, style: structuredClone(all.find(({ id }) => id === base).style), styles: all, broken };
+};
+
 /** Opens Dockyard Center with these fans. The fake has to be in place before the page, hence the second load. */
-export async function centre(rig = fans(), { scheme = "dark", parts = all, more = {}, height = 630 } = {}) {
+export async function centre(rig = fans(), { scheme = "dark", parts = all, more = {}, height = 630, look: chosen = styles() } = {}) {
   const P = await look("center.html", { ...answers(parts), ...more }, "center", 1096, height, scheme);
-  await P.send("Page.addScriptToEvaluateOnNewDocument", { source: `(${rigged})(${JSON.stringify(rig)}, ${JSON.stringify(usual)}, ${JSON.stringify(seen)})` });
+  await P.send("Page.addScriptToEvaluateOnNewDocument", { source: `(${rigged})(${JSON.stringify(rig)}, ${JSON.stringify(usual)}, ${JSON.stringify(seen)}); (${styled})(${JSON.stringify({ ...chosen, parts: { ...parts } })})` });
   P.log.length = 0; // the first load had no fans
   await P.send("Page.reload"); await sleep(700);
   return P;

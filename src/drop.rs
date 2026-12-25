@@ -35,16 +35,16 @@ use windows::{
     },
 };
 
-/// Uruchamia okno-łapacz. `shelf` to okno półki, względem którego liczymy położenie kursora.
-pub fn start(app: AppHandle, shelf: isize) {
+/// Uruchamia okno-łapacz. Do której półki trafią pliki, mówi `Dock::catching`.
+pub fn start(app: AppHandle) {
     thread::spawn(move || {
-        if let Err(e) = unsafe { host(app, HWND(shelf as _)) } {
+        if let Err(e) = unsafe { host(app) } {
             eprintln!("przeciąganie: {e}");
         }
     });
 }
 
-unsafe fn host(app: AppHandle, shelf: HWND) -> Result<()> {
+unsafe fn host(app: AppHandle) -> Result<()> {
     OleInitialize(None)?;
     let module = GetModuleHandleW(None)?.into();
     let class = w!("DockyardDrop");
@@ -62,7 +62,7 @@ unsafe fn host(app: AppHandle, shelf: HWND) -> Result<()> {
 
     let helper = CoCreateInstance(&CLSID_DragDropHelper, None, CLSCTX_INPROC_SERVER).ok();
     let paths = RefCell::default();
-    let target: IDropTarget = Catcher { app: app.clone(), hwnd, shelf, paths, helper }.into();
+    let target: IDropTarget = Catcher { app: app.clone(), hwnd, paths, told: RefCell::default(), helper }.into();
     RegisterDragDrop(hwnd, &target)?;
     *app.state::<Dock>().catcher.lock().unwrap() = Some(hwnd.0 as isize);
 
@@ -88,19 +88,30 @@ struct Files {
 struct Catcher {
     app: AppHandle,
     hwnd: HWND,
-    shelf: HWND,
     paths: RefCell<Vec<String>>,
+    /// Okno półki, które ostatnio usłyszało o plikach.
+    told: RefCell<String>,
     /// Rysuje pod kursorem miniaturę przeciąganego pliku, tak jak Eksplorator.
     helper: Option<IDropTargetHelper>,
 }
 
 impl Catcher {
     fn send(&self, event: &str, at: &POINTL) {
-        let mut rect = RECT::default();
-        let _ = unsafe { GetWindowRect(self.shelf, &mut rect) };
-        let scale = win::screen_of(self.shelf).map_or(1.0, |s| s.scale);
-        let x = (at.x - rect.left) as f64 / scale;
-        let _ = self.app.emit_to("bar", event, Files { paths: self.paths.borrow().clone(), x });
+        let (label, shelf) = self.app.state::<Dock>().catching.lock().unwrap().clone();
+        let (mut rect, shelf) = (RECT::default(), HWND(shelf as _));
+        let _ = unsafe { GetWindowRect(shelf, &mut rect) };
+        let scale = win::screen_of(shelf).map_or(1.0, |s| s.scale);
+        let files = Files { paths: self.paths.borrow().clone(), x: (at.x - rect.left) as f64 / scale };
+        // Plik przeszedł prosto na półkę innego monitora. Okno łapiące jest to samo, więc system o tym nie powie,
+        // a poprzednia półka trzymałaby otwarte miejsce.
+        let before = self.told.replace(label.clone());
+        let event = if before.is_empty() || before == label || event == "files-enter" {
+            event
+        } else {
+            let _ = self.app.emit_to(before, "files-leave", files.clone());
+            if event == "files-over" { "files-enter" } else { event }
+        };
+        let _ = self.app.emit_to(label, event, files);
     }
 
     /// Prosimy o utworzenie skrótu: niczego nie przenosimy ani nie kopiujemy.

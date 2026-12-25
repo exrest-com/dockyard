@@ -9,6 +9,7 @@
   <a href="https://github.com/exrest-com/dockyard/releases/latest"><b>Download</b></a> &nbsp;·&nbsp;
   <a href="docs/architecture.md">How it is built</a> &nbsp;·&nbsp;
   <a href="docs/fans.md">Fan control</a> &nbsp;·&nbsp;
+  <a href="docs/styles.md">Make a style</a> &nbsp;·&nbsp;
   <a href="README.pl.md">Po polsku</a>
 </p>
 
@@ -27,7 +28,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/center-dark.webp">
-  <img src="docs/images/center-light.webp" width="100%" alt="Dockyard Center: a desktop preview and switches for each overlay">
+  <img src="docs/images/center-light.webp" width="100%" alt="Dockyard Center: styles, colours and a preview on which widgets can be moved">
 </picture>
 
 ## Start

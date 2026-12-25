@@ -9,13 +9,15 @@
 <link rel="stylesheet" href="meters.css">
 <link rel="stylesheet" href="panel.css">
 <body>
-  <div id="left">
-    <button class="island glass" id="weather" data-popup="weather" title="Pogoda">
+  <!-- Kolejność i miejsce elementów podaje styl; układa je panel.js. -->
+  <div class="area" id="left">
+    <span class="island glass" id="title" data-piece="title" hidden><b></b></span>
+    <button class="island glass" id="weather" data-piece="weather" data-popup="weather" title="Pogoda">
       <span id="weather-icon"></span>
       <b id="weather-now"></b>
       <span id="weather-text">Ustaw pogodę</span>
     </button>
-    <section class="island glass still idle" id="music" aria-label="Muzyka" hidden>
+    <section class="island glass still idle" id="music" data-piece="music" aria-label="Muzyka" hidden>
       <button id="music-open" data-popup="music"></button>
       <span id="music-cover"></span>
       <span id="music-names"><b id="music-title"></b><span id="music-artist"></span></span>
@@ -28,7 +30,7 @@
       <span id="music-line" aria-hidden="true"><i></i></span>
       <span id="music-volume" aria-hidden="true"><svg viewBox="0 0 20 20"><path d="M3 8v4h2.8L9.5 15V5L5.8 8Z"/><path d="M12.2 7.8a3.2 3.2 0 0 1 0 4.4M14.5 5.6a6.2 6.2 0 0 1 0 8.8"/></svg><i></i><b></b></span>
     </section>
-    <button class="island glass still" id="github" data-popup="github" aria-label="GitHub" hidden>
+    <button class="island glass still" id="github" data-piece="github" data-popup="github" aria-label="GitHub" hidden>
       <span id="github-face"></span>
       <span id="github-news"></span>
       <span id="github-ago"></span>
@@ -36,27 +38,28 @@
     </button>
   </div>
 
-  <nav class="island glass" id="main" aria-label="Aplikacje">
-    <button class="tile" data-popup="start" title="Start" aria-label="Start">
+  <div class="area" id="center">
+    <button class="tile" data-piece="start" data-popup="start" title="Start" aria-label="Start">
       <svg viewBox="0 0 20 20" class="start"><rect x="3" y="3" width="6" height="6" rx="1.6"/><rect x="11" y="3" width="6" height="6" rx="1.6"/><rect x="3" y="11" width="6" height="6" rx="1.6"/><rect x="11" y="11" width="6" height="6" rx="1.6"/></svg>
+      <svg viewBox="0 0 20 20" class="logo"><rect x="3.4" y="6.4" width="3.6" height="6.6" rx="1.1"/><rect x="8.2" y="3.4" width="3.6" height="9.6" rx="1.1"/><rect x="13" y="8" width="3.6" height="5" rx="1.1"/><rect x="2" y="14.4" width="16" height="2.4" rx="1.2"/></svg>
     </button>
-    <button class="tile" data-popup="search" title="Szukaj" aria-label="Szukaj">
+    <button class="tile" data-piece="search" data-popup="search" title="Szukaj" aria-label="Szukaj">
       <svg viewBox="0 0 20 20" class="lens"><circle cx="8.8" cy="8.8" r="5.3"/><path d="m12.8 12.8 4 4"/></svg>
     </button>
-    <button class="tile" id="assistant" title="Asystent" aria-label="Asystent">
+    <button class="tile" id="assistant" data-piece="assistant" title="Asystent" aria-label="Asystent">
       <i class="halt"></i>
     </button>
-    <span class="divider" id="divider" hidden></span>
-    <div id="apps"></div>
-  </nav>
+    <span class="divider before"></span>
+    <div id="apps" data-piece="apps" hidden></div>
+    <span class="divider after"></span>
+  </div>
 
-  <div id="right">
-  <section class="island glass" id="meters" aria-label="Obciążenie komputera" hidden></section>
-  <aside class="island glass" id="side" aria-label="System">
-    <button class="tile slim" id="toggle" data-popup="tray" title="Ukryte ikony" aria-label="Ukryte ikony">
+  <div class="area" id="right">
+    <section class="island glass" id="meters" data-piece="meters" aria-label="Obciążenie komputera" hidden></section>
+    <button class="tile slim" id="toggle" data-piece="tray" data-popup="tray" title="Ukryte ikony" aria-label="Ukryte ikony">
       <svg viewBox="0 0 20 20"><path d="m5.5 12 4.5-4.5 4.5 4.5"/></svg>
     </button>
-    <button class="status" data-popup="quick" id="status" aria-label="Centrum sterowania">
+    <button class="status" data-piece="status" data-popup="quick" id="status" aria-label="Centrum sterowania">
       <b id="level" aria-hidden="true"></b>
       <svg viewBox="0 0 20 20" id="network">
         <g data-net="wifi"><path d="M2.8 8.2a10.4 10.4 0 0 1 14.4 0M5.4 11a6.6 6.6 0 0 1 9.2 0"/><circle class="dot" cx="10" cy="14.4" r="1.4"/></g>
@@ -71,12 +74,12 @@
       </svg>
       <span id="battery" hidden><i></i></span>
     </button>
-    <button class="clock" data-popup="calendar" id="clock" aria-label="Kalendarz">
+    <button class="clock" data-piece="clock" data-popup="calendar" id="clock" aria-label="Kalendarz">
       <b id="time"></b><span id="date"></span>
     </button>
-    <button class="edge" data-system="desktop" title="Pokaż pulpit" aria-label="Pokaż pulpit"></button>
-  </aside>
+    <button class="edge" data-piece="desktop" data-system="desktop" title="Pokaż pulpit" aria-label="Pokaż pulpit"></button>
   </div>
+  <div id="spare" hidden></div>
   <script type="module" src="panel.js"></script>
 </body>
 </html>

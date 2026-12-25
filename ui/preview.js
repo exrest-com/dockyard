@@ -65,13 +65,13 @@ function draw(view) {
 
   const { offsetWidth: width, offsetHeight: height } = panel;
   const left = Math.round(Math.min(Math.max(view.center - width / 2, SIDE), view.width - SIDE - width));
-  const top = view.height - SIDE - height;
+  const top = view.below ? SIDE : view.height - SIDE - height;
   // Góra liczona od pasa, a nie `bottom`: okno może jeszcze nie mieć docelowego rozmiaru.
   Object.assign(panel.style, { left: `${left}px`, top: `${top}px`, bottom: "auto" });
   panel.style.setProperty("--at-x", `${-left}px`);
   panel.style.setProperty("--at-y", `${-view.top - top}px`);
 
-  const shift = same ? [0, 0] : middle === null ? [0, RISE] : [middle - (left + width / 2), 0];
+  const shift = same ? [0, 0] : middle === null ? [0, view.below ? -RISE : RISE] : [middle - (left + width / 2), 0];
   middle = left + width / 2;
   const thumbs = boxes
     ? list.filter((w) => w.width && w.height).map(({ id }) => ({ id, area: area(nodes.get(id).querySelector(".shot")) }))

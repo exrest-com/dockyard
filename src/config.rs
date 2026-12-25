@@ -67,12 +67,15 @@ pub struct Config {
     pub curve: fans::Curve,
     #[serde(deserialize_with = "crate::fans::options_from_file")]
     pub fans: crate::fans::Options,
+    /// Układ i wygląd paska.
+    #[serde(deserialize_with = "crate::style::choice_from_file")]
+    pub look: crate::style::Choice,
     pub items: Vec<Item>,
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Self { replace_taskbar: true, always_visible: false, parts: Parts::default(), meters: true, github: true, github_seen: String::new(), github_frame: None, place: None, show_place: true, agent: Options::default(), voice: Default::default(), music: Default::default(), curve: Default::default(), fans: Default::default(), items: Vec::new() }
+        Self { replace_taskbar: true, always_visible: false, parts: Parts::default(), meters: true, github: true, github_seen: String::new(), github_frame: None, place: None, show_place: true, agent: Options::default(), voice: Default::default(), music: Default::default(), curve: Default::default(), fans: Default::default(), look: Default::default(), items: Vec::new() }
     }
 }
 
@@ -135,6 +138,10 @@ impl Store {
         file.sync_all()?;
         drop(file);
         fs::rename(tmp, self.dir.join("config.json"))
+    }
+
+    pub fn folder(&self) -> &Path {
+        &self.dir
     }
 
     fn shortcuts(&self) -> PathBuf {

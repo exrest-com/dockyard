@@ -1,3 +1,6 @@
+import { onLook } from "./look.js";
+
+export { onLook };
 export const { invoke } = window.__TAURI__.core;
 export const { listen } = window.__TAURI__.event;
 
@@ -14,6 +17,9 @@ export async function onFiles(handlers) {
   }
 }
 
+/** Okienka wyjeżdżają od strony paska, także gdy stoi u góry. */
+const away = (px) => `${document.documentElement.dataset.edge === "top" ? -px : px}px`;
+
 /** Okienko właśnie się otwiera: `handler("start" | "search" | …)`. Strona żyje dalej po zamknięciu. */
 export async function onOpen(handler) {
   // Przeglądarka nie wie, że okno schowano, i animowałaby je dalej, więc usypiamy ruch sami.
@@ -25,15 +31,17 @@ export async function onOpen(handler) {
     if (screenKey && screenKey !== key) paintGlass(); // inny monitor, więc inna tapeta
     screenKey = key;
     sleep(false);
+    // Okienko staje przy swoim przycisku, więc tapeta za szkłem przesuwa się razem z nim. 8 px to zapas z popup.css.
+    invoke("popup_left").then((left) => document.body.style.setProperty("--at-x", `${-left - 8}px`));
     handler(popup);
     document.body.animate(
-      [{ opacity: 0, transform: "translateY(14px) scale(.98)" }, { opacity: 1, transform: "none" }],
+      [{ opacity: 0, transform: `translateY(${away(14)}) scale(.98)` }, { opacity: 1, transform: "none" }],
       { duration: 190, easing: "cubic-bezier(.2, .8, .2, 1)", fill: "both" },
     );
   };
   // Znika przed schowaniem okna. Inaczej następne otwarcie zaczęłoby od mignięcia starą treścią.
   await listen("close", () => {
-    document.body.animate([{ opacity: 0, transform: "translateY(8px)" }], { duration: 90, fill: "forwards" });
+    document.body.animate([{ opacity: 0, transform: `translateY(${away(8)})` }], { duration: 90, fill: "forwards" });
     sleep(true);
   }, here);
   await listen("open", ({ payload }) => open(payload), here);

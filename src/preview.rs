@@ -115,6 +115,8 @@ struct View {
     top: f64,
     width: f64,
     height: f64,
+    /// Panel wisi pod paskiem, zamiast stać nad nim.
+    below: bool,
 }
 
 #[derive(Clone, Serialize)]
@@ -202,6 +204,7 @@ struct Open {
     area: RECT,
     frame: Option<RECT>,
     strip: RECT,
+    below: bool,
     monitor: RECT,
     scale: f64,
     away: Option<Instant>,
@@ -353,7 +356,7 @@ impl Host {
     fn dwell(&mut self) {
         let ready = self.pending.take_if(|(_, since)| since.elapsed() >= DWELL);
         let Some((tile, _)) = ready else { return };
-        let here = tile.locate().is_some_and(|(area, ..)| cursor().is_some_and(|c| contains(&area, c)));
+        let here = tile.locate(&self.app).is_some_and(|Place { area, .. }| cursor().is_some_and(|c| contains(&area, c)));
         if here && !pressed() {
             self.show(tile);
         }
@@ -361,13 +364,14 @@ impl Host {
 
     fn show(&mut self, tile: Tile) {
         self.pending = None;
-        let Some((area, bar, screen)) = tile.locate() else { return };
+        let Some(Place { area, bar, below, screen }) = tile.locate(&self.app) else { return };
         let height = (HEIGHT * screen.scale).round() as i32;
-        let strip = RECT {
-            top: (bar.top - height).max(screen.monitor.top),
-            bottom: bar.top,
-            ..screen.monitor
+        let (top, bottom) = if below {
+            (bar.bottom, (bar.bottom + height).min(screen.monitor.bottom))
+        } else {
+            ((bar.top - height).max(screen.monitor.top), bar.top)
         };
+        let strip = RECT { top, bottom, ..screen.monitor };
         let before = self.open.take();
         if before.as_ref().is_some_and(|b| b.strip != strip) {
             self.vanish();
@@ -381,6 +385,7 @@ impl Host {
             // Stary panel jest na ekranie, dopóki strona nie narysuje nowego.
             frame: before.filter(|b| b.strip == strip).and_then(|b| b.frame),
             strip,
+            below,
             monitor: screen.monitor,
             scale: screen.scale,
             away: None,
@@ -416,6 +421,7 @@ impl Host {
             top: css(open.strip.top - open.monitor.top),
             width: css(open.strip.right - open.strip.left),
             height: css(open.strip.bottom - open.strip.top),
+            below: open.below,
         };
         let _ = self.app.emit_to(LABEL, "open", view);
     }
@@ -451,7 +457,7 @@ impl Host {
         let Some(open) = self.open.as_mut().filter(|open| !open.closing) else { return };
         let Some(cursor) = cursor() else { return };
         // Szczelina między kafelkiem a panelem też się liczy, inaczej wolny ruch gubiłby podgląd.
-        let bridge = open.frame.map(|f| RECT { top: f.bottom, ..open.area });
+        let bridge = open.frame.map(|f| if open.below { RECT { bottom: f.top, ..open.area } } else { RECT { top: f.bottom, ..open.area } });
         let zone = [Some(open.area), open.frame, bridge];
         let inside = zone.iter().flatten().any(|r| contains(r, cursor));
         if inside {
@@ -513,15 +519,29 @@ impl Tile {
         self.target == other.target && self.panel == other.panel
     }
 
-    /// Prostokąt kafelka i całego paska na ekranie oraz monitor, na którym leżą.
-    fn locate(&self) -> Option<(RECT, RECT, Screen)> {
+    fn locate(&self, app: &AppHandle) -> Option<Place> {
         let panel = HWND(self.panel as _);
-        let mut bar = RECT::default();
-        let found: Result<()> = unsafe { GetWindowRect(panel, &mut bar) };
+        let mut window = RECT::default();
+        let found: Result<()> = unsafe { GetWindowRect(panel, &mut window) };
         found.ok()?;
         let screen = win::screen_of(panel)?;
-        Some((self.area.at((bar.left, bar.top), screen.scale), bar, screen))
+        let area = self.area.at((window.left, window.top), screen.scale);
+        // Okno doku jest dużo większe od samego doku, a ikony rosną pod kursorem i rozsuwają sąsiednie.
+        let Some(bar) = app.state::<Dock>().bar_of(self.panel) else {
+            return Some(Place { area, bar: window, below: window.top <= screen.monitor.top, screen });
+        };
+        let spread = (area.right - area.left) / 3;
+        let area = RECT { left: area.left - spread, top: bar.top, right: area.right + spread, bottom: bar.bottom };
+        Some(Place { area, bar, below: false, screen })
     }
+}
+
+/// Kafelek i cały pasek na ekranie oraz monitor, na którym leżą.
+struct Place {
+    area: RECT,
+    bar: RECT,
+    below: bool,
+    screen: Screen,
 }
 
 fn cursor() -> Option<POINT> {

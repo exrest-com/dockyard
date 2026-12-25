@@ -2,3 +2,4 @@ target/
 gen/
 *.exe
 .preview/
+.impeccable/

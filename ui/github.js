@@ -508,8 +508,6 @@ await listen("close", () => {
 /** Okienko zaczyna zawsze od listy głównej. */
 async function begin() {
   clearTimeout(closing);
-  // Okienko staje nad prostokątem na pasku, więc tapeta za szkłem przesuwa się razem z nim.
-  invoke("popup_left").then((left) => document.body.style.setProperty("--at-x", `${-left - 8}px`));
   marks = new Set();
   drawn = "";
   [owner, tab, trail] = [ALL, "changes", []];

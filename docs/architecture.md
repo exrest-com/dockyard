@@ -12,6 +12,8 @@ The interface and the code comments are in Polish. The names of the interface pa
   the volume without opening anything, and over the music widget it turns down only the player.
 - **Widgets**: weather, music, changes from GitHub, system load and temperatures.
 - **GitHub in a pop-up**: code, pull requests with file diffs, issues, checks with logs and releases, without a browser. A button in the corner opens the same place in a large window.
+- **Styles**: the bar at the bottom with a shelf, or a thin bar at the top with a dock, as in macOS. Order, widths and colours can be changed on the preview,
+  and a style is one file that can be shared. See [styles.md](styles.md).
 - **Dockyard Center** (Centrum Dockyard): in Overlays (Nakładki) and Widgets (Widgety) you can turn each of these parts on and off on a live preview of the desktop.
   Fans (Wentylatory) shows graphics card readings and can drive its fans along your own curves (NVIDIA only for now, off by default).
   A second switch reads temperatures and speeds from the motherboard and processor, and lets you take selected fan and pump headers
@@ -61,7 +63,8 @@ from GitHub, tries to run it and swaps it in. The program restarts, and if anyth
 | Folder | Contents |
 |---|---|
 | `src` | the program: windows, bar, shelf, pop-ups, widgets |
-| `ui` | the look: HTML, CSS and JavaScript without a framework; colours are in `ui/theme.css` |
+| `ui` | the look: HTML, CSS and JavaScript without a framework; default colours are in `ui/theme.css`, and `ui/look.js` puts the chosen style over them |
+| `styles` | built-in styles, in the same format as [people's own](styles.md) |
 | `crates/desktop` | reading the screen and controlling windows for the assistant, risk assessment and permissions |
 | `crates/link` | the MCP server (`Dockyard.exe --mcp`) through which other applications can take control |
 | `crates/chat`, `crates/codex` | conversation through Claude Code and through Codex |
@@ -78,6 +81,24 @@ from GitHub, tries to run it and swaps it in. The program restarts, and if anyth
 Working rules, pitfalls and the list of things not yet checked on real hardware are in [AGENTS.md](../AGENTS.md).
 
 After changing dependencies, run `node tools\licences.mjs` to refresh `LICENSES/rust-crates.txt`.
+
+## Styles
+
+A style goes one way: a file, `src/style.rs`, `src/look.rs`, `ui/look.js`, the pages.
+
+- `src/style.rs` reads a file and brings every value within limits (`tidy`), so pages never have to check anything. It knows nothing about windows.
+- `src/look.rs` keeps the choice, answers Dockyard Center and sends the `look` event. A built-in style is not copied to the settings until someone changes it,
+  so corrections to it reach everyone.
+- `ui/look.js` turns the style into CSS variables and attributes on `<html>` (`data-edge`, `data-look`, `data-docked`).
+
+With the bar at the top (`Taskbar::raised`):
+
+- `src/edge.rs` asks Windows to reserve the space (`SHAppBarMessage`), so that maximised windows end below the bar and above the dock. Windows gives the space back
+  on its own when the program ends, also after a crash. Checked on 25 December 2026.
+- The hidden Windows taskbar keeps its 48 pixels at the bottom. The dock stands there, on every monitor that has a Windows taskbar, and asks only for what is missing.
+  With the shelf turned off these 48 pixels stay empty, because Windows gives no way to take them back without changing its settings.
+- The dock shows shortcuts and running programs together. `src/pins.rs` finds out which program a shortcut leads to.
+- Pop-ups hang below the bar (`bar_line` in `src/main.rs`) and open next to their button, wherever the style puts it.
 
 ## Keeping it light
 

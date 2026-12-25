@@ -1,4 +1,4 @@
-/* Okno ma stałą wysokość, a karta tylko taką, jakiej potrzebuje, i stoi na jego dnie. */
+/* Okno ma stałą wysokość, a karta tylko taką, jakiej potrzebuje, i stoi przy pasku: na dnie okna albo u góry (`hug` w popup.css). */
 html { display: flex; flex-direction: column; justify-content: flex-end; }
 body { flex: none; height: auto; max-height: 100%; }
 

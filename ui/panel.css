@@ -1,3 +1,11 @@
+/* Rozmiary idą za wysokością paska. --cell, czyli wysokość przycisku, i --gap podaje panel.js. */
+:root {
+  --high: calc(var(--bar, 48px) - 6px); /* wyspa */
+  --sign: min(20px, round(calc(var(--cell, 34px) * .72), 2px));
+  --picture: calc(var(--cell, 34px) - 2px);
+}
+[data-look="strip"] { --high: var(--bar); }
+
 body {
   display: grid;
   grid-template-columns: 1fr minmax(0, auto) 1fr;
@@ -8,35 +16,73 @@ body {
 .island {
   display: flex;
   align-items: center;
-  height: 42px;
+  height: var(--high);
   padding: 0 4px;
   border-radius: var(--radius);
-  --at-y: calc(100% + 3px);
+  --at-y: calc(100% + (100vh - var(--high)) / 2);
 }
+[data-edge="top"] .island { --at-y: calc((var(--high) - 100vh) / 2); }
 
-#main { grid-column: 2; min-width: 0; }
+/* ---- układ ---- */
 
-/* Pogoda ma pierwszeństwo, a muzyka zawsze chociaż miejsce na okładkę. */
-#left { grid-column: 1; display: flex; gap: 8px; min-width: 0; margin-right: 12px; }
-#weather { flex: none; max-width: calc(100% - 50px); gap: 8px; padding: 0 14px 0 10px; --at-x: -8px; }
+.area { display: flex; align-items: center; gap: var(--gap, 8px); min-width: 0; } /* bokom najmniejszą szerokość podaje panel.js */
+#left { grid-column: 1; margin-right: 12px; }
+#center { grid-column: 2; }
+#right { grid-column: 3; justify-content: flex-end; margin-left: 12px; }
+.area > * { flex: none; }
+/* Układ mierzy elementy zaraz po zmianie. theme.css tylko skraca przejścia, więc pomiar trafiałby na stary rozmiar. */
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; } }
+/* Brakło miejsca. Element zostaje do zmierzenia, a ruch w nim nie zaczyna się potem od nowa. */
+:is(#title, #weather, #meters).gone { position: absolute; visibility: hidden; }
+/* Wyspa, w której wszystko jest wyłączone. */
+.group:not(:has(> :not([hidden], .divider))) { display: none; }
+#apps { flex: none; display: flex; min-width: 0; overflow: clip; overflow-clip-margin: 4px; }
+#apps[hidden] { display: none; }
+/* Kreska dzieli programy od sąsiadów, więc bez nich jej nie ma. */
+.divider { display: none; flex: none; width: 1px; height: calc(var(--cell, 34px) - 14px); margin: 0 5px; background: var(--line); }
+.group > :not([hidden]) ~ .divider.before:has(+ #apps:not([hidden])), #apps:not([hidden]) + .divider.after:has(~ :not([hidden])) { display: block; }
+
+/* Pas: jedno szkło na całą szerokość, a elementy leżą wprost na nim. */
+body.glass { border: 0; box-shadow: none; --at-x: 0; --at-y: 100%; }
+[data-edge="top"] body.glass { --at-y: 0; }
+[data-look="strip"] .island { background: none; border-color: transparent; box-shadow: none; }
+[data-look="strip"] .group { gap: 2px; padding: 0; border: 0; }
+[data-look="strip"] .divider { display: none !important; }
+[data-look="strip"] :is(#title, #weather, #music, #github, #meters) { height: min(42px, calc(var(--bar) - 6px)); border-radius: var(--radius-small); }
+[data-look="strip"] #weather { transition: background .12s; }
+[data-look="strip"] :is(#music, #github) { transition: width .42s var(--ease), background .12s; }
+[data-look="strip"] :is(#weather:hover, #music:hover, #github:hover, #github.loud) { background: var(--raised); border-color: transparent; }
+[data-look="strip"] #github { overflow: visible; }
+[data-look="strip"] #github-news { overflow: hidden; }
+/* Mysz dosunięta do samej krawędzi ekranu też trafia. */
+[data-look="strip"] :is(.tile, .status, .clock, #weather, #music-open, #github)::before { content: ""; position: absolute; inset: -7px 0; }
+
+/* ---- nazwa programu ---- */
+
+#title { padding: 0 12px; }
+#title[hidden] { display: none; }
+#title b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+[data-look="strip"] #title { padding: 0 8px; }
+
+/* ---- pogoda ---- */
+
+#weather { position: relative; gap: 8px; padding: 0 14px 0 10px; }
 #weather[hidden] { display: none; }
-#left:has(#music:not([hidden])):has(#github:not([hidden], .gone)) #weather { max-width: calc(100% - 100px); }
-#left:not(:has(#music:not([hidden]), #github:not([hidden], .gone))) #weather { max-width: 100%; }
+/* Sam obrazek i stopnie. */
+#weather.small { gap: 3px; padding: 0 4px; justify-content: center; }
+#weather.small b { font-size: 14px; }
+#weather.small .sky { width: 22px; height: 22px; }
+#weather.small #weather-text { display: none; }
 #weather:hover { border-color: var(--shine); }
 #weather b { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
 #weather-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
 #weather b:empty { display: none; }
-#right { grid-column: 3; position: relative; display: flex; justify-content: flex-end; margin-left: 12px; }
-#side { flex: none; padding-right: 0; overflow: hidden; --at-x: calc(100% + 8px); }
-#apps { display: flex; min-width: 0; overflow: clip; overflow-clip-margin: 4px; }
 
 /* ---- zegary ---- */
 
-/* Stoją poza układem, bo mają brać tylko wolne miejsce; ile go jest, liczy panel.js. */
-#meters { position: absolute; right: calc(var(--beside, 0px) + 8px); gap: 10px; padding: 0 12px 0 6px; --at-x: calc(100% + 16px + var(--beside, 0px)); }
+#meters { gap: 10px; padding: 0 12px 0 6px; }
 #meters[hidden] { display: none; }
-#meters.tight { visibility: hidden; }
-#meters .meter { --ring: 32px; display: flex; align-items: center; gap: 6px; height: 34px; border-radius: 17px; }
+#meters .meter { --ring: var(--picture); display: flex; align-items: center; gap: 6px; height: var(--cell, 34px); white-space: nowrap; border-radius: 17px; }
 #meters .meter > span { color: var(--muted); font-size: 12px; }
 #meters .ring > svg { width: 100%; height: 100%; stroke-width: 5; }
 /* Bez ruchu: na dwóch monitorach płynny łuk podwajał zużycie procesora przez cały program. */
@@ -51,13 +97,13 @@ body {
 /* ---- muzyka ---- */
 
 /* Szerokość podaje panel.js: cały widget albo, gdy brakuje miejsca, sama okładka. */
-#music { position: relative; flex: none; width: var(--wide, 42px); max-width: var(--room, 42px); padding: 0; transition: width .42s var(--ease), border-color .12s, opacity .25s; }
-#music[hidden] { display: none; }
+#music { position: relative; width: var(--wide, 42px); max-width: var(--room, 42px); padding: 0; transition: width .42s var(--ease), border-color .12s, opacity .25s; }
+#music:is([hidden], .gone) { display: none; }
 #music.still, #music.still * { transition: none; }
 #music:hover { border-color: var(--shine); }
 #music > :not(button, #music-keys) { pointer-events: none; }
 #music-open { position: absolute; inset: 0; border-radius: inherit; }
-#music-cover { position: relative; flex: none; display: grid; place-items: center; width: 32px; height: 32px; margin-left: 4px; background: var(--raised); border-radius: 8px; transition: transform var(--spring); }
+#music-cover { position: relative; flex: none; display: grid; place-items: center; width: var(--picture); height: var(--picture); margin-left: 4px; background: var(--raised); border-radius: min(8px, 25%); transition: transform var(--spring); }
 #music-cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
 #music-cover svg { width: 18px; height: 18px; }
 #music:not(.idle) #music-open:hover ~ #music-cover { transform: scale(1.06); }
@@ -80,7 +126,7 @@ body {
 #music-keys button { display: grid; place-items: center; width: 28px; height: 32px; border-radius: var(--radius-small); transition: background .12s; }
 #music-keys button:hover { background: var(--raised); }
 #music-keys button:disabled { opacity: .3; background: none; }
-#music-line { position: absolute; left: 45px; right: 12px; bottom: 3px; height: 2px; overflow: hidden; border-radius: 1px; background: var(--line); transition: opacity .2s; }
+#music-line { position: absolute; left: 45px; right: 12px; bottom: calc((100% - 34px) / 2); height: 2px; overflow: hidden; border-radius: 1px; background: var(--line); transition: opacity .2s; }
 #music-line i { display: block; height: 100%; border-radius: 1px; background: var(--muted); transform: scaleX(var(--at, 0)); transform-origin: 0 50%; }
 #music:not(.timed) #music-line { opacity: 0; }
 
@@ -106,13 +152,13 @@ body {
 /* ---- GitHub ---- */
 
 /* Szerokość podaje panel.js. Przy nowości prostokąt na chwilę się rozsuwa, żeby zmieścić całe zdanie. */
-#github { position: relative; flex: none; gap: 9px; width: var(--wide, 42px); padding: 0 11px 0 4px; overflow: hidden; text-align: left; transition: width .5s var(--ease), border-color .3s; }
+#github { position: relative; gap: 9px; width: var(--wide, 42px); max-width: var(--room); padding: 0 11px 0 4px; overflow: hidden; text-align: left; transition: width .5s var(--ease), border-color .3s; }
 #github:is([hidden], .gone) { display: none; }
 #github.still, #github.still * { transition: none; }
 #github:hover { border-color: var(--shine); }
-#github-face { position: relative; flex: none; display: grid; width: 32px; height: 32px; transition: transform var(--spring); }
+#github-face { position: relative; flex: none; display: grid; width: var(--picture); height: var(--picture); transition: transform var(--spring); }
 #github:hover #github-face { transform: scale(1.06); }
-#github-face .face { display: grid; place-items: center; width: 100%; height: 100%; overflow: hidden; border-radius: 8px; font-weight: 600; background: var(--raised); }
+#github-face .face { display: grid; place-items: center; width: 100%; height: 100%; overflow: hidden; border-radius: min(8px, 25%); font-weight: 600; background: var(--raised); }
 #github-face .face img { width: 100%; height: 100%; object-fit: cover; }
 #github-face .mark { fill: currentColor; stroke: none; }
 /* Znak zmiany w rogu obrazka: scalenie, commit, testy… */
@@ -139,19 +185,25 @@ body {
 #github.small :is(#github-news, #github-ago) { display: none; }
 #github.small #github-count { position: absolute; top: 1px; right: 1px; min-width: 16px; padding: 0 4px; font-size: 10px; line-height: 16px; }
 
-.divider { flex: none; width: 1px; height: 20px; margin: 0 5px; background: var(--line); }
-
-svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+svg { width: var(--sign); height: var(--sign); fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .start { fill: var(--accent); stroke: none; }
+/* Na pasie zamiast okienek stoi znak programu: kontenery na pasku. */
+.logo { display: none; fill: currentColor; stroke: none; }
+[data-look="strip"] .logo { display: block; }
+[data-look="strip"] .start { display: none; }
+.logo rect { transition: transform var(--spring); }
+.tile:hover > .logo rect:nth-child(-n+3) { transform: translateY(-1.4px); }
+.logo rect:nth-child(2) { transition-delay: 50ms; }
+.logo rect:nth-child(3) { transition-delay: .1s; }
 
 .tile {
-  --icon: 24px;
+  --icon: min(24px, calc(var(--cell, 34px) - 6px));
   position: relative;
   flex: none;
   display: grid;
   place-items: center;
   width: 40px;
-  height: 34px;
+  height: var(--cell, 34px);
   border-radius: var(--radius-small);
   transition: background .12s;
 }
@@ -170,6 +222,10 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 .tile:hover > .orb { transform: scale(1.14); }
 .tile:hover > .orb i { animation: orb 2.4s linear infinite; }
 #toggle:hover > svg { transform: translateY(-2px); }
+/* Okienko otwiera się w dół, więc i strzałka wskazuje w dół. */
+[data-edge="top"] #toggle > svg { transform: scaleY(-1); }
+[data-edge="top"] #toggle:hover > svg { transform: translateY(2px) scaleY(-1); }
+[data-edge="top"] #toggle:active > svg { transform: scale(.84, -.84) !important; }
 .tile:active > :is(.icon, svg, .orb) { transform: scale(.84) !important; transition-duration: .1s; }
 
 #weather-icon { transition: transform var(--spring); }
@@ -182,9 +238,9 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 @keyframes turn { to { transform: rotate(360deg); } }
 
 /* Asystent właśnie steruje komputerem. */
-.tile .orb { --size: 22px; }
+.tile .orb { --size: min(22px, calc(var(--cell, 34px) - 6px)); }
 /* Gdy steruje inna aplikacja, znak asystenta zastępuje kwadrat „stop” w kręcącym się pierścieniu. */
-.halt { display: none; place-items: center; width: 24px; height: 24px; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--accent); animation: turn .9s linear infinite; }
+.halt { display: none; place-items: center; width: var(--icon); height: var(--icon); border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--accent); animation: turn .9s linear infinite; }
 .halt::before { content: ""; width: 8px; height: 8px; border-radius: 2px; background: var(--text); animation: turn .9s linear infinite reverse; }
 .outside .orb { display: none; }
 .outside .halt { display: grid; }
@@ -211,14 +267,15 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 
 .status, .clock {
   display: flex;
+  position: relative;
   align-items: center;
-  height: 34px;
+  height: var(--cell, 34px);
   padding: 0 9px;
   border-radius: var(--radius-small);
   transition: background .12s;
 }
 .status { gap: 8px; }
-.status svg { width: 18px; height: 18px; }
+.status svg { width: min(18px, var(--sign)); height: min(18px, var(--sign)); }
 /* Liczba staje w miejscu ikony sieci, więc nic obok się nie przesuwa. */
 #level { display: none; width: 18px; justify-content: center; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .turning #level { display: flex; }
@@ -245,3 +302,51 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 
 .edge { align-self: stretch; width: 10px; margin-left: 3px; border-left: 1px solid var(--line); transition: background .12s; }
 .edge:hover { background: var(--accent); }
+.group:has(> .edge) { overflow: hidden; }
+.group:has(> .edge:last-child) { padding-right: 0; }
+.group:has(> .edge:first-child) { padding-left: 0; }
+.edge:not(:last-child) { margin: 0 3px; border-right: 1px solid var(--line); }
+.edge:first-child { margin-left: 0; border-left: 0; }
+.edge:only-child { margin: 0; border: 0; }
+/* Na pasie sięga samego rogu ekranu. */
+[data-look="strip"] #right > .group:last-child > .edge:last-child { margin-right: -8px; }
+[data-look="strip"] .group:has(> .edge) { overflow: visible; }
+
+/* ---- niski pasek: wszystko w jednym wierszu ---- */
+
+.low .tile { width: 32px; }
+.low .tile.slim { width: 24px; }
+.low .tile .mark { bottom: 0; }
+.low .tile .mark::before, .low .tile.many .mark::after { height: 2px; }
+.low .mic::after { top: 0; right: 4px; width: 7px; height: 7px; }
+.low :is(#weather b, .clock b) { font-size: 13px; }
+.low #weather { gap: 6px; padding: 0 10px 0 8px; }
+.low #weather.small { gap: 4px; padding: 0 4px; }
+.low #weather.small b { font-size: 13px; }
+.low #weather-icon .sky { width: calc(var(--cell) - 4px); height: calc(var(--cell) - 4px); }
+
+.low #music-names { display: flex; align-items: baseline; gap: 6px; margin-bottom: 0; line-height: 18px; }
+.low #music-names > *, .low #github-news b { margin-bottom: 0; line-height: 18px; }
+.low #music-title { flex: 0 1 auto; }
+.low #music-artist { flex: 1 1 0; min-width: 0; }
+.low #music-line { display: none; }
+.low #music-cover svg { width: var(--sign); height: var(--sign); }
+.low #music-keys button { width: 26px; height: var(--picture); }
+.low #music-volume { left: calc(var(--picture) + 14px); }
+.low #music-volume svg { width: var(--sign); height: var(--sign); }
+.low #github-news > span { flex-direction: row; justify-content: flex-start; align-items: center; gap: 6px; }
+.low #github-news b { flex: none; max-width: 50%; }
+.low #github-ago { align-self: center; margin-top: 0; }
+.low #github-face .kind { right: -5px; width: 12px; height: 12px; box-shadow: 0 0 0 1.5px var(--solid); }
+.low #github-face .kind svg { width: 9px; height: 9px; }
+.low #github.small .kind { display: none; }
+.low #github-count { min-width: 18px; padding: 0 5px; font-size: 11px; line-height: 16px; }
+.low #github.small #github-count { top: 0; right: 0; min-width: 14px; padding: 0 3px; font-size: 9.5px; line-height: 13px; }
+
+/* Liczba nie zmieści się czytelnie w tak małym kółku, więc staje obok. */
+.low #meters { gap: 8px; padding: 0 8px; }
+.low #meters .meter { --ring: min(16px, calc(var(--cell) - 4px)); gap: 0; }
+.low #meters .ring { display: flex; align-items: center; gap: 5px; width: auto; }
+.low #meters .ring > svg { position: static; flex: none; width: var(--ring); height: var(--ring); stroke-width: 8; }
+.low #meters .ring b { width: 22px; font-size: 12px; text-align: left; }
+.low #meters.bare { gap: 4px; }

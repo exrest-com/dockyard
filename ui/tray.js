@@ -80,8 +80,6 @@ onOpen(() => {
   clearTimeout(settled);
   settled = 0;
   fit();
-  // Okienko staje nad strzałką, więc tapeta za szkłem przesuwa się razem z nim.
-  invoke("popup_left").then((left) => document.body.style.setProperty("--at-x", `${-left - 8}px`));
   opened = true;
   if (outside) return;
   document.body.classList.add("still");

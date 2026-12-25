@@ -2,7 +2,10 @@
    bo mocno zaokrąglone rogi i cień rysujemy sami. Zapas zna też Popup::ROOM w main.rs. */
 /* Puste tło na html zatrzymuje tło body, które inaczej przeglądarka rozciągnęłaby na całe okno, aż po rogi. */
 html { padding: 10px 8px; background: linear-gradient(transparent, transparent); }
-body { display: flex; flex-direction: column; border-radius: 22px; opacity: 0; transform-origin: 50% 100%; --at-y: calc(100% + 60px); }
+body { display: flex; flex-direction: column; border-radius: var(--radius-large); opacity: 0; transform-origin: 50% 100%; --at-y: calc(100% + 60px); }
+/* Pasek u góry: okienka zwisają spod niego. */
+[data-edge="top"] body { transform-origin: 50% 0; --at-y: calc(-10px - var(--bar)); }
+[data-edge="top"].hug { justify-content: flex-start; }
 .glass { box-shadow: inset 0 1px 0 var(--shine), 0 3px 9px rgb(0 0 0 / 28%); }
 
 #search {

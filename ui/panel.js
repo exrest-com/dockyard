@@ -1,6 +1,6 @@
 import { orb } from "./agent.js";
 import { ago, count, face, GITHUB, sentence, SIGNS } from "./changes.js";
-import { el, iconFor, invoke, label, listen, reconcile } from "./common.js";
+import { el, iconFor, invoke, label, listen, onLook, reconcile } from "./common.js";
 import { createMeters } from "./meters.js";
 import { pace, rest } from "./pace.js";
 import { follow, NEXT, NOTE, paintCover, position, press, PREVIOUS, TOGGLE } from "./player.js";
@@ -13,6 +13,7 @@ const $ = (id) => document.getElementById(id);
 const nodes = new Map();
 let parts = {}; // co jest włączone w centrum
 let groups = [];
+let look = null; // { style, docked }: gdzie co stoi i jak wygląda
 
 /** Prostokąt kafelka; program ustawia nad nim podgląd okien. */
 function areaOf(node) {
@@ -27,7 +28,7 @@ function createApp({ target, name }) {
   button.addEventListener("click", () => invoke("click_app", { target, area: areaOf(button) }));
   button.addEventListener("contextmenu", (event) => {
     event.stopPropagation();
-    invoke("app_menu", { target });
+    invoke("app_menu", { target, item: null });
   });
   return button;
 }
@@ -42,8 +43,13 @@ function updateApp(button, { name, windows, active }) {
 
 function showGroups(next = groups) {
   groups = next;
-  $("divider").hidden = groups.length === 0;
-  reconcile($("apps"), nodes, groups, createApp, updateApp);
+  const here = look?.docked ? [] : groups; // resztę trzyma dok
+  $("apps").hidden = !here.length;
+  reconcile($("apps"), nodes, here, createApp, updateApp);
+  const name = groups.find(({ active }) => active)?.name ?? "";
+  $("title").hidden = !name;
+  $("title").title = $("title").firstElementChild.textContent = name;
+  lay();
 }
 
 const networks = { wifi: "Wi-Fi", wired: "Sieć przewodowa", none: "Brak internetu" };
@@ -78,6 +84,250 @@ function showLoudness(now) {
   const level = !now || now.muted ? 0 : now.level;
   $("music-volume").lastElementChild.textContent = now ? level : "–";
   $("music-volume").style.setProperty("--at", level / 100);
+}
+
+/* ---- układ ---- */
+
+const EDGE = 8; // odstęp od brzegu ekranu
+const APART = 12; // między środkiem a bokami
+const LOW = 42; // na niższym pasku tekst ma jeden wiersz zamiast dwóch
+const TIGHT = 150; // węższa muzyka i GitHub pokazywałyby strzępki tekstu, więc zostaje sam obrazek
+const SCRAP = 30; // na krótszy skrawek tekstu szkoda miejsca
+const LOUD = 420; // tyle zajmuje nowość z GitHuba, o ile jest miejsce
+/** Elementy z jednej rodziny dzielą wyspę, gdy stoją obok siebie. Pozostałe są wyspami same. */
+const KIN = { start: "nav", search: "nav", assistant: "nav", apps: "nav", tray: "aside", status: "aside", clock: "aside", desktop: "aside" };
+const KIN_NAMES = { nav: "Aplikacje", aside: "System" };
+/** Kto pierwszy dostaje miejsce. Gdy brakuje go nawet na najmniejsze widgety, znikają od końca. */
+const ORDER = ["title", "weather", "music", "github", "meters"];
+const METERS = [[], ["bare"], ["bare", "few"]]; // coraz węższe zegary
+
+const areas = { left: $("left"), center: $("center"), right: $("right") };
+const pieces = Object.fromEntries([...document.querySelectorAll("[data-piece]")].map((node) => [node.dataset.piece, node]));
+const dividers = [...document.querySelectorAll(".divider")];
+const isles = new Map(); // pierwszy element → wyspa rodziny
+let cell = 34; // wysokość przycisku
+
+/** `moveBefore` przenosi bez przerywania ruchu, a zwykłe wstawienie zaczęłoby go od nowa. */
+function fill(box, list) {
+  list.forEach((node, index) => {
+    const next = box.children[index] ?? null;
+    if (next === node) return;
+    if (box.moveBefore && node.isConnected) box.moveBefore(node, next);
+    else box.insertBefore(node, next);
+  });
+}
+
+function isleOf(name) {
+  const kin = KIN[name];
+  if (!isles.has(name)) isles.set(name, el(kin, "island glass group", { ariaLabel: KIN_NAMES[kin] }));
+  return isles.get(name);
+}
+
+/** Ustawia elementy tak, jak chce styl. */
+function arrange() {
+  const { bar } = look.style;
+  const used = new Set();
+  for (const [side, box] of Object.entries(areas)) {
+    const row = []; // wyspy i samodzielne widgety
+    const inside = new Map(); // wyspa → jej elementy
+    let isle = null;
+    let kin = null;
+    for (const name of bar[side]) {
+      used.add(name);
+      if (KIN[name] !== kin || !kin) {
+        kin = KIN[name];
+        isle = kin ? isleOf(name) : pieces[name];
+        row.push(isle);
+        if (kin) inside.set(isle, []);
+      }
+      if (kin) inside.get(isle).push(...(name === "apps" ? [dividers[0], pieces.apps, dividers[1]] : [pieces[name]]));
+    }
+    fill(box, row);
+    for (const [node, list] of inside) fill(node, list);
+  }
+  fill($("spare"), Object.keys(pieces).filter((name) => !used.has(name)).map((name) => pieces[name]));
+  for (const [name, node] of isles) {
+    if (node.childElementCount) continue;
+    node.remove();
+    isles.delete(name);
+  }
+}
+
+const widthOf = (node) => node.getBoundingClientRect().width;
+
+const sizes = { key: "", list: [] };
+/** Szerokości zegarów w każdym wyglądzie. Liczby w nich niczego nie przesuwają, więc wystarczy zmierzyć raz. */
+function meterSizes() {
+  const box = $("meters");
+  const key = [cell, look.style.bar.height < LOW, look.style.bar.look, box.querySelectorAll("[hidden]").length].join();
+  if (sizes.key !== key) {
+    const before = box.className;
+    sizes.list = METERS.map((shape) => {
+      box.classList.remove("bare", "few");
+      box.classList.add(...shape);
+      return box.offsetWidth;
+    });
+    box.className = before;
+    sizes.key = key;
+  }
+  return sizes.list;
+}
+
+/** Ile widget chce miejsca (`want`), ile musi mieć (`min`) i ile weźmie z danego (`fit`). */
+function widget(node) {
+  const { widths } = look.style;
+  const name = node.dataset.piece;
+  if (name === "meters") {
+    const list = meterSizes();
+    return { name, node, want: list[0], min: list.at(-1), fit: (room) => list.find((width) => width <= room) };
+  }
+  if (name === "music" || name === "github") {
+    const small = cell + 8;
+    const chosen = widths[name] ?? (name === "music" ? 232 : 300);
+    const want = chosen < TIGHT ? small : chosen;
+    return { name, node, want, min: small, fit: (room) => (Math.min(want, room) < TIGHT ? small : Math.min(want, room)) };
+  }
+  node.style.width = "";
+  node.classList.remove("small");
+  const natural = widthOf(node);
+  const want = name === "weather" ? (widths.weather ?? natural) : Math.min(natural, 240);
+  const min = Math.min(want, 64);
+  // Gdy na opis pogody zostałoby tylko parę liter, widget od razu zwija się do obrazka i stopni.
+  const legible = name === "weather" ? natural - widthOf($("weather-text")) + SCRAP : 0;
+  return { name, node, natural, want, min, fit: (room) => (room < want && room < legible ? min : Math.min(want, room)) };
+}
+
+/** Dzieli miejsce między widgety: ważniejszy bierze, ile chce, byle dla reszty zostało chociaż najmniej. Zwraca resztę. */
+function allot(widgets, room, gap) {
+  const queue = [...widgets].sort((a, b) => ORDER.indexOf(a.name) - ORDER.indexOf(b.name));
+  let least = queue.reduce((sum, { min }) => sum + min + gap, 0);
+  while (queue.length && least > room) {
+    const out = queue.pop();
+    least -= out.min + gap;
+    out.width = 0;
+  }
+  for (const one of queue) {
+    least -= one.min + gap;
+    one.room = room - least - gap;
+    one.width = one.fit(one.room);
+    room -= Math.round(one.width) + gap;
+  }
+  return room;
+}
+
+/** Rozdziela szerokość paska. Najpierw chudną i znikają widgety, a dopiero potem ubywa widocznych programów. */
+function lay() {
+  const whole = document.body.clientWidth;
+  if (!look || !whole) return;
+  const gap = look.style.bar.look === "strip" ? 4 : 8;
+  const sum = (list, of) => list.reduce((all, one) => all + of(one) + gap, 0);
+  document.body.style.setProperty("--gap", `${gap}px`);
+
+  const { apps } = pieces;
+  const tile = apps.firstElementChild?.offsetWidth ?? 0;
+  apps.style.width = `${apps.childElementCount * tile}px`;
+  const [left, center, right] = Object.values(areas).map((box) => {
+    const all = [...box.children]
+      .filter((node) => !node.hidden && (node.dataset.piece || node.offsetWidth))
+      .map((node) => (node.dataset.piece ? widget(node) : { node, width: widthOf(node) }));
+    const widgets = all.filter(({ fit }) => fit);
+    // `load` to wyspy, które nie chudną, każda z odstępem; `least` dolicza najmniejsze widgety.
+    const load = sum(all.filter(({ fit }) => !fit), ({ width }) => Math.round(width));
+    return { all, widgets, load, least: load + sum(widgets, ({ min }) => min) };
+  });
+  const rows = [left, center, right];
+  const inner = whole - 2 * (EDGE + APART);
+  const span = (load) => Math.max(0, load - gap); // bez odstępu za ostatnią wyspą
+
+  const over = rows.reduce((all, { load }) => all + span(load), 0) - inner;
+  if (over > 0 && tile) {
+    const lost = Math.min(apps.childElementCount, Math.ceil(over / tile)) * tile; // całe kafelki, nie połówki
+    apps.style.width = `${apps.childElementCount * tile - lost}px`;
+    const row = rows.find(({ all }) => all.some(({ node }) => node.contains(apps)));
+    row.all.find(({ node }) => node.contains(apps)).width -= lost;
+    row.load -= lost;
+    row.least -= lost;
+  }
+
+  let share = 0; // szerokość lewej strony, gdy coś stoi na środku
+  let middle = 0;
+  if (!center.all.length) {
+    // Pusty środek: boki dzielą się całym paskiem.
+    const free = allot([...left.widgets, ...right.widgets], inner + 2 * gap - left.load - right.load, gap);
+    left.free = right.free = free;
+  } else {
+    const kept = inner + gap - 2 * span(Math.max(left.least, right.least)) - center.load;
+    const most = inner + gap - span(left.load) - span(right.load) - center.load;
+    allot(center.widgets, Math.min(most, Math.max(kept, center.least - center.load)), gap);
+    middle = span(center.load + sum(center.widgets.filter(({ width }) => width), ({ width }) => width));
+    // Środek stoi na środku ekranu, dopóki któryś bok nie potrzebuje więcej niż połowę reszty.
+    share = Math.min(Math.max((inner - middle) / 2, span(left.load)), inner - middle - span(right.load));
+    left.free = allot(left.widgets, Math.round(share) + gap - left.load, gap);
+    right.free = allot(right.widgets, Math.round(inner - middle - share) + gap - right.load, gap);
+    center.free = 2 * Math.max(0, Math.min(left.free, right.free));
+  }
+
+  for (const { widgets, free } of rows) for (const one of widgets) place(one, free);
+  // Stałych wysp nic nie ściśnie, a przy pustym środku bok może zająć więcej niż połowę paska.
+  for (const [side, { all }] of [["left", left], ["right", right]]) {
+    const firm = all.filter(({ fit, width }) => width && !(fit && center.all.length));
+    areas[side].style.minWidth = `${span(sum(firm, ({ width }) => width))}px`;
+  }
+  const grown = span(sum(center.all.filter(({ width }) => width), ({ width }) => width)) - middle;
+  align(left.all, center.all, right.all, { gap, whole, start: EDGE + share + APART - grown / 2 });
+  runMeters();
+}
+
+/** Nadaje widgetowi jego szerokość. */
+function place(one, free) {
+  const { name, node, natural, room } = one;
+  let { width } = one;
+  node.classList.toggle("gone", !width);
+  if (!width) return;
+  if (name === "meters") {
+    const shape = METERS[sizes.list.indexOf(width)];
+    for (const look of ["bare", "few"]) node.classList.toggle(look, shape.includes(look));
+  } else if (name === "music" || name === "github") {
+    const small = width < TIGHT;
+    // Nowość rozsuwa się tylko na wolne miejsce, nikogo nie ściska.
+    if (node.classList.contains("loud") && !small) one.width = width = Math.max(width, Math.min(LOUD, width + Math.max(0, free)));
+    const turned = node.classList.contains("small") !== small;
+    node.classList.toggle("small", small);
+    node.style.setProperty("--room", `${Math.max(width, room)}px`);
+    node.style.setProperty("--wide", `${width}px`);
+    if (turned && name === "music") moveMusic();
+  } else {
+    // Bez podanej szerokości tekst mieści się co do ułamka piksela.
+    if (width !== natural) node.style.width = `${width}px`;
+    const text = $("weather-text");
+    if (name === "weather") node.classList.toggle("small", text.clientWidth < Math.min(SCRAP, text.scrollWidth));
+  }
+}
+
+/** Ustawia tapetę za każdym szkłem tak, żeby zgrywała się z pulpitem. */
+function align(left, center, right, { gap, whole, start }) {
+  const seen = (list) => list.filter(({ width }) => width);
+  const put = ({ node }, at, shift = 0) => {
+    node.style.setProperty("--at-x", at);
+    node.style.marginRight = shift ? `${shift}px` : "";
+  };
+  let at = EDGE;
+  for (const one of seen(left)) {
+    put(one, `${-at}px`);
+    at += Math.round(one.width) + gap;
+  }
+  at = EDGE;
+  let shift = 0; // napisy obok zegara stoją na całych pikselach, bo między nimi się rozmywają
+  for (const one of seen(right).reverse()) {
+    put(one, `calc(100% + ${at}px)`, shift);
+    at += Math.round(one.width) + gap;
+    shift = Math.round(one.width) - one.width;
+  }
+  at = start;
+  for (const one of seen(center)) {
+    put(one, `calc(50% + ${Math.round(whole / 2 - at - one.width / 2)}px)`);
+    at += one.width + gap;
+  }
 }
 
 /* ---- głośność kółkiem myszy ---- */
@@ -174,6 +424,7 @@ function showAssistant() {
   const { own, other } = turns;
   const { phase = "off", phrase = "", problem, mic } = voice ?? {};
   const button = $("assistant");
+  const before = button.hidden;
   const foreign = Boolean(other && !own); // nie widać jej w rozmowie, więc klik ją zatrzymuje
   button.classList.toggle("working", Boolean(own || other));
   button.classList.toggle("outside", foreign);
@@ -187,6 +438,7 @@ function showAssistant() {
   button.title = button.ariaLabel = foreign
     ? `${other.name} steruje komputerem. Kliknij, aby zatrzymać. ${hearing}`.trim()
     : `Asystent${hearing && ". "}${hearing}`;
+  if (button.hidden !== before) lay();
 }
 $("assistant").addEventListener("click", () => {
   invoke($("assistant").classList.contains("outside") ? "agent_stop" : "toggle_assistant");
@@ -226,6 +478,7 @@ async function showWeather() {
     $("weather-now").textContent = degrees(now.temperature_2m);
     $("weather-text").textContent = text;
     $("weather").title = `${show_place ? `${place.name}: ` : ""}${text}, odczuwalna ${degrees(now.apparent_temperature)}`;
+    lay();
   } catch (reason) {
     // Zostaje ostatnia znana pogoda; kolejna próba za chwilę.
     $("weather").title = String(reason);
@@ -243,8 +496,6 @@ showWeather();
 
 /* ---- muzyka ---- */
 
-const WIDE = 232; // cały widget
-const TIGHT = 150; // węższy pokazywałby strzępki tytułu, więc zostaje sama okładka
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 let music = { track: null };
 let visible = false; // program mówi, kiedy pasek jest na ekranie
@@ -257,31 +508,6 @@ const keys = Object.fromEntries([...document.querySelectorAll("[data-press]")].m
 keys.previous.innerHTML = PREVIOUS;
 keys.toggle.innerHTML = TOGGLE;
 keys.next.innerHTML = NEXT;
-
-/** Ile miejsca zostawiły pogoda i środek paska. GitHub dostaje to, czego nie potrzebuje muzyka. */
-function layLeft() {
-  const all = $("left").clientWidth;
-  const sky = $("weather").hidden ? 0 : $("weather").offsetWidth + 8;
-  const rest = all - sky;
-  const hub = !$("github").hidden && all >= 180;
-  const room = rest - (hub ? 50 : 0);
-  layMusic(room, sky, !parts.music || all < 130);
-  $("github").classList.toggle("gone", !hub);
-  const player = parts.music ? (room < TIGHT ? 42 : Math.min(WIDE, room)) + 8 : 0;
-  if (hub) layGithub(rest - player, sky + player + 8);
-}
-
-function layMusic(room, sky, hidden) {
-  const box = $("music");
-  const small = room < TIGHT;
-  box.hidden = hidden;
-  const turned = box.classList.contains("small") !== small;
-  box.classList.toggle("small", small);
-  box.style.setProperty("--room", `${Math.max(42, room)}px`);
-  box.style.setProperty("--wide", `${small ? 42 : Math.min(WIDE, room)}px`);
-  box.style.setProperty("--at-x", `${-(8 + sky)}px`);
-  if (turned) moveMusic();
-}
 
 /** Porusza słupkami i paskiem postępu tylko wtedy, gdy jest co i komu pokazać. */
 function moveMusic() {
@@ -331,7 +557,6 @@ function showMusic(next) {
     keys.next.disabled = !can.next;
   }
   moveMusic();
-  layLeft();
 }
 
 /** Gdy samo włączenie się nie uda, okienko muzyki pokaże, co można zrobić. */
@@ -362,8 +587,6 @@ for (const [name, key] of Object.entries(keys)) {
 
 /* ---- GitHub ---- */
 
-const CALM = 300; // zwykła szerokość, o ile jest miejsce
-const LOUD = 420; // tyle zajmuje nowość, o ile jest miejsce
 const SHOWN = 5500; // tyle widać jedną nowość, zanim przyjdzie następna
 const SILENT = {
   missing: ["GitHub", "Brak programu GitHub CLI"],
@@ -374,16 +597,6 @@ const BROKEN = ["missing", "signedOut"]; // samo nie przejdzie, więc ważniejsz
 let latest = null; // zmiana, którą widać
 let queue = []; // nowości czekające na pokazanie
 let showing = 0;
-
-/** `before` to odległość od brzegu ekranu, żeby tapeta za szkłem zgrywała się z pulpitem. */
-function layGithub(room, before) {
-  const box = $("github");
-  const small = room < TIGHT;
-  box.classList.toggle("small", small);
-  const wide = box.classList.contains("loud") ? LOUD : CALM;
-  box.style.setProperty("--wide", `${small ? 42 : Math.min(wide, room)}px`);
-  box.style.setProperty("--at-x", `${-before}px`);
-}
 
 /** Podmienia treść; przy nowości stara wyjeżdża do góry, a nowa wjeżdża od dołu. */
 function putNews(title, text, picture, moving) {
@@ -423,7 +636,7 @@ function nextNews() {
     showChange(change, true);
     showing = setTimeout(nextNews, SHOWN);
   }
-  layLeft();
+  lay();
 }
 
 function showGithub({ on, ready, trouble, latest: newest, unread, arrived }) {
@@ -453,7 +666,7 @@ function showGithub({ on, ready, trouble, latest: newest, unread, arrived }) {
   const words = change ? `${change.repo}\n${sentence(change)}` : $("github-news").innerText;
   box.title = [news, words].filter(Boolean).join("\n");
   box.ariaLabel = `GitHub. ${[news, words].filter(Boolean).join(". ")}`;
-  layLeft();
+  lay();
 }
 
 setInterval(() => visible && showAgo(), 30_000);
@@ -469,45 +682,43 @@ invoke("github_news").then((news) => {
 const meters = createMeters(["CPU", "RAM", "Dysk", "CPU °C", "GPU °C"], {
   every: 2000,
   calm: true,
-  resized: () => layMeters(),
+  resized: () => lay(),
   open: (target) => invoke("launch", { target }).catch((reason) => console.error(reason)),
 });
 $("meters").append(...meters.nodes);
 
-/** Zegary dostają miejsce, które zostało między programami a zegarem, a gdy jest go mało, chudną. */
-function layMeters() {
-  const box = $("meters");
-  $("right").style.setProperty("--beside", `${$("side").offsetWidth}px`);
-  const room = $("right").clientWidth - $("side").offsetWidth - 8;
-  for (const look of [[], ["bare"], ["bare", "few"], ["bare", "few", "tight"]]) {
-    box.classList.remove("bare", "few", "tight");
-    box.classList.add(...look);
-    if (box.offsetWidth <= room) break;
-  }
-  runMeters();
-}
-
 function showMeters(on) {
   $("meters").hidden = !on;
-  layMeters();
+  lay();
 }
 
 /** Mierzy tylko wtedy, gdy jest co i komu pokazać. */
 let measuring = false;
 function runMeters() {
-  const wanted = visible && !$("meters").hidden && !$("meters").classList.contains("tight");
+  const wanted = visible && !$("meters").hidden && !$("meters").classList.contains("gone");
   if (wanted === measuring) return;
   measuring = wanted;
   if (wanted) meters.start();
   else meters.stop();
 }
-new ResizeObserver(layMeters).observe($("right"));
-new ResizeObserver(layMeters).observe($("side"));
+const watch = new ResizeObserver(lay);
+for (const node of [document.body, pieces.tray, pieces.status, pieces.clock]) watch.observe(node);
+
+// Dopiero tutaj, bo układ sięga po wszystko, co powyżej.
+onLook((next) => {
+  look = next;
+  const { height, look: kind } = look.style.bar;
+  const strip = kind === "strip";
+  cell = Math.min(34, height - (strip ? 6 : 10));
+  document.documentElement.style.setProperty("--cell", `${cell}px`);
+  document.documentElement.classList.toggle("low", height < LOW);
+  document.body.classList.toggle("glass", strip);
+  arrange();
+  showGroups();
+});
 
 /* ---- kiedy pasek jest na ekranie ---- */
 
-new ResizeObserver(layLeft).observe($("left"));
-new ResizeObserver(layLeft).observe($("weather"));
 await listen("shown", ({ payload }) => {
   visible = payload;
   told = true;
@@ -535,10 +746,10 @@ invoke("music_volume").then((now) => loud || showLoudness(now)).catch((reason) =
 function showParts(next) {
   parts = next;
   $("weather").hidden = !parts.weather;
+  $("music").hidden = !parts.music;
   showAssistant();
   showMeters(parts.meters);
   showGroups();
-  layLeft();
 }
 await listen("parts", ({ payload }) => showParts(payload));
 const ready = await invoke("panel_ready");

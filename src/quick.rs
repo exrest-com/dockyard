@@ -333,7 +333,10 @@ pub fn quick_fit(window: WebviewWindow, height: Option<f64>) {
     let Some(screen) = win::screen_of(hwnd) else { return };
     let (width, full) = (size.width as i32, size.height as i32);
     let shown = height.map_or(full, |height| ((height + 2.0 * Popup::ROOM.1) * screen.scale).ceil() as i32);
-    win::clip(hwnd, &RECT { left: 0, top: (full - shown).max(0), right: width, bottom: full });
+    // Karta stoi przy pasku: na dnie okna albo, gdy pasek jest u góry, pod jego górną krawędzią.
+    let raised = window.state::<crate::taskbar::Taskbar>().raised();
+    let (top, bottom) = if raised { (0, shown.min(full)) } else { ((full - shown).max(0), full) };
+    win::clip(hwnd, &RECT { left: 0, top, right: width, bottom });
 }
 
 #[cfg(test)]

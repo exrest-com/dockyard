@@ -1,4 +1,4 @@
-/** Wyszukiwarka: samo pole nad paskiem, a wyniki wyrastają z niego w górę. */
+/** Wyszukiwarka: samo pole przy pasku, a wyniki wyrastają z niego w górę albo, gdy pasek jest u góry, w dół. */
 import { invoke, onOpen } from "./common.js";
 import { follow, loadApps } from "./find.js";
 import { control, createList } from "./list.js";
@@ -27,17 +27,19 @@ follow(search, (query, groups, fresh) => {
     results.hidden = false;
     results.getBoundingClientRect(); // żeby pierwsze otwarcie też rosło od zera
   }
-  // Najlepsze trafienie na samym dole, tuż nad polem, a im wyżej, tym dalsze.
-  const upward = (title, some) => list.section(title, "rows", [...some].reverse());
-  list.show([
-    ...upward("Więcej", groups.more),
-    ...upward("Pliki i foldery", groups.files.slice(0, groups.apps.length ? 4 : 8)),
-    ...upward("Ustawienia", groups.pages),
-    ...upward("Aplikacje", groups.apps),
-    ...upward("Wynik", groups.sums),
-  ], (all) => all.at(-1));
+  // Najlepsze trafienie leży tuż przy polu, a im dalej od niego, tym słabsze.
+  const down = document.documentElement.dataset.edge === "top";
+  const away = (all) => (down ? all : [...all].reverse());
+  const sections = away([
+    ["Wynik", groups.sums],
+    ["Aplikacje", groups.apps],
+    ["Ustawienia", groups.pages],
+    ["Pliki i foldery", groups.files.slice(0, groups.apps.length ? 4 : 8)],
+    ["Więcej", groups.more],
+  ]);
+  list.show(sections.flatMap(([title, some]) => list.section(title, "rows", away(some))), (all) => all.at(down ? 0 : -1));
   fit();
-  content.scrollTop = content.scrollHeight;
+  content.scrollTop = down ? 0 : content.scrollHeight;
 });
 control(search, list);
 

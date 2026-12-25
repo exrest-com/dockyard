@@ -8,6 +8,7 @@ mod config;
 mod control;
 mod dock;
 mod drop;
+mod edge;
 mod fans;
 mod github;
 mod github_window;
@@ -16,13 +17,16 @@ mod island;
 mod live;
 mod music;
 mod load;
+mod look;
 mod native;
 mod page;
+mod pins;
 mod power;
 mod preview;
 mod quick;
 mod search;
 mod shell;
+mod style;
 mod taskbar;
 mod tray;
 mod update;
@@ -37,6 +41,7 @@ use center::Part;
 use config::{Config, Item, Store};
 use dock::Dock;
 use glass::Backdrop;
+use pins::{publish, Pin, Pins};
 use search::Found;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -55,6 +60,7 @@ use tauri::{
     WebviewWindow, Window, WindowEvent, Wry,
 };
 use tauri_plugin_autostart::MacosLauncher;
+use style::{Piece, Spot};
 use taskbar::{Group, Status, Taskbar};
 use tray::{Tray, TrayView};
 use weather::{Cache, Located, Place};
@@ -110,6 +116,21 @@ impl Popup {
             Popup::Github => ("github", "GitHub", (1000.0, 700.0)),
             Popup::Center => ("center", "Dockyard", (1080.0, 610.0)),
         }
+    }
+
+    /// Element paska, który je otwiera.
+    fn piece(self) -> Option<Piece> {
+        Some(match self {
+            Popup::Start => Piece::Start,
+            Popup::Search => Piece::Search,
+            Popup::Weather => Piece::Weather,
+            Popup::Calendar => Piece::Clock,
+            Popup::Quick => Piece::Status,
+            Popup::Music => Piece::Music,
+            Popup::Tray => Piece::Tray,
+            Popup::Github => Piece::Github,
+            Popup::Picker | Popup::Center => return None,
+        })
     }
 
     /// Przełącznik okienka i skrót, którym Windows otwiera swoje, gdy nasze jest wyłączone.
@@ -177,19 +198,43 @@ pub enum Side {
     Over(i32),
 }
 
-/// Ustawia okno nad linią `floor`. Rozmiar dotyczy tego, co widać, bez przezroczystego zapasu.
+/// Od której linii ekranu okienko się zaczyna i w którą stronę rośnie.
+pub enum Line {
+    Above(i32),
+    Below(i32),
+}
+
+/// Krawędź paska, przy której otwierają się okienka.
+pub fn bar_line(app: &AppHandle, screen: &Screen) -> Line {
+    if !app.state::<Taskbar>().raised() {
+        return Line::Above(screen.work.bottom);
+    }
+    let height = app.state::<Store>().peek(|config| config.look.style().bar.height);
+    let bar = screen.monitor.top + (height * screen.scale).round() as i32;
+    Line::Below(screen.work.top.max(bar)) // Windows mógł nie oddać miejsca na pasek
+}
+
+/// Ustawia okno przy linii `line`. Rozmiar dotyczy tego, co widać, bez przezroczystego zapasu.
 pub fn place_popup(
     window: &WebviewWindow,
     screen: &Screen,
     size: (f64, f64),
     side: Side,
-    floor: i32,
+    line: Line,
 ) -> tauri::Result<()> {
     let work = screen.work;
     let px = |v: f64| (v * screen.scale).round() as i32;
     let (room, gap) = (px(Popup::ROOM.0), px(Popup::ROOM.1));
     let width = px(size.0).min(work.right - work.left - 2 * room) + 2 * room;
-    let height = px(size.1).min(floor - work.top - 2 * gap) + 2 * gap;
+    let free = match line {
+        Line::Above(floor) => floor - work.top,
+        Line::Below(ceiling) => work.bottom - ceiling,
+    };
+    let height = px(size.1).min(free - 2 * gap) + 2 * gap;
+    let top = match line {
+        Line::Above(floor) => floor - height,
+        Line::Below(ceiling) => ceiling,
+    };
     let left = match side {
         Side::Left => work.left,
         Side::Center => (work.left + work.right - width) / 2,
@@ -197,7 +242,7 @@ pub fn place_popup(
         Side::Over(center) => (center - width / 2).min(work.right - width).max(work.left),
     };
     // Pozycja przed rozmiarem: na monitorze o innej skali Windows sam zmieniłby rozmiar.
-    window.set_position(PhysicalPosition::new(left, floor - height))?;
+    window.set_position(PhysicalPosition::new(left, top))?;
     window.set_size(PhysicalSize::new(width, height))
 }
 
@@ -209,15 +254,11 @@ struct PopupTurn(Mutex<()>);
 #[derive(Default)]
 struct Icons(Mutex<HashMap<String, String>>);
 
-fn publish(app: &AppHandle, config: Config) {
-    let _ = app.emit("items", config.items);
-}
-
 fn report(app: &AppHandle, message: String) {
     if !center::is_on(app, Part::Shelf) {
         app.state::<Dock>().show_for(Duration::from_secs(5)); // komunikat pojawia się nad półką
     }
-    let _ = app.emit_to("bar", "problem", message);
+    let _ = app.emit_to(dock::FIRST, "problem", message);
 }
 
 /// Nasze okna, które zachowują się jak okna zwykłych programów: mają ikonę na pasku i nie chowają się same.
@@ -226,18 +267,24 @@ pub fn is_app_window(hwnd: HWND) -> bool {
 }
 
 #[tauri::command]
-fn items(app: AppHandle) -> Vec<Item> {
-    app.state::<Store>().get().items
+fn items(app: AppHandle) -> Vec<Pin> {
+    pins::list(&app)
+}
+
+/// Otwarte programy dla świeżo wczytanego doku.
+#[tauri::command]
+fn groups(app: AppHandle) -> Vec<Group> {
+    app.state::<Taskbar>().groups.lock().unwrap().clone()
 }
 
 #[tauri::command]
-fn dock_ready(app: AppHandle) {
-    app.state::<Dock>().unaware.store(true, Relaxed);
+fn dock_ready(window: WebviewWindow) {
+    window.state::<Dock>().unaware.lock().unwrap().insert(window.label().to_owned());
 }
 
 #[tauri::command]
-fn set_layout(app: AppHandle, width: f64, height: f64) {
-    *app.state::<Dock>().size.lock().unwrap() = Some((width, height));
+fn set_layout(window: WebviewWindow, width: f64, height: f64) {
+    window.state::<Dock>().size.lock().unwrap().insert(window.label().to_owned(), (width, height));
 }
 
 #[tauri::command]
@@ -468,23 +515,17 @@ fn show_popup(app: &AppHandle, popup: Popup, screen: Option<Screen>, over: Optio
     }
 
     let window = popup.window(app)?;
-    let (screen, floor) = if popup == Popup::Picker {
+    let (screen, line) = if popup == Popup::Picker {
         let (shelf, screen) = dock::bar_rect(app).ok_or(tauri::Error::WindowNotFound)?;
-        (screen, shelf.top)
+        (screen, Line::Above(shelf.top))
     } else {
         let screen = screen.or_else(win::primary_screen).ok_or(tauri::Error::WindowNotFound)?;
-        let floor = screen.work.bottom;
-        (screen, floor)
+        let line = bar_line(app, &screen);
+        (screen, line)
     };
     let (label, title, size) = popup.shape();
-    let side = match popup {
-        Popup::Music | Popup::Github => over.map_or(Side::Left, Side::Over),
-        Popup::Tray => over.map_or(Side::Right, Side::Over),
-        Popup::Weather => Side::Left,
-        Popup::Calendar | Popup::Quick => Side::Right,
-        _ => Side::Center,
-    };
-    place_popup(&window, &screen, size, side, floor)?;
+    let spot = popup.piece().and_then(|piece| app.state::<Store>().peek(|config| config.look.style().holds(piece)));
+    place_popup(&window, &screen, size, side_of(popup, spot, over), line)?;
     window.set_title(title)?;
     *dock.popup.lock().unwrap() = Some(popup);
     page::sleep(&window, false);
@@ -492,6 +533,32 @@ fn show_popup(app: &AppHandle, popup: Popup, screen: Option<Screen>, over: Optio
     window.show()?;
     win::activate(HWND(window.hwnd()?.0));
     window.set_focus()
+}
+
+/// Przestawia otwarte centrum, gdy pasek zmienił miejsce.
+fn settle_center(app: &AppHandle) {
+    let turn = app.state::<PopupTurn>();
+    let _turn = turn.0.lock().unwrap();
+    let (label, _, size) = Popup::Center.shape();
+    let open = *app.state::<Dock>().popup.lock().unwrap() == Some(Popup::Center);
+    let Some(window) = app.get_webview_window(label).filter(|_| open) else { return };
+    let screen = window.hwnd().ok().and_then(|hwnd| win::screen_of(HWND(hwnd.0)));
+    let placed = screen.map(|screen| place_popup(&window, &screen, size, Side::Center, bar_line(app, &screen)));
+    if let Some(Err(e)) = placed {
+        eprintln!("centrum: {e}");
+    }
+}
+
+/// Okienko staje przy swoim przycisku. Start i szukajka są na środku ekranu, dopóki na środku jest ich przycisk.
+fn side_of(popup: Popup, spot: Option<Spot>, over: Option<i32>) -> Side {
+    match (spot, over) {
+        (None, _) => Side::Center,
+        (Some(Spot::Center), _) if matches!(popup, Popup::Start | Popup::Search) => Side::Center,
+        (Some(_), Some(center)) => Side::Over(center),
+        (Some(Spot::Left), None) => Side::Left,
+        (Some(Spot::Center), None) => Side::Center,
+        (Some(Spot::Right), None) => Side::Right,
+    }
 }
 
 /// Otwiera okienko z miejsca, które nie może na to czekać, np. z menu.
@@ -723,15 +790,21 @@ async fn click_app(window: WebviewWindow, target: String, area: preview::Area) {
 }
 
 #[tauri::command]
-async fn app_menu(window: WebviewWindow, target: String) -> Reply<()> {
+async fn app_menu(window: WebviewWindow, target: Option<String>, item: Option<String>) -> Reply<()> {
     let app = window.app_handle();
-    let Some(group) = app.state::<Taskbar>().group(&target) else { return Ok(()) };
-    let pinned = app.state::<Store>().get().items.iter().any(|i| i.target == target);
+    let group = target.and_then(|target| app.state::<Taskbar>().group(&target));
+    let Some(group) = group else {
+        return if dock::is_shelf(window.label()) { show_menu(window, item).await } else { Ok(()) };
+    };
+    let target = &group.target;
+    let pinned = item.map_or_else(|| pins::standing_for(app, target), |id| app.state::<Store>().get().items.into_iter().find(|i| i.target == id));
     let build = || {
         let open = if [music::TARGET, github_window::TARGET].contains(&target.as_str()) { "Pokaż okno" } else { "Nowe okno" };
         let mut menu = MenuBuilder::new(app).text(format!("open:{target}"), open);
-        if !pinned {
-            menu = menu.text(format!("pin:{target}"), "Dodaj do półki");
+        match &pinned {
+            Some(item) if dock::is_shelf(window.label()) => menu = menu.text(format!("remove:{}", item.target), "Usuń z półki"),
+            Some(_) => {}
+            None => menu = menu.text(format!("pin:{target}"), "Dodaj do półki"),
         }
         let close = match group.windows.len() {
             1 => "Zamknij okno".to_string(),
@@ -753,7 +826,7 @@ fn popup(window: &WebviewWindow, menu: tauri::Result<Menu<Wry>>) -> tauri::Resul
     let menu = menu?;
     preview::hide(window.app_handle());
     let dock = window.state::<Dock>();
-    let from_dock = window.label() == "bar";
+    let from_dock = dock::is_shelf(window.label());
     let before = unsafe { GetForegroundWindow() }.0 as isize;
     dock.menu_open.store(from_dock, Relaxed);
     let result = window.popup_menu(&menu);
@@ -895,6 +968,14 @@ fn main() {
         })
         .invoke_handler(music::fenced(tauri::generate_handler![
             items,
+            groups,
+            look::look,
+            look::styles_state,
+            look::styles_use,
+            look::styles_change,
+            look::styles_save,
+            look::styles_remove,
+            look::styles_folder,
             set_layout,
             dock_ready,
             icon,
@@ -1017,6 +1098,7 @@ fn main() {
             }
             app.manage(Dock::default());
             app.manage(Icons::default());
+            app.manage(Pins::default());
             app.manage(Taskbar::default());
             app.manage(Tray::default());
             app.manage(load::Meter::default());
@@ -1025,21 +1107,8 @@ fn main() {
             app.manage(PopupTurn::default());
             app.manage(Finder::default());
             app.manage(github_window::Place::default());
-            let bar = page::window(app.handle(), "bar", "bar.html")
-                .title("Półka")
-                .inner_size(400.0, 108.0)
-                .decorations(false)
-                .transparent(true)
-                .shadow(false)
-                .resizable(false)
-                .focusable(false)
-                .focused(false)
-                .skip_taskbar(true)
-                .always_on_top(true)
-                .visible(false)
-                .build()?;
-            let shelf = dock::start(bar)?;
-            drop::start(app.handle().clone(), shelf);
+            dock::start(app.handle())?;
+            drop::start(app.handle().clone());
             taskbar::start(app.handle().clone());
             preview::start(app.handle().clone());
             tray::start(app.handle().clone());

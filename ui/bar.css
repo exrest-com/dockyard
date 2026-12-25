@@ -1,6 +1,8 @@
 /* Marginesy okna (90 px po bokach, 110 px nad i 8 px pod półką) są też w src/dock.rs. */
 #shelf {
   --icon: 32px;
+  --zoom: 1.2;
+  --box: calc(var(--icon) + 14px);
   position: fixed;
   left: 50%;
   bottom: 8px;
@@ -16,24 +18,44 @@
   transition: transform .2s var(--ease), opacity .14s;
 }
 #items { display: flex; flex-wrap: wrap; gap: 2px; }
-#items:empty { display: none; }
+#items:not(:has(.app, .slot)) { display: none; }
+:root[data-docked] #items { flex-wrap: nowrap; }
 
 .app {
   position: relative;
   display: grid;
   place-items: center;
-  width: 46px;
-  height: 46px;
+  width: var(--box);
+  height: var(--box);
   border-radius: var(--radius-small);
 }
 .app .icon { transition: transform var(--spring); }
 
 /* Ikona pod kursorem rośnie i się kołysze, a sąsiednie lekko za nią idą. Wszystko mieści się w szkle półki. */
 .app.near { z-index: 1; }
-.app.near .icon { transform: translateY(-2px) scale(1.2); animation: jiggle .5s ease-out; }
+.app.near .icon { animation: jiggle .5s ease-out; }
+:root:not([data-docked]) .app.near .icon { transform: translateY(-2px) scale(var(--zoom)); }
 @keyframes jiggle { 25% { rotate: -7deg; } 55% { rotate: 5deg; } 80% { rotate: -2deg; } }
-.app.near + .app .icon, .app:has(+ .app.near) .icon { transform: translateY(-1px) scale(1.06); }
+:root:not([data-docked]) .app.near + .app .icon,
+:root:not([data-docked]) .app:has(+ .app.near) .icon { transform: translateY(-1px) scale(1.06); }
 .app:active .icon { transform: scale(.92); transition-duration: .1s; }
+
+/* Dok: powiększanie robi JS, przesuwając i skalując przyciski (translate i scale), więc ikony nie zabierają sobie transformacji. */
+:root[data-docked] .app { transform-origin: 50% 100%; }
+.app .dot { display: none; }
+:root[data-docked] .app.running .dot {
+  display: block;
+  position: absolute;
+  left: 50%;
+  bottom: 1px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--text);
+  opacity: .5;
+  transform: translateX(-50%);
+}
+:root[data-docked] .app.active .dot { width: 12px; border-radius: 2px; background: var(--accent); opacity: 1; }
 
 /* Przeciągana ikona idzie za kursorem; wyciągnięta nad półkę zostawia po sobie zamykającą się lukę. */
 .app { transition: width .18s var(--ease); }
@@ -44,8 +66,21 @@
 .app.launched .icon { animation: hop .45s var(--ease); }
 @keyframes hop { 35% { transform: translateY(-9px); } }
 
+/* Kreska między przypiętymi a uruchomionymi programami; znika, gdy jednej z tych grup brakuje. */
+#divider {
+  flex: none;
+  align-self: center;
+  width: 1px;
+  height: 28px;
+  margin: 0 4px;
+  border-radius: 1px;
+  background: var(--text);
+  opacity: .25;
+}
+#divider[hidden] { display: none; }
+
 /* Podpowiedź na pustej półce; w trakcie przeciągania ustępuje miejsca ikonie. */
-#hint { display: none; height: 46px; padding: 0 16px; color: var(--muted); border-radius: var(--radius-small); }
+#hint { display: none; height: var(--box); padding: 0 16px; color: var(--muted); border-radius: var(--radius-small); }
 .empty:not(.dropping) #hint { display: block; }
 #hint:hover { color: var(--text); }
 
@@ -54,12 +89,12 @@
   display: grid;
   place-items: center;
   width: 0;
-  height: 46px;
+  height: var(--box);
   overflow: hidden;
   border-radius: var(--radius-small);
   transition: width .2s var(--ease);
 }
-.slot.open { width: 54px; }
+.slot.open { width: calc(var(--box) + 8px); }
 .slot .icon { flex: none; opacity: .45; animation: breathe 1s ease-in-out infinite alternate; }
 @keyframes breathe { from { transform: scale(.8); } to { transform: scale(.94); } }
 

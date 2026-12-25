@@ -4,14 +4,19 @@
 use crate::{
     browsers,
     config::{Item, Store},
+    edge::{self, Strip},
     github_window, glass, music, native, page,
     shell::{self, Com},
+    style::Edge,
     win::{self, Cover, Screen},
 };
 use serde::Serialize;
 use std::{
     collections::{HashMap, HashSet},
-    sync::Mutex,
+    sync::{
+        atomic::{AtomicBool, Ordering::Relaxed},
+        Mutex,
+    },
     thread,
     time::Duration,
 };
@@ -86,9 +91,15 @@ pub struct Taskbar {
     pub shown: Mutex<HashSet<String>>,
     /// Ostatnie aktywne okno innej aplikacji (HWND).
     last_active: Mutex<isize>,
+    /// Nasz pasek jest na ekranie i stoi u góry.
+    raised: AtomicBool,
 }
 
 impl Taskbar {
+    pub fn raised(&self) -> bool {
+        self.raised.load(Relaxed)
+    }
+
     pub fn group(&self, target: &str) -> Option<Group> {
         self.groups.lock().unwrap().iter().find(|g| g.target == target).cloned()
     }
@@ -111,6 +122,8 @@ struct Panel {
     missed: u32,
     /// Czy pasek jest na ekranie. Strona sama tego nie wie, a schowana nie powinna niczym ruszać.
     shown: bool,
+    /// Miejsce u góry ekranu; na dole wystarcza to po pasku systemowym.
+    strip: Strip,
 }
 
 impl Panel {
@@ -181,21 +194,39 @@ fn run(app: AppHandle) {
         }
 
         let used = panels.len().min(natives.len());
-        let custom = store.get().replace_taskbar
+        let (wanted, top) = store.peek(|config| {
+            let bar = &config.look.style().bar;
+            (config.replace_taskbar, (bar.edge == Edge::Top).then_some(bar.height))
+        });
+        let custom = wanted
             && guarded
             && panels.len() >= natives.len()
             && panels[..used].iter().all(Panel::healthy);
 
         // Gdy Eksplorator nie działa, nie ma pasków systemowych, a nasz zostaje tam, gdzie był.
         if !natives.is_empty() {
+            bar.raised.store(custom && top.is_some(), Relaxed);
             covers.resize(panels.len(), Cover::Free);
             for (i, panel) in panels.iter_mut().enumerate() {
                 let screen = natives.get(i).and_then(|n| win::screen_of(*n));
                 let Some(screen) = screen.filter(|_| custom) else {
+                    panel.strip.free();
                     panel.show(&app, false);
                     continue;
                 };
-                let area = strip(&screen);
+                let area = match top {
+                    Some(height) => {
+                        if tick % (PING_EVERY * 2) == 0 {
+                            panel.strip.verify(&screen.work);
+                        }
+                        let bottom = screen.monitor.top + (height * screen.scale).round() as i32;
+                        panel.strip.hold(panel.hwnd, natives[0], RECT { bottom, ..screen.monitor })
+                    }
+                    None => {
+                        panel.strip.free();
+                        strip(&screen)
+                    }
+                };
                 win::place(panel.hwnd, &area);
                 if tick % 6 == 0 {
                     covers[i] = win::cover(&area, &screen.monitor);
@@ -258,7 +289,7 @@ fn create_panel(app: &AppHandle, index: usize) -> tauri::Result<Panel> {
     let hwnd = HWND(window.hwnd()?.0);
     win::make_overlay(hwnd, false);
     win::make_bare(&window)?;
-    Ok(Panel { hwnd, label, ready: false, missed: 0, shown: false })
+    Ok(Panel { hwnd, label, ready: false, missed: 0, shown: false, strip: Strip::new(edge::Side::Top) })
 }
 
 /// Pas ekranu zarezerwowany na pasek systemowy.

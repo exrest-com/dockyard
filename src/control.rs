@@ -1,6 +1,6 @@
 //! Narzędzia asystenta: sterowanie oknami z crate `desktop` i do tego sam Dockyard.
 
-use crate::{agent::Agent, center::{self, Part}, music, publish, shell, show_popup, store_place, weather, Item, Located, Popup, Store};
+use crate::{agent::Agent, center::{self, Part}, look, music, publish, shell, show_popup, store_place, weather, Item, Located, Popup, Store};
 use agent_api::{Host, Output, Tool, Toolbox};
 use desktop::Desktop;
 use serde_json::{json, Value};
@@ -149,6 +149,13 @@ impl Tools {
                 store_place(&self.app, place)?;
                 Ok(format!("Weather is now shown for {name}."))
             }
+            "style" if what.trim().is_empty() => Ok(self.state()),
+            "style" => {
+                host.step("Zmieniam styl");
+                let choice = look::shelf(&self.app).named(what).map_err(|names| format!("There is no such style. There is: {names}"))?;
+                look::choose(&self.app, choice)?;
+                Ok(self.state())
+            }
             order @ ("on" | "off") => {
                 let part = Part::named(what).filter(|part| *part != Part::Assistant);
                 let part = part.ok_or_else(|| format!("Use one of: {}.", parts().join(", ")))?;
@@ -163,10 +170,11 @@ impl Tools {
     fn state(&self) -> String {
         let config = self.app.state::<Store>().get();
         let names: Vec<&str> = config.items.iter().map(|i| i.name.as_str()).collect();
-        let place = config.place.map_or("not set".into(), |p| p.name);
+        let place = config.place.as_ref().map_or("not set".into(), |p| p.name.clone());
         format!(
-            "Shelf, left to right: {}\nWeather place: {place}\nSwitched on: {}\nSwitched off: {}",
+            "Shelf, left to right: {}\nStyle: {}\nWeather place: {place}\nSwitched on: {}\nSwitched off: {}",
             if names.is_empty() { "empty".into() } else { names.join(", ") },
+            config.look.style().name,
             self.switched(true),
             self.switched(false),
         )
@@ -234,11 +242,12 @@ impl Toolbox for Tools {
                 "properties": {
                     "do": {
                         "type": "string",
-                        "enum": ["state", "add", "remove", "order", "show", "music", "weather", "on", "off"],
+                        "enum": ["state", "add", "remove", "order", "show", "music", "weather", "style", "on", "off"],
                         "description": "state: list the shelf and settings; add/remove: pin or unpin `what`; \
                             order: arrange the shelf by `names`; show: open the popup `what`; \
                             music: play, pause, next, previous or open the user's YouTube Music (`what`), play with `query` finds and starts that song or video; without `what` tells what is playing; \
                             weather: town in `what`, or \"here\" for the user's location; \
+                            style: switch the look of the bar to `what`, e.g. Dockyard (bar at the bottom) or macOS (thin bar at the top and a dock), or the user's own by name; \
                             on/off: switch a part in `what`: bar (the whole custom taskbar; off brings the Windows one back), \
                             shelf, always (keep the shelf over windows), start, search, quick (Centrum sterowania: sound, microphone, Wi-Fi, \
                             brightness), calendar (off: the Windows version opens instead), preview (window thumbnails), weather, music, github, meters \

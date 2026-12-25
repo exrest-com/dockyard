@@ -1,4 +1,4 @@
-/* Wygląd całości w jednym miejscu: zmień kolory i promienie tutaj, a potem przebuduj program. */
+/* Wygląd całości w jednym miejscu. Kolory, szkło i promienie może zmienić styl: dopisuje je tu ui/look.js. */
 :root {
   color-scheme: dark;
   --tint: rgb(20 20 23 / 76%);      /* czarny nalot na szkle: im niższy procent, tym więcej tapety */
@@ -28,6 +28,7 @@
   --focus: rgb(77 141 255 / 85%);
   --radius: 12px;
   --radius-small: 8px;
+  --radius-large: 22px;             /* okienka */
   --ease: cubic-bezier(.22, 1, .36, 1);
   /* Sprężyna: ikona przeskakuje cel, cofa się i osiada. */
   --spring: .55s linear(0, .32 7%, .93 18%, 1.18 27%, 1.22 32%, 1.08 44%, .97 56%, .98 66%, 1.01 80%, 1);

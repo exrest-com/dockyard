@@ -6,7 +6,13 @@ body { justify-content: flex-end; gap: 8px; }
 #search { flex: 1; margin: 0; padding: 0; font-size: 18px; background: none; border: 0; border-radius: 0; }
 #hint { padding: 3px 9px; font: inherit; font-size: 11.5px; color: var(--muted); background: var(--raised); border-radius: 8px; }
 
+/* Pasek u góry: pole jest pod nim, a wyniki rosną w dół, znów od najlepszego. */
+[data-edge="top"] body { flex-direction: column-reverse; }
+[data-edge="top"] #results { --at-y: calc(-74px - var(--bar)); }
 #results { flex: none; max-height: calc(100% - 64px); height: 0; overflow: hidden; border-radius: 24px; transition: height .22s var(--ease); --at-y: calc(100% + 124px); }
 #content { max-height: 100%; height: 100%; padding: 4px 8px 8px; }
-#content > :last-child .entry { --icon: 36px; gap: 16px; height: 60px; padding: 0 14px; font-size: 16px; border-radius: 16px; }
-#content > :last-child .entry:not(:last-child) { --icon: 24px; gap: 12px; height: 42px; padding: 0 14px; font-size: inherit; }
+/* Najlepsze trafienie jest większe. Pierwszym dzieckiem listy jest nagłówek, stąd druga pozycja. */
+:root:not([data-edge="top"]) #content > :last-child .entry,
+[data-edge="top"] #content > :nth-child(2) .entry { --icon: 24px; gap: 12px; height: 42px; padding: 0 14px; font-size: inherit; border-radius: 16px; }
+:root:not([data-edge="top"]) #content > :last-child .entry:last-child,
+[data-edge="top"] #content > :nth-child(2) .entry:first-child { --icon: 36px; gap: 16px; height: 60px; font-size: 16px; }

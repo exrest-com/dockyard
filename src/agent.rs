@@ -3,7 +3,7 @@
 use crate::{
     center::{self, Part},
     control::Tools,
-    place_popup,
+    bar_line, place_popup,
     voice::{Status, Voice, Work},
     win, Reply, Side, Store,
 };
@@ -569,7 +569,7 @@ impl Agent {
         self.hwnd.store(window.hwnd()?.0 as isize, Relaxed);
         if !self.shown.swap(true, Relaxed) {
             let screen = screen.or_else(win::primary_screen).ok_or(tauri::Error::WindowNotFound)?;
-            place_popup(&window, &screen, SIZE, Side::Right, screen.work.bottom)?;
+            place_popup(&window, &screen, SIZE, Side::Right, bar_line(&self.app, &screen))?;
             self.app.emit_to(LABEL, "open", LABEL)?;
             self.emit(json!({ "kind": "window", "shown": true }));
             win::raise(HWND(window.hwnd()?.0));
@@ -584,6 +584,15 @@ impl Agent {
             window.set_focus()?;
         }
         Ok(())
+    }
+
+    /// Pasek zmienił miejsce, a okno ma stać przy nim.
+    pub fn settle(self: &Arc<Self>) {
+        let Some(window) = self.app.get_webview_window(LABEL).filter(|_| self.is_shown()) else { return };
+        let Some(screen) = win::screen_of(HWND(self.hwnd.load(Relaxed) as _)) else { return };
+        if let Err(e) = place_popup(&window, &screen, SIZE, Side::Right, bar_line(&self.app, &screen)) {
+            eprintln!("asystent: {e}");
+        }
     }
 
     pub fn hide(self: &Arc<Self>) {

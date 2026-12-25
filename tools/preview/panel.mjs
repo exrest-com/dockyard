@@ -1,0 +1,171 @@
+// The bar: today's look against the last commit, the macOS style, and pieces in other places and widths. Nothing may overlap or stick out.
+// The comparison takes the old page from git: `node tools/preview/panel.mjs <commit>`, HEAD without it. After a deliberate change of the look it says BAD until the commit.
+import http from "node:http"; import fs from "node:fs"; import path from "node:path"; import { execFileSync } from "node:child_process";
+import { look, style, sleep, end } from "./preview.mjs"; import { all } from "./computer.mjs";
+const ok = (name, good, extra = "") => console.log(good ? "ok  " : "BAD ", name, extra);
+const logs = [];
+
+/* ---- the fake program ---- */
+const icon = (c) => "data:image/svg+xml," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="${c}"/><circle cx="16" cy="16" r="7" fill="#fff" fill-opacity=".8"/></svg>`);
+const groups = (count, active = 1) => Array.from({ length: count }, (_, i) => ({ target: `app-${i}`, name: ["Notatki", "Visual Studio Code", "Poczta"][i % 3], windows: i % 3 === 2 ? [{ id: i, title: "Pierwsze" }, { id: i + 100, title: "Drugie" }] : [{ id: i, title: "Okno" }], active: i === active }));
+const news = { on: true, ready: true, trouble: null, unread: 3, arrived: [], latest: { id: "a:1", kind: "merged", repo: "acme/dockyard", title: "Logowanie przez Google", number: 41, count: 1, into: null, who: "someone", when: new Date(Date.UTC(2026, 11, 25, 9)).toISOString(), url: "https://github.com/acme/dockyard" } };
+const answers = (more = {}) => ({
+  panel_ready: { groups: groups(more.apps ?? 6, more.active), shown: true, parts: { ...all, ...more.parts }, status: { volume: 60, muted: false, network: "wifi", battery: more.battery ?? null, charging: false } },
+  weather: { place: { name: "Przykładowo" }, show_place: true, data: { current: { temperature_2m: more.cold ? -12 : 3.4, apparent_temperature: 1, weather_code: 2, is_day: 1 } } },
+  music_state: { starting: false, track: { id: "t", title: "Nocny kurs przez całe miasto", artist: "Zespół", cover: "c", playing: true, position: 60_000, duration: 200_000, rate: 0, can: { play: true, pause: true, next: true, previous: true } } },
+  music_cover: icon("#5fb3a3"), music_volume: { level: 40, muted: false }, github_news: news, icon: icon("#4a8fe0"), agent_state: null,
+  load_state: { cpu: 16, memory: { used: 18 * 2 ** 30, total: 32 * 2 ** 30 }, disks: [{ letter: "C", used: 5e11, total: 1e12 }], cpu_heat: more.heat ?? null, gpu: { name: "Karta", heat: 53 } },
+  look: { style: more.style ?? style("dockyard"), docked: more.docked ?? false },
+});
+/** The same moment every time and no movement, so that two screenshots can be equal. */
+const still = `{ const Real = Date, now = Real.UTC(2026, 11, 25, 12, 34, 20); window.Date = class extends Real { constructor(...a) { super(...(a.length ? a : [now])); } static now() { return now; } }; }`;
+async function open(width, height, more = {}, scheme = "dark", from = null) {
+  const page = await look("theme.css", answers(more), "panel-0", width, height, scheme);
+  await page.send("Page.addScriptToEvaluateOnNewDocument", { source: still });
+  await page.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: scheme }, { name: "prefers-reduced-motion", value: "reduce" }] });
+  // The glass lines up with the wallpaper by the screen, so the screen must be as wide as the bar.
+  await page.send("Emulation.setDeviceMetricsOverride", { width, height, screenWidth: width, screenHeight: 1440, deviceScaleFactor: 1, mobile: false });
+  await page.send("Page.navigate", { url: `${from ?? HERE}/panel.html` }); await sleep(900);
+  return page;
+}
+const HERE = `http://127.0.0.1:${process.env.PREVIEW_PORT ?? 9555}`;
+
+/* ---- what must be true of every bar ---- */
+/** Everything visible: islands, and in them the pieces. Neighbours must not touch, text must end with an ellipsis and not in half a letter. */
+const measure = `const seen = (n) => n.offsetWidth > 0 && getComputedStyle(n).visibility !== "hidden"; const box = (n) => n.getBoundingClientRect();
+  const pieces = [...document.querySelectorAll("[data-piece]")].filter((n) => seen(n)).map((n) => ({ name: n.dataset.piece, box: box(n) })).sort((a, b) => a.box.left - b.box.left);
+  const isles = [...document.querySelectorAll(".area > *")].filter(seen).map((n) => ({ name: n.dataset.piece ?? [...n.children].filter(seen).map((c) => c.dataset.piece ?? "|").join("+"), box: box(n) })).sort((a, b) => a.box.left - b.box.left);
+  const trouble = [];
+  for (const list of [pieces, isles]) list.forEach((one, i) => { const next = list[i + 1]; if (next && one.box.right > next.box.left + 0.6) trouble.push(one.name + " overlaps " + next.name); });
+  for (const { name, box: b } of [...pieces, ...isles]) if (b.left < -0.1 || b.right > innerWidth + 0.1 || b.top < -0.1 || b.bottom > innerHeight + 0.1) trouble.push(name + " sticks out");
+  for (const { name, box: b } of pieces) if (Math.abs((b.top + b.bottom) / 2 - innerHeight / 2) > 0.6) trouble.push(name + " is not in the middle");
+  const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  while (walk.nextNode()) { const n = walk.currentNode.parentElement; if (!walk.currentNode.data.trim() || n.closest("#music-volume, #music-keys, #level, svg, script") || !seen(n)) continue;
+    const range = document.createRange(); range.selectNodeContents(n); const t = range.getBoundingClientRect(); if (!t.width) continue;
+    if (getComputedStyle(n).textOverflow === "ellipsis") { const w = box(n); if (n.scrollWidth > n.clientWidth && w.width < 16) trouble.push("a scrap of: " + n.textContent); if (w.bottom > innerHeight || w.top < 0) trouble.push("cut: " + n.textContent); continue; }
+    for (let up = n; up !== document.body; up = up.parentElement) { const w = box(up); if (getComputedStyle(up).overflowX !== "visible" && (t.left < w.left - 0.6 || t.right > w.right + 0.6)) trouble.push("cut: " + n.textContent); }
+    const home = n.closest("[data-piece]"); if (home && (t.left < box(home).left - 0.6 || t.right > box(home).right + 0.6)) trouble.push("out of its piece: " + n.textContent); }
+  return { trouble, order: isles.map(({ name }) => name).join(" "), widths: Object.fromEntries(isles.map(({ name, box: b }) => [name, Math.round(b.width)])), wide: document.documentElement.scrollWidth };`;
+async function check(name, page, expect = () => true) {
+  const seen = await page.run(measure);
+  ok(name, !seen.trouble.length && seen.wide <= (await page.run("return innerWidth")) && expect(seen), `${seen.order}  ${JSON.stringify(seen.widths)} ${seen.trouble.join("; ")}`);
+  await page.shot(`p-${name.replaceAll(/[^a-z0-9]+/gi, "-")}`);
+  logs.push(...page.log.splice(0));
+  return seen;
+}
+/** A style as Rust hands it over: missing pieces stand where Dockyard has them. */
+function made(id, change = {}) {
+  const one = structuredClone(style(id)); Object.assign(one.bar, change.bar); Object.assign(one.widths, change.widths); if (change.corners !== undefined) one.corners = change.corners;
+  const usual = style("dockyard").bar, placed = [...one.bar.left, ...one.bar.center, ...one.bar.right];
+  for (const side of ["left", "center", "right"]) one.bar[side].push(...usual[side].filter((piece) => piece !== "desktop" && !placed.includes(piece)));
+  return one;
+}
+
+/* ---- today's look, before and after ---- */
+const base = process.argv[2] ?? "HEAD", old = new Map();
+const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css" };
+const before = http.createServer((q, a) => {
+  const file = q.url.slice(1);
+  try { if (!old.has(file)) old.set(file, execFileSync("git", ["show", `${base}:ui/${file}`], { stdio: ["ignore", "pipe", "ignore"] })); } catch { return a.writeHead(404).end(); }
+  a.writeHead(200, { "content-type": types[path.extname(file)] ?? "application/octet-stream" }).end(old.get(file));
+});
+await new Promise((r) => before.listen(0, "127.0.0.1", r));
+const THERE = `http://127.0.0.1:${before.address().port}`;
+const uri = (name) => `data:image/png;base64,${fs.readFileSync(`.preview/${name}.png`).toString("base64")}`;
+async function same(name, width, more, scheme) {
+  const [was, is] = await Promise.all([open(width, 48, more, scheme, THERE), open(width, 48, more, scheme)]);
+  await was.shot(`p-${name}-before`); await is.shot(`p-${name}-after`);
+  const { count, first, most } = await is.run(`const read = async (src) => { const i = new Image(); i.src = src; await i.decode(); const c = document.createElement("canvas"); c.width = i.width; c.height = i.height; const p = c.getContext("2d"); p.drawImage(i, 0, 0); return p.getImageData(0, 0, c.width, c.height); };
+    const [a, b] = await Promise.all([read(${JSON.stringify(uri(`p-${name}-before`))}), read(${JSON.stringify(uri(`p-${name}-after`))})]); let count = 0, first = null, most = 0;
+    for (let i = 0; i < a.data.length; i += 4) { const d = Math.max(...[0, 1, 2, 3].map((k) => Math.abs(a.data[i + k] - b.data[i + k]))); if (d) { count++; most = Math.max(most, d); first ??= [(i / 4) % a.width, Math.floor(i / 4 / a.width)]; } } return { count, first, most };`);
+  // The browser may round the edge of a blur differently by one level out of 255; nobody can see that.
+  ok(`the same as ${base}: ${name}`, most < 2 && count < 10, count ? `${count} pixels, the first at ${first}, by up to ${most}` : "");
+  logs.push(...was.log, ...is.log);
+}
+await Promise.all([["dark-2560", 2560, {}, "dark"], ["light-2560", 2560, {}, "light"], ["dark-1920", 1920, { apps: 9, battery: 55, heat: 48 }, "dark"], ["dark-1366", 1366, { apps: 8 }, "dark"]].map((one) => same(...one)));
+before.close();
+
+/* ---- macOS ---- */
+const queue = []; // pages wait mostly for themselves, so a few go at once
+for (const [name, width, more, scheme] of [
+  ["mac docked dark", 2560, { docked: true }, "dark"], ["mac docked light", 2560, { docked: true }, "light"], ["mac loose dark", 2560, {}, "dark"], ["mac loose light", 2560, {}, "light"],
+  ["mac docked 1366", 1366, { docked: true, battery: 80 }, "dark"], ["mac loose 1366", 1366, { apps: 9 }, "light"],
+]) queue.push(async () => {
+  const page = await open(width, 32, { style: made("macos"), ...more }, scheme);
+  await check(name, page, ({ order }) => order.includes("apps") === !more.docked && order.startsWith("start title weather"));
+});
+
+/* ---- other orders, widths and heights ---- */
+const shuffled = { left: ["clock", "github", "start", "apps"], center: ["music", "status", "weather"], right: ["search", "meters", "desktop", "assistant", "title", "tray"] };
+const apart = { left: ["search", "weather", "start", "clock"], center: ["apps", "assistant"], right: ["music", "tray", "github", "meters", "status", "desktop"] };
+const crowd = { left: ["start", "search", "assistant", "apps", "title", "weather", "music", "github", "meters", "tray", "status", "clock", "desktop"], center: [], right: [] };
+const wide = { weather: 360, music: 480, github: 480 }, narrow = { weather: 64, music: 42, github: 42 };
+for (const [name, width, height, id, change, more, scheme, expect] of [
+  ["shuffled islands", 2560, 48, "dockyard", { bar: shuffled }, {}, "dark"],
+  ["shuffled islands 1366", 1366, 48, "dockyard", { bar: shuffled }, {}, "light"],
+  ["shuffled strip 1366", 1366, 32, "macos", { bar: shuffled }, {}, "dark"],
+  ["separated islands", 1920, 48, "dockyard", { bar: apart }, { battery: 15 }, "dark"],
+  ["wide islands", 2560, 48, "dockyard", { widths: wide }, {}, "dark", ({ widths }) => widths.weather === 360 && widths.music === 480 && widths.github === 214],
+  ["wide in the right area", 2560, 48, "dockyard", { bar: { left: ["start", "search", "apps", "assistant"], center: [], right: ["weather", "music", "github", "meters", "status", "clock"] }, widths: wide }, {}, "dark", ({ widths }) => widths.weather === 360 && widths.music === 480 && widths.github === 480],
+  ["narrow islands", 2560, 48, "dockyard", { widths: narrow }, { cold: true }, "light", ({ widths }) => widths.weather === 64 && widths.music === 42 && widths.github === 42],
+  ["narrow strip", 1366, 32, "macos", { widths: narrow }, { cold: true, docked: true }, "dark"],
+  ["low islands on top", 1920, 32, "dockyard", { bar: { edge: "top", height: 32 } }, { battery: 60 }, "dark"],
+  ["lowest strip", 1920, 28, "macos", { bar: { height: 28 } }, { docked: true }, "dark"],
+  ["lowest islands", 1920, 28, "dockyard", { bar: { edge: "top", height: 28 } }, {}, "light"],
+  ["high strip", 1920, 48, "macos", { bar: { height: 48 } }, { docked: true }, "light"],
+  ["medium strip", 1920, 42, "macos", { bar: { height: 42 } }, {}, "dark"],
+  ["strip at the bottom", 1920, 48, "macos", { bar: { edge: "bottom", height: 32 } }, {}, "dark"],
+  ["everything on the left 1366", 1366, 48, "dockyard", { bar: crowd }, { apps: 12 }, "dark"],
+  ["everything on the left in a strip 1366", 1366, 32, "macos", { bar: crowd }, { apps: 12 }, "light"],
+  ["too many programs 1366", 1366, 48, "dockyard", {}, { apps: 40 }, "dark"],
+  ["almost nothing on", 1366, 32, "macos", {}, { docked: true, active: -1, parts: { weather: false, music: false, meters: false, assistant: false } }, "dark", ({ order }) => order === "start github tray+search status+clock" || order === "start github tray search status+clock"],
+]) {
+  if (process.env.ONLY && !name.includes(process.env.ONLY)) continue;
+  queue.push(async () => check(name, await open(width, height, { style: made(id, change), ...more }, scheme), expect));
+}
+await Promise.all(Array.from({ length: 5 }, async () => { while (queue.length) await queue.shift()(); }));
+
+/* ---- changing the style in a running bar ---- */
+if (!process.env.ONLY) {
+  const page = await open(1920, 48, { apps: 6 });
+  const put = (id, change, docked, wait = 150) => page.run(`fire("look", ${JSON.stringify({ style: made(id, change), docked })}); await new Promise((r) => setTimeout(r, ${wait}))`);
+  const mouse = async (type, selector, more = {}) => { const [x, y] = await page.run(`const b = document.querySelector('${selector}').getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2]`); await page.send("Input.dispatchMouseEvent", { type, x, y, ...more }); };
+  const click = async (selector) => { await mouse("mousePressed", selector, { button: "left", clickCount: 1 }); await mouse("mouseReleased", selector, { button: "left", clickCount: 1 }); await sleep(60); };
+  const last = (name) => page.run(`return calls.filter(([n]) => n === "${name}").at(-1)?.[1] ?? null`);
+  await page.run(`window.kept = [...document.querySelectorAll("[data-piece], #apps .tile, #weather-icon > *, #music-cover img")]; window.moves = document.querySelector("#weather-icon").getAnimations({ subtree: true });`);
+  await put("dockyard", { bar: shuffled }, false); await put("dockyard", { bar: crowd }, false); await put("dockyard", {}, false);
+  ok("moving keeps the same elements", await page.run(`const now = [...document.querySelectorAll("[data-piece], #apps .tile, #weather-icon > *, #music-cover img")]; return now.length === kept.length && now.every((n) => kept.includes(n))`));
+  ok("moving does not restart the weather icon", await page.run(`const now = document.querySelector("#weather-icon").getAnimations({ subtree: true }); return now.length === moves.length && now.every((m) => moves.includes(m))`));
+  ok("back to today's order", (await page.run(measure)).order === "weather music github start+search+assistant+|+apps meters tray+status+clock+desktop");
+  await put("macos", {}, true); await page.send("Emulation.setDeviceMetricsOverride", { width: 1920, height: 32, screenWidth: 1920, screenHeight: 1440, deviceScaleFactor: 1, mobile: false }); await sleep(150);
+  await check("switched to macos while running", page, ({ order }) => !order.includes("apps"));
+  for (const [selector, name] of [["#weather", "weather"], ["#music-cover", "music"], ["#github", "github"], ["#toggle", "tray"], ["#status", "quick"], ["#clock", "calendar"], ['[data-popup="start"]', "start"], ['[data-popup="search"]', "search"]]) {
+    await click(selector); const sent = await last("open_popup");
+    const inside = await page.run(`const n = document.querySelector('[data-popup="${name}"]').getBoundingClientRect(); return ${sent?.area?.x ?? -1} >= n.x - 1 && ${(sent?.area?.x ?? 0) + (sent?.area?.width ?? 0)} <= n.right + 1`);
+    ok(`click opens: ${name}`, sent?.name === name && inside, JSON.stringify(sent?.area));
+  }
+  const y = await page.run(`const b = document.querySelector("#clock").getBoundingClientRect(); return [[b.x + 9, 0], [b.x + 9, 31]].map(([x, y]) => document.elementFromPoint(x, y)?.closest("[data-piece]")?.dataset.piece)`);
+  ok("the very edge of the screen also hits a piece", y.every((name) => name === "clock"), y.join());
+  await mouse("mouseWheel", "#music", { deltaX: 0, deltaY: -120 }); await mouse("mouseWheel", "#status", { deltaX: 0, deltaY: 120 }); await sleep(300);
+  ok("the wheel turns the player and the computer", (await last("music_turn"))?.by > 0 && (await last("quick_set"))?.change.by < 0, JSON.stringify([await last("music_turn"), await last("quick_set")]));
+  await page.shot("p-volume");
+  await page.run(`fire("groups", ${JSON.stringify(groups(4, 0))}); await new Promise((r) => setTimeout(r, 100))`);
+  ok("the title follows the program", (await page.run(`return document.querySelector("#title").innerText`)) === "Notatki");
+  await page.run(`fire("groups", ${JSON.stringify(groups(4, 0).map((g) => ({ ...g, name: "Bardzo długa nazwa programu, która nigdzie się nie zmieści" })))}); await new Promise((r) => setTimeout(r, 100))`);
+  await check("a long title", page, ({ widths }) => widths.title === 240);
+  await page.run(`fire("groups", ${JSON.stringify(groups(4, -1))}); await new Promise((r) => setTimeout(r, 100))`);
+  ok("nothing active, no title", !(await page.run(measure)).order.includes("title"));
+  await page.run(`fire("github-news", ${JSON.stringify({ ...news, unread: 4, arrived: [{ ...news.latest, id: "a:2", kind: "opened", title: "Nowy wygląd paska w stylu macOS i układanie elementów", number: 52 }] })}); await new Promise((r) => setTimeout(r, 700))`);
+  await check("news from GitHub", page, ({ widths }) => widths.github === 420);
+  await put("macos", {}, false);
+  ok("undocked programs come back", (await page.run(`return document.querySelectorAll("#apps .tile").length`)) === 4 && (await page.run(measure)).order.includes("apps"));
+  await mouse("mouseMoved", "#apps .tile:nth-child(3)"); await sleep(60); await click("#apps .tile:nth-child(3)");
+  const area = await page.run(`const { x, y, width, height } = document.querySelector("#apps .tile:nth-child(3)").getBoundingClientRect(); return { x, y, width, height }`);
+  ok("hover and click on a program say where it is", [await last("hover_app"), await last("click_app")].every((sent) => sent?.target === "app-2" && Object.keys(area).every((k) => Math.abs(sent.area[k] - area[k]) < 1)), JSON.stringify(area));
+  logs.push(...page.log);
+  // Lowering a strip from two lines of text to one changes the width of the meters.
+  const strip = await open(1366, 40, { apps: 12 });
+  for (const height of [48, 40]) await strip.run(`fire("look", ${JSON.stringify({ style: made("macos", { bar: { height } }), docked: false })}); await new Promise((r) => setTimeout(r, 150))`);
+  await check("a strip lowered while running", strip);
+}
+console.log(logs.filter((l) => !l.includes("favicon"))); end();

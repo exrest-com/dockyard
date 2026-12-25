@@ -148,12 +148,10 @@ function fit() {
 new ResizeObserver(fit).observe(document.body);
 
 const refresh = await follow(show);
-onOpen(async () => {
+onOpen(() => {
   held = false;
   $("trouble").textContent = "";
   showTime();
   refresh(); // o zamknięciu cichego okna przeglądarki nikt nie dał znać
-  const left = await invoke("popup_left");
-  document.body.style.setProperty("--at-x", `${-(left + 8)}px`); // 8 px to zapas z popup.css
   fit();
 });

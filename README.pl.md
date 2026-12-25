@@ -9,6 +9,7 @@
   <a href="https://github.com/exrest-com/dockyard/releases/latest"><b>Pobierz</b></a> &nbsp;·&nbsp;
   <a href="docs/architecture.md">Jak jest zbudowany</a> &nbsp;·&nbsp;
   <a href="docs/fans.md">Wentylatory</a> &nbsp;·&nbsp;
+  <a href="docs/styles.md">Własny styl</a> &nbsp;·&nbsp;
   <a href="README.md">In English</a>
 </p>
 
@@ -27,7 +28,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/center-dark.webp">
-  <img src="docs/images/center-light.webp" width="100%" alt="Centrum Dockyard: podgląd pulpitu i przełączniki nakładek">
+  <img src="docs/images/center-light.webp" width="100%" alt="Centrum Dockyard: style, kolory i podgląd, na którym przesuwa się widgety">
 </picture>
 
 ## Start
