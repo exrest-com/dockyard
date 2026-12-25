@@ -93,7 +93,7 @@ A style goes one way: a file, `src/style.rs`, `src/look.rs`, `ui/look.js`, the p
 
 With the bar at the top (`Taskbar::raised`):
 
-- `src/edge.rs` asks Windows to reserve the space (`SHAppBarMessage`), so that maximised windows end below the bar and above the dock. Windows gives the space back
+- `src/edge.rs` asks Windows to reserve the space (the same request as `SHAppBarMessage`, but sent straight to the Windows taskbar), so that maximised windows end below the bar and above the dock. Windows gives the space back
   on its own when the program ends, also after a crash. Checked on 25 December 2026.
 - The hidden Windows taskbar keeps its 48 pixels at the bottom. The dock stands there, on every monitor that has a Windows taskbar, and asks only for what is missing.
   With the shelf turned off these 48 pixels stay empty, because Windows gives no way to take them back without changing its settings.

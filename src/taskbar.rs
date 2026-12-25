@@ -224,7 +224,7 @@ fn run(app: AppHandle) {
                     }
                     None => {
                         panel.strip.free();
-                        strip(&screen)
+                        strip(&screen, win::height(natives[i]))
                     }
                 };
                 win::place(panel.hwnd, &area);
@@ -292,9 +292,10 @@ fn create_panel(app: &AppHandle, index: usize) -> tauri::Result<Panel> {
     Ok(Panel { hwnd, label, ready: false, missed: 0, shown: false, strip: Strip::new(edge::Side::Top) })
 }
 
-/// Pas ekranu zarezerwowany na pasek systemowy.
-fn strip(screen: &Screen) -> RECT {
-    let reserved = screen.monitor.bottom - screen.work.bottom;
+/// Pas ekranu zarezerwowany na pasek systemowy o wysokości `system`. Na dole może stać coś jeszcze, choćby nasz dok,
+/// który zaraz po zmianie stylu dopiero oddaje swoje miejsce.
+fn strip(screen: &Screen, system: i32) -> RECT {
+    let reserved = (screen.monitor.bottom - screen.work.bottom).min(system);
     let height = if reserved > 0 { reserved } else { (HEIGHT * screen.scale).round() as i32 };
     RECT { top: screen.monitor.bottom - height, ..screen.monitor }
 }
@@ -500,3 +501,21 @@ fn read_network() -> &'static str {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bar_is_as_tall_as_the_system_one() {
+        let monitor = RECT { left: 0, top: 0, right: 2560, bottom: 1440 };
+        let tall = |bottom, system| {
+            let bar = strip(&Screen { monitor, work: RECT { bottom, ..monitor }, scale: 1.0 }, system);
+            assert_eq!(bar.bottom, 1440);
+            bar.bottom - bar.top
+        };
+        assert_eq!(tall(1392, 48), 48);
+        assert_eq!(tall(1364, 48), 48); // dok jeszcze trzyma swój pas
+        assert_eq!(tall(1440, 48), HEIGHT as i32); // pasek systemowy, który sam się chowa
+        assert_eq!(tall(1392, 0), HEIGHT as i32); // Eksplorator właśnie zniknął
+    }
+}
