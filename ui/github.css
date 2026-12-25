@@ -24,6 +24,24 @@ h1 { margin: 0; font: 600 19px/1.3 "Segoe UI Variable Display", "Segoe UI", sans
 #about { margin: 0; min-height: 18px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .round { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; outline: none; }
 .round:is(:hover, :focus-visible) { background: var(--raised); }
+.round:active svg { scale: .86; }
+.round svg { transition: scale .18s var(--ease), transform var(--spring); }
+/* Każda ikona rusza się zgodnie z tym, co przedstawia. */
+.round:is(:hover, :focus-visible) svg > [class] { animation: .6s var(--ease); transform-box: fill-box; transform-origin: center; }
+.round:is(:hover, :focus-visible) svg > .nudge { animation-name: nudge; }
+.round:is(:hover, :focus-visible) svg > .up { animation-name: up; }
+.round:is(:hover, :focus-visible) svg > .down { animation-name: down; }
+.round:is(:hover, :focus-visible) svg > .off { animation-name: off; }
+.round:is(:hover, :focus-visible) svg > .sink { animation-name: sink; }
+.round:is(:hover, :focus-visible) svg > .grow { animation-name: grow; }
+#refresh:is(:hover, :focus-visible) svg { animation: spin .8s var(--ease); }
+[data-button="close"]:is(:hover, :focus-visible) svg { transform: rotate(90deg); }
+@keyframes nudge { 40% { transform: translateX(-3px); } }
+@keyframes up { 40% { transform: translate(2.2px, -2.2px); } }
+@keyframes down { 40% { transform: translate(-2.2px, 2.2px); } }
+@keyframes off { 40% { transform: translate(6px, -6px); opacity: 0; } 41% { transform: translate(-5px, 5px); opacity: 0; } }
+@keyframes sink { 40% { transform: translateY(4px); } }
+@keyframes grow { 40% { transform: scale(.66); } }
 #back { margin-left: -8px; }
 .busy #refresh svg { animation: spin .9s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
@@ -221,7 +239,13 @@ summary { outline: none; }
 .window { padding: 0; }
 .window body { opacity: 1; background: var(--solid); border: 0; border-radius: 0; box-shadow: none; }
 .window nav { width: 256px; padding: 18px 12px; border-radius: 0; border-right: 1px solid var(--line); }
-.window header { padding: 20px 22px 0 28px; }
+.window header { padding: 20px 14px 0 28px; }
+/* Okno nie ma belki z Windows, więc chwyta się je za nagłówek; dwuklik je powiększa. */
+.window main > header { app-region: drag; }
+.window main > header button { app-region: no-drag; }
+#frame { display: flex; gap: 2px; margin-left: 4px; padding-left: 9px; border-left: 1px solid var(--line); }
+[data-button="maximize"] svg:last-child, .full [data-button="maximize"] svg:first-child { display: none; }
+.full [data-button="maximize"] svg:last-child { display: block; }
 .window h1 { font-size: 22px; }
 .window #tools { padding: 14px 28px 12px; }
 .window #trouble { margin: 0 28px 10px; }

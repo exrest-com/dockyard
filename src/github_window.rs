@@ -1,5 +1,5 @@
 //! Duże okno GitHuba: ta sama strona co w okienku nad paskiem, ale w zwykłym oknie. Można je
-//! powiększyć, zostawić otwarte obok pracy i znaleźć na pasku.
+//! powiększyć, zostawić otwarte obok pracy i znaleźć na pasku. Belkę tytułu i jej przyciski rysuje strona.
 
 use crate::{
     config::{Item, Store},
@@ -7,6 +7,7 @@ use crate::{
     win::{self, Frame, Screen},
     Reply,
 };
+use serde::Deserialize;
 use serde_json::Value;
 use std::{
     sync::{
@@ -85,6 +86,7 @@ fn build(app: &AppHandle, screen: Option<Screen>) -> tauri::Result<()> {
         .inner_size(SIZE.0, SIZE.1)
         .min_inner_size(LEAST.0, LEAST.1)
         .background_color(back)
+        .decorations(false)
         .visible(false)
         .on_document_title_changed(|window, title| {
             let _ = window.set_title(&title);
@@ -152,6 +154,31 @@ pub async fn github_window(app: AppHandle, place: Value) -> Reply<()> {
     let own = app.clone();
     let opened = spawn_blocking(move || open(&own, Some(place))).await.map_err(|e| e.to_string())?;
     opened.inspect_err(|message| report(&app, message.clone())) // okienko już się schowało
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Button {
+    Minimize,
+    Maximize,
+    Close,
+}
+
+/// Przyciski, które w zwykłej belce ma Windows. Drugie powiększenie przywraca poprzedni rozmiar.
+#[tauri::command]
+pub fn github_button(window: WebviewWindow, button: Button) -> Reply<()> {
+    match button {
+        Button::Minimize => window.minimize(),
+        Button::Maximize if window.is_maximized().unwrap_or(false) => window.unmaximize(),
+        Button::Maximize => window.maximize(),
+        Button::Close => window.close(),
+    }
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn github_maximized(window: WebviewWindow) -> bool {
+    window.is_maximized().unwrap_or(false)
 }
 
 /// Strona pyta, od czego ma zacząć.

@@ -898,6 +898,8 @@ fn main() {
             github::github_sign_in,
             github_window::github_window,
             github_window::github_place,
+            github_window::github_button,
+            github_window::github_maximized,
             quick::quick_state,
             quick::quick_set,
             quick::quick_fit,

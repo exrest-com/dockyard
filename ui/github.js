@@ -538,8 +538,25 @@ async function settle() {
   if (here()) look(here());
 }
 
+/** Belka tytułu należy tu do strony, więc jej przyciski też. */
+async function frame() {
+  const full = await invoke("github_maximized");
+  document.body.classList.toggle("full", full);
+  const button = document.querySelector('[data-button="maximize"]');
+  button.title = button.ariaLabel = full ? "Przywróć rozmiar" : "Powiększ na cały ekran";
+}
+
 if (big) {
   document.documentElement.classList.add("window");
+  $("frame").hidden = false;
+  for (const button of $("frame").children) button.addEventListener("click", () => invoke("github_button", { button: button.dataset.button }));
+  // Okno powiększa też dwuklik, przyciągnięcie do krawędzi i klawisze Windows; wszystkie zmieniają rozmiar.
+  let settled = 0;
+  addEventListener("resize", () => {
+    clearTimeout(settled);
+    settled = setTimeout(frame, 80);
+  });
+  frame();
   addEventListener("focus", seen);
   addEventListener("blur", () => (marks = new Set())); // to już człowiek widział
   await listen("github-place", settle, ours);
