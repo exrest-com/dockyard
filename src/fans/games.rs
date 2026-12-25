@@ -1,5 +1,5 @@
 //! Gry, przy których odłączamy się od sterownika PawnIO. Ich ochrona przed oszustami potrafi zamknąć grę, gdy
-//! jakiś program z niego korzysta. Źródła są w `docs/wentylatory.md`.
+//! jakiś program z niego korzysta. Źródła są w `docs/fans.md`.
 
 use std::time::{Duration, Instant};
 

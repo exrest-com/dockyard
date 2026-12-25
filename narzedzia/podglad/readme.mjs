@@ -1,7 +1,7 @@
-// Grafiki do README: nagłówek i Centrum w obu motywach. Uruchom po zmianie wyglądu, zapisuje do docs/grafika.
-// Nagłówek jest narysowany na wzór paska, Centrum to prawdziwa strona z udawanym programem. Ikony kafelków leżą obok jako SVG.
+// Grafiki do README: nagłówek i Centrum w obu motywach. Uruchom po zmianie wyglądu, zapisuje do docs/images.
+// Nagłówek jest narysowany na wzór paska, osobno po angielsku i po polsku, Centrum to prawdziwa strona z udawanym programem. Ikony kafelków leżą obok jako SVG.
 import fs from "node:fs"; import { look, end } from "./podglad.mjs"; import { answers, all, centre } from "./komputer.mjs";
-const OUT = "docs/grafika"; fs.mkdirSync(OUT, { recursive: true });
+const OUT = "docs/images"; fs.mkdirSync(OUT, { recursive: true });
 /** Zrzut w podwójnej gęstości, z przezroczystymi rogami. WebP, bo jest kilka razy lżejszy od PNG. */
 async function save(page, name, clip) {
   await page.send("Emulation.setDefaultBackgroundColorOverride", { color: { r: 0, g: 0, b: 0, a: 0 } });
@@ -34,23 +34,29 @@ const css = `
 await head.run(`document.head.innerHTML = '<meta charset="utf-8"><link rel="stylesheet" href="/theme.css"><link rel="stylesheet" href="/agent.css"><link rel="stylesheet" href="/sky.css"><style>' + ${JSON.stringify(css)} + '</style>';
  document.body.className = ""; document.body.innerHTML = ${JSON.stringify(`
  <i class="light"></i>
- <h1>Dockyard</h1><p>Własny pasek dla Windows 11</p>
+ <h1>Dockyard</h1><p id="motto"></p>
  <i class="box" style="right:206px;height:158px;background:#f2b84b"></i><i class="box" style="right:114px;height:236px;background:#5fb3a3"></i><i class="box" style="right:22px;height:118px;background:#e8705a"></i>
  <div class="bar">
-  <div><div class="isl"><span id="sky"></span><b>3°</b></div><div class="isl"><i class="cov"></i><span><b>Nocny kurs</b><small>Zespół</small></span></div><div class="isl"><span id="hub"></span><b>2 nowe</b></div></div>
+  <div><div class="isl"><span id="sky"></span><b>3°</b></div><div class="isl"><i class="cov"></i><span><b id="song"></b><small id="band"></small></span></div><div class="isl"><span id="hub"></span><b id="fresh"></b></div></div>
   <div><div class="isl mid"><svg class="win" viewBox="0 0 20 20"><rect x="3" y="3" width="6" height="6" rx="1.6"/><rect x="11" y="3" width="6" height="6" rx="1.6"/><rect x="3" y="11" width="6" height="6" rx="1.6"/><rect x="11" y="11" width="6" height="6" rx="1.6"/></svg><svg viewBox="0 0 20 20"><circle cx="8.8" cy="8.8" r="5.3"/><path d="m12.8 12.8 4 4"/></svg><span id="orb"></span><i class="app" style="background:#4a8fe0"></i><i class="app" style="background:#8a6cf0"></i><i class="app" style="background:#3f4148"></i></div></div>
   <div><div class="isl">${[16, 58, 53].map((p) => `<span class="meter"><i><svg class="ring" viewBox="0 0 20 20" style="--p:${p}"><circle cx="10" cy="10" r="8.6"/><circle cx="10" cy="10" r="8.6" pathLength="100"/></svg><b>${p}</b></i></span>`).join("")}</div><div class="isl"><svg viewBox="0 0 20 20"><path d="M2.8 8.2a10.4 10.4 0 0 1 14.4 0M5.4 11a6.6 6.6 0 0 1 9.2 0"/><circle cx="10" cy="14.4" r="1.2" fill="currentColor" stroke="none"/></svg><svg viewBox="0 0 20 20"><path d="M3 8v4h2.8L9.5 15V5L5.8 8ZM12.2 7.8a3.2 3.2 0 0 1 0 4.4"/></svg><b>19:27</b></div></div>
  </div>`)};
  const [sky, agent, changes] = await Promise.all([import("/sky.js"), import("/agent.js"), import("/changes.js")]);
  document.querySelector("#sky").innerHTML = sky.describe(2, 1).icon; document.querySelector("#hub").innerHTML = changes.GITHUB; document.querySelector("#orb").append(agent.orb());
  await new Promise((r) => setTimeout(r, 500));`);
-await save(head, "naglowek", { x: 0, y: 0, width: W, height: H });
+for (const [name, words] of [
+  ["header", { motto: "Your own taskbar for Windows 11", song: "Night Drive", band: "The Band", fresh: "2 new" }],
+  ["header-pl", { motto: "Własny pasek dla Windows 11", song: "Nocny kurs", band: "Zespół", fresh: "2 nowe" }],
+]) {
+  await head.run(`for (const [id, text] of Object.entries(${JSON.stringify(words)})) document.getElementById(id).textContent = text;`);
+  await save(head, name, { x: 0, y: 0, width: W, height: H });
+}
 
 /* ---- Centrum ---- */
 const wall = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="960" height="540"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1d3b46"/><stop offset=".55" stop-color="#3f7f7a"/><stop offset="1" stop-color="#e0a95a"/></linearGradient></defs><rect width="960" height="540" fill="url(#g)"/></svg>');
 const more = { backdrop: { image: wall, stretch: true }, github_news: { on: true, ready: true, latest: { repo: "exrest-com/dockyard" } }, music_state: { ...answers(all).music_state, track: { title: "Nocny kurs", artist: "Zespół" } } };
 const logs = [...head.log];
-for (const [scheme, name, solid] of [["dark", "centrum-ciemne", "#17181b"], ["light", "centrum-jasne", "#f6f6f7"]]) {
+for (const [scheme, name, solid] of [["dark", "center-dark", "#17181b"], ["light", "center-light", "#f6f6f7"]]) {
   const page = await centre(undefined, { scheme, more }); await size(page, 1096, 630);
   // Tło w `html` zatrzymuje tło okna w środku; bez niego rozlałoby się na całą stronę i zostawiło kwadratową ramkę.
   const box = await page.run(`const s = document.createElement("style"); s.textContent = ":root { color-scheme: normal !important; } html { background: linear-gradient(transparent, transparent) !important; } body.glass { background: ${solid} !important; box-shadow: none !important; }"; document.head.append(s);

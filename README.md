@@ -1,43 +1,50 @@
-<p><img src="docs/grafika/naglowek.webp" width="100%" alt="Dockyard: własny pasek dla Windows 11"></p>
+<p><img src="docs/images/header.webp" width="100%" alt="Dockyard: your own taskbar for Windows 11"></p>
 
 <p align="center">
-  Zastępuje pasek zadań i dokłada to, czego w Windows brakuje.<br>
-  Jeden plik, 7 MB, napisany w Ruście.
+  Replaces the taskbar and adds what Windows is missing.<br>
+  One file, 7 MB, written in Rust.
 </p>
 
 <p align="center">
-  <a href="https://github.com/exrest-com/dockyard/releases/latest"><b>Pobierz</b></a> &nbsp;·&nbsp;
-  <a href="docs/budowa.md">Jak jest zbudowany</a> &nbsp;·&nbsp;
-  <a href="docs/wentylatory.md">Wentylatory</a>
+  <a href="https://github.com/exrest-com/dockyard/releases/latest"><b>Download</b></a> &nbsp;·&nbsp;
+  <a href="docs/architecture.md">How it is built</a> &nbsp;·&nbsp;
+  <a href="docs/fans.md">Fan control</a> &nbsp;·&nbsp;
+  <a href="README.pl.md">Po polsku</a>
 </p>
 
 <table>
   <tr>
-    <td align="center" width="400"><br><img src="docs/grafika/pasek.svg" width="48" height="48" alt=""><br><b>Pasek i półka</b><br><sub>Programy, podgląd okien i skróty</sub><br><br></td>
-    <td align="center" width="400"><br><img src="docs/grafika/widgety.svg" width="48" height="48" alt=""><br><b>Widgety</b><br><sub>Pogoda, muzyka i obciążenie komputera</sub><br><br></td>
-    <td align="center" width="400"><br><img src="docs/grafika/github.svg" width="48" height="48" alt=""><br><b>GitHub</b><br><sub>Kod, zmiany i testy bez przeglądarki</sub><br><br></td>
+    <td align="center" width="400"><br><img src="docs/images/bar.svg" width="48" height="48" alt=""><br><b>Bar and shelf</b><br><sub>Programs, window previews and shortcuts</sub><br><br></td>
+    <td align="center" width="400"><br><img src="docs/images/widgets.svg" width="48" height="48" alt=""><br><b>Widgets</b><br><sub>Weather, music and system load</sub><br><br></td>
+    <td align="center" width="400"><br><img src="docs/images/github.svg" width="48" height="48" alt=""><br><b>GitHub</b><br><sub>Code, changes and checks without a browser</sub><br><br></td>
   </tr>
   <tr>
-    <td align="center" width="400"><br><img src="docs/grafika/wentylatory.svg" width="48" height="48" alt=""><br><b>Wentylatory</b><br><sub>Własne krzywe dla karty NVIDIA i płyty głównej</sub><br><br></td>
-    <td align="center" width="400"><br><img src="docs/grafika/asystent.svg" width="48" height="48" alt=""><br><b>Asystent</b><br><sub>Steruje komputerem głosem albo tekstem</sub><br><br></td>
-    <td align="center" width="400"><br><img src="docs/grafika/centrum.svg" width="48" height="48" alt=""><br><b>Centrum</b><br><sub>Włączasz tylko to, czego używasz</sub><br><br></td>
+    <td align="center" width="400"><br><img src="docs/images/fans.svg" width="48" height="48" alt=""><br><b>Fans</b><br><sub>Your own curves for NVIDIA cards and the motherboard</sub><br><br></td>
+    <td align="center" width="400"><br><img src="docs/images/assistant.svg" width="48" height="48" alt=""><br><b>Assistant</b><br><sub>Controls the computer by voice or text</sub><br><br></td>
+    <td align="center" width="400"><br><img src="docs/images/center.svg" width="48" height="48" alt=""><br><b>Dockyard Center</b><br><sub>Turn on only what you use</sub><br><br></td>
   </tr>
 </table>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/grafika/centrum-ciemne.webp">
-  <img src="docs/grafika/centrum-jasne.webp" width="100%" alt="Centrum Dockyard: podgląd pulpitu i przełączniki nakładek">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/center-dark.webp">
+  <img src="docs/images/center-light.webp" width="100%" alt="Dockyard Center: a desktop preview and switches for each overlay">
 </picture>
 
 ## Start
 
-Pobierz [Dockyard.exe](https://github.com/exrest-com/dockyard/releases/latest) i uruchom na Windows 11.
-Centrum otworzysz z menu pod prawym przyciskiem na pasku. Po zamknięciu programu wraca pasek Windows.
+Download [Dockyard.exe](https://github.com/exrest-com/dockyard/releases/latest) and run it on Windows 11.
+Right-click the bar to open Dockyard Center. When you close the program, the Windows taskbar comes back.
+The interface is in Polish for now.
 
-## Budowanie
+## Building
 
 ```powershell
 cargo build --release
 ```
 
-Testy, wydawanie i układ kodu opisuje [docs/budowa.md](docs/budowa.md).
+Tests, releases and the code layout are described in [docs/architecture.md](docs/architecture.md).
+
+## Licence
+
+[GPL-3.0](LICENSE). Parts made by others are listed in [THIRD-PARTY.md](THIRD-PARTY.md).
+Weather data by [Open-Meteo.com](https://open-meteo.com/), towns from [GeoNames](https://www.geonames.org/).

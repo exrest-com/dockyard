@@ -32,7 +32,7 @@ const LOAD: u32 = DEVICE | 0x821 << 2;
 const RUN: u32 = DEVICE | 0x841 << 2;
 /// Tyle bajtów zajmuje nazwa funkcji, razem z zerem na końcu.
 const NAME: usize = 32;
-/// Starsze wersje blokował FACEIT; zob. `docs/wentylatory.md`.
+/// Starsze wersje blokował FACEIT; zob. `docs/fans.md`.
 const OLDEST: [u32; 3] = [2, 2, 0];
 
 /// Załadowany moduł. Upuszczenie zamyka uchwyt, a razem z nim znika moduł w sterowniku.
