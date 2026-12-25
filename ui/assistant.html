@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="pl">
+<meta charset="utf-8">
+<title>Asystent</title>
+<link rel="stylesheet" href="theme.css">
+<link rel="stylesheet" href="popup.css">
+<link rel="stylesheet" href="agent.css">
+<link rel="stylesheet" href="assistant.css">
+<body class="glass">
+  <header>
+    <button id="back" title="Wróć do rozmowy" aria-label="Wróć do rozmowy" hidden><svg viewBox="0 0 20 20"><path d="M12 5.5 7.5 10l4.5 4.5"/></svg></button>
+    <h1 id="title">Asystent</h1>
+    <span id="status" role="status"></span>
+    <button id="fresh" title="Nowa rozmowa" aria-label="Nowa rozmowa"><svg viewBox="0 0 20 20"><path d="M10.5 4H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V9.5M8.5 11.5l.5-2.3 6-6 1.8 1.8-6 6Z"/></svg></button>
+    <button id="tune" title="Ustawienia" aria-label="Ustawienia"><svg viewBox="0 0 20 20"><path d="M3.5 6h7m4 0h2M3.5 14h2m4 0h7"/><circle cx="12.5" cy="6" r="2"/><circle cx="7.5" cy="14" r="2"/></svg></button>
+    <button id="close" title="Zamknij" aria-label="Zamknij"><svg viewBox="0 0 20 20"><path d="m5.5 5.5 9 9m0-9-9 9"/></svg></button>
+  </header>
+
+  <section id="talk">
+    <div id="scroll">
+      <div id="welcome" hidden>
+        <h2>Co mam zrobić?</h2>
+        <p>Napisz lub powiedz, a ja to zrobię na Twoim komputerze.</p>
+        <div class="group">
+          <button class="example">Otwórz Kalkulator i policz 23% z 1450</button>
+          <button class="example">Znajdź najnowszy PDF w Pobranych i go otwórz</button>
+          <button class="example">Ustaw okna przeglądarki i Notatnika obok siebie</button>
+        </div>
+      </div>
+      <div id="log" role="log" aria-label="Rozmowa"></div>
+    </div>
+    <div id="face">
+      <div>
+        <button id="ball"></button>
+        <span id="caption" class="roll" role="status"></span>
+      </div>
+    </div>
+    <div id="problem" class="card" role="alert" hidden>
+      <p></p>
+      <div class="choice"><button id="retry">Sprawdź ponownie</button><button id="switch" class="main">Wybierz konto</button></div>
+    </div>
+    <div id="ask" class="card" role="alertdialog" aria-labelledby="question" hidden>
+      <p id="question"></p>
+      <div class="choice"><button id="no">Nie</button><button id="yes" class="main">Zrób to</button></div>
+    </div>
+    <p id="unheard" role="status"></p>
+    <form id="composer">
+      <textarea id="text" rows="1" aria-label="Polecenie" spellcheck="false" autofocus></textarea>
+      <button type="button" id="mic" title="Dyktuj" aria-label="Dyktuj" aria-pressed="false"><svg viewBox="0 0 20 20"><rect x="7.5" y="3" width="5" height="9" rx="2.5"/><path d="M4.8 9.8a5.2 5.2 0 0 0 10.4 0M10 15v2.2"/></svg></button>
+      <button type="button" id="stop" title="Zatrzymaj (Esc)" aria-label="Zatrzymaj" hidden><i></i></button>
+      <button id="send" title="Wyślij (Enter)" aria-label="Wyślij"><svg viewBox="0 0 20 20"><path d="M10 16V4.5M5.2 9.2 10 4.4l4.8 4.8"/></svg></button>
+    </form>
+  </section>
+
+  <section id="settings" hidden>
+    <fieldset>
+      <legend>Konto Claude asystenta</legend>
+      <div id="accounts" class="group"></div>
+      <div id="login" class="card" hidden>
+        <p>Dokończ logowanie w przeglądarce. Jeśli otworzyło się nie to konto, przełącz je na tamtej stronie albo skopiuj link i otwórz go w innej przeglądarce.</p>
+        <div class="choice"><button id="cancel-login">Anuluj</button><button id="copy-link" disabled>Kopiuj link</button></div>
+      </div>
+      <div id="add">
+        <button data-console="false">Zaloguj inne konto</button>
+        <button data-console="true" title="Konto Claude Console, rozliczane za użycie">Konto Console (płatne za użycie)</button>
+      </div>
+    </fieldset>
+    <fieldset id="models">
+      <legend>Model</legend>
+      <div class="group">
+      <label><input type="radio" name="model" value="haiku"><span>Najszybszy<small>Do prostych poleceń</small></span></label>
+      <label><input type="radio" name="model" value="sonnet"><span>Zrównoważony<small>Szybki, a radzi sobie z dłuższymi zadaniami</small></span></label>
+      <label><input type="radio" name="model" value="opus"><span>Najmądrzejszy<small>Do trudnych zadań, odpowiada wolniej</small></span></label>
+      </div>
+    </fieldset>
+    <div id="voice" role="group" aria-labelledby="voice-title" tabindex="-1">
+      <h2 id="voice-title">Rozmowa głosowa</h2>
+      <div id="engines" class="group" role="radiogroup" aria-labelledby="voice-title">
+        <label><input type="radio" name="engine" value="openai"><span>OpenAI przez Codexa<small id="live-state">Naturalny głos, rozmowa na żywo na Twoim koncie ChatGPT</small></span></label>
+        <label><input type="radio" name="engine" value="local"><span>Na tym komputerze<small>Prosty głos Windows, działa bez OpenAI</small></span></label>
+      </div>
+      <div id="package" class="card" hidden>
+        <p id="about"></p>
+        <div id="progress" hidden>
+          <span id="stage" role="status"></span><span id="percent"></span>
+          <div id="meter" role="progressbar" aria-labelledby="stage" aria-valuemin="0" aria-valuemax="100"><i></i></div>
+        </div>
+        <div class="choice"><button id="cancel-download">Anuluj</button><button id="download" class="main">Pobierz i włącz</button></div>
+      </div>
+      <div id="speech" class="group" hidden>
+        <label class="switch installed"><span>Reaguj na hasło</span><input type="checkbox" role="switch" id="wake"></label>
+        <div class="switch installed"><label for="phrase">Hasło</label><input id="phrase" aria-describedby="phrase-problem" maxlength="60" autocomplete="off" spellcheck="false"><p id="phrase-problem" role="alert"></p></div>
+        <div class="switch openai"><label for="live-voice">Głos asystenta</label><select id="live-voice"></select></div>
+        <div class="switch local"><label for="speaker">Głos asystenta</label><select id="speaker"></select></div>
+        <label class="switch local"><span>Czytaj na głos odpowiedzi na pisane polecenia</span><input type="checkbox" role="switch" id="read"></label>
+      </div>
+      <p id="voice-problem" role="alert"></p>
+      <p class="hint openai">W czasie rozmowy dźwięk z mikrofonu i treść okien, na których pracuje asystent, trafiają do OpenAI, a rozmowa zużywa limit Twojego planu ChatGPT.</p>
+      <p class="hint local">Nagrania zostają na tym komputerze, a do Claude trafia tylko tekst polecenia.</p>
+      <p class="hint">Hasło i dyktowanie rozpoznaje ten komputer. Z włączonym hasłem mikrofon słucha cały czas.</p>
+      <button id="remove" class="installed" hidden>Usuń pobrane pliki</button>
+    </div>
+    <h2 id="consent-title">Kiedy asystent ma pytać o zgodę</h2>
+    <div id="consent" class="group" role="radiogroup" aria-labelledby="consent-title">
+      <label><input type="radio" name="consent" value="all"><span>Zawsze, gdy to coś zmienia<small>Także przy otwarciu nieznanego pliku i wyrzuceniu do Kosza</small></span></label>
+      <label><input type="radio" name="consent" value="serious"><span>Tylko przy poważnych rzeczach<small>Administrator, polecenia, instalowanie, hasła, zakupy, wysyłanie do ludzi i trwałe usuwanie</small></span></label>
+      <label><input type="radio" name="consent" value="never"><span>Nigdy<small>Bez pytania także wyśle, kupi i usunie na trwałe</small></span></label>
+    </div>
+    <h2>Bezpieczeństwo</h2>
+    <div class="group">
+    <label class="switch"><span>Pozwól innym aplikacjom Claude sterować komputerem</span><input type="checkbox" role="switch" id="allow-others"></label>
+    </div>
+    <h2>Sterowanie z innych aplikacji (MCP)</h2>
+    <p class="hint">To nie jest logowanie. Podłączona aplikacja działa na swoim koncie i dostaje tylko narzędzia do klikania na tym komputerze.</p>
+    <div id="links" class="group"></div>
+    <p id="trouble" role="alert"></p>
+    <p class="hint">Treść okien, na których pracuje asystent, trafia do Claude. Zamknij te, których nie chcesz pokazywać.</p>
+  </section>
+  <script type="module" src="assistant.js"></script>
+</body>
+</html>

@@ -1,0 +1,26 @@
+[package]
+name = "link"
+version = "0.1.0"
+description = "Narzędzia agenta wystawione przez MCP i podłączone do Claude"
+edition = "2021"
+
+[dependencies]
+agent-api = { path = "../agent-api" }
+base64 = "0.22"
+serde = { version = "1", features = ["derive"] }
+# Cudzy plik ustawień Claude ma po naszej zmianie zachować kolejność kluczy i dokładne liczby.
+serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
+
+[dependencies.windows]
+version = "0.61"
+features = [
+  "Win32_Foundation",
+  "Win32_Security",
+  "Win32_Security_Authorization",
+  "Win32_Security_Cryptography",
+  "Win32_Storage_FileSystem",
+  "Win32_System_IO",
+  "Win32_System_Pipes",
+  "Win32_System_RemoteDesktop",
+  "Win32_System_Threading",
+]

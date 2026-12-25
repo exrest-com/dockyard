@@ -1,0 +1,54 @@
+/* Wygląd pracy asystenta, wspólny dla rozmowy, paska i wyspy. */
+.drawing { display: grid; flex: none; place-items: center; width: 16px; height: 16px; }
+.drawing svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Znak asystenta: szklana kula ze światłem w środku. W trakcie pracy światło wiruje, a kula mocniej świeci. */
+.orb { --size: 16px; position: relative; flex: none; width: var(--size); height: var(--size); overflow: hidden; border-radius: 50%; box-shadow: 0 0 calc(var(--size) * .4) rgb(63 140 255 / 40%); transition: box-shadow .3s, transform .09s linear; }
+.orb i { position: absolute; inset: -35%; background: conic-gradient(from 40deg, #1746ff, #3aa6ff, #c9f4ff, #46b4ff, #8a6bff, #ff8fd0, #5a5cff, #1746ff); filter: blur(calc(var(--size) * .11)); }
+.orb::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: radial-gradient(circle at 33% 24%, rgb(255 255 255 / 92%), transparent 24%), radial-gradient(circle at 50% 118%, rgb(8 10 60 / 72%), transparent 58%); box-shadow: inset 0 0 0 calc(var(--size) * .045) rgb(255 255 255 / 28%); }
+.working .orb { box-shadow: 0 0 calc(var(--size) * .75) rgb(86 160 255 / 75%); }
+.working .orb i { animation: orb 1.3s linear infinite; }
+/* Słuchając, kula rośnie od głosu; w ciszy stoi. */
+.listening .orb { transform: scale(calc(1 + var(--level, 0) * .5)); }
+@media (prefers-reduced-motion: reduce) { .listening .orb { opacity: calc(.6 + var(--level, 0) * .4); transform: none; } }
+@keyframes orb { to { transform: rotate(360deg); } }
+
+/* Poświata: barwy pływają przy dolnej krawędzi i unoszą się od głosu. Bez `filter`, bo rozmywanie
+   w każdej klatce kosztuje, a miękki gradient wygląda tak samo. Widać ją i rusza się tylko z klasą `lit`. */
+.aurora { position: absolute; inset: auto 0 0; z-index: -1; height: 60%; overflow: hidden; border-radius: inherit; pointer-events: none; opacity: 0; transition: opacity .6s ease-out; }
+.aurora > span { position: absolute; inset: 0; transform-origin: 50% 100%; opacity: calc(.6 + var(--level, 0) * .4); transform: scale(calc(1 + var(--level, 0) * .1), calc(1 + var(--level, 0) * .26)); transition: transform .14s linear, opacity .14s linear; }
+.aurora i { position: absolute; border-radius: 50%; background: radial-gradient(closest-side, var(--hue), color-mix(in srgb, var(--hue) 46%, transparent) 42%, color-mix(in srgb, var(--hue) 12%, transparent) 74%, transparent); animation: drift 7s ease-in-out infinite alternate paused; }
+.aurora i:nth-child(1) { --hue: rgb(from var(--glow-pink) r g b / 42%); left: -28%; bottom: -34%; width: 84%; height: 96%; }
+.aurora i:nth-child(2) { --hue: rgb(from var(--glow-violet) r g b / 54%); right: -26%; bottom: -30%; width: 88%; height: 104%; animation-name: sway; animation-duration: 9s; }
+.aurora i:nth-child(3) { --hue: rgb(from var(--glow-blue) r g b / 60%); left: 4%; bottom: -52%; width: 92%; height: 100%; animation-name: swell; animation-duration: 6s; }
+.lit .aurora { opacity: 1; }
+.lit .aurora i { animation-play-state: running; }
+@keyframes drift { to { transform: translate(34%, -12%) scale(1.12); } }
+@keyframes sway { to { transform: translate(-30%, 8%) scale(.92); } }
+@keyframes swell { from { transform: translate(-14%, 0) scale(.94); } to { transform: translate(16%, -10%) scale(1.1); } }
+@media (prefers-reduced-motion: reduce) { .aurora > span { transform: none; } }
+
+.sphere { display: block; }
+
+.rays { position: relative; flex: none; width: 16px; height: 16px; }
+.rays i { position: absolute; left: 7.25px; top: 1px; width: 1.5px; height: 4.5px; border-radius: 1px; background: var(--accent); transform-origin: 50% 7px; animation: ray .9s linear infinite; }
+.rays i:nth-child(2) { rotate: 45deg; animation-delay: -.7875s; }
+.rays i:nth-child(3) { rotate: 90deg; animation-delay: -.675s; }
+.rays i:nth-child(4) { rotate: 135deg; animation-delay: -.5625s; }
+.rays i:nth-child(5) { rotate: 180deg; animation-delay: -.45s; }
+.rays i:nth-child(6) { rotate: 225deg; animation-delay: -.3375s; }
+.rays i:nth-child(7) { rotate: 270deg; animation-delay: -.225s; }
+.rays i:nth-child(8) { rotate: 315deg; animation-delay: -.1125s; }
+@keyframes ray { from { opacity: 1; } to { opacity: .15; } }
+
+.tick { color: var(--accent); }
+.tick path { stroke-width: 1.8; stroke-dasharray: 1; animation: draw .32s .08s var(--ease) backwards; }
+@keyframes draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+
+.roll { position: relative; display: inline-block; min-width: 0; font-weight: inherit; white-space: nowrap; }
+.roll > span { display: block; overflow: hidden; text-overflow: ellipsis; }
+.roll > .gone { position: absolute; inset: 0 auto auto 0; }
+
+/* Jaśniejsze pasmo przesuwa się po napisie, dopóki trwa to, o czym mówi. */
+.shimmer > span:not(.gone) { color: transparent; background: linear-gradient(100deg, var(--muted) 38%, var(--text) 50%, var(--muted) 62%) 0 0 / 260% 100%; background-clip: text; animation: shimmer 1.8s linear infinite; }
+@keyframes shimmer { from { background-position: 130% 0; } to { background-position: -30% 0; } }

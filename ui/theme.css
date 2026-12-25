@@ -1,0 +1,107 @@
+/* Wygląd całości w jednym miejscu: zmień kolory i promienie tutaj, a potem przebuduj program. */
+:root {
+  color-scheme: dark;
+  --tint: rgb(20 20 23 / 76%);      /* czarny nalot na szkle: im niższy procent, tym więcej tapety */
+  --solid: #1c1c1e;                 /* gdy pulpit ma jednolity kolor zamiast tapety */
+  --edge: rgb(255 255 255 / 12%);
+  --shine: rgb(255 255 255 / 7%);   /* jaśniejsza krawędź u góry szkła */
+  --raised: rgb(255 255 255 / 9%);
+  --shade: rgb(0 0 0 / 22%);        /* wgłębienie w szkle, np. boczny panel */
+  --line: rgb(255 255 255 / 9%);
+  --text: rgb(255 255 255 / 94%);
+  --muted: rgb(255 255 255 / 62%);
+  --accent: #4fb0fe;                /* praca asystenta, wybór, dzisiaj */
+  --on-accent: #07131f;
+  --primary: rgb(255 255 255 / 92%); /* najważniejszy przycisk */
+  --on-primary: #161618;
+  --danger: #ff8a7a;
+  --danger-soft: rgb(255 107 95 / 16%);
+  --good: #7dcf9f;
+  --sun: #ffc65c;
+  --cloud: rgb(243 244 247);
+  --rain: #7cc4ff;
+  --island: #000;
+  /* Barwy asystenta: poświata w rozmowie i u góry ekranu. */
+  --glow-blue: #38a8ff;
+  --glow-violet: #a46cf5;
+  --glow-pink: #ec4899;
+  --focus: rgb(77 141 255 / 85%);
+  --radius: 12px;
+  --radius-small: 8px;
+  --ease: cubic-bezier(.22, 1, .36, 1);
+  /* Sprężyna: ikona przeskakuje cel, cofa się i osiada. */
+  --spring: .55s linear(0, .32 7%, .93 18%, 1.18 27%, 1.22 32%, 1.08 44%, .97 56%, .98 66%, 1.01 80%, 1);
+  font: 13px/1.35 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  color: var(--text);
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    color-scheme: light;
+    --tint: rgb(250 250 251 / 80%);
+    --solid: #f4f4f5;
+    --edge: rgb(0 0 0 / 10%);
+    --shine: rgb(255 255 255 / 85%);
+    --raised: rgb(0 0 0 / 6%);
+    --shade: rgb(0 0 0 / 3%);
+    --line: rgb(0 0 0 / 9%);
+    --text: #1c1c1e;
+    --muted: rgb(0 0 0 / 62%);
+    --accent: #0f6fd0;
+    --on-accent: #fff;
+    --primary: #1c1c1e;
+    --on-primary: #fff;
+    --danger: #b9301c;
+    --danger-soft: rgb(200 50 31 / 11%);
+    --good: #1c7f49;
+    --sun: #d18b00;
+    --cloud: #7b818d;
+    --rain: #1f6fb2;
+    --island: #fff;
+    --glow-blue: #4bb2ff;
+    --glow-violet: #ab7bf7;
+    --glow-pink: #f26bae;
+  }
+}
+
+/* Szkło: rozmyta tapeta (przygotowuje ją common.js) pod szarym nalotem.
+   --at-x i --at-y ustawiają ją tak, żeby zgrywała się z pulpitem za elementem. */
+.glass {
+  background:
+    linear-gradient(var(--tint), var(--tint)),
+    var(--wall, none) var(--at-x, 50%) var(--at-y, 100%) / var(--wall-size, auto) no-repeat,
+    var(--solid);
+  border: 1px solid var(--edge);
+  box-shadow: inset 0 1px 0 var(--shine);
+}
+
+* { scrollbar-width: thin; scrollbar-color: var(--edge) transparent; }
+*, *::before, *::after { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  user-select: none;
+  cursor: default;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: default;
+}
+
+/* Ikona aplikacji; litera zastępcza, gdy Windows nie zwróci obrazka. */
+.icon { display: grid; place-items: center; width: var(--icon); height: var(--icon); }
+.icon img { width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+.icon.letter { border-radius: 25%; background: var(--raised); font-weight: 600; }
+
+.asleep :is(*, *::before, *::after) { animation-play-state: paused !important; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
+}

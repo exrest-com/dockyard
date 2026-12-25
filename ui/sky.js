@@ -1,0 +1,81 @@
+/** Ruchome ikony i nazwy pogody według kodów WMO, których używa Open-Meteo. */
+
+// Każda warstwa to osobny obrazek, bo wtedy ruch liczy karta graficzna i ikona może żyć na pasku cały dzień.
+const layer = (name, body) => `<svg class="${name}" viewBox="0 0 24 24">${body}</svg>`;
+
+const shape = '<path class="cloud" d="M7 18.5h9.6a3.9 3.9 0 0 0 .5-7.8 5.6 5.6 0 0 0-10.8-1A4.4 4.4 0 0 0 7 18.5Z"/>';
+const cloud = layer("near", shape);
+const far = layer("far", `<g transform="translate(8.6 -1.6) scale(.62)">${shape}</g>`);
+const lifted = layer("near", `<g transform="translate(0 -3)">${shape}</g>`);
+const disc = '<circle class="sun" cx="12" cy="12" r="4.2"/>';
+const rays = '<path class="ray" d="M12 3.2v2M12 18.8v2M3.2 12h2M18.8 12h2M5.8 5.8l1.4 1.4M16.8 16.8l1.4 1.4M18.2 5.8l-1.4 1.4M7.2 16.8l-1.4 1.4"/>';
+const crescent = '<path class="sun" d="M18.5 14.6A7.2 7.2 0 0 1 9.4 5.5a7.2 7.2 0 1 0 9.1 9.1Z"/>';
+const behind = (body) => `<g transform="translate(5.6 -3.4) scale(.74)">${body}</g>`;
+const falling = (name, paths) => paths.map((path, i) => layer(`fall n${i}`, `<path class="${name}" d="${path}"/>`)).join("");
+const drops = falling("drop", ["m8.6 18-1 2.8", "m12.5 18-1 2.8", "m16.4 18-1 2.8"]);
+
+const kinds = {
+  clear: (day) => (day
+    ? layer("rays", rays) + layer("", disc)
+    : layer("moon", crescent) + layer("star", '<path class="glint" d="M17.6 5.2h.01"/>') + layer("star late", '<path class="glint" d="M20.4 9.6h.01"/>')),
+  partly: (day) => (day ? layer("rays aside", behind(rays)) + layer("", behind(disc)) : layer("moon", behind(crescent))) + cloud,
+  cloudy: () => far + cloud,
+  fog: () => lifted + layer("mist", '<path class="drop" d="M5 18.4h14"/>') + layer("mist back", '<path class="drop" d="M7.5 21.2h9"/>'),
+  rain: () => lifted + drops,
+  snow: () => lifted + falling("flake", ["M8 19h.01", "M12 20h.01", "M16 19h.01"]),
+  storm: () => lifted + layer("flash", '<path class="bolt" d="m12.6 15.8-2.4 3.4h3l-2 3"/>') + falling("drop", ["m8 18-1 2.8", "m17.4 18-1 2.8"]),
+};
+
+// Ostatnia liczba to siła opadu od 1 do 3.
+const codes = [
+  [[0], "clear", "Bezchmurnie"], [[1], "partly", "Pogodnie"], [[2], "partly", "Częściowe zachmurzenie"],
+  [[3], "cloudy", "Pochmurno"], [[45, 48], "fog", "Mgła"], [[51, 53, 55], "rain", "Mżawka", 1],
+  [[56, 57, 66, 67], "rain", "Marznący deszcz", 2], [[61], "rain", "Słaby deszcz", 1], [[63], "rain", "Deszcz", 2],
+  [[65], "rain", "Ulewny deszcz", 3], [[71], "snow", "Słaby śnieg", 1], [[73], "snow", "Śnieg", 2],
+  [[75, 77], "snow", "Intensywny śnieg", 3], [[80, 81, 82], "rain", "Przelotny deszcz", 2],
+  [[85, 86], "snow", "Przelotny śnieg", 2], [[95], "storm", "Burza", 3], [[96, 99], "storm", "Burza z gradem", 3],
+];
+
+export function describe(code, day = 1) {
+  const [, kind, text, force = 0] = codes.find(([list]) => list.includes(code)) ?? [[], "cloudy", "Brak opisu"];
+  return { text, kind, force, day: Boolean(day), icon: `<span class="sky force-${force}" aria-hidden="true">${kinds[kind](Boolean(day))}</span>` };
+}
+
+/** Niebo za bieżącą pogodą: chmury płyną, pada tak mocno jak na dworze, w nocy migają gwiazdy. */
+export function scene({ kind, force, day }) {
+  const many = (name, count) => Array.from({ length: count }, (_, i) => {
+    const part = document.createElement("i");
+    part.className = name;
+    // Rozrzut bez losowania: kolejne wielokrotności takich liczb nigdy nie układają się w rzędy.
+    const spread = (step) => (i * step + step) % 1;
+    part.style.cssText = `--x:${(spread(0.7549) * 100).toFixed(1)}%; --y:${(spread(0.5698) * 100).toFixed(1)}%; --t:${spread(0.618).toFixed(2)}`;
+    return part;
+  });
+  const parts = {
+    clear: () => (day ? many("shine", 1) : many("spark", 16)),
+    partly: () => [...(day ? many("shine", 1) : many("spark", 9)), ...many("puff", 2)],
+    cloudy: () => many("puff", 4),
+    fog: () => many("haze", 4),
+    rain: () => [...many("puff", 3), ...many("rain", force * 12)],
+    snow: () => [...many("puff", 3), ...many("snow", force * 12)],
+    storm: () => [...many("puff", 3), ...many("rain", 36), ...many("lightning", 1)],
+  };
+  return parts[kind]();
+}
+
+let pacing = 0;
+/** Porusza ikoną 20 razy na sekundę. Sama rysowałaby się z każdym odświeżeniem ekranu, a na pasku jest cały dzień. */
+export function slowly(box) {
+  clearInterval(pacing);
+  const moves = box.getAnimations({ subtree: true });
+  if (!moves.length) return;
+  const since = performance.now();
+  const starts = moves.map((move) => (move.pause(), move.currentTime));
+  pacing = setInterval(() => {
+    const passed = performance.now() - since;
+    moves.forEach((move, i) => (move.currentTime = starts[i] + passed));
+  }, 50);
+}
+
+/** Prawdziwy minus zamiast łącznika i bez „−0”. */
+export const degrees = (value) => `${String(Math.round(value) || 0).replace("-", "−")}°`;

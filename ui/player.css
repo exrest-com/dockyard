@@ -1,0 +1,18 @@
+/* Ikony odtwarzacza, wspólne dla paska i okienka. */
+.toggle path { fill: currentColor; stroke: currentColor; stroke-width: 1.4; transition: d .28s var(--ease); }
+/* Trójkąt to dwie połówki, które rozchodzą się w dwie kreski pauzy. */
+.toggle .one { d: path("M6.6 4.6 L10.8 7.2 L10.8 12.8 L6.6 15.4 Z"); }
+.toggle .two { d: path("M10.6 7.1 L15.2 10 L15.2 10 L10.6 12.9 Z"); }
+.playing .toggle .one { d: path("M5.9 4.9 L7.9 4.9 L7.9 15.1 L5.9 15.1 Z"); }
+.playing .toggle .two { d: path("M12.1 4.9 L14.1 4.9 L14.1 15.1 L12.1 15.1 Z"); }
+.skip path:first-child { fill: currentColor; }
+.skip { transition: transform var(--spring); }
+button:not(:disabled):hover > .next { transform: translateX(2px) scale(1.1); }
+button:not(:disabled):hover > .previous { transform: translateX(-2px) scale(1.1); }
+button:not(:disabled):active > .next { transform: translateX(5px) scale(.9); transition-duration: .1s; }
+button:not(:disabled):active > .previous { transform: translateX(-5px) scale(.9); transition-duration: .1s; }
+.toggle { transition: transform var(--spring); }
+button:not(:disabled):hover > .toggle { transform: scale(1.15); }
+button:not(:disabled):active > .toggle { transform: scale(.84); transition-duration: .1s; }
+.note { transition: transform var(--spring); }
+.note circle { fill: currentColor; }

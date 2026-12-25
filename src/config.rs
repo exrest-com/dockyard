@@ -1,0 +1,298 @@
+//! Lista przypiętych aplikacji i ustawienia, trzymane w jednym pliku JSON.
+
+use crate::{agent::Options, weather::Place};
+use serde::{Deserialize, Serialize};
+use std::{
+    fs,
+    io::{ErrorKind, Write},
+    path::{Path, PathBuf},
+    sync::Mutex,
+    thread,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
+
+/// `target` to ścieżka pliku/folderu albo `shell:AppsFolder\<id>`. Jest też identyfikatorem pozycji.
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Item {
+    pub name: String,
+    pub target: String,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Config {
+    /// Własny pasek zadań zamiast windowsowego.
+    pub replace_taskbar: bool,
+    /// Półka nie chowa się, gdy zasłania okno.
+    pub always_visible: bool,
+    /// Zegary obciążenia mają własne pole na pasku; inaczej są w okienku z ukrytymi ikonami.
+    pub meters: bool,
+    /// Zmiany z GitHuba na pasku.
+    pub github: bool,
+    /// Kiedy człowiek ostatnio zaglądał do zmian z GitHuba.
+    pub github_seen: String,
+    /// Miejscowość dla pogody.
+    pub place: Option<Place>,
+    /// Czy pogoda podpisuje się nazwą miejscowości.
+    pub show_place: bool,
+    pub agent: Options,
+    pub voice: crate::voice::Options,
+    pub music: crate::music::Options,
+    pub items: Vec<Item>,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self { replace_taskbar: true, always_visible: false, meters: true, github: true, github_seen: String::new(), place: None, show_place: true, agent: Options::default(), voice: Default::default(), music: Default::default(), items: Vec::new() }
+    }
+}
+
+/// Wynik upuszczenia pliku na pasek.
+pub struct Added {
+    pub config: Config,
+    pub target: String,
+    /// `false`, gdy taka pozycja już była na półce.
+    pub is_new: bool,
+}
+
+pub struct Store {
+    dir: PathBuf,
+    writable: bool,
+    data: Mutex<Config>,
+}
+
+impl Store {
+    pub fn open(dir: PathBuf) -> Self {
+        let (data, writable) = match read_patiently(&dir.join("config.json")) {
+            Ok(Some(bytes)) => match serde_json::from_slice(&bytes) {
+                Ok(config) => (config, true),
+                // Uszkodzonego pliku nie nadpisujemy, żeby dało się go odratować.
+                Err(_) => (Config::default(), set_aside(&dir)),
+            },
+            Ok(None) => (Config::default(), true),
+            // Plik jest, ale nie da się go odczytać. Zapis skasowałby całą półkę.
+            Err(_) => (Config::default(), false),
+        };
+        Self { dir, writable, data: Mutex::new(data) }
+    }
+
+    pub fn get(&self) -> Config {
+        self.data.lock().unwrap().clone()
+    }
+
+    /// Zmienia konfigurację i zapisuje ją na dysk. Gdy zapis się nie uda, stan w pamięci zostaje stary.
+    pub fn update(&self, change: impl FnOnce(&mut Config)) -> Result<Config, String> {
+        if !self.writable {
+            return Err("Nie udało się odczytać ustawień. Uruchom Dockyard ponownie.".into());
+        }
+        let mut data = self.data.lock().unwrap();
+        let mut next = data.clone();
+        change(&mut next);
+        self.write(&next).map_err(|e| format!("Nie udało się zapisać ustawień: {e}"))?;
+        *data = next.clone();
+        Ok(next)
+    }
+
+    fn write(&self, config: &Config) -> std::io::Result<()> {
+        fs::create_dir_all(&self.dir)?;
+        let tmp = self.dir.join("config.json.tmp");
+        let mut file = fs::File::create(&tmp)?;
+        file.write_all(&serde_json::to_vec_pretty(config)?)?;
+        file.sync_all()?;
+        drop(file);
+        fs::rename(tmp, self.dir.join("config.json"))
+    }
+
+    fn shortcuts(&self) -> PathBuf {
+        self.dir.join("shortcuts")
+    }
+
+    /// Plik z obrazkiem własnego skrótu. Windows potrafi szukać ikony skrótu nawet 10 sekund,
+    /// więc zapamiętujemy tę, którą było widać przy upuszczaniu.
+    pub fn icon_file(&self, target: &str) -> Option<PathBuf> {
+        let own = Path::new(target).starts_with(self.shortcuts());
+        own.then(|| PathBuf::from(format!("{target}.png")))
+    }
+
+    /// Dodaje plik, folder lub skrót upuszczony na pasek, w miejscu `index` albo na końcu.
+    pub fn add_path(&self, path: &Path, index: Option<usize>) -> Result<Added, String> {
+        let is_link = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("lnk"));
+        let label = if path.is_dir() { path.file_name() } else { path.file_stem() };
+        let name = label.unwrap_or(path.as_os_str()).to_string_lossy().into_owned();
+
+        // Skrót kopiujemy do siebie: ten z pulpitu można potem skasować, a pozycja dalej działa.
+        let target = if is_link {
+            self.keep_link(path, &name)
+                .map_err(|e| format!("Nie udało się skopiować skrótu: {e}"))?
+        } else {
+            path.to_path_buf()
+        };
+        let target = target.to_string_lossy().into_owned();
+
+        let twin = |i: &&Item| i.target.eq_ignore_ascii_case(&target);
+        let config = self.get();
+        if let Some(existing) = config.items.iter().find(twin) {
+            let target = existing.target.clone();
+            return Ok(Added { config, target, is_new: false });
+        }
+        let config = self.update(|c| {
+            let at = index.unwrap_or(usize::MAX).min(c.items.len());
+            c.items.insert(at, Item { name, target: target.clone() });
+        })?;
+        Ok(Added { config, target, is_new: true })
+    }
+
+    /// Kopiuje skrót do siebie. Inny skrót o tej samej nazwie dostaje kolejny numer.
+    fn keep_link(&self, path: &Path, name: &str) -> std::io::Result<PathBuf> {
+        fs::create_dir_all(self.shortcuts())?;
+        let content = fs::read(path)?;
+        for n in 1.. {
+            let suffix = if n == 1 { String::new() } else { format!(" ({n})") };
+            let copy = self.shortcuts().join(format!("{name}{suffix}.lnk"));
+            match fs::read(&copy) {
+                Ok(existing) if existing == content => return Ok(copy),
+                Ok(_) => continue,
+                Err(_) => return fs::write(&copy, content).map(|_| copy),
+            }
+        }
+        unreachable!()
+    }
+
+    pub fn remove(&self, target: &str) -> Result<Config, String> {
+        let config = self.update(|c| c.items.retain(|i| i.target != target))?;
+        if Path::new(target).starts_with(self.shortcuts()) {
+            let _ = fs::remove_file(target);
+            let _ = fs::remove_file(format!("{target}.png"));
+        }
+        Ok(config)
+    }
+}
+
+/// Przy starcie systemu plik bywa chwilowo zajęty przez antywirusa lub kopię zapasową.
+fn read_patiently(path: &Path) -> std::io::Result<Option<Vec<u8>>> {
+    let mut tries = 0;
+    loop {
+        match fs::read(path) {
+            Ok(bytes) => return Ok(Some(bytes)),
+            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
+            Err(e) if tries == 10 => return Err(e),
+            Err(_) => tries += 1,
+        }
+        thread::sleep(Duration::from_millis(100));
+    }
+}
+
+/// Odkłada uszkodzony plik pod unikalną nazwą. `false` oznacza, że został na miejscu.
+fn set_aside(dir: &Path) -> bool {
+    let stamp = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |t| t.as_secs());
+    let copy = dir.join(format!("config.uszkodzony-{stamp}.json"));
+    fs::rename(dir.join("config.json"), copy).is_ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("dockyard-test-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn settings_survive_restart() {
+        let dir = temp_dir("restart");
+        let store = Store::open(dir.clone());
+        assert!(store.get().replace_taskbar);
+        store.update(|c| c.always_visible = true).unwrap();
+        assert!(Store::open(dir).get().always_visible);
+    }
+
+    #[test]
+    fn old_settings_load_unchanged() {
+        let dir = temp_dir("stare");
+        let old = r#"{ "always_visible": true, "place": null, "items": [{ "name": "Gra", "target": "C:\\gra.exe" }] }"#;
+        fs::write(dir.join("config.json"), old).unwrap();
+        let config = Store::open(dir).get();
+        assert!(config.always_visible && config.replace_taskbar && !config.music.others);
+        assert_eq!((config.items.len(), config.music.last), (1, None));
+    }
+
+    #[test]
+    fn dropped_shortcut_works_after_original_is_deleted() {
+        let dir = temp_dir("skrot");
+        let link = dir.join("Żółta gra.lnk");
+        fs::write(&link, b"lnk").unwrap();
+        let store = Store::open(dir.join("dane"));
+        assert!(store.add_path(&link, None).unwrap().is_new);
+        let again = store.add_path(&link, None).unwrap(); // drugi raz nic nie dubluje
+        assert!(!again.is_new);
+        let items = again.config.items;
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].name, "Żółta gra");
+
+        fs::remove_file(&link).unwrap();
+        assert!(Path::new(&items[0].target).exists());
+        assert!(store.remove(&items[0].target).unwrap().items.is_empty());
+        assert!(!Path::new(&items[0].target).exists());
+    }
+
+    #[test]
+    fn removing_item_never_deletes_users_file() {
+        let dir = temp_dir("plik");
+        let file = dir.join("program.exe");
+        fs::write(&file, b"exe").unwrap();
+        let store = Store::open(dir.join("dane"));
+        let target = store.add_path(&file, None).unwrap().target;
+        store.remove(&target).unwrap();
+        assert!(file.exists());
+    }
+
+    #[test]
+    fn dropped_file_lands_where_it_was_released() {
+        let dir = temp_dir("miejsce");
+        let store = Store::open(dir.join("dane"));
+        for (name, index) in [("a", None), ("c", None), ("b", Some(1)), ("d", Some(99))] {
+            let file = dir.join(format!("{name}.exe"));
+            fs::write(&file, b"exe").unwrap();
+            store.add_path(&file, index).unwrap();
+        }
+        let names: Vec<_> = store.get().items.into_iter().map(|i| i.name).collect();
+        assert_eq!(names, ["a", "b", "c", "d"]);
+    }
+
+    #[test]
+    fn broken_settings_are_kept_aside() {
+        let dir = temp_dir("uszkodzony");
+        fs::write(dir.join("config.json"), b"{ nie json").unwrap();
+        assert!(Store::open(dir.clone()).get().items.is_empty());
+        let kept = fs::read_dir(&dir).unwrap().flatten().next().unwrap();
+        assert!(kept.file_name().to_string_lossy().starts_with("config.uszkodzony-"));
+        assert_eq!(fs::read(kept.path()).unwrap(), b"{ nie json");
+    }
+
+    #[test]
+    fn unreadable_settings_are_never_overwritten() {
+        let dir = temp_dir("zablokowany");
+        fs::create_dir(dir.join("config.json")).unwrap(); // katalogu nie da się odczytać jak pliku
+        let store = Store::open(dir);
+        assert!(store.update(|c| c.always_visible = true).is_err());
+    }
+
+    #[test]
+    fn different_shortcuts_with_same_name_coexist() {
+        let dir = temp_dir("kolizja");
+        let store = Store::open(dir.join("dane"));
+        for (folder, content) in [("a", b"jeden"), ("b", b"dwa__")] {
+            fs::create_dir(dir.join(folder)).unwrap();
+            let link = dir.join(folder).join("Gra.lnk");
+            fs::write(&link, content).unwrap();
+            assert!(store.add_path(&link, None).unwrap().is_new);
+        }
+        let items = store.get().items;
+        assert_eq!(items.len(), 2);
+        assert_eq!(fs::read(&items[0].target).unwrap(), b"jeden");
+        assert_eq!(fs::read(&items[1].target).unwrap(), b"dwa__");
+    }
+}

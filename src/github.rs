@@ -1,0 +1,285 @@
+//! GitHub na pasku: ostatnia zmiana w repozytoriach, a po kliknięciu okienko ze wszystkim, co weszło.
+
+use crate::{config::Store, dock::Dock, hide_popup, report, shell, taskbar::Taskbar, Popup, Reply};
+use github::{now, Change, Gh, RepoView, Snapshot, Trouble, Watch};
+use serde::Serialize;
+use std::{
+    sync::{
+        atomic::{AtomicBool, Ordering::Relaxed},
+        mpsc::{channel, Sender},
+        Arc, Mutex,
+    },
+    thread,
+    time::{Duration, Instant},
+};
+use tauri::{async_runtime::spawn_blocking, AppHandle, Emitter, Manager};
+
+const LABEL: &str = "github";
+const EVERY: Duration = Duration::from_secs(60);
+/// Gdy paska nie widać (gra, blokada ekranu), nikt nie czeka na zmiany.
+const RARELY: Duration = Duration::from_secs(5 * 60);
+/// Przy otwarciu okienka dane młodsze niż tyle są dość świeże.
+const FRESH: Duration = Duration::from_secs(20);
+/// Tyle nowości naraz pasek pokazuje po kolei; o reszcie mówi licznik.
+const TOLD: usize = 3;
+
+pub struct Github {
+    board: Mutex<Board>,
+    wake: Sender<()>,
+    signing: AtomicBool,
+}
+
+#[derive(Default)]
+struct Board {
+    now: Option<Snapshot>,
+    trouble: Option<Trouble>,
+    /// Zmiany, których człowiek jeszcze nie widział.
+    unread: Vec<String>,
+    checked: Option<Instant>,
+}
+
+/// Wiadomość dla paska.
+#[derive(Clone, Serialize)]
+pub struct News {
+    on: bool,
+    /// Czy już wiadomo, co jest na koncie.
+    ready: bool,
+    trouble: Option<Trouble>,
+    latest: Option<Told>,
+    unread: usize,
+    /// Co właśnie przyszło, od najstarszej.
+    arrived: Vec<Told>,
+}
+
+#[derive(Clone, Serialize)]
+struct Told {
+    #[serde(flatten)]
+    change: Change,
+    /// Obrazek właściciela repozytorium.
+    avatar: String,
+}
+
+/// Wszystko dla okienka.
+#[derive(Clone, Serialize)]
+pub struct View {
+    now: Option<Snapshot>,
+    trouble: Option<Trouble>,
+    unread: Vec<String>,
+}
+
+impl Board {
+    fn told(&self, change: &Change) -> Told {
+        let owner = change.repo.split('/').next().unwrap_or_default();
+        let owners = self.now.iter().flat_map(|now| &now.owners);
+        let avatar = owners.into_iter().find(|account| account.login == owner).map(|account| account.avatar.clone());
+        Told { change: change.clone(), avatar: avatar.unwrap_or_default() }
+    }
+
+    fn news(&self, on: bool, arrived: &[Change]) -> News {
+        let latest = self.now.as_ref().and_then(|now| now.changes.first());
+        News {
+            on,
+            ready: self.now.is_some(),
+            trouble: self.trouble.clone(),
+            latest: latest.map(|change| self.told(change)),
+            unread: self.unread.len(),
+            arrived: arrived.iter().take(TOLD).rev().map(|change| self.told(change)).collect(),
+        }
+    }
+
+    fn view(&self) -> View {
+        View { now: self.now.clone(), trouble: self.trouble.clone(), unread: self.unread.clone() }
+    }
+
+    fn take(&mut self, now: Snapshot, arrived: &[Change]) {
+        // To, co zniknęło z listy, nie może zostać w liczniku.
+        self.unread.retain(|id| now.changes.iter().any(|change| change.id == *id));
+        self.unread.extend(arrived.iter().map(|change| change.id.clone()));
+        (self.now, self.trouble) = (Some(now), None);
+    }
+}
+
+pub fn start(app: &AppHandle) {
+    let (wake, woken) = channel();
+    app.manage(Github { board: Mutex::default(), wake, signing: AtomicBool::new(false) });
+    let app = app.clone();
+    thread::spawn(move || {
+        let mut watch = None;
+        loop {
+            if on(&app) || is_open(&app) {
+                check(&app, &mut watch);
+            }
+            let watched = is_open(&app) || !app.state::<Taskbar>().shown.lock().unwrap().is_empty();
+            let _ = woken.recv_timeout(if watched { EVERY } else { RARELY });
+            while woken.try_recv().is_ok() {}
+        }
+    });
+}
+
+fn on(app: &AppHandle) -> bool {
+    app.state::<Store>().get().github
+}
+
+fn is_open(app: &AppHandle) -> bool {
+    *app.state::<Dock>().popup.lock().unwrap() == Some(Popup::Github)
+}
+
+fn check(app: &AppHandle, watch: &mut Option<Watch>) {
+    let state = app.state::<Github>();
+    if watch.is_none() {
+        let seen = app.state::<Store>().get().github_seen;
+        // Za pierwszym razem cała historia jest nowa, ale to nie nowości.
+        let seen = if seen.is_empty() { mark(app) } else { seen };
+        *watch = Gh::find().ok().map(|gh| Watch::new(Arc::new(gh), seen));
+    }
+    let found = watch.as_mut().ok_or(Trouble::Missing).and_then(|watch| watch.pulse(&now()));
+    let mut board = state.board.lock().unwrap();
+    board.checked = Some(Instant::now());
+    let arrived = match found {
+        Ok((now, arrived)) => {
+            board.take(now, &arrived);
+            arrived
+        }
+        Err(trouble) => {
+            board.trouble = Some(trouble);
+            Vec::new()
+        }
+    };
+    let (news, view) = (board.news(on(app), &arrived), board.view());
+    drop(board);
+    let _ = app.emit("github-news", news);
+    if is_open(app) {
+        let _ = app.emit_to(LABEL, "github", view);
+    }
+}
+
+/// Zapamiętuje, że człowiek widział wszystko do tej chwili.
+fn mark(app: &AppHandle) -> String {
+    let now = now();
+    if let Err(message) = app.state::<Store>().update(|c| c.github_seen.clone_from(&now)) {
+        eprintln!("github: {message}");
+    }
+    now
+}
+
+/// Pokazuje albo chowa GitHuba na pasku.
+pub fn toggle(app: &AppHandle) -> Reply<()> {
+    app.state::<Store>().update(|c| c.github = !c.github)?;
+    let _ = app.state::<Github>().wake.send(());
+    app.emit("github-news", github_news(app.clone())).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn github_news(app: AppHandle) -> News {
+    app.state::<Github>().board.lock().unwrap().news(on(&app), &[])
+}
+
+#[tauri::command]
+pub fn github_state(app: AppHandle) -> View {
+    let state = app.state::<Github>();
+    let board = state.board.lock().unwrap();
+    if board.checked.is_none_or(|at| at.elapsed() > FRESH) {
+        let _ = state.wake.send(());
+    }
+    board.view()
+}
+
+#[tauri::command]
+pub fn github_refresh(app: AppHandle) {
+    let _ = app.state::<Github>().wake.send(());
+}
+
+/// Człowiek zobaczył nowości w okienku.
+#[tauri::command]
+pub async fn github_seen(app: AppHandle) {
+    let news = {
+        let state = app.state::<Github>();
+        let mut board = state.board.lock().unwrap();
+        if std::mem::take(&mut board.unread).is_empty() {
+            return;
+        }
+        board.news(on(&app), &[])
+    };
+    mark(&app);
+    let _ = app.emit("github-news", news);
+}
+
+#[tauri::command]
+pub async fn github_repo(name: String) -> Result<RepoView, Trouble> {
+    let look = move || github::view(&Gh::find()?, &name);
+    spawn_blocking(look).await.map_err(|e| Trouble::Other(e.to_string()))?
+}
+
+/// Otwiera w przeglądarce stronę GitHuba i tylko jego.
+#[tauri::command]
+pub async fn github_open(app: AppHandle, url: String) -> Reply<()> {
+    if !ours(&url) {
+        return Err("To nie jest adres GitHuba.".into());
+    }
+    hide_popup(&app);
+    let opened = spawn_blocking(move || shell::launch(&url)).await.map_err(|e| e.to_string())?;
+    opened.map_err(|e| e.message()).inspect_err(|message| report(&app, message.clone()))
+}
+
+fn ours(url: &str) -> bool {
+    let known = ["https://github.com/", "https://cli.github.com/"];
+    known.iter().any(|start| url.starts_with(start)) && !url.contains(|c: char| c.is_whitespace() || c.is_control() || c == '"')
+}
+
+/// Logowanie prowadzi `gh` w osobnym oknie. Gdy skończy, od razu czytamy zmiany.
+#[tauri::command]
+pub async fn github_sign_in(app: AppHandle) -> Result<(), Trouble> {
+    let state = app.state::<Github>();
+    if state.signing.swap(true, Relaxed) {
+        return Ok(());
+    }
+    let started = Gh::find().and_then(|gh| gh.sign_in());
+    let mut window = started.inspect_err(|_| state.signing.store(false, Relaxed))?;
+    let app = app.clone();
+    thread::spawn(move || {
+        let _ = window.wait();
+        let state = app.state::<Github>();
+        state.signing.store(false, Relaxed);
+        let _ = state.wake.send(());
+    });
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use github::{Account, Kind};
+
+    fn change(id: &str, when: &str) -> Change {
+        let [title, who, url] = [""; 3].map(String::from);
+        Change { id: id.into(), kind: Kind::Commit, repo: "firma/panel".into(), title, number: None, count: 1, into: None, who, when: when.into(), url }
+    }
+
+    fn snapshot(changes: &[(&str, &str)]) -> Snapshot {
+        let owner = Account { login: "firma".into(), name: "Firma".into(), avatar: "obrazek".into() };
+        Snapshot { me: owner.clone(), owners: vec![owner], repos: vec![], changes: changes.iter().map(|(id, when)| change(id, when)).collect() }
+    }
+
+    #[test]
+    fn bar_tells_the_newest_last_and_counts_the_rest() {
+        let mut board = Board::default();
+        assert!(!board.news(true, &[]).ready);
+        let all = [("e", "5"), ("d", "4"), ("c", "3"), ("b", "2"), ("a", "1")];
+        let now = snapshot(&all);
+        let arrived = now.changes[..4].to_vec();
+        board.take(now, &arrived);
+        let news = board.news(true, &arrived);
+        assert_eq!((news.ready, news.unread, news.latest.unwrap().avatar.as_str()), (true, 4, "obrazek"));
+        assert_eq!(news.arrived.iter().map(|told| told.change.id.as_str()).collect::<Vec<_>>(), ["c", "d", "e"]);
+        board.take(snapshot(&all[..2]), &[]);
+        assert_eq!(board.unread, ["e", "d"]);
+    }
+
+    #[test]
+    fn opens_only_github() {
+        assert!(ours("https://github.com/firma/panel/pull/3"));
+        for url in ["https://github.com.zly.pl/", "http://github.com/", "file:///c:/windows", "calc.exe", "https://github.com/a \"b\""] {
+            assert!(!ours(url), "{url}");
+        }
+    }
+}

@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="pl">
+<meta charset="utf-8">
+<title>Pasek</title>
+<link rel="stylesheet" href="theme.css">
+<link rel="stylesheet" href="sky.css">
+<link rel="stylesheet" href="agent.css">
+<link rel="stylesheet" href="player.css">
+<link rel="stylesheet" href="meters.css">
+<link rel="stylesheet" href="panel.css">
+<body>
+  <div id="left">
+    <button class="island glass" id="weather" data-popup="weather" title="Pogoda">
+      <span id="weather-icon"></span>
+      <b id="weather-now"></b>
+      <span id="weather-text">Ustaw pogodę</span>
+    </button>
+    <section class="island glass still idle" id="music" aria-label="Muzyka" hidden>
+      <button id="music-open" data-popup="music"></button>
+      <span id="music-cover"></span>
+      <span id="music-names"><b id="music-title"></b><span id="music-artist"></span></span>
+      <span id="music-waves" aria-hidden="true"><i></i><i></i><i></i></span>
+      <span id="music-keys">
+        <button data-press="previous" title="Poprzedni" aria-label="Poprzedni"></button>
+        <button data-press="toggle"></button>
+        <button data-press="next" title="Następny" aria-label="Następny"></button>
+      </span>
+      <span id="music-line" aria-hidden="true"><i></i></span>
+    </section>
+    <button class="island glass still" id="github" data-popup="github" aria-label="GitHub" hidden>
+      <span id="github-face"></span>
+      <span id="github-news"></span>
+      <span id="github-ago"></span>
+      <span id="github-count" hidden></span>
+    </button>
+  </div>
+
+  <nav class="island glass" id="main" aria-label="Aplikacje">
+    <button class="tile" data-popup="start" title="Start" aria-label="Start">
+      <svg viewBox="0 0 20 20" class="start"><rect x="3" y="3" width="6" height="6" rx="1.6"/><rect x="11" y="3" width="6" height="6" rx="1.6"/><rect x="3" y="11" width="6" height="6" rx="1.6"/><rect x="11" y="11" width="6" height="6" rx="1.6"/></svg>
+    </button>
+    <button class="tile" data-popup="search" title="Szukaj" aria-label="Szukaj">
+      <svg viewBox="0 0 20 20" class="lens"><circle cx="8.8" cy="8.8" r="5.3"/><path d="m12.8 12.8 4 4"/></svg>
+    </button>
+    <button class="tile" id="assistant" title="Asystent" aria-label="Asystent">
+      <i class="halt"></i>
+    </button>
+    <span class="divider" id="divider" hidden></span>
+    <div id="apps"></div>
+  </nav>
+
+  <div id="right">
+  <section class="island glass" id="meters" aria-label="Obciążenie komputera" hidden></section>
+  <aside class="island glass" id="side" aria-label="System">
+    <button class="tile slim" id="toggle" data-popup="tray" title="Ukryte ikony" aria-label="Ukryte ikony">
+      <svg viewBox="0 0 20 20"><path d="m5.5 12 4.5-4.5 4.5 4.5"/></svg>
+    </button>
+    <button class="status" data-popup="quick" id="status" aria-label="Szybkie ustawienia">
+      <svg viewBox="0 0 20 20" id="network">
+        <g data-net="wifi"><path d="M2.8 8.2a10.4 10.4 0 0 1 14.4 0M5.4 11a6.6 6.6 0 0 1 9.2 0"/><circle class="dot" cx="10" cy="14.4" r="1.4"/></g>
+        <g data-net="wired"><rect x="3" y="4" width="14" height="9.5" rx="1.6"/><path d="M10 13.5v3M7 16.5h6"/></g>
+        <g data-net="none"><circle cx="10" cy="10" r="6.6"/><path d="m5.4 5.4 9.2 9.2"/></g>
+      </svg>
+      <svg viewBox="0 0 20 20" id="sound">
+        <path d="M3 8v4h2.8L9.5 15V5L5.8 8Z"/>
+        <path class="low" d="M12.2 7.8a3.2 3.2 0 0 1 0 4.4"/>
+        <path class="high" d="M14.5 5.6a6.2 6.2 0 0 1 0 8.8"/>
+        <path class="mute" d="m12.6 8 4 4m0-4-4 4"/>
+      </svg>
+      <span id="battery" hidden><i></i></span>
+    </button>
+    <button class="clock" data-popup="calendar" id="clock" aria-label="Kalendarz">
+      <b id="time"></b><span id="date"></span>
+    </button>
+    <button class="edge" data-system="desktop" title="Pokaż pulpit" aria-label="Pokaż pulpit"></button>
+  </aside>
+  </div>
+  <script type="module" src="panel.js"></script>
+</body>
+</html>

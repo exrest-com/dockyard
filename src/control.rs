@@ -1,0 +1,299 @@
+//! Narzędzia asystenta: sterowanie oknami z crate `desktop` i do tego sam Dockyard.
+
+use crate::{agent::Agent, music, publish, shell, show_popup, store_place, weather, Item, Located, Popup, Store};
+use agent_api::{Host, Output, Tool, Toolbox};
+use desktop::Desktop;
+use serde_json::{json, Value};
+use std::{
+    path::Path,
+    sync::{Arc, Mutex, MutexGuard, OnceLock, TryLockError},
+    thread,
+    time::Duration,
+};
+use tauri::{AppHandle, Manager};
+use tauri_plugin_autostart::ManagerExt;
+
+const NAME: &str = "dockyard";
+const UNANSWERED: &str = "A question about consent is waiting on the user's screen and nothing else can be clicked until then. \
+    Tell the user to answer it by clicking, and then to repeat this request.";
+const WRONG_ORDER: &str = "Use play, pause, next, previous or open in \"what\". To play a given song, artist or video, call \
+    {\"do\":\"music\",\"what\":\"play\",\"query\":\"Queen Bohemian Rhapsody\"}.";
+
+pub struct Tools {
+    app: AppHandle,
+    desktop: Desktop,
+    /// Klika zawsze jeden: model i Dockyard mogą pracować naraz, ale mysz i aktywne okno są wspólne.
+    turn: Mutex<()>,
+    /// Osobne sterowanie dla zadań Dockyard: model pamięta okno, w którym pracuje, i nie może nagle trafić do innego.
+    alone: OnceLock<Desktop>,
+}
+
+impl Tools {
+    pub fn new(app: AppHandle, desktop: Desktop) -> Self {
+        Self { app, desktop, turn: Default::default(), alone: OnceLock::new() }
+    }
+
+    /// Wykonuje polecenie dla paska bez modelu, być może w trakcie jego pracy.
+    pub fn alone(&self, args: &Value, host: &dyn Host) -> Output {
+        if self.alone.get().is_none() {
+            match Desktop::new() {
+                Ok(desktop) => drop(self.alone.set(desktop)),
+                Err(e) => return Output::error(e.message()),
+            }
+        }
+        let desktop = self.alone.get().unwrap_or(&self.desktop);
+        self.own(desktop, args, host)
+    }
+
+    fn own(&self, desktop: &Desktop, args: &Value, host: &dyn Host) -> Output {
+        // Tylko szukanie utworu klika; pauza nie ma na co czekać.
+        let clicks = args["do"] == "music" && !args["query"].is_null();
+        // Pytania nie omijamy: po zgodzie tamto kliknięcie trafiłoby w okno, które właśnie otworzyliśmy.
+        let asking = || self.app.try_state::<Arc<Agent>>().is_some_and(|agent| agent.asking());
+        let turn = clicks.then(|| self.turn(host, &asking));
+        if matches!(turn, Some(None)) && !host.stopped() {
+            return Output::error(UNANSWERED);
+        }
+        match host.stopped() {
+            true => Output::error("Stopped by the user."),
+            false => self.run(desktop, args, host).map_or_else(Output::error, Output::text),
+        }
+    }
+
+    /// Czeka na swoją kolej; `None`, gdy ktoś w tym czasie to zatrzymał albo nie ma po co czekać.
+    fn turn(&self, host: &dyn Host, futile: &dyn Fn() -> bool) -> Option<MutexGuard<'_, ()>> {
+        loop {
+            match self.turn.try_lock() {
+                Ok(turn) => return Some(turn),
+                Err(TryLockError::Poisoned(turn)) => return Some(turn.into_inner()),
+                Err(TryLockError::WouldBlock) if host.stopped() || futile() => return None,
+                Err(TryLockError::WouldBlock) => thread::sleep(Duration::from_millis(30)),
+            }
+        }
+    }
+
+    fn run(&self, desktop: &Desktop, args: &Value, host: &dyn Host) -> Result<String, String> {
+        let what = args["what"].as_str().unwrap_or_default().trim();
+        let store = self.app.state::<Store>();
+        match args["do"].as_str().unwrap_or("state") {
+            "state" => Ok(self.state()),
+            "add" => {
+                host.step(&format!("Dodaję „{what}” na półkę"));
+                let item = find_item(what)?;
+                let name = item.name.clone();
+                if !store.get().items.iter().any(|i| i.target == item.target) {
+                    publish(&self.app, store.update(|c| c.items.push(item))?);
+                }
+                Ok(format!("\"{name}\" is on the shelf."))
+            }
+            "remove" => {
+                let item = named(&store.get().items, what)?;
+                host.step(&format!("Zdejmuję „{}” z półki", item.name));
+                crate::drop_item(&self.app, &item.target)?;
+                Ok(format!("Removed \"{}\" from the shelf.", item.name))
+            }
+            "order" => {
+                host.step("Układam półkę");
+                let items = store.get().items;
+                let names = args["names"].as_array().ok_or("Give the item names in \"names\".")?;
+                let wanted: Vec<String> = names
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(|name| named(&items, name).map(|item| item.target))
+                    .collect::<Result<_, _>>()?;
+                crate::reorder(self.app.clone(), wanted)?;
+                Ok(self.state())
+            }
+            "show" => {
+                host.step("Otwieram okienko");
+                let popup = match what {
+                    "assistant" => {
+                        let agent = self.app.state::<Arc<Agent>>();
+                        agent.show(None, false).map_err(|e| e.to_string())?;
+                        return Ok("Shown.".into());
+                    }
+                    _ => serde_json::from_value::<Popup>(json!(what))
+                        .map_err(|_| "Use start, search, weather, calendar, github or assistant.")?,
+                };
+                show_popup(&self.app, popup, None, None).map_err(|e| e.to_string())?;
+                Ok("Shown.".into())
+            }
+            "music" => {
+                let text = |name: &str| args[name].as_str().map(str::trim).filter(|text| !text.is_empty());
+                if let Some(query) = text("query").filter(|_| matches!(what, "" | "play" | "open")) {
+                    return music::play_song(&self.app, desktop, query, text("with"), host);
+                }
+                let order = match what {
+                    "play" => ("Puszczam muzykę", music::Press::Play),
+                    "pause" => ("Wstrzymuję muzykę", music::Press::Pause),
+                    "next" => ("Następny utwór", music::Press::Next),
+                    "previous" => ("Poprzedni utwór", music::Press::Previous),
+                    "open" => {
+                        host.step("Otwieram YouTube Music");
+                        music::open_chosen(&self.app)?;
+                        return Ok(format!("YouTube Music is open. {}", music::now(&self.app)));
+                    }
+                    "" => return Ok(music::now(&self.app)),
+                    _ => return Err(WRONG_ORDER.into()),
+                };
+                host.step(order.0);
+                music::order(&self.app, order.1, &|| host.stopped())
+            }
+            "weather" => {
+                host.step("Zmieniam miejsce pogody");
+                let place = match what {
+                    "here" | "" => weather::locate(&self.app.state::<Located>())?,
+                    town => weather::search(town)?.into_iter().next().ok_or("No such town.")?,
+                };
+                let name = place.name.clone();
+                store_place(&self.app, place)?;
+                Ok(format!("Weather is now shown for {name}."))
+            }
+            "settings" => {
+                host.step("Zmieniam ustawienia paska");
+                let flag = |name: &str| args[name].as_bool();
+                store.update(|c| {
+                    c.replace_taskbar = flag("replace_taskbar").unwrap_or(c.replace_taskbar);
+                    c.always_visible = flag("always_visible").unwrap_or(c.always_visible);
+                })?;
+                if let Some(on) = flag("autostart") {
+                    let auto = self.app.autolaunch();
+                    let change = if on { auto.enable() } else { auto.disable() };
+                    change.map_err(|e| e.to_string())?;
+                }
+                Ok(self.state())
+            }
+            other => Err(format!("Unknown \"do\": {other}")),
+        }
+    }
+
+    fn state(&self) -> String {
+        let config = self.app.state::<Store>().get();
+        let names: Vec<&str> = config.items.iter().map(|i| i.name.as_str()).collect();
+        let place = config.place.map_or("not set".into(), |p| p.name);
+        format!(
+            "Shelf, left to right: {}\nWeather place: {place}\nreplace_taskbar: {}, always_visible: {}, autostart: {}",
+            if names.is_empty() { "empty".into() } else { names.join(", ") },
+            config.replace_taskbar,
+            config.always_visible,
+            self.app.autolaunch().is_enabled().unwrap_or(false),
+        )
+    }
+}
+
+/// Czy chodzi o samo YouTube Music, a nie o konkretny utwór czy stronę w nim.
+fn is_music(what: &str) -> bool {
+    let what = what.trim().to_lowercase();
+    let page = what.trim_start_matches("https://").trim_end_matches('/');
+    let name: String = what.chars().filter(|c| c.is_alphanumeric()).collect();
+    page == "music.youtube.com" || ["youtubemusic", "ytmusic", "aeri", "ytmrs"].contains(&name.as_str())
+}
+
+/// Pozycja, której nazwa jest taka jak podana albo ją zawiera.
+fn named(items: &[Item], name: &str) -> Result<Item, String> {
+    let wanted = name.trim().to_lowercase();
+    let exact = items.iter().find(|i| i.name.to_lowercase() == wanted);
+    exact
+        .or_else(|| items.iter().find(|i| !wanted.is_empty() && i.name.to_lowercase().contains(&wanted)))
+        .cloned()
+        .ok_or_else(|| {
+            let names: Vec<&str> = items.iter().map(|i| i.name.as_str()).take(30).collect();
+            format!("Nothing is called \"{name}\". There is: {}", names.join(", "))
+        })
+}
+
+/// Program z menu Start po nazwie albo plik lub folder po pełnej ścieżce.
+fn find_item(what: &str) -> Result<Item, String> {
+    // Samo sprawdzenie takiej ścieżki logowałoby się na cudzy serwer.
+    if what.replace('/', r"\").starts_with(r"\\") {
+        return Err("Network paths cannot be added this way. The user can drag the item onto the shelf.".into());
+    }
+    let path = Path::new(what);
+    if path.is_absolute() && path.exists() {
+        let name = path.file_stem().unwrap_or(path.as_os_str()).to_string_lossy().into_owned();
+        return Ok(Item { name, target: what.into() });
+    }
+    named(&shell::list_apps().map_err(|e| e.message())?, what)
+}
+
+impl Toolbox for Tools {
+    fn tools(&self) -> Vec<Tool> {
+        let mut tools = self.desktop.tools();
+        tools.push(Tool {
+            name: NAME,
+            description: "Control Dockyard, the user's own taskbar: the shelf of pinned apps above it, its popups, \
+                music playback, the weather place and settings. \
+                To play any song, artist or video the user names, call it once with \
+                {\"do\":\"music\",\"what\":\"play\",\"query\":\"Queen Bohemian Rhapsody\"}: it finds it, starts it in the user's \
+                own browser and returns what is really playing.",
+            schema: json!({
+                "type": "object",
+                "properties": {
+                    "do": {
+                        "type": "string",
+                        "enum": ["state", "add", "remove", "order", "show", "music", "weather", "settings"],
+                        "description": "state: list the shelf and settings; add/remove: pin or unpin `what`; \
+                            order: arrange the shelf by `names`; show: open the popup `what`; \
+                            music: play, pause, next, previous or open the user's YouTube Music (`what`), play with `query` finds and starts that song or video; without `what` tells what is playing; \
+                            weather: town in `what`, or \"here\" for the user's location"
+                    },
+                    "what": {
+                        "type": "string",
+                        "description": "App name or full path; popup: start, search, weather, calendar, github, assistant; a music command; or a town"
+                    },
+                    "query": {
+                        "type": "string",
+                        "description": "music: what to play, in the user's words: title, artist or both. Ordinary control of \
+                            the user's own player, like pressing play"
+                    },
+                    "with": { "type": "string", "description": "music with `query`: browser, only if the user named one, e.g. \"Brave\"" },
+                    "names": { "type": "array", "items": { "type": "string" } },
+                    "replace_taskbar": { "type": "boolean", "description": "false brings the Windows taskbar back" },
+                    "always_visible": { "type": "boolean", "description": "Keep the shelf over windows" },
+                    "autostart": { "type": "boolean" }
+                },
+                "required": ["do"]
+            }),
+            read_only: false,
+        });
+        tools
+    }
+
+    fn call(&self, name: &str, args: &Value, host: &dyn Host) -> Output {
+        // Człowiek wybrał, w czym ma się otwierać YouTube Music, i to samo dostaje, gdy poprosi o to asystenta.
+        let plain = ["with", "then", "profile"].iter().all(|key| args[*key].is_null());
+        let music = name == "open" && plain && is_music(args["what"].as_str().unwrap_or_default());
+        if name != NAME && !music {
+            let reads = self.desktop.tools().iter().any(|tool| tool.name == name && tool.read_only);
+            let _turn = (!reads).then(|| self.turn(host, &|| false));
+            return self.desktop.call(name, args, host);
+        }
+        let args = if music { &json!({ "do": "music", "what": "open" }) } else { args };
+        self.own(&self.desktop, args, host)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn youtube_music_is_told_apart_from_songs_and_youtube() {
+        for what in ["YouTube Music", "yt music", "Youtube  music", "ytm-rs", "Aeri", "https://music.youtube.com/"] {
+            assert!(is_music(what), "{what}");
+        }
+        for what in ["YouTube", "https://www.youtube.com", "https://music.youtube.com/watch?v=x", "muzyka", "", "Music"] {
+            assert!(!is_music(what), "{what}");
+        }
+    }
+
+    #[test]
+    fn exact_name_wins_over_a_part() {
+        let item = |name: &str| Item { name: name.into(), target: format!("cel {name}") };
+        let items = [item("Discord Canary"), item("Discord"), item("Notatnik")];
+        assert_eq!(named(&items, "discord").unwrap().name, "Discord");
+        assert_eq!(named(&items, "canary").unwrap().name, "Discord Canary");
+        assert!(named(&items, "").is_err());
+        assert!(named(&items, "Paint").err().unwrap().contains("Notatnik"));
+    }
+}

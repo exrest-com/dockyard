@@ -1,0 +1,231 @@
+body {
+  display: grid;
+  grid-template-columns: 1fr minmax(0, auto) 1fr;
+  align-items: center;
+  padding: 0 8px;
+}
+
+.island {
+  display: flex;
+  align-items: center;
+  height: 42px;
+  padding: 0 4px;
+  border-radius: var(--radius);
+  --at-y: calc(100% + 3px);
+}
+
+#main { grid-column: 2; min-width: 0; }
+
+/* Pogoda ma pierwszeństwo, a muzyka zawsze chociaż miejsce na okładkę. */
+#left { grid-column: 1; display: flex; gap: 8px; min-width: 0; margin-right: 12px; }
+#weather { flex: none; max-width: calc(100% - 50px); gap: 8px; padding: 0 14px 0 10px; --at-x: -8px; }
+#left:has(#github:not([hidden], .gone)) #weather { max-width: calc(100% - 100px); }
+#left:has(#music[hidden]) #weather { max-width: 100%; }
+#weather:hover { border-color: var(--shine); }
+#weather b { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+#weather-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+#weather b:empty { display: none; }
+#right { grid-column: 3; position: relative; display: flex; justify-content: flex-end; margin-left: 12px; }
+#side { flex: none; padding-right: 0; overflow: hidden; --at-x: calc(100% + 8px); }
+#apps { display: flex; min-width: 0; overflow: clip; overflow-clip-margin: 4px; }
+
+/* ---- zegary ---- */
+
+/* Stoją poza układem, bo mają brać tylko wolne miejsce; ile go jest, liczy panel.js. */
+#meters { position: absolute; right: calc(var(--beside, 0px) + 8px); gap: 10px; padding: 0 12px 0 6px; --at-x: calc(100% + 16px + var(--beside, 0px)); }
+#meters[hidden] { display: none; }
+#meters.tight { visibility: hidden; }
+#meters .meter { --ring: 32px; display: flex; align-items: center; gap: 6px; height: 34px; border-radius: 17px; }
+#meters .meter > span { color: var(--muted); font-size: 12px; }
+#meters .ring > svg { width: 100%; height: 100%; stroke-width: 5; }
+/* Bez ruchu: na dwóch monitorach płynny łuk podwajał zużycie procesora przez cały program. */
+#meters .ring .arc { transition: none; }
+#meters .ring b { font-size: 11.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
+/* Jednostka nie zmieściłaby się w tak małym kółku; mówią o niej podpis i dymek. */
+#meters small { display: none; }
+#meters .ring .plug { display: block; width: 14px; height: 14px; }
+/* Gdy brakuje miejsca, najpierw znikają podpisy, potem temperatury. */
+#meters.bare { gap: 5px; padding: 0 5px; }
+#meters.bare .meter > span, #meters.few .heat { display: none; }
+
+/* ---- muzyka ---- */
+
+/* Szerokość podaje panel.js: cały widget albo, gdy brakuje miejsca, sama okładka. */
+#music { position: relative; flex: none; width: var(--wide, 42px); max-width: var(--room, 42px); padding: 0; transition: width .42s var(--ease), border-color .12s, opacity .25s; }
+#music[hidden] { display: none; }
+#music.still, #music.still * { transition: none; }
+#music:hover { border-color: var(--shine); }
+#music > :not(button, #music-keys) { pointer-events: none; }
+#music-open { position: absolute; inset: 0; border-radius: inherit; }
+#music-cover { position: relative; flex: none; display: grid; place-items: center; width: 32px; height: 32px; margin-left: 4px; background: var(--raised); border-radius: 8px; transition: transform var(--spring); }
+#music-cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
+#music-cover svg { width: 18px; height: 18px; }
+#music:not(.idle) #music-open:hover ~ #music-cover { transform: scale(1.06); }
+.idle #music-open:hover ~ #music-cover .note { transform: translateY(-1px) rotate(-8deg) scale(1.2); }
+.idle #music-open:active ~ #music-cover .note { transform: scale(.84); transition-duration: .1s; }
+.starting #music-cover::after { content: ""; position: absolute; inset: 3px; border: 2px solid transparent; border-top-color: var(--accent); border-radius: 50%; animation: turn .9s linear infinite; }
+.starting #music-cover .note { opacity: 0; }
+/* Nic nie gra: zostaje sam przycisk „Graj”. */
+.idle #music-keys :is([data-press="previous"], [data-press="next"]) { display: none; }
+
+#music-names { flex: 1; min-width: 0; margin: 0 34px 2px 9px; line-height: 15px; transition: margin .28s var(--ease), opacity .2s; }
+#music-names > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#music-title { margin-bottom: -1px; line-height: 18px; font-weight: 600; }
+#music-artist { font-size: 11.5px; color: var(--muted); }
+#music-artist:empty { display: none; }
+#music-waves { position: absolute; right: 12px; display: flex; align-items: center; gap: 2.5px; height: 16px; opacity: 0; transition: opacity .2s; }
+#music-waves i { width: 3px; height: 100%; border-radius: 1.5px; background: var(--muted); transform: scaleY(.22); }
+.playing #music-waves { opacity: 1; }
+#music-keys { position: absolute; right: 5px; display: flex; opacity: 0; transform: translateX(6px); pointer-events: none; transition: opacity .18s, transform .28s var(--ease); }
+#music-keys button { display: grid; place-items: center; width: 28px; height: 32px; border-radius: var(--radius-small); transition: background .12s; }
+#music-keys button:hover { background: var(--raised); }
+#music-keys button:disabled { opacity: .3; background: none; }
+#music-line { position: absolute; left: 45px; right: 12px; bottom: 3px; height: 2px; overflow: hidden; border-radius: 1px; background: var(--line); transition: opacity .2s; }
+#music-line i { display: block; height: 100%; border-radius: 1px; background: var(--muted); transform: scaleX(var(--at, 0)); transform-origin: 0 50%; }
+#music:not(.timed) #music-line { opacity: 0; }
+
+#music:is(:hover, :focus-within):not(.idle, .small) #music-names { margin-right: 94px; }
+#music.idle #music-names { margin-right: 38px; }
+#music:is(:hover, :focus-within):not(.idle, .small) #music-waves { opacity: 0; }
+#music:is(.idle:not(.small, .starting), :is(:hover, :focus-within):not(.small, .idle)) #music-keys { opacity: 1; transform: none; pointer-events: auto; }
+/* Sama okładka: reszta znika, zanim zabraknie na nią miejsca. */
+#music.small :is(#music-names, #music-waves, #music-keys, #music-line) { visibility: hidden; opacity: 0; }
+
+/* ---- GitHub ---- */
+
+/* Szerokość podaje panel.js. Przy nowości prostokąt na chwilę się rozsuwa, żeby zmieścić całe zdanie. */
+#github { position: relative; flex: none; gap: 9px; width: var(--wide, 42px); padding: 0 11px 0 4px; overflow: hidden; text-align: left; transition: width .5s var(--ease), border-color .3s; }
+#github:is([hidden], .gone) { display: none; }
+#github.still, #github.still * { transition: none; }
+#github:hover { border-color: var(--shine); }
+#github-face { position: relative; flex: none; display: grid; width: 32px; height: 32px; transition: transform var(--spring); }
+#github:hover #github-face { transform: scale(1.06); }
+#github-face .face { display: grid; place-items: center; width: 100%; height: 100%; overflow: hidden; border-radius: 8px; font-weight: 600; background: var(--raised); }
+#github-face .face img { width: 100%; height: 100%; object-fit: cover; }
+#github-face .mark { fill: currentColor; stroke: none; }
+/* Znak zmiany w rogu obrazka: scalenie, commit, testy… */
+#github-face .kind { position: absolute; right: -3px; bottom: -3px; display: grid; place-items: center; width: 16px; height: 16px; color: #fff; background: var(--hue, #6e7681); border-radius: 50%; box-shadow: 0 0 0 2px var(--solid); }
+#github-face .kind svg { width: 11px; height: 11px; stroke-width: 2.2; }
+.kind.merged { --hue: #8957e5; }
+.kind.opened { --hue: #1f7ae0; }
+.kind.release { --hue: #b7791f; }
+.kind.broken { --hue: #d1372b; }
+.kind.fixed { --hue: #2a8f4f; }
+#github-news { position: relative; flex: 1; align-self: stretch; min-width: 0; }
+#github-news > span { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center; line-height: 15px; }
+#github-news > span > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#github-news b { line-height: 18px; margin-bottom: -1px; font-weight: 600; }
+#github-news small, #github-ago { font-size: 11.5px; color: var(--muted); }
+#github-ago { flex: none; align-self: flex-start; margin-top: 6px; line-height: 18px; font-variant-numeric: tabular-nums; }
+#github-ago:empty { display: none; }
+#github-count { flex: none; min-width: 20px; padding: 0 6px; font-size: 11.5px; font-weight: 600; line-height: 20px; text-align: center; font-variant-numeric: tabular-nums; color: var(--on-accent); background: var(--accent); border-radius: 10px; }
+#github-count[hidden] { display: none; }
+/* Właśnie coś przyszło. */
+#github.loud { border-color: var(--accent); }
+/* Sam obrazek; licznik siada w jego rogu. */
+#github.small { padding: 0 4px; }
+#github.small :is(#github-news, #github-ago) { display: none; }
+#github.small #github-count { position: absolute; top: 1px; right: 1px; min-width: 16px; padding: 0 4px; font-size: 10px; line-height: 16px; }
+
+.divider { flex: none; width: 1px; height: 20px; margin: 0 5px; background: var(--line); }
+
+svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.start { fill: var(--accent); stroke: none; }
+
+.tile {
+  --icon: 24px;
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 34px;
+  border-radius: var(--radius-small);
+  transition: background .12s;
+}
+.tile.slim { width: 26px; color: var(--muted); }
+.tile[hidden] { display: none; }
+
+#toggle svg { width: 16px; height: 16px; }
+.tile > :is(.icon, svg, img, .orb) { transition: transform var(--spring); }
+.tile:hover, .status:hover, .clock:hover, .tile.active { background: var(--raised); }
+
+/* Każda ikona reaguje na mysz po swojemu. */
+.tile:hover > .icon { transform: translateY(-1px) scale(1.1); animation: jiggle .5s ease-out; }
+@keyframes jiggle { 25% { rotate: -7deg; } 55% { rotate: 5deg; } 80% { rotate: -2deg; } }
+.tile:hover > .start { transform: rotate(90deg) scale(1.12); }
+.tile:hover > .lens { transform: rotate(-18deg) scale(1.18); }
+.tile:hover > .orb { transform: scale(1.14); }
+.tile:hover > .orb i { animation: orb 2.4s linear infinite; }
+#toggle:hover > svg { transform: translateY(-2px); }
+.tile:active > :is(.icon, svg, .orb) { transform: scale(.84) !important; transition-duration: .1s; }
+
+#weather-icon { transition: transform var(--spring); }
+#weather:hover #weather-icon { transform: translateY(-1px) scale(1.2); }
+
+.status:hover :is(#sound .low, [data-net="wifi"] .dot) { animation: pulse 1s ease-in-out infinite; }
+.status:hover #sound .high { animation: pulse 1s .18s ease-in-out infinite; }
+@keyframes pulse { 40% { opacity: .25; } }
+
+@keyframes turn { to { transform: rotate(360deg); } }
+
+/* Asystent właśnie steruje komputerem. */
+.tile .orb { --size: 22px; }
+/* Gdy steruje inna aplikacja, znak asystenta zastępuje kwadrat „stop” w kręcącym się pierścieniu. */
+.halt { display: none; place-items: center; width: 24px; height: 24px; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--accent); animation: turn .9s linear infinite; }
+.halt::before { content: ""; width: 8px; height: 8px; border-radius: 2px; background: var(--text); animation: turn .9s linear infinite reverse; }
+.outside .orb { display: none; }
+.outside .halt { display: grid; }
+/* Mikrofon jest włączony. */
+.mic::after { content: ""; position: absolute; top: 4px; right: 6px; width: 8px; height: 8px; background: var(--good); border-radius: 50%; box-shadow: 0 0 0 2px var(--solid); }
+
+/* Kreska pod ikoną: krótka = otwarta, długa = aktywna, podwójna = kilka okien. */
+.tile .mark {
+  position: absolute;
+  bottom: 1px;
+  display: flex;
+  gap: 2px;
+}
+.tile .mark::before, .tile.many .mark::after {
+  content: "";
+  width: 5px;
+  height: 2.5px;
+  border-radius: 2px;
+  background: var(--muted);
+  transition: width .18s var(--ease), background .18s;
+}
+.tile.active .mark::before { width: 16px; background: var(--accent); }
+.tile.active.many .mark::after { background: var(--accent); }
+
+.status, .clock {
+  display: flex;
+  align-items: center;
+  height: 34px;
+  padding: 0 9px;
+  border-radius: var(--radius-small);
+  transition: background .12s;
+}
+.status { gap: 8px; }
+.status svg { width: 18px; height: 18px; }
+
+#network g { display: none; }
+#network[data-kind="wifi"] [data-net="wifi"],
+#network[data-kind="wired"] [data-net="wired"],
+#network[data-kind="none"] [data-net="none"] { display: inline; }
+.dot { fill: currentColor; stroke: none; }
+
+#sound .low, #sound .high, #sound .mute { display: none; }
+#sound[data-level="low"] .low, #sound[data-level="high"] :is(.low, .high), #sound[data-level="mute"] .mute { display: inline; }
+
+#battery { width: 22px; height: 11px; padding: 1.5px; border: 1.5px solid currentColor; border-radius: 3.5px; }
+#battery[hidden] { display: none; }
+#battery i { display: block; height: 100%; width: var(--charge, 0%); border-radius: 1px; background: currentColor; }
+#battery.charging i { background: var(--accent); }
+#battery.low i { background: var(--danger); }
+
+.clock { gap: 8px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.clock b { font-size: 15px; font-weight: 600; letter-spacing: .01em; }
+.clock span { color: var(--muted); }
+
+.edge { align-self: stretch; width: 10px; margin-left: 3px; border-left: 1px solid var(--line); transition: background .12s; }
+.edge:hover { background: var(--accent); }

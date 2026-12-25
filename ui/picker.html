@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="pl">
+<meta charset="utf-8">
+<title>Dodaj aplikację</title>
+<link rel="stylesheet" href="theme.css">
+<link rel="stylesheet" href="popup.css">
+<link rel="stylesheet" href="picker.css">
+<body class="glass">
+  <input id="search" type="text" placeholder="Szukaj aplikacji" aria-label="Szukaj aplikacji" autocomplete="off" spellcheck="false" autofocus>
+  <div id="apps" role="listbox" aria-label="Zainstalowane aplikacje" aria-multiselectable="true"></div>
+  <p id="note">Wczytuję listę aplikacji…</p>
+  <footer>Plik, folder lub skrót możesz też przeciągnąć prosto na półkę.</footer>
+  <script type="module" src="picker.js"></script>
+</body>
+</html>

@@ -1,0 +1,67 @@
+/* Okno jest większe od wyspy i przycięte do niej (src/island.rs). Wyspa wisi u góry ekranu, na środku, i rośnie w dół. */
+body { display: flex; align-items: flex-start; justify-content: center; padding: 10px 8px; }
+
+#island {
+  box-sizing: border-box;
+  max-width: 340px;
+  width: max-content;
+  overflow: hidden;
+  font-size: 13px;
+  background: var(--island);
+  border-radius: 19px;
+  box-shadow: 0 0 0 1px var(--edge), 0 4px 9px rgb(0 0 0 / 35%);
+  opacity: 0;
+  transform: translateY(-18px) scale(.9);
+  transform-origin: 50% 0;
+  transition: width .32s var(--ease), height .32s var(--ease), border-radius .32s var(--ease), opacity .16s, transform .32s cubic-bezier(.34, 1.4, .64, 1);
+}
+.shown #island { opacity: 1; transform: none; }
+#island.expanded { width: 340px; border-radius: 22px; }
+
+#head { display: flex; align-items: center; gap: 8px; width: 100%; height: 38px; padding: 0 13px 0 12px; text-align: left; outline: none; }
+#who { display: none; flex: none; max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+:is(.expanded, .outside) #who { display: block; }
+#line { flex: 0 1 auto; font-weight: 500; }
+.expanded #line { font-weight: 400; }
+#time { margin-left: auto; padding-left: 6px; font-variant-numeric: tabular-nums; color: var(--muted); }
+
+/* Rozmowa: zamiast małego znaku mówi do nas duża kula, a obok jest miejsce na dwa wiersze. */
+.sphere { flex: none; margin: -4px 2px -4px -6px; }
+body:not(.talking) .sphere, .talking :is(#head > .orb, #time, #ring) { display: none; }
+.talking #island { border-radius: 32px; }
+.talking #head { height: 78px; padding: 0 22px 0 12px; gap: 6px; }
+.talking #who { display: none; }
+.talking #line { font-size: 15px; font-weight: 500; line-height: 1.35; white-space: normal; }
+.talking #line > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
+
+/* Podczas słuchania nie ma czego liczyć. */
+#time:empty, body:not(.working) #ring:empty { display: none; }
+
+/* Pierścień kręci się, dopóki trwa praca, a potem zamienia się w znaczek. */
+#ring { flex: none; display: grid; place-items: center; width: 14px; height: 14px; border-radius: 50%; }
+.working #ring { background: conic-gradient(var(--accent) 28%, var(--line) 0); mask: radial-gradient(circle, transparent 4.8px, #000 5.3px); animation: turn .9s linear infinite; }
+@keyframes turn { to { transform: rotate(360deg); } }
+#ring .tick { color: var(--good); }
+#ring .bad { color: var(--danger); }
+#ring .halted { color: var(--muted); }
+
+/* Stała szerokość, żeby tekst nie łamał się na nowo podczas rośnięcia. */
+#more { display: none; width: 340px; padding: 4px 14px 14px; }
+.expanded #more { display: block; animation: rise .32s var(--ease); }
+@keyframes rise { from { opacity: 0; } }
+#steps { display: flex; flex-direction: column; justify-content: flex-end; height: 84px; margin: 0; padding: 0; overflow: hidden; list-style: none; }
+#steps li { display: flex; align-items: center; gap: 9px; flex: none; height: 28px; color: var(--muted); animation: arrive .42s var(--ease); }
+#steps li span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.working #steps li:last-child { color: var(--text); }
+.working #steps li:last-child .drawing { color: var(--accent); }
+@keyframes arrive { from { opacity: 0; transform: translateY(8px); } }
+#steps:empty, [hidden] { display: none !important; }
+#answer { margin: 4px 0 2px; line-height: 1.45; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5; overflow: hidden; overflow-wrap: anywhere; }
+
+#choice { display: flex; gap: 6px; margin-top: 10px; }
+#choice button { flex: 1; height: 32px; font-weight: 500; background: var(--raised); border-radius: 16px; transition: background .12s, scale .12s; }
+#choice button:hover { background: var(--edge); }
+#choice button:active { scale: .97; }
+#choice #stop { color: var(--danger); background: var(--danger-soft); }
+#choice #stop:hover { background: color-mix(in srgb, var(--danger) 26%, transparent); }
+body:not(.working) #stop, .working #dismiss { display: none; }

@@ -1,0 +1,565 @@
+//! Podgląd okien aplikacji nad jej kafelkiem: karty rysuje strona, a żywe miniatury na nich DWM.
+//!
+//! Okno jest przezroczystym pasem na całą szerokość monitora, przyciętym do samego panelu.
+//! Dzięki temu przejście na inny kafelek nie zmienia rozmiaru WebView i nic przy tym nie miga.
+
+use crate::{
+    dock::Dock,
+    overlay,
+    taskbar::{self, Taskbar},
+    win::{self, contains, Screen},
+};
+use serde::{Deserialize, Serialize};
+use std::{
+    sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender},
+    thread,
+    time::{Duration, Instant},
+};
+use tauri::{
+    AppHandle, Emitter, Listener, Manager, State, WebviewWindow,
+};
+use windows::{
+    core::Result,
+    Win32::{
+        Foundation::{HWND, POINT, RECT, SIZE},
+        Graphics::{
+            Dwm::{
+                DwmFlush, DwmQueryThumbnailSourceSize, DwmRegisterThumbnail, DwmUnregisterThumbnail,
+                DwmUpdateThumbnailProperties, DWM_THUMBNAIL_PROPERTIES, DWM_TNP_OPACITY,
+                DWM_TNP_RECTDESTINATION, DWM_TNP_VISIBLE,
+            },
+        },
+        UI::{
+            Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_MBUTTON, VK_RBUTTON},
+            WindowsAndMessaging::{
+                GetCursorPos, GetWindowRect, IsWindowVisible, ShowWindow, SW_HIDE,
+            },
+        },
+    },
+};
+
+const LABEL: &str = "preview";
+const HEIGHT: f64 = 440.0; // wysokość pasa w pikselach CSS; panel musi się w nim zmieścić
+const DWELL: Duration = Duration::from_millis(250);
+const AWAY: Duration = Duration::from_millis(200);
+const TICK: Duration = Duration::from_millis(25);
+const MOTION: Duration = Duration::from_millis(120); // tyle samo co w ui/preview.*
+
+/// Prostokąt w pikselach CSS, liczony od rogu okna, z którego pochodzi.
+#[derive(Clone, Copy, Deserialize)]
+pub struct Area {
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+}
+
+impl Area {
+    pub fn at(&self, (left, top): (i32, i32), scale: f64) -> RECT {
+        let px = |v: f64| (v * scale).round() as i32;
+        RECT {
+            left: left + px(self.x),
+            top: top + px(self.y),
+            right: left + px(self.x + self.width),
+            bottom: top + px(self.y + self.height),
+        }
+    }
+}
+
+/// Kafelek aplikacji na jednym z pasków.
+struct Tile {
+    target: String,
+    area: Area,
+    panel: isize,
+}
+
+/// Co strona narysowała i gdzie: panel oraz miejsca na miniatury.
+#[derive(Deserialize)]
+pub struct Placement {
+    seq: u32,
+    frame: Area,
+    /// Skąd panel wjeżdża na swoje miejsce; miniatury muszą jechać razem z nim.
+    shift: (f64, f64),
+    thumbs: Vec<Spot>,
+}
+
+#[derive(Deserialize)]
+struct Spot {
+    id: isize,
+    area: Area,
+}
+
+enum Event {
+    Hover(Tile),
+    /// Mysz jest nad kaflem bez podglądu. Otwarty zostaje, bo mogła tylko tędy przejeżdżać.
+    Pass,
+    Show(Tile),
+    Placed(Placement),
+    Refresh,
+    Hide,
+}
+
+pub struct Preview(Sender<Event>);
+
+#[derive(Clone, Serialize)]
+struct View {
+    seq: u32,
+    /// Panelu nie ma jeszcze na ekranie, więc nie ma skąd przejechać.
+    fresh: bool,
+    target: String,
+    name: String,
+    windows: Vec<Card>,
+    /// Środek kafelka i miejsce, w którym zaczyna się pas, w pikselach CSS od rogu monitora.
+    center: f64,
+    top: f64,
+    width: f64,
+    height: f64,
+}
+
+#[derive(Clone, Serialize)]
+struct Card {
+    id: isize,
+    title: String,
+    active: bool,
+    /// Rozmiar obrazu okna; zero, gdy system nie ma czego pokazać.
+    width: i32,
+    height: i32,
+}
+
+/// Żywy obraz jednego okna rysowany na naszym.
+struct Thumb {
+    id: isize,
+    handle: isize,
+    spot: Option<RECT>,
+}
+
+impl Thumb {
+    fn new(host: HWND, id: isize) -> Option<Self> {
+        let handle = unsafe { DwmRegisterThumbnail(host, HWND(id as _)) }.ok()?;
+        Some(Thumb { id, handle, spot: None })
+    }
+
+    fn size(&self) -> SIZE {
+        unsafe { DwmQueryThumbnailSourceSize(self.handle) }.unwrap_or_default()
+    }
+
+    fn draw(&self, (x, y): (i32, i32), opacity: f64) {
+        let Some(r) = self.spot else { return };
+        let shown = DWM_THUMBNAIL_PROPERTIES {
+            dwFlags: DWM_TNP_RECTDESTINATION | DWM_TNP_VISIBLE | DWM_TNP_OPACITY,
+            rcDestination: moved(r, (x, y)),
+            opacity: (opacity * 255.0).round() as u8,
+            fVisible: true.into(),
+            ..Default::default()
+        };
+        let _ = unsafe { DwmUpdateThumbnailProperties(self.handle, &shown) };
+    }
+}
+
+impl Drop for Thumb {
+    fn drop(&mut self) {
+        let _ = unsafe { DwmUnregisterThumbnail(self.handle) };
+    }
+}
+
+/// Przesunięcie i krycie miniatur, zmieniane w tym samym tempie, w jakim strona rusza panelem.
+#[derive(Clone, Copy, Default)]
+struct Pose {
+    x: f64,
+    y: f64,
+    opacity: f64,
+}
+
+impl Pose {
+    fn offset(&self) -> (i32, i32) {
+        (self.x.round() as i32, self.y.round() as i32)
+    }
+}
+
+struct Motion {
+    since: Instant,
+    from: Pose,
+    to: Pose,
+}
+
+impl Motion {
+    fn pose(&self, progress: f64) -> Pose {
+        let p = 1.0 - (1.0 - progress).powi(3);
+        let mix = |a: f64, b: f64| a + (b - a) * p;
+        Pose {
+            x: mix(self.from.x, self.to.x),
+            y: mix(self.from.y, self.to.y),
+            opacity: mix(self.from.opacity, self.to.opacity),
+        }
+    }
+}
+
+/// Podgląd, który jest na ekranie albo zaraz się pojawi.
+struct Open {
+    tile: Tile,
+    /// Kafelek i panel na ekranie. Panelu nie ma, dopóki strona go nie ułoży.
+    area: RECT,
+    frame: Option<RECT>,
+    strip: RECT,
+    monitor: RECT,
+    scale: f64,
+    away: Option<Instant>,
+    closing: bool,
+}
+
+struct Host {
+    app: AppHandle,
+    hwnd: HWND,
+    seq: u32,
+    pending: Option<(Tile, Instant)>,
+    open: Option<Open>,
+    thumbs: Vec<Thumb>,
+    pose: Pose,
+    motion: Option<Motion>,
+}
+
+pub fn start(app: AppHandle) {
+    let (sender, events) = channel();
+    let changed = sender.clone();
+    app.listen_any("groups", move |_| {
+        let _ = changed.send(Event::Refresh);
+    });
+    app.manage(Preview(sender));
+    thread::spawn(move || {
+        thread::sleep(Duration::from_millis(1000)); // najpierw niech wstanie sam pasek
+        match create(&app) {
+            Ok(hwnd) => Host::new(app, hwnd).run(events),
+            Err(e) => eprintln!("podgląd okien: {e}"),
+        }
+    });
+}
+
+fn create(app: &AppHandle) -> tauri::Result<HWND> {
+    let window = overlay(app, LABEL, "Podgląd okien", false)?;
+    Ok(HWND(window.hwnd()?.0))
+}
+
+fn send(app: &AppHandle, event: Event) {
+    let _ = app.state::<Preview>().0.send(event);
+}
+
+pub fn hide(app: &AppHandle) {
+    send(app, Event::Hide);
+}
+
+/// Pokazuje podgląd od razu, bez czekania, aż mysz się zatrzyma.
+pub fn show(window: &WebviewWindow, target: String, area: Area) {
+    if let Ok(panel) = window.hwnd() {
+        crate::hide_popup(window.app_handle());
+        send(window.app_handle(), Event::Show(Tile { target, area, panel: panel.0 as isize }));
+    }
+}
+
+#[tauri::command]
+pub fn hover_app(window: WebviewWindow, target: String, area: Area) {
+    // Jedno okno i tak otwiera kliknięcie, więc podgląd tylko by przeszkadzał.
+    let bar = window.state::<Taskbar>();
+    if bar.group(&target).is_none_or(|group| group.windows.len() < 2) {
+        return send(window.app_handle(), Event::Pass);
+    }
+    if let Ok(panel) = window.hwnd() {
+        send(window.app_handle(), Event::Hover(Tile { target, area, panel: panel.0 as isize }));
+    }
+}
+
+#[tauri::command]
+pub fn place_preview(preview: State<Preview>, placement: Placement) {
+    let _ = preview.0.send(Event::Placed(placement));
+}
+
+#[tauri::command]
+pub async fn pick_window(app: AppHandle, id: isize) {
+    hide(&app);
+    win::activate(HWND(id as _));
+}
+
+/// Podgląd zostaje: zniknie z niego samo okno, gdy program naprawdę je zamknie.
+#[tauri::command]
+pub fn close_window(id: isize) {
+    taskbar::close(HWND(id as _));
+}
+
+impl Host {
+    fn new(app: AppHandle, hwnd: HWND) -> Self {
+        let (pose, thumbs) = (Pose::default(), Vec::new());
+        Host { app, hwnd, seq: 0, pending: None, open: None, thumbs, pose, motion: None }
+    }
+
+    fn run(mut self, events: Receiver<Event>) {
+        loop {
+            let event = if self.motion.is_some() {
+                events.try_recv().ok() // tempo nadaje DwmFlush w `advance`
+            } else if self.open.is_some() || self.pending.is_some() {
+                match events.recv_timeout(TICK) {
+                    Err(RecvTimeoutError::Disconnected) => return,
+                    event => event.ok(),
+                }
+            } else {
+                match events.recv() {
+                    Err(_) => return,
+                    event => event.ok(),
+                }
+            };
+            if let Some(event) = event {
+                self.handle(event);
+            }
+            self.dwell();
+            self.watch();
+            self.advance();
+        }
+    }
+
+    fn handle(&mut self, event: Event) {
+        match event {
+            Event::Hover(tile) => {
+                // Nad otwartym Startem podgląd tylko by go zasłaniał.
+                if self.app.state::<Dock>().popup.lock().unwrap().is_some() {
+                    return;
+                }
+                match &self.open {
+                    Some(open) if !open.closing && open.tile.same(&tile) => {}
+                    Some(_) => self.show(tile),
+                    None => self.pending = Some((tile, Instant::now())),
+                }
+            }
+            Event::Show(tile) => match &mut self.open {
+                Some(open) if !open.closing && open.tile.same(&tile) => open.away = None,
+                _ => self.show(tile),
+            },
+            Event::Placed(placement) if placement.seq == self.seq => self.place(placement),
+            Event::Placed(_) => {} // odpowiedź na nieaktualny już układ
+            Event::Refresh => {
+                if self.open.as_ref().is_some_and(|open| !open.closing) {
+                    self.publish();
+                }
+            }
+            Event::Pass => self.pending = None,
+            Event::Hide => {
+                self.pending = None;
+                self.close();
+            }
+        }
+    }
+
+    fn dwell(&mut self) {
+        let ready = self.pending.take_if(|(_, since)| since.elapsed() >= DWELL);
+        let Some((tile, _)) = ready else { return };
+        let here = tile.locate().is_some_and(|(area, ..)| cursor().is_some_and(|c| contains(&area, c)));
+        if here && !pressed() {
+            self.show(tile);
+        }
+    }
+
+    fn show(&mut self, tile: Tile) {
+        self.pending = None;
+        let Some((area, bar, screen)) = tile.locate() else { return };
+        let height = (HEIGHT * screen.scale).round() as i32;
+        let strip = RECT {
+            top: (bar.top - height).max(screen.monitor.top),
+            bottom: bar.top,
+            ..screen.monitor
+        };
+        let before = self.open.take();
+        if before.as_ref().is_some_and(|b| b.strip != strip) {
+            self.vanish();
+        }
+        // Na monitorze o innej skali Windows sam zmienia rozmiar przenoszonego okna, stąd drugi raz.
+        win::place(self.hwnd, &strip);
+        win::place(self.hwnd, &strip);
+        self.open = Some(Open {
+            tile,
+            area,
+            // Stary panel jest na ekranie, dopóki strona nie narysuje nowego.
+            frame: before.filter(|b| b.strip == strip).and_then(|b| b.frame),
+            strip,
+            monitor: screen.monitor,
+            scale: screen.scale,
+            away: None,
+            closing: false,
+        });
+        self.publish();
+    }
+
+    /// Wysyła stronie listę okien do narysowania. Miniatury wejdą na miejsca, gdy odpowie.
+    fn publish(&mut self) {
+        let Some(open) = &self.open else { return };
+        let bar = self.app.state::<Taskbar>();
+        let Some(group) = bar.group(&open.tile.target) else { return self.close() };
+        let active = bar.last_active().0 as isize;
+        let mut windows = Vec::new();
+        for w in group.windows {
+            if !self.thumbs.iter().any(|t| t.id == w.id) {
+                self.thumbs.extend(Thumb::new(self.hwnd, w.id));
+            }
+            let size = self.thumbs.iter().find(|t| t.id == w.id).map(Thumb::size).unwrap_or_default();
+            let (width, height) = (size.cx, size.cy);
+            windows.push(Card { active: w.id == active, id: w.id, title: w.title, width, height });
+        }
+        self.seq = self.seq.wrapping_add(1);
+        let css = |px: i32| px as f64 / open.scale;
+        let view = View {
+            seq: self.seq,
+            fresh: !unsafe { IsWindowVisible(self.hwnd) }.as_bool(),
+            target: group.target,
+            name: group.name,
+            windows,
+            center: css((open.area.left + open.area.right) / 2 - open.monitor.left),
+            top: css(open.strip.top - open.monitor.top),
+            width: css(open.strip.right - open.strip.left),
+            height: css(open.strip.bottom - open.strip.top),
+        };
+        let _ = self.app.emit_to(LABEL, "open", view);
+    }
+
+    fn place(&mut self, placement: Placement) {
+        let Some(open) = self.open.as_mut().filter(|open| !open.closing) else { return };
+        let frame = placement.frame.at((0, 0), open.scale);
+        open.frame = Some(moved(frame, (open.strip.left, open.strip.top)));
+        self.thumbs.retain_mut(|thumb| {
+            let spot = placement.thumbs.iter().find(|s| s.id == thumb.id);
+            thumb.spot = spot.map(|s| s.area.at((0, 0), open.scale));
+            thumb.spot.is_some()
+        });
+
+        let (x, y) = (placement.shift.0 * open.scale, placement.shift.1 * open.scale);
+        // Samo odświeżenie listy okien nie zaczyna ruchu ani nie przerywa trwającego.
+        if (x, y) != (0.0, 0.0) {
+            let from = Pose { x, y, opacity: self.pose.opacity };
+            let to = Pose { opacity: 1.0, ..Default::default() };
+            self.motion = Some(Motion { since: Instant::now(), from, to });
+            self.pose = from;
+        }
+        // W drodze widać i obecne, i docelowe położenie.
+        win::clip(self.hwnd, &union(&frame, &moved(frame, self.pose.offset())));
+        self.draw();
+        if !unsafe { IsWindowVisible(self.hwnd) }.as_bool() {
+            win::raise(self.hwnd);
+        }
+    }
+
+    /// Chowa podgląd, gdy mysz odeszła, wciśnięto przycisk gdzie indziej albo zniknął sam pasek.
+    fn watch(&mut self) {
+        let Some(open) = self.open.as_mut().filter(|open| !open.closing) else { return };
+        let Some(cursor) = cursor() else { return };
+        // Szczelina między kafelkiem a panelem też się liczy, inaczej wolny ruch gubiłby podgląd.
+        let bridge = open.frame.map(|f| RECT { top: f.bottom, ..open.area });
+        let zone = [Some(open.area), open.frame, bridge];
+        let inside = zone.iter().flatten().any(|r| contains(r, cursor));
+        if inside {
+            open.away = None;
+        }
+        let gone = !unsafe { IsWindowVisible(HWND(open.tile.panel as _)) }.as_bool();
+        let left = !inside && open.away.get_or_insert_with(Instant::now).elapsed() > AWAY;
+        if gone || left || (!inside && pressed()) {
+            self.close();
+        }
+    }
+
+    fn close(&mut self) {
+        let Some(open) = self.open.as_mut().filter(|open| !open.closing) else { return };
+        open.closing = true;
+        let to = Pose { opacity: 0.0, ..self.pose };
+        self.motion = Some(Motion { since: Instant::now(), from: self.pose, to });
+        let _ = self.app.emit_to(LABEL, "leave", ());
+    }
+
+    fn advance(&mut self) {
+        let Some(motion) = &self.motion else { return };
+        let progress = (motion.since.elapsed().as_secs_f64() / MOTION.as_secs_f64()).min(1.0);
+        self.pose = motion.pose(progress);
+        self.draw();
+        if progress < 1.0 {
+            // Czeka na następną klatkę ekranu; po błędzie nie wolno kręcić się bez przerwy.
+            if unsafe { DwmFlush() }.is_err() {
+                thread::sleep(Duration::from_millis(8));
+            }
+            return;
+        }
+        self.motion = None;
+        match &self.open {
+            Some(Open { closing: true, .. }) => {
+                self.open = None;
+                self.vanish();
+            }
+            Some(Open { frame: Some(frame), strip, .. }) => {
+                win::clip(self.hwnd, &moved(*frame, (-strip.left, -strip.top)));
+            }
+            _ => {}
+        }
+    }
+
+    fn vanish(&mut self) {
+        let _ = unsafe { ShowWindow(self.hwnd, SW_HIDE) };
+        self.thumbs.clear();
+        (self.pose, self.motion) = (Pose::default(), None);
+    }
+
+    fn draw(&self) {
+        self.thumbs.iter().for_each(|thumb| thumb.draw(self.pose.offset(), self.pose.opacity));
+    }
+}
+
+impl Tile {
+    fn same(&self, other: &Tile) -> bool {
+        self.target == other.target && self.panel == other.panel
+    }
+
+    /// Prostokąt kafelka i całego paska na ekranie oraz monitor, na którym leżą.
+    fn locate(&self) -> Option<(RECT, RECT, Screen)> {
+        let panel = HWND(self.panel as _);
+        let mut bar = RECT::default();
+        let found: Result<()> = unsafe { GetWindowRect(panel, &mut bar) };
+        found.ok()?;
+        let screen = win::screen_of(panel)?;
+        Some((self.area.at((bar.left, bar.top), screen.scale), bar, screen))
+    }
+}
+
+fn cursor() -> Option<POINT> {
+    let mut point = POINT::default();
+    unsafe { GetCursorPos(&mut point) }.ok().map(|_| point)
+}
+
+fn pressed() -> bool {
+    [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON]
+        .iter()
+        .any(|key| unsafe { GetAsyncKeyState(key.0 as i32) } < 0)
+}
+
+fn moved(r: RECT, (x, y): (i32, i32)) -> RECT {
+    RECT { left: r.left + x, top: r.top + y, right: r.right + x, bottom: r.bottom + y }
+}
+
+fn union(a: &RECT, b: &RECT) -> RECT {
+    RECT {
+        left: a.left.min(b.left),
+        top: a.top.min(b.top),
+        right: a.right.max(b.right),
+        bottom: a.bottom.max(b.bottom),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn area_follows_monitor_and_scale() {
+        let area = Area { x: 100.0, y: 6.0, width: 40.0, height: 34.0 };
+        let want = RECT { left: -2410, top: 1401, right: -2350, bottom: 1452 };
+        assert_eq!(area.at((-2560, 1392), 1.5), want);
+    }
+
+    #[test]
+    fn motion_ends_exactly_in_place() {
+        let from = Pose { x: 40.0, y: 8.0, opacity: 0.0 };
+        let motion = Motion { since: Instant::now(), from, to: Pose { opacity: 1.0, ..Default::default() } };
+        let end = motion.pose(1.0);
+        assert_eq!((end.x, end.y, end.opacity), (0.0, 0.0, 1.0));
+    }
+}

@@ -1,0 +1,118 @@
+/* Marginesy okna (90 px po bokach, 110 px nad i 8 px pod półką) są też w src/dock.rs. */
+#shelf {
+  --icon: 32px;
+  position: fixed;
+  left: 50%;
+  bottom: 8px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  width: max-content;
+  padding: 5px;
+  --at-y: calc(100% + 56px);
+  border-radius: calc(var(--radius) + 2px);
+  transform: translateX(-50%);
+  transform-origin: 50% 100%;
+  transition: transform .2s var(--ease), opacity .14s;
+}
+#items { display: flex; flex-wrap: wrap; gap: 2px; }
+#items:empty { display: none; }
+
+.app {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  border-radius: var(--radius-small);
+}
+.app .icon { transition: transform var(--spring); }
+
+/* Ikona pod kursorem rośnie i się kołysze, a sąsiednie lekko za nią idą. Wszystko mieści się w szkle półki. */
+.app.near { z-index: 1; }
+.app.near .icon { transform: translateY(-2px) scale(1.2); animation: jiggle .5s ease-out; }
+@keyframes jiggle { 25% { rotate: -7deg; } 55% { rotate: 5deg; } 80% { rotate: -2deg; } }
+.app.near + .app .icon, .app:has(+ .app.near) .icon { transform: translateY(-1px) scale(1.06); }
+.app:active .icon { transform: scale(.92); transition-duration: .1s; }
+
+/* Przeciągana ikona idzie za kursorem; wyciągnięta nad półkę zostawia po sobie zamykającą się lukę. */
+.app { transition: width .18s var(--ease); }
+.app.dragged { z-index: 1; }
+.app.dragged .icon { transition: none; filter: drop-shadow(0 6px 10px rgb(0 0 0 / 35%)); }
+.app.leaving { width: 0; }
+.app.leaving .icon { opacity: .75; }
+.app.launched .icon { animation: hop .45s var(--ease); }
+@keyframes hop { 35% { transform: translateY(-9px); } }
+
+/* Podpowiedź na pustej półce; w trakcie przeciągania ustępuje miejsca ikonie. */
+#hint { display: none; height: 46px; padding: 0 16px; color: var(--muted); border-radius: var(--radius-small); }
+.empty:not(.dropping) #hint { display: block; }
+#hint:hover { color: var(--text); }
+
+/* Miejsce, które ikony robią dla przeciąganego pliku. */
+.slot {
+  display: grid;
+  place-items: center;
+  width: 0;
+  height: 46px;
+  overflow: hidden;
+  border-radius: var(--radius-small);
+  transition: width .2s var(--ease);
+}
+.slot.open { width: 54px; }
+.slot .icon { flex: none; opacity: .45; animation: breathe 1s ease-in-out infinite alternate; }
+@keyframes breathe { from { transform: scale(.8); } to { transform: scale(.94); } }
+
+/* Lądowanie: ikona spada z góry, przysiada i się odbija, a półka ugina się pod nią. */
+.app.landed .icon { animation: land .62s cubic-bezier(.3, .7, .3, 1) both; }
+@keyframes land {
+  0% { transform: translateY(-46px) scale(1.35) rotate(-7deg); opacity: 0; }
+  20% { opacity: 1; }
+  45% { transform: translateY(4px) scale(1.12, .8); }
+  65% { transform: translateY(-8px) scale(.96, 1.06); }
+  83% { transform: translateY(1px) scale(1.03, .96); }
+  100% { transform: none; }
+}
+#shelf.caught { animation: dip .42s .16s var(--ease); }
+@keyframes dip { 35% { transform: translateX(-50%) translateY(4px) scaleY(.96); } 70% { transform: translateX(-50%) translateY(-1px); } }
+
+/* Półka unosi się na spotkanie pliku. */
+.dropping #shelf { transform: translateX(-50%) translateY(-4px) scale(1.05); }
+
+#label {
+  position: fixed;
+  bottom: 72px;
+  left: 0;
+  max-width: 300px;
+  padding: 5px 10px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border-radius: var(--radius-small);
+  --at-y: calc(100% + 120px);
+  opacity: 0;
+  transition: opacity .1s;
+  pointer-events: none;
+}
+#label.shown { opacity: 1; }
+#label.problem { color: var(--danger); }
+
+/* Uchwyt widoczny na jasnym i ciemnym tle: jasna kreska z ciemnym obrysem. */
+#handle {
+  position: fixed;
+  left: 50%;
+  bottom: 3px;
+  width: 72px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--accent);
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 35%);
+  transform: translateX(-50%);
+  opacity: 0;
+  transition: opacity .16s;
+}
+[data-mode="handle"] #handle { opacity: .9; }
+:is([data-mode="handle"], [data-mode="hidden"]) #shelf {
+  opacity: 0;
+  transform: translateX(-50%) translateY(20px) scale(.94);
+}

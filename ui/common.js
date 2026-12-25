@@ -1,0 +1,133 @@
+export const { invoke } = window.__TAURI__.core;
+export const { listen } = window.__TAURI__.event;
+
+/** Które to okno: „bar”, „panel-0”, „start”… */
+export const { label } = window.__TAURI_INTERNALS__.metadata.currentWindow;
+
+/** Tylko zdarzenia tego okna; bez tego każde okno słyszałoby pliki upuszczane na inne. */
+const here = { target: { kind: "AnyLabel", label } };
+
+/** Pliki przeciągane nad oknem: `{ enter, over, leave, drop }`, każde dostaje `{ paths, x }`. */
+export async function onFiles(handlers) {
+  for (const [name, handler] of Object.entries(handlers)) {
+    await listen(`files-${name}`, ({ payload }) => handler(payload), here);
+  }
+}
+
+/** Okienko właśnie się otwiera: `handler("start" | "search" | …)`. Strona żyje dalej po zamknięciu. */
+export async function onOpen(handler) {
+  // Przeglądarka nie wie, że okno schowano, i animowałaby je dalej, więc usypiamy ruch sami.
+  const sleep = (on) => document.documentElement.classList.toggle("asleep", on);
+  sleep(true);
+  let screenKey = "";
+  const open = (popup) => {
+    const key = [screen.availLeft, screen.availTop, screen.width, screen.height].join();
+    if (screenKey && screenKey !== key) paintGlass(); // inny monitor, więc inna tapeta
+    screenKey = key;
+    sleep(false);
+    handler(popup);
+    document.body.animate(
+      [{ opacity: 0, transform: "translateY(14px) scale(.98)" }, { opacity: 1, transform: "none" }],
+      { duration: 190, easing: "cubic-bezier(.2, .8, .2, 1)", fill: "both" },
+    );
+  };
+  // Znika przed schowaniem okna. Inaczej następne otwarcie zaczęłoby od mignięcia starą treścią.
+  await listen("close", () => {
+    document.body.animate([{ opacity: 0, transform: "translateY(8px)" }], { duration: 90, fill: "forwards" });
+    sleep(true);
+  }, here);
+  await listen("open", ({ payload }) => open(payload), here);
+  const current = await invoke("current_popup"); // otwarte, zanim strona zdążyła się wczytać
+  if (current === label) open(current);
+}
+
+const icons = new Map(); // target → Promise<string | null>
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Nieudanej próby nie zapamiętujemy na zawsze, bo ikona zostałaby pusta aż do restartu. */
+async function loadIcon(target) {
+  for (const wait of [0, 700, 3000]) {
+    await pause(wait);
+    try {
+      return await invoke("icon", { target });
+    } catch {}
+  }
+  icons.delete(target);
+  return null;
+}
+
+function iconUri(target) {
+  if (!icons.has(target)) icons.set(target, loadIcon(target));
+  return icons.get(target);
+}
+
+/** Pod tą samą ścieżką może się później pojawić inny skrót. */
+export const forgetIcon = (target) => icons.delete(target);
+
+export function el(tag, className, props = {}) {
+  return Object.assign(document.createElement(tag), { className, ...props });
+}
+
+export function iconFor({ target, name }) {
+  const box = el("span", "icon");
+  // Dopóki nie ma obrazka, zastępuje go litera, żeby miejsce nigdy nie było puste.
+  const letter = setTimeout(() => {
+    box.classList.add("letter");
+    box.textContent = name.trim().charAt(0).toUpperCase();
+  }, 250);
+  iconUri(target).then((uri) => {
+    if (!uri) return;
+    clearTimeout(letter);
+    box.classList.remove("letter");
+    box.replaceChildren(el("img", "", { src: uri, alt: "", draggable: false }));
+  });
+  return box;
+}
+
+/** Uzgadnia dzieci kontenera z listą, zachowując istniejące węzły (kliknięcie w trakcie zmiany nie ginie). */
+export function reconcile(container, nodes, list, create, update) {
+  const wanted = new Set(list.map((entry) => entry.target));
+  for (const [target, node] of nodes) {
+    if (!wanted.has(target)) {
+      node.remove();
+      nodes.delete(target);
+    }
+  }
+  list.forEach((entry, index) => {
+    let node = nodes.get(entry.target);
+    if (!node) nodes.set(entry.target, (node = create(entry)));
+    update(node, entry);
+    if (container.children[index] !== node) container.insertBefore(node, container.children[index] ?? null);
+  });
+}
+
+/** Rozmywa tapetę tego monitora i podaje ją arkuszom stylów jako --wall. */
+async function paintGlass() {
+  const { style } = document.documentElement;
+  const { image, stretch } = await invoke("backdrop");
+  if (!image) return style.removeProperty("--wall");
+  const wall = new Image();
+  wall.src = image;
+  await wall.decode();
+
+  const canvas = document.createElement("canvas");
+  canvas.width = 480;
+  canvas.height = Math.round((480 * screen.height) / screen.width);
+  const paint = canvas.getContext("2d");
+  paint.filter = "blur(9px) saturate(1.35) brightness(.94)";
+  // Zapas za krawędzią, bo rozmycie rozjaśniłoby brzegi.
+  const [w, h] = [canvas.width + 40, canvas.height + 40];
+  const fill = Math.max(w / wall.width, h / wall.height);
+  const [dw, dh] = stretch ? [w, h] : [wall.width * fill, wall.height * fill];
+  paint.drawImage(wall, (canvas.width - dw) / 2, (canvas.height - dh) / 2, dw, dh);
+  style.setProperty("--wall", `url(${canvas.toDataURL("image/jpeg", 0.92)})`);
+  style.setProperty("--wall-size", `${screen.width}px ${screen.height}px`);
+}
+listen("wallpaper", paintGlass);
+paintGlass();
+
+// Menu przeglądarki (Odśwież, Zbadaj…) nie ma tu czego szukać. Faza capture, bo ikony zatrzymują to zdarzenie, zanim dotarłoby do okna.
+addEventListener("contextmenu", (event) => event.preventDefault(), { capture: true });
+
+// Program sprawdza, czy strona działa; gdy zamilknie, wraca pasek Windows.
+listen("ping", () => invoke("alive"));

@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="pl">
+<meta charset="utf-8">
+<title>Muzyka</title>
+<link rel="stylesheet" href="theme.css">
+<link rel="stylesheet" href="popup.css">
+<link rel="stylesheet" href="player.css">
+<link rel="stylesheet" href="music.css">
+<body class="glass">
+  <main id="now" hidden>
+    <button id="cover" aria-label="Pokaż odtwarzacz"></button>
+    <section id="names"><b id="title"></b><span id="artist"></span></section>
+    <section id="line">
+      <input type="range" id="seek" min="0" step="1000" aria-label="Miejsce w utworze">
+      <time id="passed"></time><time id="total"></time>
+    </section>
+    <section id="keys">
+      <button id="previous" title="Poprzedni" aria-label="Poprzedni"></button>
+      <button id="toggle"></button>
+      <button id="next" title="Następny" aria-label="Następny"></button>
+    </section>
+  </main>
+  <button id="play" hidden><span id="disc"></span><b>Puść muzykę</b></button>
+  <section id="windows">
+    <button id="open"></button>
+    <button id="quit" hidden>Zakończ</button>
+  </section>
+  <p id="trouble" role="alert"></p>
+  <fieldset id="places"><legend>YouTube Music otwieraj w</legend><div></div><p id="hint"></p></fieldset>
+  <label class="switch"><span>Pokazuj też muzykę z przeglądarek i innych aplikacji</span><input type="checkbox" role="switch" id="others"></label>
+  <script type="module" src="music.js"></script>
+</body>
+</html>

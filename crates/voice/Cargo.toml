@@ -1,0 +1,35 @@
+[package]
+name = "voice"
+version = "0.1.0"
+description = "Słuchanie (hasło, rozmowa, dyktowanie) i mówienie, w całości na tym komputerze"
+edition = "2021"
+
+[dependencies]
+bzip2 = "0.6"
+sha2 = "0.10"
+tar = { version = "0.4", default-features = false }
+windows-future = "0.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dependencies.windows]
+version = "0.61"
+features = [
+  "Foundation",
+  "Foundation_Collections",
+  "Media_Core",
+  "Media_SpeechSynthesis",
+  "Storage_Streams",
+  "Web_Http",
+  "Web_Http_Filters",
+  "Win32_Foundation",
+  "Win32_Media_Audio",
+  "Win32_Security",
+  "Win32_Storage_FileSystem",
+  "Win32_System_Diagnostics_Debug",
+  "Win32_System_LibraryLoader",
+  "Win32_System_Com",
+  "Win32_System_Com_StructuredStorage",
+  "Win32_System_Variant",
+  "Win32_System_Threading",
+]

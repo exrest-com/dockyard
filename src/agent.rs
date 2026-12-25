@@ -1,0 +1,1105 @@
+//! Asystent: spina sterowanie oknami, serwer MCP i rozmowę z Claude z oknem rozmowy.
+
+use crate::{
+    control::Tools,
+    place_popup,
+    voice::{Status, Voice, Work},
+    win, Reply, Side, Store,
+};
+use agent_api::{Host, Output};
+use chat::{account::{self, Account}, Chat, Event, Setup};
+use desktop::Desktop;
+use link::{
+    connect::{self, App},
+    Client, Server,
+};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::{
+    path::PathBuf,
+    sync::{
+        atomic::{AtomicBool, AtomicIsize, AtomicU64, Ordering::Relaxed},
+        Arc, Condvar, Mutex, MutexGuard, OnceLock,
+    },
+    thread,
+    time::{Duration, Instant},
+};
+use tauri::{
+    async_runtime::spawn_blocking, AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
+};
+use win::Screen;
+use windows::Win32::Foundation::HWND;
+
+pub const LABEL: &str = "assistant";
+const SIZE: (f64, f64) = (400.0, 720.0);
+/// Klikanie to proste, krótkie decyzje; dłuższe namysły tylko by je opóźniały.
+const EFFORT: &str = "low";
+/// Tyle czekamy na odpowiedź człowieka. Potem krok uznajemy za odrzucony.
+const PATIENCE: Duration = Duration::from_secs(120);
+/// Stop dotyczy też innych aplikacji. Między krokami ich model się namyśla, więc odmawiamy
+/// dość długo, żeby następny krok na pewno dowiedział się o przerwaniu.
+const HALT: Duration = Duration::from_secs(10);
+/// Po tym model poznaje, że mówiono do niego i że odpowiedź zostanie przeczytana; patrz instrukcja w crate `chat`.
+const SPOKEN: &str = "[voice] ";
+const NOT_ALLOWED: &str = "The user has not allowed other apps to control this computer. \
+    They can turn it on in Dockyard: assistant window, settings.";
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Options {
+    pub model: String,
+    /// Pytaj przed wysłaniem, usunięciem i zakupem.
+    pub ask_first: bool,
+    /// Nie pytaj o zwykłe rzeczy, które łatwo cofnąć. O poważne pytamy dalej.
+    pub trust_basic: bool,
+    /// Pozwól sterować innym aplikacjom podłączonym przez MCP.
+    pub allow_others: bool,
+    /// Nazwa konta dodanego w Dockyard; pusta oznacza konto, którego używa Claude Code.
+    pub account: String,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Self { model: "sonnet".into(), ask_first: true, trust_basic: false, allow_others: false, account: String::new() }
+    }
+}
+
+#[derive(Clone, Serialize)]
+struct Line {
+    who: &'static str,
+    text: String,
+}
+
+#[derive(Clone, Serialize)]
+struct Ask {
+    id: u64,
+    question: String,
+}
+
+#[derive(Default)]
+struct Talk {
+    lines: Vec<Line>,
+    busy: bool,
+    ready: bool,
+    problem: Option<String>,
+    ask: Option<Ask>,
+    answer: Option<bool>,
+    asked: u64,
+    /// Po zatrzymaniu własna rozmowa niczego nie robi aż do następnego polecenia.
+    halted: bool,
+    stopped_at: Option<Instant>,
+    /// Model podał już odpowiedź razem z krokami, więc to, co dopisze, zbieramy tutaj do końca pracy.
+    tail: Option<String>,
+}
+
+/// Tak model kończy pracę, gdy podana wcześniej odpowiedź okazała się prawdziwa.
+const AGREED: &str = "ok";
+
+pub struct Agent {
+    app: AppHandle,
+    talk: Mutex<Talk>,
+    answered: Condvar,
+    chat: Mutex<Option<Chat>>,
+    server: Mutex<Result<Server, String>>,
+    /// Te same narzędzia, których używa model, dla zadań, które wykonujemy bez niego.
+    tools: OnceLock<Arc<Tools>>,
+    /// Numer ostatniego takiego zadania: „nie, puść Queen” zastępuje poprzednie.
+    newest: AtomicU64,
+    shown: AtomicBool,
+    /// Uchwyt okna rozmowy; 0, dopóki go nie pokazano.
+    hwnd: AtomicIsize,
+    /// Trwające logowanie nowego konta; wyjęte stąd przerywa się.
+    login: Mutex<Option<account::Login>>,
+}
+
+pub fn start(app: &AppHandle) {
+    let agent = Arc::new(Agent {
+        app: app.clone(),
+        talk: Default::default(),
+        answered: Condvar::new(),
+        chat: Default::default(),
+        server: Mutex::new(Err("Sterowanie komputerem jeszcze się uruchamia. Spróbuj za chwilę.".into())),
+        tools: OnceLock::new(),
+        newest: AtomicU64::new(0),
+        shown: AtomicBool::new(false),
+        hwnd: AtomicIsize::new(0),
+        login: Default::default(),
+    });
+    app.manage(agent.clone());
+    thread::spawn(move || {
+        let server = agent.serve();
+        *agent.server.lock().unwrap() = server;
+    });
+}
+
+impl Agent {
+    fn serve(self: &Arc<Self>) -> Result<Server, String> {
+        let desktop = Desktop::new().map_err(|e| format!("Sterowanie komputerem nie działa: {}", e.message()))?;
+        let tools = Arc::new(Tools::new(self.app.clone(), desktop));
+        let _ = self.tools.set(tools.clone());
+        let (host, gate) = (self.clone(), self.clone());
+        link::serve(
+            link::PIPE,
+            tools,
+            Box::new(move |client| Arc::new(Person { agent: host.clone(), client, task: None })),
+            Box::new(move |client| match client.own || gate.options().allow_others {
+                true => Ok(()),
+                false => Err(NOT_ALLOWED.into()),
+            }),
+        )
+        .map_err(|e| format!("Sterowanie komputerem nie działa: {e}"))
+    }
+
+    fn options(&self) -> Options {
+        self.app.state::<Store>().get().agent
+    }
+
+    fn talk(&self) -> MutexGuard<'_, Talk> {
+        self.talk.lock().unwrap()
+    }
+
+    fn emit(&self, event: Value) {
+        let _ = self.app.emit("agent", event);
+    }
+
+    /// Wołane pod blokadą rozmowy, żeby głos dowiadywał się o wszystkim po kolei; samo nie czeka.
+    fn tell(&self, work: Work) {
+        self.app.state::<Voice>().work(work);
+    }
+
+    /* ---- rozmowa ---- */
+
+    /// Działająca rozmowa; pierwsze wywołanie ją uruchamia.
+    fn chat(self: &Arc<Self>) -> Result<MutexGuard<'_, Option<Chat>>, String> {
+        let mut chat = self.chat.lock().unwrap();
+        if chat.is_none() {
+            let key = self.server.lock().unwrap().as_ref().map(|s| s.key().to_owned()).map_err(Clone::clone)?;
+            let options = self.options();
+            let setup = Setup {
+                claude: None,
+                account: self.account_dir(&options.account)?,
+                exe: exe()?,
+                mcp_args: vec!["--mcp".into()],
+                key,
+                dir: self.folder()?,
+                model: options.model,
+                effort: EFFORT.into(),
+            };
+            let agent = Arc::downgrade(self);
+            let listen = move |event| agent.upgrade().into_iter().for_each(|agent| agent.heard(&event));
+            *chat = Some(Chat::start(setup, Box::new(listen))?);
+        }
+        Ok(chat)
+    }
+
+    fn data(&self) -> Result<PathBuf, String> {
+        self.app.path().app_local_data_dir().map_err(|e| e.to_string())
+    }
+
+    /// Pusty folder roboczy, żeby Claude nie wczytał cudzych plików i ustawień.
+    fn folder(&self) -> Result<PathBuf, String> {
+        let dir = self.data()?.join("asystent");
+        std::fs::create_dir_all(&dir).map_err(|e| format!("Nie udało się przygotować asystenta: {e}"))?;
+        Ok(dir)
+    }
+
+    /* ---- konta ---- */
+
+    fn accounts(&self) -> Result<PathBuf, String> {
+        Ok(self.data()?.join("konta"))
+    }
+
+    /// Katalog konta dodanego w Dockyard; `None` dla konta z Claude Code.
+    fn account_dir(&self, name: &str) -> Result<Option<PathBuf>, String> {
+        match name {
+            "" => Ok(None),
+            // Nazwy nadajemy sami i są liczbami, więc nic innego nie może wskazać katalogu.
+            _ if name.bytes().all(|b| b.is_ascii_digit()) => Ok(Some(self.accounts()?.join(name))),
+            _ => Err("Nie ma takiego konta.".into()),
+        }
+    }
+
+    fn account_names(&self) -> Result<Vec<u32>, String> {
+        let entries = std::fs::read_dir(self.accounts()?).into_iter().flatten().flatten();
+        let mut names: Vec<u32> = entries.filter_map(|e| e.file_name().to_str()?.parse().ok()).collect();
+        names.sort_unstable();
+        Ok(names)
+    }
+
+    /// Nowe konto dostaje nowy proces i pustą rozmowę: poprzednia należała do innego konta.
+    fn use_account(self: &Arc<Self>, name: &str) -> Result<(), String> {
+        self.account_dir(name)?;
+        self.app.state::<Store>().update(|c| c.agent.account = name.into())?;
+        *self.chat.lock().unwrap() = None;
+        self.reset();
+        Ok(())
+    }
+
+    /// Loguje w przeglądarce i od razu wybiera to konto. Wraca dopiero po zakończeniu.
+    fn add_account(self: &Arc<Self>, console: bool) -> Result<(), String> {
+        let name = (self.account_names()?.last().unwrap_or(&0) + 1).to_string();
+        let dir = self.accounts()?.join(&name);
+        let app = self.app.clone();
+        let wait = {
+            let mut current = self.login.lock().unwrap();
+            if current.is_some() {
+                return Err("Logowanie już trwa. Dokończ je w przeglądarce albo anuluj.".into());
+            }
+            let on_link = move |link: &str| drop(app.emit_to(LABEL, "login-link", link));
+            let (login, wait) = account::login(&dir, console, on_link)?;
+            *current = Some(login);
+            wait
+        };
+        let result = wait();
+        let cancelled = self.login.lock().unwrap().take().is_none();
+        let logged_in = || account::status(Some(&dir)).is_ok_and(|account| account.logged_in);
+        if !cancelled && result.is_ok() && logged_in() {
+            return self.use_account(&name);
+        }
+        let _ = std::fs::remove_dir_all(&dir); // świeży katalog bez konta
+        match result {
+            _ if cancelled => Ok(()),
+            Err(reason) => Err(reason),
+            Ok(()) => Err("Logowanie się nie udało. Spróbuj jeszcze raz.".into()),
+        }
+    }
+
+    fn forget_account(self: &Arc<Self>, name: &str) -> Result<(), String> {
+        let dir = self.account_dir(name)?.ok_or("Konto z Claude Code można wylogować tylko tam.")?;
+        if self.options().account == name {
+            self.use_account("")?;
+        }
+        account::forget(&dir)
+    }
+
+    /// Start Claude trwa około sekundy, więc zaczynamy, zanim człowiek skończy pisać.
+    fn warm_up(self: &Arc<Self>) {
+        let agent = self.clone();
+        thread::spawn(move || {
+            if let Err(message) = agent.chat().map(drop) {
+                agent.heard(&Event::Error { message, login: true });
+            }
+        });
+    }
+
+    fn heard(&self, event: &Event) {
+        {
+            let mut talk = self.talk();
+            let talk = &mut *talk;
+            match event {
+                Event::Ready => {
+                    talk.ready = true;
+                    talk.problem = None;
+                }
+                Event::Text { delta } => match (&mut talk.tail, talk.lines.last_mut()) {
+                    (Some(tail), _) => {
+                        tail.push_str(delta);
+                        return;
+                    }
+                    (None, Some(line)) if line.who == "assistant" => line.text.push_str(delta),
+                    _ => talk.add("assistant", delta),
+                },
+                Event::Done { .. } => {
+                    let (changed, unsaid) = talk.finish();
+                    self.tell(Work::Finished(unsaid));
+                    if let Some(text) = changed {
+                        self.emit(json!({ "kind": "say", "text": text }));
+                    }
+                }
+                Event::Error { message, login } => {
+                    let working = std::mem::take(&mut talk.busy);
+                    talk.tail = None;
+                    match *login || talk.lines.is_empty() {
+                        true => talk.problem = Some(message.clone()),
+                        false => talk.add("error", message),
+                    }
+                    // Na głos tylko wtedy, gdy ktoś czeka na wynik; ten sam kłopot bywa zgłaszany dwa razy.
+                    if working {
+                        self.tell(Work::Failed(message.clone()));
+                    }
+                }
+                // Kroki opisuje samo narzędzie; tu tylko oddzielamy od siebie wypowiedzi modelu.
+                Event::Tool { .. } => return talk.tail.iter_mut().for_each(|tail| tail.push('\n')),
+                Event::Exit => return, // nowy proces wstanie przy następnym poleceniu
+            }
+        }
+        self.emit(serde_json::to_value(event).unwrap_or_default());
+    }
+
+    /* ---- rozmowa na żywo (patrz `live.rs`) ---- */
+
+    /// Klucz, po którym serwer MCP poznaje własnego klienta.
+    pub fn key(&self) -> Reply<String> {
+        self.server.lock().unwrap().as_ref().map(|s| s.key().to_owned()).map_err(Clone::clone)
+    }
+
+    /// Unieważnia poprzednie takie zadania i zwraca numer dla nowego.
+    pub fn renew(&self) -> u64 {
+        self.newest.fetch_add(1, Relaxed) + 1
+    }
+
+    /// Czy na ekranie czeka pytanie o zgodę.
+    pub fn asking(&self) -> bool {
+        self.talk().ask.is_some()
+    }
+
+    /// Wykonuje zadanie z rozmowy na żywo bez pytania modelu. Zwraca wynik dla głosu; `None`, gdy ktoś je
+    /// zatrzymał.
+    pub fn own(self: &Arc<Self>, number: u64, task: &str) -> Option<String> {
+        let args: Value = serde_json::from_str(task).ok()?;
+        // Jak u Codexa: rozłączenie zatrzymuje także to.
+        let client = Client { name: "codex".into(), version: String::new(), own: true };
+        let person = Person { agent: self.clone(), client, task: Some(number) };
+        let done = self.tools.get()?.alone(&args, &person);
+        person.working(false);
+        (!person.stopped()).then(|| told(&done))
+    }
+
+    /// Człowiek znowu mówi, więc po zatrzymaniu narzędzia mogą działać. Robi to tylko to wywołanie:
+    /// sam zapis wypowiedzi może być sprzed „Stop”.
+    pub fn live_listen(&self) {
+        self.talk().halted = false;
+    }
+
+    pub fn live_user(&self, text: &str) {
+        {
+            let mut talk = self.talk();
+            talk.add("user", text);
+            talk.problem = None;
+        }
+        self.emit(json!({ "kind": "user", "text": text }));
+    }
+
+    /// Zapis, który przyszedł już po rozpoczęciu odpowiedzi: trafia przed nią.
+    pub fn live_late(&self, text: &str) {
+        self.talk().before_reply(text);
+        self.emit(json!({ "kind": "user", "text": text, "late": true }));
+    }
+
+    pub fn live_caption(&self, who: &str, text: &str) {
+        self.emit(json!({ "kind": "caption", "who": who, "text": text }));
+    }
+
+    pub fn live_said(&self, delta: &str, first: bool, fresh: bool) {
+        let delta = self.talk().stream(delta, first, fresh);
+        self.emit(json!({ "kind": "text", "delta": delta, "fresh": fresh }));
+    }
+
+    pub fn live_fix(&self, old: &str, new: &str) {
+        let line = self.talk().fix(old, new);
+        line.into_iter().for_each(|text| self.emit(json!({ "kind": "say", "text": text })));
+    }
+
+    pub fn live_done(&self, ms: u64) {
+        self.emit(json!({ "kind": "done", "ms": ms }));
+    }
+
+    pub fn send(self: &Arc<Self>, text: &str) -> Reply<()> {
+        // W trakcie rozmowy na żywo pisze się do niej, a nie do drugiego asystenta.
+        if crate::live::talking() {
+            self.app.state::<Voice>().typed(text.into());
+            return Ok(());
+        }
+        self.order(text, false)
+    }
+
+    pub fn send_spoken(self: &Arc<Self>, text: &str) -> Reply<()> {
+        self.order(text, true)
+    }
+
+    fn order(self: &Arc<Self>, text: &str, spoken: bool) -> Reply<()> {
+        {
+            let mut talk = self.talk();
+            talk.add("user", text);
+            // Uwaga dopisana w trakcie pracy nie zmienia tego, że odpowiedź już padła.
+            if !talk.busy {
+                talk.tail = None;
+            }
+            talk.busy = true;
+            talk.halted = false;
+            talk.problem = None;
+            self.tell(Work::Sent { spoken });
+        }
+        self.emit(json!({ "kind": "user", "text": text }));
+        let message = if spoken { format!("{SPOKEN}{text}") } else { text.into() };
+        let sent = self.chat().and_then(|chat| chat.as_ref().map_or(Ok(()), |chat| chat.send(&message)));
+        sent.inspect_err(|message| {
+            {
+                let mut talk = self.talk();
+                if std::mem::take(&mut talk.busy) {
+                    self.tell(Work::Failed(message.clone()));
+                }
+                talk.add("error", message);
+            }
+            self.emit(json!({ "kind": "error", "message": message, "login": false }));
+        })
+    }
+
+    /// Przerywa także kroki zlecone przez inne aplikacje.
+    fn halt(&self) {
+        self.renew(); // następne słowa zdejmują zatrzymanie, a to zadanie ma już nie ruszyć
+        let mut talk = self.talk();
+        talk.halted = true;
+        talk.stopped_at = Some(Instant::now());
+        self.answered.notify_all();
+    }
+
+    fn stop(&self) {
+        self.interrupt();
+        self.tell(Work::Stopped);
+    }
+
+    /// Zatrzymuje pracę, ale nie rozmowę głosem.
+    pub fn interrupt(&self) {
+        self.halt();
+        self.emit(json!({ "kind": "stopped" }));
+        if let Some(chat) = self.chat.lock().unwrap().as_ref() {
+            chat.stop();
+        }
+    }
+
+    fn reset(self: &Arc<Self>) {
+        self.halt();
+        {
+            let mut talk = self.talk();
+            talk.lines.clear();
+            (talk.busy, talk.ready, talk.problem) = (false, false, None);
+            self.tell(Work::Reset);
+        }
+        self.emit(json!({ "kind": "reset" }));
+        match self.chat.lock().unwrap().as_ref() {
+            Some(chat) => chat.reset(),
+            None => self.warm_up(),
+        }
+    }
+
+    /* ---- człowiek w trakcie pracy narzędzi ---- */
+
+    /// `by` to nazwa innej aplikacji, jeśli to ona zleciła krok.
+    fn step(&self, text: &str, by: Option<&str>) {
+        self.emit(json!({ "kind": "step", "text": text, "by": by }));
+        let line = by.map_or(text.into(), |by| format!("{by}: {text}"));
+        self.talk().add("step", &line);
+    }
+
+    /// Odpowiedź podana z góry razem z krokami, które właśnie się udały.
+    fn say(&self, text: &str) {
+        let mut talk = self.talk();
+        talk.reply(text);
+        talk.tail = Some(String::new());
+        if !talk.halted {
+            self.tell(Work::Reply(text.into()));
+        }
+        drop(talk);
+        self.emit(json!({ "kind": "say", "text": text }));
+    }
+
+    fn stopped(&self, own: bool) -> bool {
+        let talk = self.talk();
+        match own {
+            true => talk.halted, // następne polecenie od razu to zdejmuje
+            false => talk.stopped_at.is_some_and(|at| at.elapsed() < HALT),
+        }
+    }
+
+    fn confirm(self: &Arc<Self>, question: &str, own: bool, wanted: &dyn Fn() -> bool) -> bool {
+        if !self.options().ask_first {
+            return true;
+        }
+        let since = Instant::now();
+        let given_up = |talk: &Talk| {
+            let stopped = talk.stopped_at.is_some_and(|at| at > since) || (own && talk.halted);
+            stopped || since.elapsed() > PATIENCE || !wanted()
+        };
+        let pause = |talk| self.answered.wait_timeout(talk, Duration::from_millis(200)).unwrap().0;
+
+        let mut talk = self.talk();
+        while talk.ask.is_some() {
+            if given_up(&talk) {
+                return false;
+            }
+            talk = pause(talk);
+        }
+        talk.asked += 1;
+        let ask = Ask { id: talk.asked, question: question.into() };
+        (talk.ask, talk.answer) = (Some(ask.clone()), None);
+        self.tell(Work::Ask(ask.question.clone()));
+        drop(talk);
+        self.emit(json!({ "kind": "ask", "id": ask.id, "question": ask.question }));
+        let _ = self.show(None, false);
+
+        let mut talk = self.talk();
+        while talk.answer.is_none() && !given_up(&talk) {
+            talk = pause(talk);
+        }
+        let agreed = talk.answer.take() == Some(true);
+        talk.ask = None;
+        self.answered.notify_all();
+        drop(talk);
+        self.emit(json!({ "kind": "answered", "id": ask.id }));
+        agreed
+    }
+
+    /* ---- okno ---- */
+
+    pub fn window(&self) -> tauri::Result<WebviewWindow> {
+        if let Some(window) = self.app.get_webview_window(LABEL) {
+            return Ok(window);
+        }
+        WebviewWindowBuilder::new(&self.app, LABEL, WebviewUrl::App("assistant.html".into()))
+            .title("Asystent")
+            .decorations(false)
+            .resizable(false)
+            .skip_taskbar(true)
+            .always_on_top(true)
+            .transparent(true)
+            .shadow(false)
+            .visible(false)
+            .build()
+    }
+
+    /// Okno zostaje otwarte, gdy asystent pracuje w innych programach. Pytanie o zgodę pokazujemy
+    /// bez `focus`, żeby nie przejąć tego, co człowiek właśnie pisze gdzie indziej.
+    pub fn show(self: &Arc<Self>, screen: Option<Screen>, focus: bool) -> tauri::Result<()> {
+        let window = self.window()?;
+        self.hwnd.store(window.hwnd()?.0 as isize, Relaxed);
+        if !self.shown.swap(true, Relaxed) {
+            let screen = screen.or_else(win::primary_screen).ok_or(tauri::Error::WindowNotFound)?;
+            place_popup(&window, &screen, SIZE, Side::Right, screen.work.bottom)?;
+            self.app.emit_to(LABEL, "open", LABEL)?;
+            self.emit(json!({ "kind": "window", "shown": true }));
+            win::raise(HWND(window.hwnd()?.0));
+            self.warm_up();
+        }
+        if focus {
+            window.show()?;
+            win::activate(HWND(window.hwnd()?.0));
+            window.set_focus()?;
+        }
+        Ok(())
+    }
+
+    pub fn hide(self: &Arc<Self>) {
+        if !self.shown.swap(false, Relaxed) {
+            return;
+        }
+        self.tell(Work::Closed);
+        let _ = self.app.emit_to(LABEL, "close", ());
+        self.emit(json!({ "kind": "window", "shown": false }));
+        let agent = self.clone();
+        thread::spawn(move || {
+            thread::sleep(crate::FADE);
+            if let (false, Ok(window)) = (agent.shown.load(Relaxed), agent.window()) {
+                let _ = window.hide();
+            }
+        });
+    }
+
+    pub fn is_shown(&self) -> bool {
+        self.shown.load(Relaxed)
+    }
+}
+
+/// Wynik narzędzia dla głosu. Widok strony zostaje tutaj: głos ma opowiedzieć o wyniku, a nie czytać stronę.
+fn told(done: &Output) -> String {
+    let text = done.text.split(" On the screen:").next().unwrap_or_default();
+    // Tytuły są cudze, więc nie mogą udawać następnej wiadomości od programu.
+    let text: String = text.chars().map(|c| if "[]\n\r".contains(c) { ' ' } else { c }).take(TOLD).collect();
+    let text = text.trim();
+    match done.failed {
+        true => format!("This did not work: {text}"),
+        false => text.into(),
+    }
+}
+
+/// Tyle znaków wyniku narzędzia dostaje głos.
+const TOLD: usize = 500;
+
+/// To, co model dopisał po podanej wcześniej odpowiedzi, o ile nie jest samym potwierdzeniem.
+fn correction(tail: &str) -> Option<&str> {
+    let tail = tail.trim();
+    let last = tail.rsplit('\n').next().unwrap_or_default();
+    let agreed = last.trim_matches(|c: char| !c.is_alphanumeric()).eq_ignore_ascii_case(AGREED);
+    let text = if agreed { tail[..tail.len() - last.len()].trim() } else { tail };
+    (!text.is_empty()).then_some(text)
+}
+
+impl Talk {
+    /// Jedna odpowiedź na polecenie: nowsza zastępuje poprzednią i trafia pod wykonane kroki.
+    fn reply(&mut self, text: &str) {
+        let since = self.lines.iter().rposition(|line| line.who == "user").map_or(0, |at| at + 1);
+        if let Some(old) = self.lines[since..].iter().rposition(|line| line.who == "assistant") {
+            self.lines.remove(since + old);
+        }
+        self.add("assistant", text);
+    }
+
+    /// Kończy pracę. Zwraca odpowiedź, jeśli ma być inna niż ta, którą już widać, oraz to,
+    /// co zostało do powiedzenia na głos: wczesna odpowiedź już padła, a po zatrzymaniu milczymy.
+    fn finish(&mut self) -> (Option<String>, Option<String>) {
+        self.busy = false;
+        let early = self.tail.is_some();
+        let changed = self.settle();
+        let last = || self.lines.last().filter(|line| line.who == "assistant").map(|line| line.text.clone());
+        let unsaid = match (self.halted, early) {
+            (true, _) => None,
+            (false, true) => changed.clone(),
+            (false, false) => changed.clone().or_else(last),
+        };
+        (changed, unsaid)
+    }
+
+    /// Zwraca odpowiedź, jeśli ma być inna niż ta, którą już widać.
+    fn settle(&mut self) -> Option<String> {
+        let text = match self.tail.take() {
+            Some(tail) => correction(&tail)?.to_owned(),
+            None => {
+                let line = self.lines.last().filter(|line| line.who == "assistant")?;
+                match correction(&line.text) {
+                    Some(text) if text == line.text.trim() => return None,
+                    Some(text) => text.to_owned(),
+                    None => "Gotowe.".into(), // samo „ok” to umówiony znak, a nie odpowiedź
+                }
+            }
+        };
+        self.reply(&text);
+        Some(text)
+    }
+
+    /// Ciąg dalszy wypowiedzi na żywo. Zwraca to, co dopisać w oknie: następne zdanie od nowego
+    /// akapitu, a nową odpowiedź (`fresh`) w nowym dymku.
+    fn stream(&mut self, delta: &str, first: bool, fresh: bool) -> String {
+        match self.lines.last_mut() {
+            Some(line) if line.who == "assistant" && !fresh => {
+                let delta = if first { format!("\n\n{delta}") } else { delta.into() };
+                line.text.push_str(&delta);
+                delta
+            }
+            _ => {
+                self.add("assistant", delta);
+                delta.into()
+            }
+        }
+    }
+
+    /// Poprawia ostatni akapit odpowiedzi; wcześniejsze zostają. Zwraca cały dymek.
+    fn fix(&mut self, old: &str, new: &str) -> Option<String> {
+        let line = self.lines.iter_mut().rev().find(|line| line.who == "assistant")?;
+        let keep = match line.text.strip_suffix(old) {
+            Some(before) => before.len(),
+            None => line.text.rfind("\n\n").map_or(0, |at| at + 2),
+        };
+        line.text.truncate(keep);
+        line.text.push_str(new);
+        Some(line.text.clone())
+    }
+
+    /// Wstawia słowa człowieka przed odpowiedź na nie.
+    fn before_reply(&mut self, text: &str) {
+        let at = self.lines.iter().rposition(|line| line.who == "assistant").unwrap_or(self.lines.len());
+        self.lines.insert(at, Line { who: "user", text: text.into() });
+    }
+
+    fn add(&mut self, who: &'static str, text: &str) {
+        self.lines.push(Line { who, text: text.into() });
+        // Długa praca to setki kroków; w oknie i tak nikt do nich nie wraca.
+        if self.lines.len() > 400 {
+            self.lines.drain(..100);
+        }
+    }
+}
+
+/// Kontakt z człowiekiem dla jednego klienta MCP.
+struct Person {
+    agent: Arc<Agent>,
+    client: Client,
+    /// Numer zadania, które wykonujemy bez modelu.
+    task: Option<u64>,
+}
+
+impl Person {
+    /// Nazwa aplikacji dla człowieka; przez MCP przedstawiają się technicznie.
+    fn name(&self) -> &str {
+        match self.client.name.as_str() {
+            "claude-code" => "Claude Code",
+            "claude-ai" => "Aplikacja Claude",
+            "" => "Inna aplikacja",
+            name => name,
+        }
+    }
+
+    /// Nasz Codex bez trwającej rozmowy to zadanie porzucone: po rozłączeniu, blokadzie albo błędzie.
+    fn orphaned(&self) -> bool {
+        orphan(self.client.own, &self.client.name, crate::live::talking())
+    }
+
+    fn sign(&self, text: &str) -> String {
+        match self.client.own {
+            true => text.into(),
+            false => format!("{}: {text}", self.name()),
+        }
+    }
+}
+
+impl Host for Person {
+    fn step(&self, text: &str) {
+        // Krok spóźniony po zatrzymaniu i tak się nie wykona.
+        if !self.stopped() {
+            self.agent.step(text, (!self.client.own).then(|| self.name()));
+        }
+    }
+
+    fn stopped(&self) -> bool {
+        let replaced = self.task.is_some_and(|task| task != self.agent.newest.load(Relaxed));
+        replaced || self.orphaned() || self.agent.stopped(self.client.own)
+    }
+
+    fn say(&self, text: &str) {
+        // Codex to rozmowa na żywo: sam mówi odpowiedź, a jej zapis trafia do okna osobno.
+        // Inne aplikacje mają swoją rozmowę u siebie.
+        if self.client.own && !self.client.name.starts_with("codex") {
+            self.agent.say(text);
+        }
+    }
+
+    fn touch(&self, place: [i32; 4]) {
+        crate::island::touch(&self.agent.app, place);
+    }
+
+    fn confirm(&self, question: &str) -> bool {
+        self.confirm_while(question, &|| true)
+    }
+
+    fn confirm_while(&self, question: &str, wanted: &dyn Fn() -> bool) -> bool {
+        let wanted = || !self.orphaned() && wanted();
+        !self.orphaned() && self.agent.confirm(&self.sign(question), self.client.own, &wanted)
+    }
+
+    /// Ustawienie dotyczy naszego asystenta. Inne podłączone aplikacje pytają o wszystko.
+    fn trusts(&self) -> bool {
+        self.client.own && self.agent.options().trust_basic
+    }
+
+    /// Początek pracy własnej rozmowy widać po jej krokach, a po ich końcu model się namyśla.
+    fn working(&self, on: bool) {
+        match (self.client.own, on) {
+            (true, true) => {}
+            (true, false) => self.agent.emit(json!({ "kind": "think" })),
+            (false, true) if self.stopped() => {}
+            (false, _) => self.agent.emit(json!({ "kind": "outside", "on": on, "name": self.name() })),
+        }
+    }
+}
+
+fn orphan(own: bool, name: &str, talking: bool) -> bool {
+    own && name.starts_with("codex") && !talking
+}
+
+fn exe() -> Reply<PathBuf> {
+    std::env::current_exe().map_err(|e| e.to_string())
+}
+
+fn agent(app: &AppHandle) -> Arc<Agent> {
+    app.state::<Arc<Agent>>().inner().clone()
+}
+
+/* ---- komendy okna ---- */
+
+#[derive(Serialize)]
+pub struct View {
+    messages: Vec<Line>,
+    busy: bool,
+    /// Czy okno rozmowy jest otwarte.
+    shown: bool,
+    ask: Option<Ask>,
+    options: Options,
+    ready: bool,
+    problem: Option<String>,
+    voice: Status,
+}
+
+#[tauri::command]
+pub fn agent_state(app: AppHandle) -> View {
+    let agent = agent(&app);
+    let options = agent.options();
+    let voice = app.state::<Voice>().status();
+    let talk = agent.talk();
+    View {
+        messages: talk.lines.clone(),
+        busy: talk.busy,
+        shown: agent.is_shown(),
+        ask: talk.ask.clone(),
+        options,
+        ready: talk.ready,
+        problem: talk.problem.clone(),
+        voice,
+    }
+}
+
+#[tauri::command]
+pub async fn agent_send(app: AppHandle, text: String) -> Reply<()> {
+    spawn_blocking(move || agent(&app).send(&text)).await.map_err(|e| e.to_string())?
+}
+
+/// Polecenie z wyszukiwarki: otwiera rozmowę i od razu je zleca.
+#[tauri::command]
+pub async fn ask_assistant(app: AppHandle, text: String) -> Reply<()> {
+    crate::hide_popup(&app);
+    agent(&app).show(None, true).map_err(|e| e.to_string())?;
+    agent_send(app, text).await
+}
+
+#[tauri::command]
+pub async fn toggle_assistant(window: WebviewWindow) -> Reply<()> {
+    let agent = agent(window.app_handle());
+    if agent.is_shown() {
+        agent.hide();
+        return Ok(());
+    }
+    crate::hide_popup(window.app_handle());
+    let screen = window.hwnd().ok().and_then(|h| win::screen_of(HWND(h.0)));
+    agent.show(screen, true).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn agent_stop(app: AppHandle) {
+    agent(&app).stop();
+}
+
+#[tauri::command]
+pub async fn agent_reset(app: AppHandle) {
+    agent(&app).reset();
+}
+
+#[tauri::command]
+pub fn agent_answer(app: AppHandle, id: u64, yes: bool) {
+    let agent = agent(&app);
+    let mut talk = agent.talk();
+    if talk.ask.as_ref().is_some_and(|ask| ask.id == id) {
+        talk.answer = Some(yes);
+        agent.answered.notify_all();
+    }
+}
+
+#[tauri::command]
+pub async fn agent_set(app: AppHandle, options: Options) -> Reply<()> {
+    let model = options.model.clone();
+    // Konto zmienia tylko `agent_use_account`, bo wymaga ono nowego procesu.
+    app.state::<Store>().update(|c| c.agent = Options { account: c.agent.account.clone(), ..options })?;
+    if let Some(chat) = agent(&app).chat.lock().unwrap().as_ref() {
+        chat.configure(model, EFFORT);
+    }
+    Ok(())
+}
+
+#[derive(Serialize)]
+pub struct AccountView {
+    name: String,
+    email: Option<String>,
+    organization: Option<String>,
+    plan: Option<String>,
+    logged_in: bool,
+    current: bool,
+}
+
+/// Konto z Claude Code i konta dodane w Dockyard.
+#[tauri::command]
+pub async fn agent_accounts(app: AppHandle) -> Reply<Vec<AccountView>> {
+    let agent = agent(&app);
+    let list = move || {
+        let current = agent.options().account;
+        let names = agent.account_names()?.iter().map(u32::to_string).collect::<Vec<_>>();
+        // Każde pytanie to osobny program, więc wszystkie naraz.
+        let asked: Vec<_> = std::iter::once(String::new())
+            .chain(names)
+            .map(|name| {
+                let dir = agent.account_dir(&name)?;
+                Ok((name, thread::spawn(move || account::status(dir.as_deref()))))
+            })
+            .collect::<Reply<_>>()?;
+        let view = |(name, answer): (String, thread::JoinHandle<Result<Account, String>>)| {
+            let account = answer.join().map_err(|_| "Nie udało się sprawdzić kont.")??;
+            Ok(AccountView {
+                current: name == current,
+                name,
+                email: account.email,
+                organization: account.org_name,
+                plan: account.subscription_type,
+                logged_in: account.logged_in,
+            })
+        };
+        asked.into_iter().map(view).collect()
+    };
+    spawn_blocking(list).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn agent_use_account(app: AppHandle, name: String) -> Reply<()> {
+    spawn_blocking(move || agent(&app).use_account(&name)).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn agent_add_account(app: AppHandle, console: bool) -> Reply<()> {
+    spawn_blocking(move || agent(&app).add_account(console)).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub fn agent_cancel_login(app: AppHandle) {
+    agent(&app).login.lock().unwrap().take();
+}
+
+#[tauri::command]
+pub async fn agent_forget_account(app: AppHandle, name: String) -> Reply<()> {
+    spawn_blocking(move || agent(&app).forget_account(&name)).await.map_err(|e| e.to_string())?
+}
+
+#[derive(Serialize)]
+pub struct Link {
+    app: &'static str,
+    name: &'static str,
+    installed: bool,
+    connected: bool,
+    detail: String,
+}
+
+#[tauri::command]
+pub async fn agent_connections() -> Reply<Vec<Link>> {
+    let exe = exe()?;
+    let describe = |c: connect::Connection| {
+        let (app, name) = match c.app {
+            App::ClaudeCode => ("code", "Claude Code"),
+            App::ClaudeDesktop => ("desktop", "Aplikacja Claude"),
+        };
+        Link { app, name, installed: c.installed, connected: c.connected, detail: c.detail }
+    };
+    let all = spawn_blocking(move || connect::connections(&exe)).await.map_err(|e| e.to_string())?;
+    Ok(all.into_iter().map(describe).collect())
+}
+
+/// Podłączenie jest wyraźną zgodą, więc od razu pozwala tej aplikacji sterować.
+#[tauri::command]
+pub async fn agent_connect(app_handle: AppHandle, app: String, on: bool) -> Reply<()> {
+    let target = match app.as_str() {
+        "code" => App::ClaudeCode,
+        "desktop" => App::ClaudeDesktop,
+        _ => return Err("Nieznana aplikacja.".into()),
+    };
+    let exe = exe()?;
+    let change = move || -> Reply<bool> {
+        if on {
+            connect::connect(target, &exe)?;
+            return Ok(true);
+        }
+        connect::disconnect(target)?;
+        Ok(connect::connections(&exe).iter().any(|c| c.connected))
+    };
+    let any = spawn_blocking(change).await.map_err(|e| e.to_string())??;
+    // Rozłączenie ostatniej aplikacji cofa też zgodę.
+    if on || !any {
+        app_handle.state::<Store>().update(|c| c.agent.allow_others = on)?;
+    }
+    Ok(())
+}
+
+/// Czy to okno rozmowy, a nie okienko nad paskiem.
+pub fn is_window(app: &AppHandle, hwnd: HWND) -> bool {
+    agent(app).hwnd.load(Relaxed) == hwnd.0 as isize
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn plain_agreement_is_not_an_answer() {
+        assert_eq!(correction("ok"), None);
+        assert_eq!(correction(" OK. "), None);
+        assert_eq!(correction("Film już gra.\n\nok"), Some("Film już gra."));
+        assert_eq!(correction("Nie ma takiego filmu."), Some("Nie ma takiego filmu."));
+        assert_eq!(correction("Zamknąłem blok"), Some("Zamknąłem blok"));
+        assert_eq!(correction(""), None);
+    }
+
+    #[test]
+    fn agreed_sign_never_reaches_the_user() {
+        let ended = |said: &str, tail: Option<&str>| {
+            let mut talk = Talk { tail: tail.map(Into::into), ..Default::default() };
+            talk.add("user", "a");
+            talk.add("assistant", said);
+            let changed = talk.settle();
+            (changed.is_some(), talk.lines.last().unwrap().text.clone())
+        };
+        assert_eq!(ended("Włączam.", Some("Sprawdzam.\nok")), (true, "Sprawdzam.".into()));
+        assert_eq!(ended("Włączam.", Some("ok")), (false, "Włączam.".into()));
+        assert_eq!(ended("ok", None), (true, "Gotowe.".into()));
+        assert_eq!(ended("Zrobione.\n\nok", None), (true, "Zrobione.".into()));
+        assert_eq!(ended("Zrobione.", None), (false, "Zrobione.".into()));
+    }
+
+    #[test]
+    fn says_only_what_was_not_said_yet() {
+        let ended = |said: &str, tail: Option<&str>, halted: bool| {
+            let mut talk = Talk { tail: tail.map(Into::into), halted, busy: true, ..Default::default() };
+            talk.add("user", "a");
+            talk.add("assistant", said);
+            let (_, unsaid) = talk.finish();
+            assert!(!talk.busy);
+            unsaid
+        };
+        assert_eq!(ended("Włączam.", Some("ok"), false), None);
+        assert_eq!(ended("Włączam.", Some("Nie ma tego filmu."), false).as_deref(), Some("Nie ma tego filmu."));
+        assert_eq!(ended("Zrobione.", None, false).as_deref(), Some("Zrobione."));
+        assert_eq!(ended("ok", None, false).as_deref(), Some("Gotowe."));
+        for tail in [None, Some("Nie ma tego filmu.")] {
+            assert_eq!(ended("Szukam", tail, true), None);
+        }
+        let mut talk = Talk::default();
+        talk.add("step", "Klikam");
+        assert_eq!(talk.finish(), (None, None), "bez odpowiedzi nie ma czego czytać");
+    }
+
+    #[test]
+    fn live_words_grow_in_one_line() {
+        let mut talk = Talk::default();
+        talk.add("user", "a");
+        assert_eq!(talk.stream("Ós", true, false), "Ós");
+        assert_eq!(talk.stream("ma.", false, false), "ma.");
+        assert_eq!(talk.stream("Coś jeszczo?", true, false), "\n\nCoś jeszczo?");
+        assert_eq!(talk.lines.last().unwrap().text, "Ósma.\n\nCoś jeszczo?");
+        // Poprawka dotyczy ostatniego akapitu.
+        assert_eq!(talk.fix("Coś jeszczo?", "Coś jeszcze?").unwrap(), "Ósma.\n\nCoś jeszcze?");
+        assert_eq!(talk.fix("nie ma", "Tyle.").unwrap(), "Ósma.\n\nTyle.");
+    }
+
+    #[test]
+    fn late_words_stand_above_their_answer() {
+        let mut talk = Talk::default();
+        talk.add("user", "a");
+        talk.stream("Jasne.", true, false);
+        talk.stream("Ósma.", true, true);
+        talk.before_reply("Która godzina?");
+        let seen: Vec<_> = talk.lines.iter().map(|line| line.text.as_str()).collect();
+        assert_eq!(seen, ["a", "Jasne.", "Która godzina?", "Ósma."]);
+    }
+
+    #[test]
+    fn codex_without_a_talk_does_nothing() {
+        assert!(orphan(true, "codex-mcp-client", false));
+        assert!(!orphan(true, "codex-mcp-client", true));
+        assert!(!orphan(true, "claude-code", false), "asystent w Dockyard pracuje bez rozmowy głosem");
+        assert!(!orphan(false, "codex-mcp-client", false), "Codex człowieka ma swoją rozmowę");
+    }
+
+    #[test]
+    fn newer_reply_replaces_the_previous_one() {
+        let mut talk = Talk::default();
+        for (who, text) in [("user", "a"), ("assistant", "dawna"), ("user", "b"), ("step", "Otwieram")] {
+            talk.add(who, text);
+        }
+        talk.reply("Otwieram wyniki.");
+        talk.add("step", "Klikam");
+        talk.reply("Włączam.");
+        let seen: Vec<_> = talk.lines.iter().map(|line| line.text.as_str()).collect();
+        assert_eq!(seen, ["a", "dawna", "b", "Otwieram", "Klikam", "Włączam."]);
+    }
+}

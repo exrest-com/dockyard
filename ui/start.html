@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="pl">
+<meta charset="utf-8">
+<title>Start</title>
+<link rel="stylesheet" href="theme.css">
+<link rel="stylesheet" href="popup.css">
+<link rel="stylesheet" href="list.css">
+<link rel="stylesheet" href="start.css">
+<body class="glass">
+  <nav>
+    <button id="me" data-open="ms-settings:yourinfo" aria-label="Twoje konto"><i id="face"></i><b id="user"></b></button>
+    <button data-open="shell:Desktop"><svg viewBox="0 0 20 20" class="lift"><rect x="3" y="4" width="14" height="9.5" rx="1.8"/><path d="M10 13.5v3M7 16.5h6"/></svg>Pulpit</button>
+    <button data-open="shell:Personal"><svg viewBox="0 0 20 20" class="sway"><path d="M5.5 3h6l3.5 3.5V17h-9.5ZM11.5 3v3.5H15M8 10.5h4.5M8 13.5h4.5"/></svg>Dokumenty</button>
+    <button data-open="shell:Downloads"><svg viewBox="0 0 20 20"><path class="drop" d="M10 3.5V12m-3.5-3.3L10 12.2l3.5-3.5"/><path d="M4 16.5h12"/></svg>Pobrane</button>
+    <button data-open="shell:My Pictures"><svg viewBox="0 0 20 20"><rect x="3" y="4" width="14" height="12" rx="2"/><circle class="lift" cx="7.3" cy="8.2" r="1.3"/><path d="m4 14 3.8-3.5 2.7 2.4 2.6-2.9 3.9 4"/></svg>Obrazy</button>
+    <button data-open="shell:MyComputerFolder"><svg viewBox="0 0 20 20" class="sway"><path d="M3 6.2c0-.9.6-1.5 1.5-1.5h3.3l1.7 1.8h6c.9 0 1.5.6 1.5 1.5v6c0 .9-.6 1.5-1.5 1.5h-11c-.9 0-1.5-.6-1.5-1.5Z"/></svg>Pliki</button>
+    <button data-open="ms-settings:"><svg viewBox="0 0 20 20"><path d="M3.5 6.5h7M15 6.5h1.5M3.5 13.5H5M9.5 13.5h7"/><circle class="slide" cx="12.7" cy="6.5" r="2.2"/><circle class="slide-back" cx="7.2" cy="13.5" r="2.2"/></svg>Ustawienia</button>
+    <div id="power">
+      <button data-power="lock" data-tip="Zablokuj" aria-label="Zablokuj"><svg viewBox="0 0 20 20"><rect x="4" y="9" width="12" height="7.5" rx="2"/><path class="lift" d="M6.8 9V6.6a3.2 3.2 0 0 1 6.4 0V9"/></svg></button>
+      <button data-power="sleep" data-tip="Uśpij" aria-label="Uśpij"><svg viewBox="0 0 20 20"><path d="M16 12.2A6.6 6.6 0 0 1 7.8 4a6.6 6.6 0 1 0 8.2 8.2Z"/></svg></button>
+      <button data-power="restart" data-ask="Uruchomić ponownie?" data-tip="Uruchom ponownie" aria-label="Uruchom ponownie"><svg viewBox="0 0 20 20"><path d="M15.8 10a5.8 5.8 0 1 1-1.9-4.3L16 7.6M16 3.8v3.8h-3.8"/></svg></button>
+      <button data-power="shutdown" data-ask="Wyłączyć komputer?" data-tip="Wyłącz" aria-label="Wyłącz"><svg viewBox="0 0 20 20"><path class="glow" d="M10 3v6.5"/><path d="M6 5.4a6 6 0 1 0 8 0"/></svg></button>
+    </div>
+    <p id="armed" role="status"></p>
+  </nav>
+  <section>
+    <label id="field">
+      <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.8" cy="8.8" r="5.3"/><path d="m12.8 12.8 4 4"/></svg>
+      <input id="search" type="text" placeholder="Szukaj aplikacji, plików i ustawień" aria-label="Szukaj aplikacji, plików i ustawień" autocomplete="off" spellcheck="false" autofocus>
+    </label>
+    <div id="body">
+      <main id="content"></main>
+      <div id="letters" aria-hidden="true"></div>
+    </div>
+  </section>
+  <script type="module" src="start.js"></script>
+</body>
+</html>

@@ -1,0 +1,86 @@
+[package]
+name = "dockyard"
+version = "0.1.0"
+description = "Własny pasek zadań Windows z półką na skróty"
+edition = "2021"
+
+[workspace]
+members = ["crates/*"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+# custom-protocol wbudowuje pliki z ui/ w exe, więc wystarcza zwykłe `cargo build --release`
+tauri = { version = "2", features = ["custom-protocol"] }
+tauri-plugin-autostart = "2"
+tauri-plugin-single-instance = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+base64 = "0.22"
+png = "0.17"
+agent-api = { path = "crates/agent-api" }
+chat = { path = "crates/chat" }
+codex = { path = "crates/codex" }
+controls = { path = "crates/controls" }
+desktop = { path = "crates/desktop" }
+github = { path = "crates/github" }
+link = { path = "crates/link" }
+voice = { path = "crates/voice" }
+windows-core = "0.61" # wymaga go makro `implement`
+webview2-com = "0.39" # zgoda na mikrofon w oknie rozmowy na żywo
+webview2-core = { package = "windows-core", version = "0.62" } # takiego windows-core używa webview2-com
+
+[dev-dependencies]
+tauri = { version = "2", features = ["test"] } # udawane okno do sprawdzenia, co wolno obcej stronie
+
+[dependencies.windows]
+version = "0.61"
+features = [
+  "Devices_Geolocation",
+  "Foundation",
+  "Foundation_Collections",
+  "Networking_Connectivity",
+  "Storage",
+  "Storage_FileProperties",
+  "Storage_Search",
+  "Storage_Streams",
+  "Web_Http",
+  "Web_Http_Filters",
+  "Win32_Foundation",
+  "Win32_Graphics_Dwm",
+  "Win32_Graphics_Gdi",
+  "Win32_Media_Audio",
+  "Win32_Media_Audio_Endpoints",
+  "Win32_Security",
+  "Win32_Security_Authorization",
+  "Win32_Storage_EnhancedStorage",
+  "Win32_Storage_FileSystem",
+  "Win32_Storage_Packaging_Appx",
+  "Win32_System_Com",
+  "Win32_System_Com_StructuredStorage",
+  "Win32_System_DataExchange",
+  "Win32_System_LibraryLoader",
+  "Win32_System_Ole",
+  "Win32_System_Power",
+  "Win32_System_Registry",
+  "Win32_System_RemoteDesktop",
+  "Win32_System_Shutdown",
+  "Win32_System_StationsAndDesktops",
+  "Win32_System_SystemServices",
+  "Win32_System_Threading",
+  "Win32_System_Variant",
+  "Win32_System_WindowsProgramming",
+  "Win32_UI_HiDpi",
+  "Win32_UI_Input_KeyboardAndMouse",
+  "Win32_UI_Shell",
+  "Win32_UI_Shell_PropertiesSystem",
+  "Win32_UI_WindowsAndMessaging",
+]
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

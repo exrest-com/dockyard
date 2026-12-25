@@ -1,0 +1,466 @@
+//! Własny pasek zadań: po jednym oknie w miejscu każdego paska systemowego,
+//! lista otwartych okien pogrupowana według aplikacji i stan dźwięku, sieci i baterii.
+
+use crate::{
+    browsers,
+    config::{Item, Store},
+    glass, music, native,
+    shell::{self, Com},
+    win::{self, Cover, Screen},
+};
+use serde::Serialize;
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Mutex,
+    thread,
+    time::Duration,
+};
+use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
+use windows::{
+    core::{w, BOOL, PWSTR},
+    Networking::Connectivity::NetworkInformation,
+    Win32::{
+        Foundation::{CloseHandle, HWND, LPARAM, RECT, TRUE, WPARAM},
+        Media::Audio::{
+            eMultimedia, eRender, Endpoints::IAudioEndpointVolume, IMMDeviceEnumerator,
+            MMDeviceEnumerator,
+        },
+        Storage::{EnhancedStorage::PKEY_AppUserModel_ID, Packaging::Appx::GetApplicationUserModelId},
+        System::{
+            Com::{CoCreateInstance, CLSCTX_ALL},
+            Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS},
+            Threading::{
+                OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
+                PROCESS_QUERY_LIMITED_INFORMATION,
+            },
+        },
+        UI::{
+            Shell::PropertiesSystem::{IPropertyStore, SHGetPropertyStoreForWindow},
+            WindowsAndMessaging::{
+                DispatchMessageW, EnumWindows, GetAncestor, GetForegroundWindow, GetPropW, GetWindow,
+                GetWindowTextW, IsWindowVisible, PeekMessageW, PostMessageW, MSG, PM_REMOVE, ShowWindowAsync,
+                GA_ROOTOWNER, GW_OWNER, SW_MINIMIZE, WM_CLOSE, WS_EX_APPWINDOW,
+                WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+            },
+        },
+    },
+};
+
+const HEIGHT: f64 = 48.0; // gdy system nie rezerwuje miejsca na pasek
+const TICK: Duration = Duration::from_millis(50);
+const PING_EVERY: u32 = 20; // co sekundę
+const MISSED_LIMIT: u32 = 6; // po tylu sekundach ciszy wraca pasek systemowy
+const GIVE_UP: u32 = 120;
+
+#[derive(Clone, PartialEq, Serialize)]
+pub struct Win {
+    pub id: isize,
+    pub title: String,
+}
+
+/// Jedna ikona na pasku: aplikacja i jej otwarte okna.
+#[derive(Clone, PartialEq, Serialize)]
+pub struct Group {
+    pub target: String,
+    pub name: String,
+    pub windows: Vec<Win>,
+    pub active: bool,
+}
+
+#[derive(Clone, PartialEq, Serialize)]
+pub struct Status {
+    volume: Option<u8>,
+    muted: bool,
+    network: &'static str,
+    battery: Option<u8>,
+    charging: bool,
+}
+
+#[derive(Default)]
+pub struct Taskbar {
+    pub groups: Mutex<Vec<Group>>,
+    pub status: Mutex<Option<Status>>,
+    /// Etykiety paneli, które odpowiedziały na ostatnie pytanie „żyjesz?”.
+    pub alive: Mutex<HashSet<String>>,
+    /// Etykiety paneli, które są teraz na ekranie.
+    pub shown: Mutex<HashSet<String>>,
+    /// Ostatnie aktywne okno innej aplikacji (HWND).
+    last_active: Mutex<isize>,
+}
+
+impl Taskbar {
+    pub fn group(&self, target: &str) -> Option<Group> {
+        self.groups.lock().unwrap().iter().find(|g| g.target == target).cloned()
+    }
+
+    pub fn last_active(&self) -> HWND {
+        HWND(*self.last_active.lock().unwrap() as _)
+    }
+}
+
+pub fn start(app: AppHandle) {
+    thread::spawn(move || run(app));
+}
+
+/// Okno paska na jednym monitorze wraz z informacją, czy jego strona odpowiada.
+struct Panel {
+    hwnd: HWND,
+    label: String,
+    ready: bool,
+    /// Ile kolejnych pytań „żyjesz?” zostało bez odpowiedzi.
+    missed: u32,
+    /// Czy pasek jest na ekranie. Strona sama tego nie wie, a schowana nie powinna niczym ruszać.
+    shown: bool,
+}
+
+impl Panel {
+    fn show(&mut self, app: &AppHandle, on: bool) {
+        win::set_visible(self.hwnd, on);
+        {
+            let bar = app.state::<Taskbar>();
+            let mut shown = bar.shown.lock().unwrap();
+            if !on {
+                shown.remove(&self.label);
+            } else if !shown.contains(&self.label) {
+                shown.insert(self.label.clone());
+            }
+        }
+        if std::mem::replace(&mut self.shown, on) != on {
+            let _ = app.emit_to(&self.label, "shown", on);
+        }
+    }
+
+    fn healthy(&self) -> bool {
+        self.ready && self.missed < MISSED_LIMIT
+    }
+}
+
+fn run(app: AppHandle) {
+    let _com = Com::new();
+    let bar = app.state::<Taskbar>();
+    let store = app.state::<Store>();
+    let mut panels: Vec<Panel> = Vec::new();
+    let mut covers: Vec<Cover> = Vec::new();
+    let mut tracker = Tracker::default();
+    let mut guarded = false;
+    let mut wallpaper = glass::signature();
+
+    for tick in 0u32.. {
+        thread::sleep(TICK);
+        drain_messages();
+        let natives = native::bars();
+        while panels.len() < natives.len() {
+            match create_panel(&app, panels.len()) {
+                Ok(panel) => panels.push(panel),
+                Err(_) => break,
+            }
+        }
+
+        if tick % PING_EVERY == 0 {
+            for panel in &mut panels {
+                if bar.alive.lock().unwrap().remove(&panel.label) {
+                    (panel.ready, panel.missed) = (true, 0);
+                } else {
+                    panel.missed += 1;
+                }
+            }
+            let _ = app.emit("ping", ());
+            // Strona padła na dobre. Kończymy, żeby dało się program normalnie uruchomić od nowa.
+            if panels.iter().any(|p| p.ready && p.missed > GIVE_UP) {
+                native::release();
+                app.exit(1);
+                return;
+            }
+            // Bez strażnika nie chowamy paska systemowego: awaria zostawiłaby pulpit bez niczego.
+            guarded = native::guard_alive();
+            if !guarded && tick % (PING_EVERY * 3) == 0 {
+                let _ = native::spawn_guard();
+            }
+        }
+
+        let used = panels.len().min(natives.len());
+        let custom = store.get().replace_taskbar
+            && guarded
+            && panels.len() >= natives.len()
+            && panels[..used].iter().all(Panel::healthy);
+
+        // Gdy Eksplorator nie działa, nie ma pasków systemowych, a nasz zostaje tam, gdzie był.
+        if !natives.is_empty() {
+            covers.resize(panels.len(), Cover::Free);
+            for (i, panel) in panels.iter_mut().enumerate() {
+                let screen = natives.get(i).and_then(|n| win::screen_of(*n));
+                let Some(screen) = screen.filter(|_| custom) else {
+                    panel.show(&app, false);
+                    continue;
+                };
+                let area = strip(&screen);
+                win::place(panel.hwnd, &area);
+                if tick % 6 == 0 {
+                    covers[i] = win::cover(&area, &screen.monitor);
+                }
+                panel.show(&app, covers[i] != Cover::Fullscreen);
+            }
+            native::set_hidden(&natives, custom);
+        }
+
+        if tick % 40 == 0 {
+            let now = glass::signature();
+            if now != wallpaper {
+                wallpaper = now;
+                let _ = app.emit("wallpaper", ());
+            }
+        }
+        if tick % 4 == 0 {
+            let groups = tracker.snapshot(&bar);
+            let mut shared = bar.groups.lock().unwrap();
+            if *shared != groups {
+                *shared = groups.clone();
+                let _ = app.emit("groups", groups);
+            }
+        }
+        if tick % 20 == 0 {
+            let status = Some(read_status());
+            let mut shared = bar.status.lock().unwrap();
+            if *shared != status {
+                *shared = status.clone();
+                let _ = app.emit("status", status);
+            }
+        }
+    }
+}
+
+/// Wątek z COM w trybie STA musi odbierać komunikaty, inaczej wstrzymuje cudze rozgłoszenia.
+fn drain_messages() {
+    let mut message = MSG::default();
+    unsafe {
+        while PeekMessageW(&mut message, None, 0, 0, PM_REMOVE).as_bool() {
+            DispatchMessageW(&message);
+        }
+    }
+}
+
+fn create_panel(app: &AppHandle, index: usize) -> tauri::Result<Panel> {
+    let label = format!("panel-{index}");
+    let url = WebviewUrl::App("panel.html".into());
+    let window = WebviewWindowBuilder::new(app, &label, url)
+        .title("Pasek")
+        .decorations(false)
+        .transparent(true)
+        .shadow(false)
+        .resizable(false)
+        .focusable(false)
+        .focused(false)
+        .skip_taskbar(true)
+        .always_on_top(true)
+        .visible(false)
+        .build()?;
+    let hwnd = HWND(window.hwnd()?.0);
+    win::make_overlay(hwnd, false);
+    Ok(Panel { hwnd, label, ready: false, missed: 0, shown: false })
+}
+
+/// Pas ekranu zarezerwowany na pasek systemowy.
+fn strip(screen: &Screen) -> RECT {
+    let reserved = screen.monitor.bottom - screen.work.bottom;
+    let height = if reserved > 0 { reserved } else { (HEIGHT * screen.scale).round() as i32 };
+    RECT { top: screen.monitor.bottom - height, ..screen.monitor }
+}
+
+#[derive(Default)]
+struct Tracker {
+    /// Aplikacja ustalona dla okna; HWND bywa używany ponownie, więc pamiętamy też PID.
+    apps: HashMap<isize, (u32, Item)>,
+    order: Vec<String>,
+}
+
+impl Tracker {
+    fn snapshot(&mut self, bar: &Taskbar) -> Vec<Group> {
+        let mut handles: Vec<HWND> = Vec::new();
+        unsafe {
+            let param = LPARAM(&mut handles as *mut Vec<HWND> as isize);
+            let _ = EnumWindows(Some(collect), param);
+        }
+        handles.sort_by_key(|h| h.0 as isize); // stała kolejność okien w grupie
+
+        let front = unsafe { GetAncestor(GetForegroundWindow(), GA_ROOTOWNER) };
+        // Własne menu na chwilę zabiera fokus; dla użytkownika aktywne jest wciąż tamto okno.
+        if win::pid(front) != std::process::id() || music::is_player(front) {
+            *bar.last_active.lock().unwrap() = front.0 as isize;
+        }
+        let active = bar.last_active();
+
+        let mut groups: HashMap<String, Group> = HashMap::new();
+        for hwnd in &handles {
+            let id = hwnd.0 as isize;
+            let pid = win::pid(*hwnd);
+            let known = self.apps.get(&id).filter(|(p, _)| *p == pid).map(|(_, app)| app.clone());
+            let app = match known {
+                Some(app) => app,
+                None => {
+                    let Some(app) = identify(*hwnd, pid) else { continue };
+                    self.apps.insert(id, (pid, app.clone()));
+                    app
+                }
+            };
+            let group = groups.entry(app.target.clone()).or_insert_with(|| Group {
+                target: app.target,
+                name: app.name,
+                windows: Vec::new(),
+                active: false,
+            });
+            group.active |= *hwnd == active;
+            group.windows.push(Win { id, title: title(*hwnd) });
+        }
+        self.apps.retain(|id, _| handles.iter().any(|h| h.0 as isize == *id));
+
+        self.order.retain(|target| groups.contains_key(target));
+        for hwnd in &handles {
+            if let Some((_, app)) = self.apps.get(&(hwnd.0 as isize)) {
+                if !self.order.contains(&app.target) {
+                    self.order.push(app.target.clone());
+                }
+            }
+        }
+        self.order.iter().filter_map(|target| groups.remove(target)).collect()
+    }
+}
+
+unsafe extern "system" fn collect(hwnd: HWND, param: LPARAM) -> BOOL {
+    if is_task_window(hwnd) {
+        (*(param.0 as *mut Vec<HWND>)).push(hwnd);
+    }
+    TRUE
+}
+
+/// Te same reguły, według których Windows pokazuje przycisk na pasku zadań.
+fn is_task_window(hwnd: HWND) -> bool {
+    unsafe {
+        if !IsWindowVisible(hwnd).as_bool() || (win::pid(hwnd) == std::process::id() && !music::is_player(hwnd)) {
+            return false;
+        }
+        let style = win::ex_style(hwnd);
+        let forced = style & WS_EX_APPWINDOW.0 != 0;
+        let owned = GetWindow(hwnd, GW_OWNER).is_ok_and(|o| !o.is_invalid());
+        let skipped = style & (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE).0 != 0;
+        (forced || (!owned && !skipped))
+            // Aplikacja sama usunęła okno z paska (ITaskbarList::DeleteTab).
+            && GetPropW(hwnd, w!("ITaskList_Deleted")).is_invalid()
+            && !win::is_cloaked(hwnd)
+            && !win::is_shell_class(&win::class_name(hwnd))
+            && !title(hwnd).is_empty()
+    }
+}
+
+pub fn title(hwnd: HWND) -> String {
+    let mut text = [0u16; 256];
+    let len = unsafe { GetWindowTextW(hwnd, &mut text) } as usize;
+    String::from_utf16_lossy(&text[..len])
+}
+
+fn identify(hwnd: HWND, pid: u32) -> Option<Item> {
+    let own_id = window_app_id(hwnd);
+    if music::is_player(hwnd) || own_id.as_deref().is_some_and(browsers::is_music) {
+        return Some(music::item());
+    }
+    let (exe, package_id) = process_info(pid);
+    [own_id, package_id]
+        .into_iter()
+        .flatten()
+        .find_map(|id| shell::app_by_id(&id))
+        .or_else(|| exe.map(|path| shell::app_by_exe(&path)))
+}
+
+/// AppUserModelID ustawiony na oknie: aplikacje ze Sklepu i strony zainstalowane z przeglądarki.
+pub fn window_app_id(hwnd: HWND) -> Option<String> {
+    unsafe {
+        let store: IPropertyStore = SHGetPropertyStoreForWindow(hwnd).ok()?;
+        let value = store.GetValue(&PKEY_AppUserModel_ID).ok()?.to_string();
+        Some(value).filter(|v| !v.is_empty())
+    }
+}
+
+pub fn process_path(pid: u32) -> Option<String> {
+    process_info(pid).0
+}
+
+/// Ścieżka exe oraz AppUserModelID, jeśli proces pochodzi z pakietu.
+fn process_info(pid: u32) -> (Option<String>, Option<String>) {
+    unsafe {
+        let Ok(process) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
+            return (None, None);
+        };
+        let mut buffer = [0u16; 1024];
+        let mut len = buffer.len() as u32;
+        let text = PWSTR(buffer.as_mut_ptr());
+        let exe = QueryFullProcessImageNameW(process, PROCESS_NAME_WIN32, text, &mut len)
+            .ok()
+            .map(|_| String::from_utf16_lossy(&buffer[..len as usize]));
+
+        let mut len = buffer.len() as u32;
+        let text = PWSTR(buffer.as_mut_ptr());
+        let package = GetApplicationUserModelId(process, &mut len, Some(text))
+            .is_ok()
+            .then(|| String::from_utf16_lossy(&buffer[..len.saturating_sub(1) as usize]));
+        let _ = CloseHandle(process);
+        (exe, package)
+    }
+}
+
+/// Okna, które mają przycisk na pasku, od wierzchu.
+pub fn task_windows() -> Vec<HWND> {
+    let mut handles: Vec<HWND> = Vec::new();
+    let param = LPARAM(&mut handles as *mut Vec<HWND> as isize);
+    let _ = unsafe { EnumWindows(Some(collect), param) };
+    handles
+}
+
+/// Okno grupy leżące najwyżej na ekranie, czyli ostatnio używane.
+pub fn front_most(group: &Group) -> HWND {
+    let ids: Vec<isize> = group.windows.iter().map(|w| w.id).collect();
+    task_windows().into_iter().find(|h| ids.contains(&(h.0 as isize))).unwrap_or(HWND(ids[0] as _))
+}
+
+pub fn minimize(hwnd: HWND) {
+    let _ = unsafe { ShowWindowAsync(hwnd, SW_MINIMIZE) };
+}
+
+/// Prosi okno o zamknięcie, tak jak krzyżyk: program może jeszcze zapytać o zapis.
+pub fn close(hwnd: HWND) {
+    let _ = unsafe { PostMessageW(Some(hwnd), WM_CLOSE, WPARAM(0), LPARAM(0)) };
+}
+
+fn read_status() -> Status {
+    let (volume, muted) = match read_volume() {
+        Ok((level, muted)) => (Some((level * 100.0).round() as u8), muted),
+        Err(_) => (None, false),
+    };
+    let mut power = SYSTEM_POWER_STATUS::default();
+    let known = unsafe { GetSystemPowerStatus(&mut power) }.is_ok();
+    // Bit 128 oznacza brak baterii, a 255 — stan nieznany.
+    let present = known && power.BatteryFlag & 128 == 0 && power.BatteryLifePercent <= 100;
+    Status {
+        volume,
+        muted,
+        network: read_network(),
+        battery: present.then_some(power.BatteryLifePercent),
+        charging: power.ACLineStatus == 1,
+    }
+}
+
+fn read_volume() -> windows::core::Result<(f32, bool)> {
+    unsafe {
+        let devices: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
+        let device = devices.GetDefaultAudioEndpoint(eRender, eMultimedia)?;
+        let volume: IAudioEndpointVolume = device.Activate(CLSCTX_ALL, None::<*const _>)?;
+        Ok((volume.GetMasterVolumeLevelScalar()?, volume.GetMute()?.as_bool()))
+    }
+}
+
+fn read_network() -> &'static str {
+    match NetworkInformation::GetInternetConnectionProfile() {
+        Ok(profile) if profile.IsWlanConnectionProfile().unwrap_or(false) => "wifi",
+        Ok(_) => "wired",
+        Err(_) => "none",
+    }
+}
+

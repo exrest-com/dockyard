@@ -1,0 +1,8 @@
+[package]
+name = "agent-api"
+version = "0.1.0"
+description = "Wspólny kontrakt części agenta: narzędzia, wyniki i kontakt z użytkownikiem"
+edition = "2021"
+
+[dependencies]
+serde_json = "1"
