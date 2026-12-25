@@ -19,10 +19,13 @@
         <button role="tab" data-tab="changes">Zmiany</button>
         <button role="tab" data-tab="repos">Repozytoria</button>
       </div>
+      <div id="sections" role="tablist" hidden></div>
+      <div id="choice" role="tablist" hidden></div>
+      <select id="branch" aria-label="Gałąź" title="Gałąź" hidden></select>
       <input id="search" type="text" placeholder="Szukaj w zmianach" aria-label="Szukaj" autocomplete="off" spellcheck="false">
     </div>
     <div id="trouble" class="wrong" role="status" hidden><span id="trouble-text"></span><button id="trouble-fix"></button></div>
-    <div id="content"></div>
+    <div id="content" tabindex="-1"></div>
     <div id="empty" hidden><p id="note" role="status"></p><button id="fix" hidden></button></div>
   </main>
   <script type="module" src="github.js"></script>

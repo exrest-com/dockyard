@@ -70,7 +70,13 @@ struct AppView {
 #[derive(Deserialize)]
 #[serde(tag = "what", rename_all = "camelCase")]
 pub enum Change {
-    Level { level: u8 },
+    Level {
+        #[serde(default)]
+        input: bool,
+        level: u8,
+    },
+    /// Kółko myszy nad widgetem na pasku.
+    Turn { by: i8 },
     Mute { input: bool, muted: bool },
     Device { id: String },
     AppLevel { id: String, level: u8 },
@@ -86,7 +92,13 @@ pub fn start(app: &AppHandle) {
     let audio = {
         let (app, sound) = (app.clone(), sound.clone());
         let mut names = HashMap::new();
+        let mut heard = None;
         Audio::start(move |now| {
+            // Pasek pokazuje głośność od razu, a nie dopiero przy swoim następnym odczycie.
+            if heard != Some(now.output) {
+                heard = Some(now.output);
+                let _ = app.emit("volume", now.output);
+            }
             let view = SoundView::new(now, &mut names);
             *sound.lock().unwrap() = Some(view.clone());
             let _ = app.emit_to(LABEL, "sound", view);
@@ -268,7 +280,8 @@ pub async fn quick_set(app: AppHandle, change: Change) -> Reply<()> {
 
 fn apply(quick: &Quick, change: Change) -> Reply<()> {
     match change {
-        Change::Level { level } => quick.audio.order(Order::Level(level)),
+        Change::Level { input, level } => quick.audio.order(Order::Level { input, level }),
+        Change::Turn { by } => quick.audio.order(Order::Turn(by)),
         Change::Mute { input, muted } => quick.audio.order(Order::Mute { input, muted }),
         Change::Device { id } => quick.audio.order(Order::Device(id)),
         Change::AppLevel { id, level } => quick.audio.order(Order::AppLevel { id, level }),

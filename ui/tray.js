@@ -68,12 +68,12 @@ new ResizeObserver(fit).observe(document.body);
 addEventListener("keydown", ({ key }) => key === "Escape" && invoke("close_popup"));
 
 await listen("tray", ({ payload }) => showIcons(payload));
-await listen("meters", ({ payload }) => place(payload));
+await listen("parts", ({ payload }) => place(payload.meters));
 await listen("close", () => {
   opened = false;
   meters.stop();
 }, { target: { kind: "AnyLabel", label } });
-place(await invoke("meters_on_bar"));
+place((await invoke("center_state")).meters);
 showIcons(await invoke("tray_icons"));
 
 onOpen(() => {

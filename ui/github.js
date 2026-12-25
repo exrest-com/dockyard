@@ -1,5 +1,6 @@
+import { caption, choices, isList, placeOf, row, start, tabOf, TABS, view as page } from "./browse.js";
 import { ago, count, day, face, GITHUB, sentence, SIGNS, TESTS, what } from "./changes.js";
-import { el, invoke, listen, onOpen } from "./common.js";
+import { el, invoke, label, listen, onOpen } from "./common.js";
 
 const $ = (id) => document.getElementById(id);
 const ALL = ""; // wszystkie konta naraz
@@ -8,7 +9,10 @@ const clock = new Intl.DateTimeFormat("pl", { hour: "2-digit", minute: "2-digit"
 let view = { now: null, trouble: null, unread: [] };
 let owner = ALL;
 let tab = "changes";
-let inside = null; // otwarte repozytorium: { name, near, trouble }
+// Droga od listy do tego, na co patrzymy; pusta to lista główna. Miejsce: { look, data, trouble, part, at, nodes, pictures }.
+let trail = [];
+let homeAt = 0; // dokąd była przewinięta lista główna
+const kept = new Map(); // co już przeczytano, dopóki okienko jest otwarte
 let marks = new Set(); // co jest nowe od ostatniego zajrzenia; zostaje oznaczone do zamknięcia okienka
 let drawn = "";
 let waiting = 0; // jak długo jeszcze czekać na odświeżenie
@@ -19,6 +23,7 @@ const shortName = (repo) => repo.slice(repo.indexOf("/") + 1);
 const words = () => $("search").value.toLowerCase().split(/\s+/).filter(Boolean);
 const matches = (text, wanted) => wanted.every((word) => text.toLowerCase().includes(word));
 const open = (url) => invoke("github_open", { url }).catch((reason) => console.error(reason));
+const here = () => trail.at(-1) ?? null;
 
 /* ---- kłopoty ---- */
 
@@ -45,12 +50,6 @@ function showEmpty(text, button, action) {
 
 /* ---- wiersze ---- */
 
-function row(className, action) {
-  const button = el("button", `row ${className}`);
-  button.addEventListener("click", action);
-  return button;
-}
-
 function repoName(name, whole) {
   const title = el("b", "");
   if (whole) title.append(el("span", "own", { textContent: `${ownerOf(name)}/` }));
@@ -59,9 +58,9 @@ function repoName(name, whole) {
 }
 
 function changeRow(change) {
-  const node = row(marks.has(change.id) ? "new" : "", () => open(change.url));
+  const node = row(marks.has(change.id) ? "new" : "", () => go(placeOf(change)));
   const body = el("span", "body");
-  const place = inside ? [] : [owner === ALL ? change.repo : shortName(change.repo)];
+  const place = here() ? [] : [owner === ALL ? change.repo : shortName(change.repo)];
   body.append(
     el("span", "", { textContent: change.title }),
     el("small", "", { textContent: [...place, what(change), change.who].filter(Boolean).join(" · ") }),
@@ -91,7 +90,7 @@ function changeRows(changes) {
 const LOCK = '<svg class="lock" viewBox="0 0 20 20" aria-label="Prywatne"><rect x="4.5" y="9" width="11" height="8" rx="2"/><path d="M7 9V6.5a3 3 0 0 1 6 0V9"/></svg>';
 
 function repoRow(repo) {
-  const node = row("", () => enter(repo.name));
+  const node = row("", () => go(start("changes", repo.name)));
   const changes = view.now.changes.filter((change) => change.repo === repo.name);
   const fresh = changes.filter((change) => marks.has(change.id)).length;
   const body = el("span", "body");
@@ -107,7 +106,7 @@ function repoRow(repo) {
 }
 
 function pullRow(pull) {
-  const node = row("", () => open(pull.url));
+  const node = row("", () => go({ what: "pull", repo: here().look.repo, number: pull.number }));
   const body = el("span", "body");
   body.append(
     el("span", "", { textContent: pull.title }),
@@ -133,7 +132,7 @@ function drawOwners() {
     if (fresh(login)) node.append(el("span", "count", { textContent: fresh(login) }));
     node.addEventListener("click", () => {
       owner = login;
-      leave();
+      leave(true);
     });
     return node;
   };
@@ -149,40 +148,151 @@ function drawOwners() {
 
 function drawHeader() {
   const { me, owners, repos } = view.now;
-  const repo = inside && repos.find((each) => each.name === inside.name);
+  const place = here();
+  const repo = place && repos.find((each) => each.name === place.look.repo);
   const account = owners.find((each) => each.login === owner);
   const own = repos.filter((each) => owner === ALL || each.owner === owner);
-  $("back").hidden = !inside;
-  $("title").textContent = inside ? shortName(inside.name) : account?.name ?? "Wszystko";
-  const state = inside?.near?.ci ?? repo?.ci;
-  $("about").textContent = inside
-    ? [ownerOf(inside.name), inside.near?.branch, TESTS[state], repo?.about].filter(Boolean).join(" · ")
-    : [account ? account.login : `Konto ${me.login}`, count(own.length, "repozytorium", "repozytoria", "repozytoriów")].join(" · ");
-  $("about").title = repo?.about ?? "";
-  $("visit").onclick = () => open(repo?.url ?? `https://github.com/${encodeURIComponent(account?.login ?? me.login)}`);
+  $("back").hidden = !place;
+  $("tabs").hidden = Boolean(place);
+  if (place) {
+    const { look, data } = place;
+    const [title, about] = caption(look, data) ?? [shortName(look.repo), join(ownerOf(look.repo), data?.branch, TESTS[repo?.ci], repo?.about)];
+    $("title").textContent = title;
+    $("about").textContent = caption(look, data) ? join(look.repo, about) : about;
+  } else {
+    $("title").textContent = account?.name ?? "Wszystko";
+    $("about").textContent = join(account ? account.login : `Konto ${me.login}`, count(own.length, "repozytorium", "repozytoria", "repozytoriów"));
+  }
+  $("title").title = $("title").textContent;
+  $("about").title = $("about").textContent;
+  $("visit").onclick = () => open(address(place, repo) ?? `https://github.com/${encodeURIComponent(account?.login ?? me.login)}`);
   for (const button of $("tabs").children) button.ariaSelected = String(button.dataset.tab === tab);
-  $("search").placeholder = inside ? "Szukaj w tym repozytorium" : tab === "changes" ? "Szukaj w zmianach" : "Szukaj repozytorium";
+  drawTools(place);
 }
 
-function drawInside(wanted) {
-  const { near, trouble } = inside;
-  const known = view.now.changes.filter((change) => change.repo === inside.name && change.kind !== "opened");
+const join = (...parts) => parts.filter(Boolean).join(" · ");
+const PAGES = { changes: "", files: "", pulls: "/pulls", issues: "/issues", commits: "/commits", runs: "/actions", releases: "/releases" };
+
+/** To samo miejsce na stronie GitHuba. */
+function address(place, repo) {
+  if (!place) return null;
+  const { look, data } = place;
+  return data?.url ?? look.url ?? `${repo?.url ?? `https://github.com/${look.repo}`}${PAGES[look.what] ?? ""}`;
+}
+
+/** Zakładki repozytorium, wybór nad listą, gałąź i szukanie. */
+function drawTools(place) {
+  const look = place?.look;
+  $("sections").hidden = !place;
+  if (place) $("sections").replaceChildren(...Object.entries(TABS).map(([key, name]) => tabButton(name, key === tabOf(look), () => go(start(key, look.repo), true))));
+  const options = place && choices(look, place.data);
+  $("choice").hidden = !options;
+  if (options) {
+    const now = look.what === "pull" ? place.part ?? "talk" : look.state;
+    $("choice").replaceChildren(...Object.entries(options).map(([key, name]) => tabButton(name, key === now, () => {
+      if (look.what !== "pull") return go({ ...look, state: key }, true);
+      place.part = key;
+      draw();
+      $("content").scrollTop = 0;
+    })));
+  }
+  const branches = look?.what === "files" ? place.data?.branches ?? [] : [];
+  $("branch").hidden = branches.length < 2;
+  if (branches.length > 1) {
+    const all = branches.includes(place.data.branch) ? branches : [place.data.branch, ...branches];
+    $("branch").replaceChildren(...all.map((name) => el("option", "", { value: name, textContent: /^[0-9a-f]{40}$/.test(name) ? `commit ${name.slice(0, 7)}` : name, selected: name === place.data.branch })));
+  }
+  const listed = !place || look.what === "changes" || (isList(look) && (look.what !== "files" || !place.data || place.data.folder));
+  $("search").hidden = !listed;
+  $("search").placeholder = !place ? (tab === "changes" ? "Szukaj w zmianach" : "Szukaj repozytorium") : "Szukaj na liście";
+}
+
+function tabButton(name, on, action) {
+  const button = el("button", "", { textContent: name, ariaSelected: String(on) });
+  button.setAttribute("role", "tab");
+  button.addEventListener("click", action);
+  return button;
+}
+
+/** Ostatnie zmiany w repozytorium i to, co czeka na scalenie. */
+function drawChanges({ look, data }, wanted) {
+  const known = view.now.changes.filter((change) => change.repo === look.repo && change.kind !== "opened");
   const fits = (change) => matches(`${sentence(change)} ${change.who}`, wanted);
   const nodes = [];
-  if (trouble) nodes.push(el("p", "wrong", { textContent: about(trouble)[0] }));
-  const pulls = near?.pulls.filter((pull) => matches(`#${pull.number} ${pull.title} ${pull.who}`, wanted)) ?? [];
-  if (pulls.length) nodes.push(el("h2", "", { textContent: `Czeka na scalenie: ${near.pulls.length === 25 ? "25 najnowszych" : pulls.length}` }), ...pulls.map(pullRow));
-  nodes.push(...changeRows((near?.changes ?? known).filter(fits)));
-  if (!near && !trouble) nodes.push(...Array.from({ length: known.length ? 1 : 5 }, () => el("div", "wait")));
+  const pulls = data?.pulls.filter((pull) => matches(`#${pull.number} ${pull.title} ${pull.who}`, wanted)) ?? [];
+  if (pulls.length) nodes.push(el("h2", "", { textContent: `Czeka na scalenie: ${data.pulls.length === 25 ? "25 najnowszych" : pulls.length}` }), ...pulls.map(pullRow));
+  nodes.push(...changeRows((data?.changes ?? known).filter(fits)));
   return nodes;
+}
+
+function drawInside(place, wanted) {
+  const { look, data, trouble } = place;
+  const nodes = trouble ? [el("p", "wrong", { textContent: about(trouble)[0] })] : [];
+  if (look.what === "changes") nodes.push(...drawChanges(place, wanted));
+  else if (data) nodes.push(...page(look, data, toolsFor(place, wanted)));
+  if (!data && !trouble) nodes.push(...Array.from({ length: nodes.length ? 1 : 6 }, () => el("div", "wait")));
+  return nodes;
+}
+
+/** Obrazek z repozytorium to osobne pytanie do GitHuba. W długiej rozmowie bywają ich setki. */
+const PICTURES = 24;
+const AT_ONCE = 3;
+let loading = 0;
+const queue = [];
+
+/** Robi najwyżej kilka rzeczy naraz; reszta czeka na swoją kolej. */
+async function inTurn(load) {
+  if (loading === AT_ONCE) await new Promise((next) => queue.push(next));
+  else loading += 1;
+  try {
+    return await load();
+  } finally {
+    if (queue.length) queue.shift()(); // miejsce przechodzi na następnego
+    else loading -= 1;
+  }
+}
+
+const named = ({ id, sha, number, tag }) => id ?? sha ?? number ?? tag;
+
+function toolsFor(place, wanted) {
+  const { repo } = place.look;
+  const read = (path, branch) => ask({ what: "files", repo, branch, path });
+  return {
+    repo,
+    part: place.part,
+    go,
+    open,
+    read,
+    picture: (path, branch) => {
+      const key = JSON.stringify([path, branch]);
+      place.pictures ??= new Map();
+      if (!place.pictures.has(key)) {
+        if (place.pictures.size === PICTURES) return Promise.resolve(null);
+        const load = () => (trail.includes(place) ? invoke("github_look", { look: { what: "files", repo, branch, path } }) : null);
+        place.pictures.set(key, inTurn(load).then((file) => file?.image ?? null));
+      }
+      return place.pictures.get(key);
+    },
+    fits: (text) => matches(text, wanted),
+    more: async () => {
+      const { data, look } = place;
+      const next = await invoke("github_look", { look: { ...look, after: data.next } });
+      // Gdy w międzyczasie coś doszło, koniec poprzedniej strony wraca na początku następnej.
+      const known = new Set(data.items.map(named));
+      const items = [...data.items, ...next.items.filter((item) => !known.has(named(item)))];
+      [place.data, place.trouble, place.nodes] = [{ ...next, items }, null, null];
+      keep(JSON.stringify(look), { data: place.data, at: Date.now() });
+      if (here() === place) redraw();
+    },
+  };
 }
 
 function draw() {
   const { now, trouble } = view;
-  document.body.classList.toggle("inside", Boolean(inside));
+  document.body.classList.toggle("inside", Boolean(here()));
   $("tools").hidden = $("owners").hidden = !now;
   for (const id of ["visit", "refresh"]) $(id).hidden = !now;
-  $("trouble").hidden = !(now && trouble);
+  drawTrouble();
   if (!now) {
     $("title").textContent = "GitHub";
     $("about").textContent = "";
@@ -191,15 +301,20 @@ function draw() {
     showEmpty();
     return $("content").replaceChildren(...Array.from({ length: 8 }, () => el("div", "wait")));
   }
-  if (trouble) {
-    const [text, button, action] = about(trouble);
-    $("trouble-text").textContent = text.replace("\n", " ");
-    $("trouble-fix").textContent = button;
-    $("trouble-fix").onclick = action;
-  }
   drawOwners();
   drawHeader();
   drawContent();
+}
+
+/** Kłopot nad danymi, które już są. */
+function drawTrouble() {
+  const { now, trouble } = view;
+  $("trouble").hidden = !(now && trouble);
+  if (!now || !trouble) return;
+  const [text, button, action] = about(trouble);
+  $("trouble-text").textContent = text.replace("\n", " ");
+  $("trouble-fix").textContent = button;
+  $("trouble-fix").onclick = action;
 }
 
 function drawContent() {
@@ -207,8 +322,9 @@ function drawContent() {
   if (!now) return;
   const wanted = words();
   let nodes;
-  if (inside) {
-    nodes = drawInside(wanted);
+  if (here()) {
+    nodes = here().nodes ?? drawInside(here(), wanted);
+    here().nodes = null;
   } else if (tab === "changes") {
     const mine = now.changes.filter((change) => owner === ALL || ownerOf(change.repo) === owner);
     nodes = changeRows(mine.filter((change) => matches(`${change.repo} ${sentence(change)} ${change.who}`, wanted)));
@@ -223,34 +339,85 @@ function drawContent() {
 
 /* ---- ruch ---- */
 
-function leave() {
-  inside = null;
-  moved();
+/** Dane młodsze niż tyle są dość świeże, żeby nie pytać drugi raz. */
+const FRESH = 60_000;
+
+/** Odpowiedzi bywają duże, więc najdawniejsze wypadają. */
+const KEPT = 40;
+
+function keep(key, answer) {
+  kept.delete(key); // nowa odpowiedź idzie na koniec
+  kept.set(key, answer);
+  if (kept.size > KEPT) kept.delete(kept.keys().next().value);
 }
 
-/** Inne miejsce w okienku. Kliknięty przycisk zniknął przy przerysowaniu, więc pisanie trafia do szukania. */
-function moved() {
-  $("search").value = "";
-  draw();
-  $("content").scrollTop = 0;
-  $("search").focus();
-}
-
-async function enter(name) {
-  const place = (inside = { name, near: null, trouble: null });
-  moved();
-  await look(place);
-}
-
-/** Pytanie o jedno repozytorium trwa około sekundy, a człowiek mógł już przejść gdzie indziej. */
-async function look(place) {
+/** Pytanie do GitHuba trwa około sekundy, więc odpowiedzi pamiętamy do zamknięcia okienka. */
+async function ask(look, again = false) {
+  const key = JSON.stringify(look);
+  const old = kept.get(key);
+  if (old?.data && !again && Date.now() - old.at < FRESH) return old.data;
+  if (old?.asked) return old.asked;
+  const asked = look.what === "changes" ? invoke("github_repo", { name: look.repo }) : invoke("github_look", { look });
+  keep(key, { ...old, asked });
   try {
-    place.near = await invoke("github_repo", { name: place.name });
-    place.trouble = null;
+    const data = await asked;
+    keep(key, { data, at: Date.now() });
+    return data;
+  } catch (trouble) {
+    kept.delete(key);
+    throw trouble;
+  }
+}
+
+/** Człowiek mógł już przejść gdzie indziej, zanim przyszła odpowiedź. */
+async function look(place, again) {
+  try {
+    const data = await ask(place.look, again);
+    if (data === place.data && !place.trouble) return;
+    [place.data, place.trouble] = [data, null];
   } catch (trouble) {
     place.trouble = trouble;
   }
-  if (inside === place) draw();
+  place.nodes = null;
+  if (here() === place) redraw();
+}
+
+/** Przechodzi w głąb; `instead` zamienia to, na co patrzymy, bo to tylko inna zakładka albo filtr. */
+function go(next, instead = false) {
+  const now = here();
+  // Po powrocie pole szukania jest puste, więc miejsce na przefiltrowanej liście nic już nie znaczy.
+  const at = words().length ? 0 : $("content").scrollTop;
+  if (now) {
+    now.at = at;
+    // Rozwinięte pliki, README i wczytane obrazki czekają na powrót. Zmiany odświeżają się same.
+    if (now.look.what !== "changes" && !words().length) now.nodes = [...$("content").childNodes];
+  } else homeAt = at;
+  const place = { look: next, data: kept.get(JSON.stringify(next))?.data ?? null, trouble: null, at: 0 };
+  trail = instead ? [...trail.slice(0, -1), place] : [...trail, place];
+  moved();
+  look(place);
+}
+
+function leave(home = false) {
+  trail = home === true ? [] : trail.slice(0, -1);
+  const place = here();
+  moved(place ? place.at : home === true ? 0 : homeAt);
+  // Reszta zostaje taka, jaka była: nowa odpowiedź ucięłaby wczytaną listę. Świeże dane daje „Odśwież”.
+  if (place && (!place.data || place.look.what === "changes")) look(place);
+}
+
+/** Inne miejsce w okienku. Kliknięty przycisk zniknął przy przerysowaniu, więc pisanie trafia do szukania. */
+function moved(at = 0) {
+  $("search").value = "";
+  draw();
+  $("content").scrollTop = at;
+  ($("search").hidden ? $("content") : $("search")).focus();
+}
+
+function redraw() {
+  const at = $("content").scrollTop;
+  draw();
+  $("content").scrollTop = at;
 }
 
 function refresh() {
@@ -258,7 +425,7 @@ function refresh() {
   clearTimeout(waiting);
   waiting = setTimeout(() => document.body.classList.remove("busy"), 35_000); // gdyby odpowiedź nie przyszła
   invoke("github_refresh");
-  if (inside) look(inside);
+  if (here()) look(here(), true);
 }
 
 function show(next) {
@@ -268,11 +435,18 @@ function show(next) {
   view = next;
   if (text === drawn && !next.unread.length) return; // przerysowanie tego samego gubiłoby zaznaczenie
   drawn = text;
-  const at = $("content").scrollTop;
-  draw();
-  $("content").scrollTop = at;
-  const here = ({ id, repo }) => repo === inside?.name && next.unread.includes(id);
-  if (next.now?.changes.some(here)) look(inside);
+  const place = here();
+  if (!place || place.look.what === "changes" || !next.now) return redraw(), freshen(next);
+  // Tego, co człowiek właśnie czyta, nie ruszamy: zwinęłyby się pliki i zniknęło zaznaczenie.
+  drawTrouble();
+  drawOwners();
+}
+
+/** Coś weszło do repozytorium, na które człowiek patrzy. */
+function freshen(next) {
+  const place = here();
+  const mine = ({ id, repo }) => repo === place?.look.repo && next.unread.includes(id);
+  if (place && next.now?.changes.some(mine)) look(place, true);
 }
 
 for (const button of $("tabs").children) {
@@ -283,25 +457,38 @@ for (const button of $("tabs").children) {
   });
 }
 $("search").addEventListener("input", drawContent);
-$("back").addEventListener("click", leave);
+$("branch").addEventListener("change", ({ target }) => go({ ...here().look, branch: target.value, path: "" }, true));
+$("back").addEventListener("click", () => leave());
 $("refresh").addEventListener("click", refresh);
 addEventListener("keydown", ({ key }) => {
   if (key !== "Escape") return;
-  if (inside) leave();
+  if (here()) leave();
   else invoke("close_popup");
 });
+addEventListener("mouseup", ({ button }) => button === 3 && here() && leave()); // „wstecz” na myszy
 
 draw();
 await listen("github", ({ payload }) => {
   document.body.classList.remove("busy");
   show(payload);
 });
+/** Zamknięte okienko niczego nie trzyma w pamięci. Sprzątamy, gdy już znikło. */
+let closing = 0;
+await listen("close", () => {
+  closing = setTimeout(() => {
+    trail = [];
+    kept.clear();
+    $("content").replaceChildren();
+  }, 500);
+}, { target: { kind: "AnyLabel", label } });
 onOpen(async () => {
+  clearTimeout(closing);
   // Okienko staje nad prostokątem na pasku, więc tapeta za szkłem przesuwa się razem z nim.
   invoke("popup_left").then((left) => document.body.style.setProperty("--at-x", `${-left - 8}px`));
   marks = new Set();
   drawn = "";
-  [owner, tab, inside] = [ALL, "changes", null];
+  [owner, tab, trail] = [ALL, "changes", []];
+  kept.clear();
   $("search").value = "";
   $("content").scrollTop = 0;
   show(await invoke("github_state"));

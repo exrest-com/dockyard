@@ -1,11 +1,12 @@
 <!doctype html>
 <html lang="pl">
 <meta charset="utf-8">
-<title>Szybkie ustawienia</title>
+<title>Centrum sterowania</title>
 <link rel="stylesheet" href="theme.css">
 <link rel="stylesheet" href="popup.css">
 <link rel="stylesheet" href="quick.css">
 <body class="glass">
+  <h1>Centrum sterowania</h1>
   <main>
     <section id="sound" class="group" aria-label="Dźwięk" hidden>
       <div id="volume"></div>
@@ -20,9 +21,11 @@
         <button class="open" data-fold="apps"><span><b>Głośność programów</b><small></small></span></button>
       </div>
       <div class="fold" id="apps" inert><div class="list"></div></div>
+      <div id="talk"></div>
       <div class="row" id="input">
-        <button class="glyph" id="mic"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="7.5" y="3" width="5" height="9" rx="2.5"/><path d="M4.8 9.8a5.2 5.2 0 0 0 10.4 0M10 15v2.2"/><path class="slash" d="m4 3.5 12 13"/></svg></button>
+        <svg viewBox="0 0 20 20" class="glyph" aria-hidden="true"><path d="M4 12v-1.8a6 6 0 0 1 12 0V12"/><rect x="2.8" y="11" width="3.4" height="5.2" rx="1.5"/><rect x="13.8" y="11" width="3.4" height="5.2" rx="1.5"/></svg>
         <button class="open" data-fold="inputs"><span><b></b><small></small></span></button>
+        <button class="more" data-settings="ms-settings:sound-defaultinputproperties" title="Ustawienia mikrofonu"></button>
       </div>
       <div class="fold" id="inputs" inert><div class="list"></div></div>
       <p class="trouble" role="alert"></p>

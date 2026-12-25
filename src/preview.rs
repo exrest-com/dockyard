@@ -4,6 +4,7 @@
 //! Dzięki temu przejście na inny kafelek nie zmienia rozmiaru WebView i nic przy tym nie miga.
 
 use crate::{
+    config::Store,
     dock::Dock,
     overlay,
     taskbar::{self, Taskbar},
@@ -257,6 +258,9 @@ pub fn show(window: &WebviewWindow, target: String, area: Area) {
 
 #[tauri::command]
 pub fn hover_app(window: WebviewWindow, target: String, area: Area) {
+    if !window.state::<Store>().peek(|c| c.parts.preview) {
+        return;
+    }
     // Jedno okno i tak otwiera kliknięcie, więc podgląd tylko by przeszkadzał.
     let bar = window.state::<Taskbar>();
     if bar.group(&target).is_none_or(|group| group.windows.len() < 2) {

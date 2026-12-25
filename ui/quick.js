@@ -7,6 +7,7 @@ const drawing = (shapes, className = "") => {
   return parser.content.firstChild;
 };
 const speaker = () => drawing(`<path d="M3 8v4h2.8L9.5 15V5L5.8 8Z"/><path class="low" d="M12.2 7.8a3.2 3.2 0 0 1 0 4.4"/><path class="high" d="M14.5 5.6a6.2 6.2 0 0 1 0 8.8"/><path class="mute" d="m12.6 8 4 4m0-4-4 4"/>`, "speaker");
+const microphone = () => drawing(`<rect x="7.5" y="3" width="5" height="9" rx="2.5"/><path d="M4.8 9.8a5.2 5.2 0 0 0 10.4 0M10 15v2.2"/><path class="slash" d="m4 3.5 12 13"/>`);
 const sun = () => drawing(`<circle cx="10" cy="10" r="3.2"/><path d="M10 2.8v1.4m0 11.6v1.4M2.8 10h1.4m11.6 0h1.4M4.9 4.9l1 1m8.2 8.2 1 1m0-10.2-1 1m-8.2 8.2-1 1"/>`, "glyph");
 const tick = () => drawing(`<path d="m5 10.4 3.3 3.3L15 7"/>`, "tick");
 const signal = () => drawing(`<path class="bar3" d="M2.8 8.2a10.4 10.4 0 0 1 14.4 0"/><path class="bar2" d="M5.4 11a6.6 6.6 0 0 1 9.2 0"/><circle class="bar1 dot" cx="10" cy="14.4" r="1.4"/>`);
@@ -33,8 +34,9 @@ const settings = (target) => invoke("open_from_popup", { target });
 
 const QUIET = 400; // tyle po ruchu ręki nie słuchamy wartości, które właśnie do nas wracają
 
-/** Wiersz z suwakiem. `show({ level, muted })` ustawia go z zewnątrz, `send(level)` wysyła ruch. */
-function strip({ lead, name, label, send }) {
+/** Wiersz z suwakiem. `show({ level, muted })` ustawia go z zewnątrz, `send(level)` wysyła ruch.
+ *  Ruch suwaka zdejmuje wyciszenie, chyba że `held`. */
+function strip({ lead, name, label, send, held = false }) {
   const row = el("div", "row strip");
   const middle = el("div", "middle");
   const range = el("input", "", { type: "range", min: 0, max: 100, step: 1, ariaLabel: label });
@@ -82,7 +84,7 @@ function strip({ lead, name, label, send }) {
 
   range.addEventListener("input", () => {
     moved = performance.now();
-    muted = muted && range.valueAsNumber === 0; // ruch suwaka zdejmuje wyciszenie
+    muted = muted && (held || range.valueAsNumber === 0);
     draw();
     wanted = range.valueAsNumber;
     push();
@@ -144,15 +146,20 @@ for (const button of document.querySelectorAll(".more")) {
 const sound = $("sound");
 const mute = el("button", "glyph");
 mute.append(speaker());
-const volume = strip({ lead: mute, label: "Głośność", send: (level) => change(sound, "level", { level }) });
+const volume = strip({ lead: mute, name: "Głośność", label: "Głośność", send: (level) => change(sound, "level", { level }) });
 $("volume").append(volume.row);
+const mic = el("button", "glyph", { id: "mic" });
+mic.append(microphone());
+// Wyciszony mikrofon włącza tylko przycisk, żeby nikt nie zaczął nadawać przez przypadek.
+const talk = strip({ lead: mic, name: "Mikrofon", label: "Głośność mikrofonu", held: true, send: (level) => change(sound, "level", { input: true, level }) });
+$("talk").append(talk.row);
 
 function pressed(button, muted, [on, off]) {
   button.ariaPressed = String(muted);
   button.title = button.ariaLabel = muted ? off : on;
 }
 mute.addEventListener("click", () => change(sound, "mute", { input: false, muted: mute.ariaPressed !== "true" }));
-$("mic").addEventListener("click", () => change(sound, "mute", { input: true, muted: $("mic").ariaPressed !== "true" }));
+mic.addEventListener("click", () => change(sound, "mute", { input: true, muted: mic.ariaPressed !== "true" }));
 
 const choices = { outputs: new Map(), inputs: new Map() };
 
@@ -215,8 +222,11 @@ function showSound(state) {
     pressed(lead, app.muted, [`Wycisz: ${app.name}`, `Włącz dźwięk: ${app.name}`]);
   });
 
-  $("input").hidden = !input;
-  if (input) pressed($("mic"), input.muted, ["Wycisz mikrofon", "Włącz mikrofon"]);
+  $("talk").hidden = $("input").hidden = !input;
+  if (input) {
+    talk.show(input);
+    pressed(mic, input.muted, ["Wycisz mikrofon", "Włącz mikrofon"]);
+  }
   showDevices("inputs", "input", inputs, input?.muted && "Wyciszony");
 }
 

@@ -134,6 +134,7 @@ pub fn start(window: WebviewWindow) -> tauri::Result<isize> {
     // HWND nie jest Send, więc do wątku przechodzi jako liczba.
     let raw = window.hwnd()?.0 as isize;
     win::make_overlay(HWND(raw as _), true);
+    win::make_bare(&window)?;
     let app = window.app_handle().clone();
     thread::spawn(move || run(app, HWND(raw as _)));
     Ok(raw)
@@ -177,6 +178,7 @@ fn run(app: AppHandle, hwnd: HWND) {
         let Some(size) = *dock.size.lock().unwrap() else { continue };
         let Some(screen) = win::primary_screen() else { continue };
         let layout = Layout::new(&screen, size);
+        let (on, always_visible) = store.peek(|c| (c.parts.shelf, c.always_visible));
         win::place(hwnd, &layout.window);
 
         if tick % SCAN_EVERY == 0 {
@@ -207,7 +209,7 @@ fn run(app: AppHandle, hwnd: HWND) {
                 layout.drop_covered
             };
             let parts = [around, layout.drop_strip];
-            catching = incoming && parts.iter().any(|r| contains(r, cursor));
+            catching = on && incoming && parts.iter().any(|r| contains(r, cursor));
             if catching {
                 win::place_parts(catcher, &parts);
                 // Za każdym razem na wierzch: inne okno „zawsze na wierzchu” mogło nas przykryć,
@@ -244,13 +246,15 @@ fn run(app: AppHandle, hwnd: HWND) {
             Mode::Hidden => false,
         };
 
-        let mode = if busy {
+        let mode = if !on && !shown && popup != Some(Popup::Picker) {
+            Mode::Hidden // wyłączona w centrum; komunikaty o błędach i tak musi pokazać
+        } else if busy {
             Mode::Open
         } else if cover == Cover::Fullscreen {
             Mode::Hidden
-        } else if matches!(popup, Some(Popup::Start | Popup::Search)) {
+        } else if matches!(popup, Some(Popup::Start | Popup::Search | Popup::Center)) {
             Mode::Handle // półka zniknęłaby pod tym oknem; w Starcie są te same skróty
-        } else if cover == Cover::Free || hovered || store.get().always_visible {
+        } else if cover == Cover::Free || hovered || always_visible {
             Mode::Open
         } else {
             Mode::Handle

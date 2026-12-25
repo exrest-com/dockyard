@@ -3,6 +3,7 @@
 mod aeri;
 mod agent;
 mod browsers;
+mod center;
 mod config;
 mod control;
 mod dock;
@@ -28,11 +29,13 @@ mod weather;
 mod win;
 
 use agent::Agent;
+use center::Part;
 use config::{Config, Item, Store};
 use dock::Dock;
 use glass::Backdrop;
 use search::Found;
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
 use std::{
     collections::HashMap,
     fs,
@@ -46,7 +49,7 @@ use tauri::{
     AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, RunEvent,
     WebviewUrl, WebviewWindow, WebviewWindowBuilder, Window, WindowEvent, Wry,
 };
-use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
+use tauri_plugin_autostart::MacosLauncher;
 use taskbar::{Group, Status, Taskbar};
 use tray::{Tray, TrayView};
 use weather::{Cache, Located, Place};
@@ -76,6 +79,7 @@ pub enum Popup {
     Music,
     Tray,
     Github,
+    Center,
 }
 
 impl Popup {
@@ -91,11 +95,26 @@ impl Popup {
             Popup::Weather => ("weather", "Pogoda", (360.0, 441.0)),
             Popup::Calendar => ("calendar", "Kalendarz", (340.0, 384.0)),
             // Najwyższe, na ile pozwalamy; do treści przycina je `quick::quick_fit`.
-            Popup::Quick => ("quick", "Szybkie ustawienia", (360.0, 760.0)),
+            Popup::Quick => ("quick", "Centrum sterowania", (360.0, 760.0)),
             // Tak samo: karta zajmuje tyle, ile trzeba.
             Popup::Music => ("music", "Muzyka", (320.0, 640.0)),
             Popup::Tray => ("tray", "Ukryte ikony", (384.0, 440.0)),
-            Popup::Github => ("github", "GitHub", (820.0, 640.0)),
+            Popup::Github => ("github", "GitHub", (1000.0, 700.0)),
+            Popup::Center => ("center", "Dockyard", (920.0, 664.0)),
+        }
+    }
+
+    /// Przełącznik okienka i skrót, którym Windows otwiera swoje, gdy nasze jest wyłączone.
+    fn native(self) -> Option<(Part, &'static [VIRTUAL_KEY])> {
+        const S: VIRTUAL_KEY = VIRTUAL_KEY(b'S' as u16);
+        const A: VIRTUAL_KEY = VIRTUAL_KEY(b'A' as u16);
+        const N: VIRTUAL_KEY = VIRTUAL_KEY(b'N' as u16);
+        match self {
+            Popup::Start => Some((Part::Start, &[VK_LWIN])),
+            Popup::Search => Some((Part::Search, &[VK_LWIN, S])),
+            Popup::Quick => Some((Part::Quick, &[VK_LWIN, A])),
+            Popup::Calendar => Some((Part::Calendar, &[VK_LWIN, N])),
+            _ => None,
         }
     }
 
@@ -104,7 +123,7 @@ impl Popup {
         if let Some(window) = app.get_webview_window(label) {
             return Ok(window);
         }
-        WebviewWindowBuilder::new(app, label, WebviewUrl::App(format!("{label}.html").into()))
+        let window = WebviewWindowBuilder::new(app, label, WebviewUrl::App(format!("{label}.html").into()))
             .title(title)
             .decorations(false)
             .resizable(false)
@@ -113,7 +132,9 @@ impl Popup {
             .transparent(true)
             .shadow(false)
             .visible(false)
-            .build()
+            .build()?;
+        win::make_bare(&window)?;
+        Ok(window)
     }
 }
 
@@ -132,6 +153,7 @@ pub fn overlay(app: &AppHandle, label: &str, title: &str, click_through: bool) -
         .visible(false)
         .build()?;
     win::make_overlay(HWND(window.hwnd()?.0), click_through);
+    win::make_bare(&window)?;
     Ok(window)
 }
 
@@ -184,6 +206,9 @@ fn publish(app: &AppHandle, config: Config) {
 }
 
 fn report(app: &AppHandle, message: String) {
+    if !center::is_on(app, Part::Shelf) {
+        app.state::<Dock>().show_for(Duration::from_secs(5)); // komunikat pojawia się nad półką
+    }
     let _ = app.emit_to("bar", "problem", message);
 }
 
@@ -357,7 +382,7 @@ fn current_popup(window: WebviewWindow) -> Option<String> {
 fn prepare_popups(app: AppHandle) {
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(1500));
-        for popup in [Popup::Start, Popup::Search, Popup::Weather, Popup::Calendar, Popup::Quick, Popup::Music, Popup::Tray, Popup::Github, Popup::Picker] {
+        for popup in [Popup::Start, Popup::Search, Popup::Weather, Popup::Calendar, Popup::Quick, Popup::Music, Popup::Tray, Popup::Github, Popup::Center, Popup::Picker] {
             let _turn = app.state::<PopupTurn>();
             let _turn = _turn.0.lock().unwrap();
             if let Err(e) = popup.window(&app) {
@@ -402,12 +427,21 @@ fn show_popup(app: &AppHandle, popup: Popup, screen: Option<Screen>, over: Optio
     if before == Some(popup) {
         return Ok(());
     }
+    if let Some((_, keys)) = popup.native().filter(|(part, _)| !center::is_on(app, *part)) {
+        win::press(keys);
+        return Ok(());
+    }
 
     let window = popup.window(app)?;
-    let (bar, primary) = dock::bar_rect(app).ok_or(tauri::Error::WindowNotFound)?;
-    let screen = screen.filter(|_| popup != Popup::Picker).unwrap_or(primary);
+    let (screen, floor) = if popup == Popup::Picker {
+        let (shelf, screen) = dock::bar_rect(app).ok_or(tauri::Error::WindowNotFound)?;
+        (screen, shelf.top)
+    } else {
+        let screen = screen.or_else(win::primary_screen).ok_or(tauri::Error::WindowNotFound)?;
+        let floor = screen.work.bottom;
+        (screen, floor)
+    };
     let (label, title, size) = popup.shape();
-    let floor = if popup == Popup::Picker { bar.top } else { screen.work.bottom };
     let side = match popup {
         Popup::Music | Popup::Github => over.map_or(Side::Left, Side::Over),
         Popup::Tray => over.map_or(Side::Right, Side::Over),
@@ -422,6 +456,26 @@ fn show_popup(app: &AppHandle, popup: Popup, screen: Option<Screen>, over: Optio
     window.show()?;
     win::activate(HWND(window.hwnd()?.0));
     window.set_focus()
+}
+
+/// Otwiera okienko z miejsca, które nie może na to czekać, np. z menu.
+fn open_soon(app: &AppHandle, popup: Popup) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        if let Err(e) = show_popup(&app, popup, None, None) {
+            eprintln!("okienko: {e}");
+        }
+    });
+}
+
+/// Tak uruchamia nas Windows po zalogowaniu.
+const AUTOSTART: &str = "--autostart";
+
+/// Ponowne uruchomienie programu pokazuje centrum. To jedyna droga do niego, gdy pasek i półka są wyłączone.
+fn started_again(app: &AppHandle, args: &[String]) {
+    if !args.iter().any(|arg| arg == AUTOSTART) && *app.state::<Dock>().popup.lock().unwrap() != Some(Popup::Center) {
+        open_soon(app, Popup::Center);
+    }
 }
 
 /// Wybór w Starcie: okienko znika od razu, nie czekając na uruchomienie programu.
@@ -480,7 +534,7 @@ async fn backdrop(window: WebviewWindow) -> Reply<Backdrop> {
 struct Weather {
     place: Option<Place>,
     show_place: bool,
-    data: Option<serde_json::Value>,
+    data: Option<Value>,
 }
 
 /// Prognoza dla zapisanej miejscowości; bez niej puste dane.
@@ -538,8 +592,7 @@ struct Snapshot {
     status: Option<Status>,
     /// Czy ten pasek jest teraz na ekranie.
     shown: bool,
-    /// Czy pokazuje zegary obciążenia.
-    meters: bool,
+    parts: Map<String, Value>,
 }
 
 /// Odpowiedź strony na pytanie „żyjesz?”.
@@ -554,12 +607,7 @@ fn panel_ready(window: WebviewWindow) -> Snapshot {
     let groups = bar.groups.lock().unwrap().clone();
     let status = bar.status.lock().unwrap().clone();
     let shown = bar.shown.lock().unwrap().contains(window.label());
-    Snapshot { groups, status, shown, meters: window.state::<Store>().get().meters }
-}
-
-#[tauri::command]
-fn meters_on_bar(app: AppHandle) -> bool {
-    app.state::<Store>().get().meters
+    Snapshot { groups, status, shown, parts: center::state(window.app_handle()) }
 }
 
 /// Funkcje systemowe otwieramy ich własnymi skrótami klawiszowymi.
@@ -666,44 +714,36 @@ fn main_menu(app: &AppHandle, target: Option<String>) -> tauri::Result<Menu<Wry>
         let remove = MenuItemBuilder::with_id(format!("remove:{}", item.target), label);
         menu = menu.item(&remove.build(app)?).separator();
     }
-    let check = |id: &str, label: &str, on: bool| {
-        CheckMenuItemBuilder::with_id(id, label).checked(on).build(app)
-    };
-    let replace = check("replace", "Własny pasek zamiast windowsowego", config.replace_taskbar)?;
-    let always = check("always", "Nie chowaj półki pod oknami", config.always_visible)?;
-    let meters = check("meters", "Obciążenie komputera na pasku", config.meters)?;
-    let github = check("github", "Zmiany z GitHuba na pasku", config.github)?;
-    let enabled = app.autolaunch().is_enabled().unwrap_or(false);
-    let autostart = check("autostart", "Uruchamiaj razem z Windows", enabled)?;
-    menu.text("add", "Dodaj aplikację do półki…")
-        .text("open:taskmgr.exe", "Menedżer zadań")
+    menu = menu.text("center", "Centrum Dockyard…").separator();
+    if config.parts.shelf {
+        menu = menu.text("add", "Dodaj aplikację do półki…");
+    }
+    let bar = CheckMenuItemBuilder::with_id("bar", "Własny pasek zamiast windowsowego").checked(config.replace_taskbar).build(app)?;
+    menu.text("open:taskmgr.exe", "Menedżer zadań")
         .separator()
-        .items(&[&replace, &always, &meters, &github, &autostart])
+        .item(&bar)
         .separator()
         .text("quit", "Zamknij i przywróć pasek Windows")
         .build()
 }
 
+/// Zamyka program; pasek Windows wraca razem z nim.
+#[tauri::command]
+fn quit(app: AppHandle) {
+    app.exit(0);
+}
+
 fn on_menu(app: &AppHandle, event: MenuEvent) {
-    let store = app.state::<Store>();
     let result = match event.id().as_ref() {
-        "add" => {
-            let app = app.clone();
-            tauri::async_runtime::spawn(async move { show_popup(&app, Popup::Picker, None, None) });
+        "center" => {
+            open_soon(app, Popup::Center);
             Ok(())
         }
-        "replace" => {
-            store.update(|c| c.replace_taskbar = !c.replace_taskbar).map(|_| ())
+        "add" => {
+            open_soon(app, Popup::Picker);
+            Ok(())
         }
-        "always" => store.update(|c| c.always_visible = !c.always_visible).map(|_| ()),
-        "meters" => store.update(|c| c.meters = !c.meters).and_then(|c| app.emit("meters", c.meters).map_err(|e| e.to_string())),
-        "github" => github::toggle(app),
-        "autostart" => {
-            let auto = app.autolaunch();
-            let enabled = auto.is_enabled().unwrap_or(false);
-            let change = if enabled { auto.disable() } else { auto.enable() };
-            change.map_err(|e| format!("Nie udało się zmienić autostartu: {e}"))
-        }
+        "bar" => center::set(app, Part::Bar, !center::is_on(app, Part::Bar)),
         "quit" => {
             app.exit(0);
             Ok(())
@@ -766,8 +806,8 @@ fn main() {
         return;
     }
     tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|_, _, _| {}))
-        .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, None))
+        .plugin(tauri_plugin_single_instance::init(|app, args, _| started_again(app, &args)))
+        .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec![AUTOSTART])))
         .invoke_handler(music::fenced(tauri::generate_handler![
             items,
             set_layout,
@@ -796,7 +836,9 @@ fn main() {
             set_place,
             show_place,
             panel_ready,
-            meters_on_bar,
+            center::center_state,
+            center::center_set,
+            quit,
             system,
             click_app,
             preview::hover_app,
@@ -812,6 +854,7 @@ fn main() {
             github::github_refresh,
             github::github_seen,
             github::github_repo,
+            github::github_look,
             github::github_open,
             github::github_sign_in,
             quick::quick_state,
@@ -825,6 +868,7 @@ fn main() {
             agent::agent_send,
             agent::ask_assistant,
             agent::toggle_assistant,
+            agent::assistant_settings,
             agent::agent_stop,
             agent::agent_reset,
             agent::agent_answer,
@@ -860,6 +904,11 @@ fn main() {
         .on_window_event(on_window_event)
         .setup(|app| {
             app.manage(Store::open(app.path().app_config_dir()?));
+            // Kopie do prób nie ruszają autostartu prawdziwego programu.
+            if !cfg!(debug_assertions) {
+                center::carry_autostart(app.handle());
+                center::mend_autostart(app.handle());
+            }
             app.manage(Dock::default());
             app.manage(Icons::default());
             app.manage(Taskbar::default());
@@ -892,6 +941,11 @@ fn main() {
             voice::start(app.handle())?;
             agent::start(app.handle());
             prepare_popups(app.handle().clone());
+            // Bez paska i półki nic by nie pokazało, że program ruszył.
+            let seen = [Part::Bar, Part::Shelf].into_iter().any(|part| center::is_on(app.handle(), part));
+            if !seen {
+                started_again(app.handle(), &std::env::args().collect::<Vec<_>>());
+            }
             Ok(())
         })
         .build(tauri::generate_context!())

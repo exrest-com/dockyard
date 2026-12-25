@@ -868,6 +868,7 @@ await listen("agent", ({ payload }) => {
 });
 await load();
 loadVoice();
+await listen("settings", () => openSettings(true));
 onOpen(() => {
   ball.wake();
   if (!$("settings").hidden) loadVoice();

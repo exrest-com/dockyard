@@ -256,6 +256,7 @@ fn create_panel(app: &AppHandle, index: usize) -> tauri::Result<Panel> {
         .build()?;
     let hwnd = HWND(window.hwnd()?.0);
     win::make_overlay(hwnd, false);
+    win::make_bare(&window)?;
     Ok(Panel { hwnd, label, ready: false, missed: 0, shown: false })
 }
 

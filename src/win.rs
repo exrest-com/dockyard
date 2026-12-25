@@ -4,7 +4,7 @@ use std::{mem::size_of, thread, time::Duration};
 use windows::{
     core::BOOL,
     Win32::{
-        Foundation::{HWND, LPARAM, POINT, RECT, TRUE},
+        Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, TRUE, WPARAM},
         Graphics::{
             Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS},
             Gdi::{
@@ -18,12 +18,13 @@ use windows::{
                 SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT,
                 KEYEVENTF_KEYUP, VIRTUAL_KEY,
             },
+            Shell::{DefSubclassProc, SetWindowSubclass},
             WindowsAndMessaging::{
                 EnumWindows, GetAncestor, GetClassNameW, GetForegroundWindow, GetWindowLongPtrW, GetWindowRect,
                 GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, IsZoomed,
                 SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindowAsync,
                 GA_ROOTOWNER, GWL_EXSTYLE, GWL_STYLE, HWND_TOPMOST, SWP_ASYNCWINDOWPOS,
-                SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SW_HIDE, WindowFromPoint, SW_RESTORE,
+                SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, WM_NCACTIVATE, SW_HIDE, WindowFromPoint, SW_RESTORE,
                 SW_SHOWNOACTIVATE, WS_CAPTION, WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
                 WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
             },
@@ -120,6 +121,28 @@ pub fn make_overlay(hwnd: HWND, click_through: bool) {
     }
     style &= !WS_EX_APPWINDOW.0;
     unsafe { SetWindowLongPtrW(hwnd, GWL_EXSTYLE, style as isize) };
+}
+
+/// Okno bez ramki, które się przycina (`clip`), Windows uznaje za takie w starym stylu i przy każdej aktywacji
+/// maluje na nim pasek tytułu z przyciskami, a widać go pod naszym przezroczystym tłem.
+pub fn make_bare(window: &tauri::WebviewWindow) -> tauri::Result<()> {
+    let hwnd = window.hwnd()?.0 as isize;
+    window.run_on_main_thread(move || bare(HWND(hwnd as _))) // wolno tylko z wątku okna
+}
+
+fn bare(hwnd: HWND) {
+    let _ = unsafe { SetWindowSubclass(hwnd, Some(keep_bare), 1, 0) };
+}
+
+unsafe extern "system" fn keep_bare(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM, _: usize, _: usize) -> LRESULT {
+    // Tak Windows sam sobie każe odmalować pasek tytułu i ramkę, np. po zmianie tytułu. Nie ma tego w dokumentacji.
+    const DRAW_CAPTION: u32 = 0xAE;
+    const DRAW_FRAME: u32 = 0xAF;
+    match message {
+        WM_NCACTIVATE => DefSubclassProc(hwnd, message, wparam, LPARAM(-1)), // -1: aktywuj, ale niczego nie maluj
+        DRAW_CAPTION | DRAW_FRAME => LRESULT(0),
+        _ => DefSubclassProc(hwnd, message, wparam, lparam),
+    }
 }
 
 /// Przepuszczanie kliknięć wymaga obu flag naraz. Samo `LAYERED` też by je przepuszczało,
@@ -316,5 +339,42 @@ fn app_window_rect(hwnd: HWND) -> Option<RECT> {
         DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, &mut rect as *mut _ as _, size)
             .ok()
             .map(|_| rect)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::RefCell;
+    use windows::{
+        core::w,
+        Win32::UI::WindowsAndMessaging::{CreateWindowExW, DefWindowProcW, DestroyWindow, RegisterClassW, SendMessageW, WINDOW_EX_STYLE, WM_NCPAINT, WNDCLASSW},
+    };
+
+    thread_local!(static HEARD: RefCell<Vec<(u32, usize, isize)>> = const { RefCell::new(Vec::new()) });
+
+    unsafe extern "system" fn listener(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+        HEARD.with_borrow_mut(|heard| heard.push((message, wparam.0, lparam.0)));
+        DefWindowProcW(hwnd, message, wparam, lparam)
+    }
+
+    /// To te wiadomości malują pasek tytułu. Zwykłe odmalowanie musi przejść: bez niego Windows
+    /// maluje pasek także na oknie, którego nikt nie przyciął.
+    #[test]
+    fn windows_is_never_asked_to_draw_a_title_bar() {
+        unsafe {
+            let class = WNDCLASSW { lpfnWndProc: Some(listener), lpszClassName: w!("DockyardFrameTest"), ..Default::default() };
+            RegisterClassW(&class);
+            let hwnd = CreateWindowExW(WINDOW_EX_STYLE(0), class.lpszClassName, w!(""), WS_CAPTION, 0, 0, 300, 200, None, None, None, None).unwrap();
+            bare(hwnd);
+            HEARD.take();
+            for (message, wparam) in [(WM_NCACTIVATE, 1), (0xAE, 8), (0xAF, 0), (WM_NCPAINT, 1), (WM_NCACTIVATE, 0)] {
+                SendMessageW(hwnd, message, Some(WPARAM(wparam)), Some(LPARAM(0)));
+            }
+            let ours = |(message, ..): &(u32, usize, isize)| [WM_NCACTIVATE, 0xAE, 0xAF, WM_NCPAINT].contains(message);
+            let heard: Vec<_> = HEARD.take().into_iter().filter(ours).collect();
+            let _ = DestroyWindow(hwnd);
+            assert_eq!(heard, [(WM_NCACTIVATE, 1, -1), (WM_NCPAINT, 1, 0), (WM_NCACTIVATE, 0, -1)]);
+        }
     }
 }

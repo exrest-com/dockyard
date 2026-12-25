@@ -1,6 +1,6 @@
 //! Narzędzia asystenta: sterowanie oknami z crate `desktop` i do tego sam Dockyard.
 
-use crate::{agent::Agent, music, publish, shell, show_popup, store_place, weather, Item, Located, Popup, Store};
+use crate::{agent::Agent, center::{self, Part}, music, publish, shell, show_popup, store_place, weather, Item, Located, Popup, Store};
 use agent_api::{Host, Output, Tool, Toolbox};
 use desktop::Desktop;
 use serde_json::{json, Value};
@@ -11,7 +11,6 @@ use std::{
     time::Duration,
 };
 use tauri::{AppHandle, Manager};
-use tauri_plugin_autostart::ManagerExt;
 
 const NAME: &str = "dockyard";
 const UNANSWERED: &str = "A question about consent is waiting on the user's screen and nothing else can be clicked until then. \
@@ -108,12 +107,13 @@ impl Tools {
                 host.step("Otwieram okienko");
                 let popup = match what {
                     "assistant" => {
+                        crate::agent::awake(&self.app)?;
                         let agent = self.app.state::<Arc<Agent>>();
                         agent.show(None, false).map_err(|e| e.to_string())?;
                         return Ok("Shown.".into());
                     }
                     _ => serde_json::from_value::<Popup>(json!(what))
-                        .map_err(|_| "Use start, search, weather, calendar, github or assistant.")?,
+                        .map_err(|_| "Use start, search, weather, calendar, github, center or assistant.")?,
                 };
                 show_popup(&self.app, popup, None, None).map_err(|e| e.to_string())?;
                 Ok("Shown.".into())
@@ -149,18 +149,11 @@ impl Tools {
                 store_place(&self.app, place)?;
                 Ok(format!("Weather is now shown for {name}."))
             }
-            "settings" => {
+            order @ ("on" | "off") => {
+                let part = Part::named(what).filter(|part| *part != Part::Assistant);
+                let part = part.ok_or_else(|| format!("Use one of: {}.", parts().join(", ")))?;
                 host.step("Zmieniam ustawienia paska");
-                let flag = |name: &str| args[name].as_bool();
-                store.update(|c| {
-                    c.replace_taskbar = flag("replace_taskbar").unwrap_or(c.replace_taskbar);
-                    c.always_visible = flag("always_visible").unwrap_or(c.always_visible);
-                })?;
-                if let Some(on) = flag("autostart") {
-                    let auto = self.app.autolaunch();
-                    let change = if on { auto.enable() } else { auto.disable() };
-                    change.map_err(|e| e.to_string())?;
-                }
+                center::set(&self.app, part, order == "on")?;
                 Ok(self.state())
             }
             other => Err(format!("Unknown \"do\": {other}")),
@@ -172,13 +165,23 @@ impl Tools {
         let names: Vec<&str> = config.items.iter().map(|i| i.name.as_str()).collect();
         let place = config.place.map_or("not set".into(), |p| p.name);
         format!(
-            "Shelf, left to right: {}\nWeather place: {place}\nreplace_taskbar: {}, always_visible: {}, autostart: {}",
+            "Shelf, left to right: {}\nWeather place: {place}\nSwitched on: {}\nSwitched off: {}",
             if names.is_empty() { "empty".into() } else { names.join(", ") },
-            config.replace_taskbar,
-            config.always_visible,
-            self.app.autolaunch().is_enabled().unwrap_or(false),
+            self.switched(true),
+            self.switched(false),
         )
     }
+
+    fn switched(&self, on: bool) -> String {
+        let state = center::state(&self.app);
+        let some: Vec<String> = parts().into_iter().filter(|name| state[name] == on).collect();
+        if some.is_empty() { "nothing".into() } else { some.join(", ") }
+    }
+}
+
+/// Co może przełączać asystent. Siebie nie, bo wyłączenie urwałoby rozmowę w połowie polecenia.
+fn parts() -> Vec<String> {
+    Part::ALL.into_iter().filter(|part| *part != Part::Assistant).map(Part::name).collect()
 }
 
 /// Czy chodzi o samo YouTube Music, a nie o konkretny utwór czy stronę w nim.
@@ -231,15 +234,19 @@ impl Toolbox for Tools {
                 "properties": {
                     "do": {
                         "type": "string",
-                        "enum": ["state", "add", "remove", "order", "show", "music", "weather", "settings"],
+                        "enum": ["state", "add", "remove", "order", "show", "music", "weather", "on", "off"],
                         "description": "state: list the shelf and settings; add/remove: pin or unpin `what`; \
                             order: arrange the shelf by `names`; show: open the popup `what`; \
                             music: play, pause, next, previous or open the user's YouTube Music (`what`), play with `query` finds and starts that song or video; without `what` tells what is playing; \
-                            weather: town in `what`, or \"here\" for the user's location"
+                            weather: town in `what`, or \"here\" for the user's location; \
+                            on/off: switch a part in `what`: bar (the whole custom taskbar; off brings the Windows one back), \
+                            shelf, always (keep the shelf over windows), start, search, quick (Centrum sterowania: sound, microphone, Wi-Fi, \
+                            brightness), calendar (off: the Windows version opens instead), preview (window thumbnails), weather, music, github, meters \
+                            (widgets on the bar), autostart"
                     },
                     "what": {
                         "type": "string",
-                        "description": "App name or full path; popup: start, search, weather, calendar, github, assistant; a music command; or a town"
+                        "description": "App name or full path; popup: start, search, weather, calendar, github, center (all switches), assistant; a music command; a town; or a part to switch"
                     },
                     "query": {
                         "type": "string",
@@ -247,10 +254,7 @@ impl Toolbox for Tools {
                             the user's own player, like pressing play"
                     },
                     "with": { "type": "string", "description": "music with `query`: browser, only if the user named one, e.g. \"Brave\"" },
-                    "names": { "type": "array", "items": { "type": "string" } },
-                    "replace_taskbar": { "type": "boolean", "description": "false brings the Windows taskbar back" },
-                    "always_visible": { "type": "boolean", "description": "Keep the shelf over windows" },
-                    "autostart": { "type": "boolean" }
+                    "names": { "type": "array", "items": { "type": "string" } }
                 },
                 "required": ["do"]
             }),

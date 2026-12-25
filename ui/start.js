@@ -56,6 +56,7 @@ control(search, list);
 
 /* ---- boczny panel ---- */
 
+$("center").addEventListener("click", () => invoke("open_popup", { name: "center" }));
 for (const button of document.querySelectorAll("[data-open]")) {
   button.addEventListener("click", () => open({ target: button.dataset.open }));
 }

@@ -19,8 +19,9 @@ body {
 /* Pogoda ma pierwszeństwo, a muzyka zawsze chociaż miejsce na okładkę. */
 #left { grid-column: 1; display: flex; gap: 8px; min-width: 0; margin-right: 12px; }
 #weather { flex: none; max-width: calc(100% - 50px); gap: 8px; padding: 0 14px 0 10px; --at-x: -8px; }
-#left:has(#github:not([hidden], .gone)) #weather { max-width: calc(100% - 100px); }
-#left:has(#music[hidden]) #weather { max-width: 100%; }
+#weather[hidden] { display: none; }
+#left:has(#music:not([hidden])):has(#github:not([hidden], .gone)) #weather { max-width: calc(100% - 100px); }
+#left:not(:has(#music:not([hidden]), #github:not([hidden], .gone))) #weather { max-width: 100%; }
 #weather:hover { border-color: var(--shine); }
 #weather b { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
 #weather-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
@@ -90,6 +91,17 @@ body {
 #music:is(.idle:not(.small, .starting), :is(:hover, :focus-within):not(.small, .idle)) #music-keys { opacity: 1; transform: none; pointer-events: auto; }
 /* Sama okładka: reszta znika, zanim zabraknie na nią miejsca. */
 #music.small :is(#music-names, #music-waves, #music-keys, #music-line) { visibility: hidden; opacity: 0; }
+
+/* Głośność, gdy kręci się kółkiem nad widgetem: zajmuje miejsce tytułu, a w zwiniętym okładki. */
+#music-volume { position: absolute; inset: 0 12px 0 46px; display: flex; align-items: center; gap: 9px; opacity: 0; transition: opacity .18s; }
+#music-volume svg { flex: none; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+#music-volume i { flex: 1; height: 6px; border-radius: 3px; background: linear-gradient(var(--accent), var(--accent)) 0 0 / calc(100% * var(--at, 0)) 100% no-repeat, var(--edge); }
+#music-volume b { flex: none; width: 24px; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+#music.turning #music-volume { opacity: 1; }
+#music.turning :is(#music-names, #music-waves, #music-keys, #music-line) { opacity: 0; pointer-events: none; }
+#music.small #music-volume { inset: 4px; justify-content: center; background: var(--solid); border-radius: 8px; }
+#music.small #music-volume :is(svg, i) { display: none; }
+#music.small #music-volume b { width: auto; }
 
 /* ---- GitHub ---- */
 
@@ -207,6 +219,10 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 }
 .status { gap: 8px; }
 .status svg { width: 18px; height: 18px; }
+/* Liczba staje w miejscu ikony sieci, więc nic obok się nie przesuwa. */
+#level { display: none; width: 18px; justify-content: center; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.turning #level { display: flex; }
+.turning #network { display: none; }
 
 #network g { display: none; }
 #network[data-kind="wifi"] [data-net="wifi"],

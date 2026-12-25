@@ -111,8 +111,15 @@ pub struct Detail {
     pub changes: Vec<Change>,
 }
 
-fn text(value: &Value) -> String {
+pub fn text(value: &Value) -> String {
     value.as_str().unwrap_or_default().to_owned()
+}
+
+/// Nazwę wstawiamy do pytania i do adresu, więc może mieć tylko znaki, na które pozwala GitHub.
+pub fn plain(name: &str) -> bool {
+    let known = |c: char| c.is_ascii_alphanumeric() || "-_.".contains(c);
+    let fine = |part: &str| !["", ".", ".."].contains(&part) && part.chars().all(known);
+    name.split_once('/').is_some_and(|(owner, name)| fine(owner) && fine(name))
 }
 
 pub fn nodes(value: &Value) -> impl Iterator<Item = &Value> {
@@ -139,7 +146,7 @@ pub fn repo(value: &Value) -> Repo {
     }
 }
 
-fn ci(commit: &Value) -> Option<Ci> {
+pub fn ci(commit: &Value) -> Option<Ci> {
     match commit["statusCheckRollup"]["state"].as_str()? {
         "SUCCESS" => Some(Ci::Good),
         "FAILURE" | "ERROR" => Some(Ci::Bad),

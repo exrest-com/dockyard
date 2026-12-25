@@ -7,6 +7,8 @@ import { degrees, describe, slowly } from "./sky.js";
 
 const $ = (id) => document.getElementById(id);
 const nodes = new Map();
+let parts = {}; // co jest włączone w centrum
+let groups = [];
 
 /** Prostokąt kafelka; program ustawia nad nim podgląd okien. */
 function areaOf(node) {
@@ -29,20 +31,24 @@ function createApp({ target, name }) {
 function updateApp(button, { name, windows, active }) {
   const label = windows.length > 1 ? `${name} (okna: ${windows.length})` : windows[0].title;
   button.ariaLabel = label;
-  button.title = windows.length > 1 ? "" : label; // przy kilku oknach dymek zasłaniałby ich podgląd
+  button.title = windows.length > 1 && parts.preview ? "" : label; // przy kilku oknach dymek zasłaniałby ich podgląd
   button.classList.toggle("active", active);
   button.classList.toggle("many", windows.length > 1);
 }
 
-function showGroups(groups) {
+function showGroups(next = groups) {
+  groups = next;
   $("divider").hidden = groups.length === 0;
   reconcile($("apps"), nodes, groups, createApp, updateApp);
 }
 
 const networks = { wifi: "Wi-Fi", wired: "Sieć przewodowa", none: "Brak internetu" };
 
-function showStatus(status) {
-  if (!status) return;
+let status = null;
+
+function showStatus(next) {
+  if (!next) return;
+  status = next;
   const { volume, muted, network, battery, charging } = status;
   const silent = volume === null || muted || volume === 0;
   $("network").dataset.kind = network;
@@ -55,9 +61,48 @@ function showStatus(status) {
   cell.style.setProperty("--charge", `${battery ?? 0}%`);
 
   const sound = volume === null ? "Brak urządzenia audio" : muted ? "Dźwięk wyciszony" : `Głośność ${volume}%`;
-  const parts = [networks[network], sound];
+  const parts = ["Centrum sterowania", networks[network], sound];
   if (battery !== null) parts.push(`Bateria ${battery}%${charging ? ", ładuje się" : ""}`);
   $("status").title = parts.join("\n");
+
+  $("level").textContent = $("music-volume").lastElementChild.textContent = volume === null ? "–" : muted ? 0 : volume;
+  $("music-volume").style.setProperty("--at", muted ? 0 : (volume ?? 0) / 100);
+}
+
+/* ---- głośność kółkiem myszy ---- */
+
+const LINGER = 1200; // tyle po ostatnim ruchu widać głośność zamiast zwykłej treści
+let turn = 0; // ruch, który jeszcze nie poszedł
+let turning = false;
+
+/** W drodze jest najwyżej jedno polecenie, a ruchy z tego czasu idą razem jako następne. */
+async function sendTurn() {
+  if (turning) return;
+  turning = true;
+  while (turn) {
+    const by = Math.max(-100, Math.min(100, turn));
+    turn = 0;
+    await invoke("quick_set", { change: { what: "turn", by } }).catch((reason) => console.error(reason));
+  }
+  turning = false;
+}
+
+for (const id of ["music", "status"]) {
+  const box = $(id);
+  let rest = 0;
+  let timer = 0;
+  box.addEventListener("wheel", (event) => {
+    event.preventDefault();
+    rest += event.wheelDeltaY / 60; // ząbek myszy to zawsze 120, czyli 2%; gładzik daje drobniejsze ruchy
+    const by = Math.trunc(rest);
+    if (!by) return;
+    rest -= by;
+    turn += by;
+    box.classList.add("turning");
+    clearTimeout(timer);
+    timer = setTimeout(() => box.classList.remove("turning"), LINGER);
+    sendTurn();
+  }, { passive: false });
 }
 
 /* ---- zegar ---- */
@@ -103,6 +148,8 @@ function showAssistant() {
   const foreign = Boolean(other && !own); // nie widać jej w rozmowie, więc klik ją zatrzymuje
   button.classList.toggle("working", Boolean(own || other));
   button.classList.toggle("outside", foreign);
+  // Wyłączony wraca, gdy steruje inna aplikacja, bo tym przyciskiem się ją zatrzymuje.
+  button.hidden = !parts.assistant && !foreign;
   // Pasek Windows jest schowany, więc tylko ta kropka i podpowiedź mówią, że mikrofon działa.
   button.classList.toggle("mic", Boolean(mic));
   const name = phrase.charAt(0).toUpperCase() + phrase.slice(1);
@@ -185,16 +232,17 @@ keys.next.innerHTML = NEXT;
 /** Ile miejsca zostawiły pogoda i środek paska. GitHub dostaje to, czego nie potrzebuje muzyka. */
 function layLeft() {
   const all = $("left").clientWidth;
-  const rest = all - $("weather").offsetWidth - 8;
+  const sky = $("weather").hidden ? 0 : $("weather").offsetWidth + 8;
+  const rest = all - sky;
   const hub = !$("github").hidden && all >= 180;
   const room = rest - (hub ? 50 : 0);
-  layMusic(room, all < 130);
+  layMusic(room, sky, !parts.music || all < 130);
   $("github").classList.toggle("gone", !hub);
-  const player = room < TIGHT ? 42 : Math.min(WIDE, room);
-  if (hub) layGithub(rest - player - 8, all - rest + player + 16);
+  const player = parts.music ? (room < TIGHT ? 42 : Math.min(WIDE, room)) + 8 : 0;
+  if (hub) layGithub(rest - player, sky + player + 8);
 }
 
-function layMusic(room, hidden) {
+function layMusic(room, sky, hidden) {
   const box = $("music");
   const small = room < TIGHT;
   box.hidden = hidden;
@@ -202,7 +250,7 @@ function layMusic(room, hidden) {
   box.classList.toggle("small", small);
   box.style.setProperty("--room", `${Math.max(42, room)}px`);
   box.style.setProperty("--wide", `${small ? 42 : Math.min(WIDE, room)}px`);
-  box.style.setProperty("--at-x", `${-(8 + $("weather").offsetWidth + 8)}px`);
+  box.style.setProperty("--at-x", `${-(8 + sky)}px`);
   if (turned) moveMusic();
 }
 
@@ -236,7 +284,7 @@ function showMusic(next) {
   box.classList.toggle("starting", starting);
   box.classList.toggle("playing", Boolean(track?.playing));
   box.classList.toggle("timed", Boolean(track?.duration));
-  $("music-open").title = track ? [track.title, track.artist].filter(Boolean).join("\n") : "Muzyka";
+  $("music-open").title = [track?.title ?? "Muzyka", track?.artist, "Kółko myszy zmienia głośność"].filter(Boolean).join("\n");
   if (!track) {
     $("music-title").textContent = "Muzyka";
     $("music-artist").textContent = starting ? "Włączam…" : "Nic nie gra";
@@ -426,7 +474,6 @@ function runMeters() {
 }
 new ResizeObserver(layMeters).observe($("right"));
 new ResizeObserver(layMeters).observe($("side"));
-await listen("meters", ({ payload }) => showMeters(payload));
 
 /* ---- kiedy pasek jest na ekranie ---- */
 
@@ -448,9 +495,19 @@ follow(showMusic).then(() => {
 tick();
 await listen("groups", ({ payload }) => showGroups(payload));
 await listen("status", ({ payload }) => showStatus(payload));
-const { groups, status, shown, meters: onBar } = await invoke("panel_ready");
-if (!told) visible = shown; // zdarzenie, które przyszło w międzyczasie, jest nowsze
+await listen("volume", ({ payload }) => status && showStatus({ ...status, volume: payload?.level ?? null, muted: payload?.muted ?? false }));
+function showParts(next) {
+  parts = next;
+  $("weather").hidden = !parts.weather;
+  showAssistant();
+  showMeters(parts.meters);
+  showGroups();
+  layLeft();
+}
+await listen("parts", ({ payload }) => showParts(payload));
+const ready = await invoke("panel_ready");
+if (!told) visible = ready.shown; // zdarzenie, które przyszło w międzyczasie, jest nowsze
 moveMusic();
-showMeters(onBar);
-showGroups(groups);
-showStatus(status);
+groups = ready.groups;
+showParts(ready.parts);
+showStatus(ready.status);

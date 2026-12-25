@@ -1,7 +1,7 @@
 //! GitHub na pasku: ostatnia zmiana w repozytoriach, a po kliknięciu okienko ze wszystkim, co weszło.
 
 use crate::{config::Store, dock::Dock, hide_popup, report, shell, taskbar::Taskbar, Popup, Reply};
-use github::{now, Change, Gh, RepoView, Snapshot, Trouble, Watch};
+use github::{now, Change, Found, Gh, Look, RepoView, Snapshot, Trouble, Watch};
 use serde::Serialize;
 use std::{
     sync::{
@@ -162,11 +162,10 @@ fn mark(app: &AppHandle) -> String {
     now
 }
 
-/// Pokazuje albo chowa GitHuba na pasku.
-pub fn toggle(app: &AppHandle) -> Reply<()> {
-    app.state::<Store>().update(|c| c.github = !c.github)?;
+/// GitHub na pasku właśnie się pojawił albo zniknął.
+pub fn switched(app: &AppHandle) {
     let _ = app.state::<Github>().wake.send(());
-    app.emit("github-news", github_news(app.clone())).map_err(|e| e.to_string())
+    let _ = app.emit("github-news", github_news(app.clone()));
 }
 
 #[tauri::command]
@@ -210,20 +209,31 @@ pub async fn github_repo(name: String) -> Result<RepoView, Trouble> {
     spawn_blocking(look).await.map_err(|e| Trouble::Other(e.to_string()))?
 }
 
-/// Otwiera w przeglądarce stronę GitHuba i tylko jego.
+/// Wnętrze repozytorium: kod, prośby, zgłoszenia, testy. Czytane na żądanie okienka.
+#[tauri::command]
+pub async fn github_look(look: Look) -> Result<Found, Trouble> {
+    let look = move || github::look(&Gh::find()?, &look);
+    spawn_blocking(look).await.map_err(|e| Trouble::Other(e.to_string()))?
+}
+
+/// Otwiera stronę w przeglądarce. Adres może prowadzić poza GitHuba, bo człowiek klika też odnośniki
+/// z opisów.
 #[tauri::command]
 pub async fn github_open(app: AppHandle, url: String) -> Reply<()> {
-    if !ours(&url) {
-        return Err("To nie jest adres GitHuba.".into());
+    if !page(&url) {
+        return Err("To nie jest adres strony.".into());
     }
     hide_popup(&app);
     let opened = spawn_blocking(move || shell::launch(&url)).await.map_err(|e| e.to_string())?;
     opened.map_err(|e| e.message()).inspect_err(|message| report(&app, message.clone()))
 }
 
-fn ours(url: &str) -> bool {
-    let known = ["https://github.com/", "https://cli.github.com/"];
-    known.iter().any(|start| url.starts_with(start)) && !url.contains(|c: char| c.is_whitespace() || c.is_control() || c == '"')
+/// Adres trafia do systemu, który umie też uruchamiać programy, więc przechodzi tylko zwykła strona.
+/// `@` przed adresem serwera i `\` (dla przeglądarki to samo co `/`) służą do udawania innej strony.
+fn page(url: &str) -> bool {
+    let host = url.strip_prefix("https://").and_then(|rest| rest.split(['/', '?', '#']).next()).unwrap_or_default();
+    let named = host.starts_with(|c: char| c.is_alphanumeric()) && !host.contains('@');
+    named && !url.contains(|c: char| c.is_whitespace() || c.is_control() || "\"\\".contains(c))
 }
 
 /// Logowanie prowadzi `gh` w osobnym oknie. Gdy skończy, od razu czytamy zmiany.
@@ -276,10 +286,15 @@ mod tests {
     }
 
     #[test]
-    fn opens_only_github() {
-        assert!(ours("https://github.com/firma/panel/pull/3"));
-        for url in ["https://github.com.zly.pl/", "http://github.com/", "file:///c:/windows", "calc.exe", "https://github.com/a \"b\""] {
-            assert!(!ours(url), "{url}");
+    fn opens_only_web_pages() {
+        for url in ["https://github.com/firma/panel/pull/3", "https://example.com", "https://example.com/@ada?a=b#c"] {
+            assert!(page(url), "{url}");
+        }
+        for url in [
+            "http://github.com/", "file:///c:/windows", "calc.exe", "", "https://", "https:///a", "https://?a", "https://:80/",
+            "https://github.com@zly.pl/", "https://github.com\\@zly.pl/", "https://github.com/a \"b\"", "https://github.com/a\"", "https://github.com/\n",
+        ] {
+            assert!(!page(url), "{url}");
         }
     }
 }

@@ -15,6 +15,8 @@ use windows::Win32::System::Threading::{CREATE_NEW_CONSOLE, CREATE_NO_WINDOW};
 
 /// Tyle czekamy na odpowiedź. Zwykle przychodzi po 1-4 sekundach.
 const PATIENCE: Duration = Duration::from_secs(30);
+/// Większej odpowiedzi nie bierzemy do pamięci. Zdarza się przy logach testów.
+const LIMIT: u64 = 32 * 1024 * 1024;
 
 /// Dlaczego nie ma danych.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -27,10 +29,25 @@ pub enum Trouble {
     Other(String),
 }
 
-/// Kogoś, kto odpowiada na pytania GraphQL; w testach udaje go lista gotowych odpowiedzi.
-pub trait Ask: Send + Sync {
-    fn ask(&self, query: &str, variables: Value) -> Result<Value, Trouble>;
+impl Trouble {
+    /// GitHub nie rozróżnia tych dwóch rzeczy, żeby nie zdradzać, co jest prywatne.
+    pub(crate) fn gone() -> Self {
+        Self::Other("Nie ma tego na GitHubie albo to konto nie ma do tego dostępu.".into())
+    }
 }
+
+/// Ktoś, kto odpowiada na pytania; w testach udaje go lista gotowych odpowiedzi.
+pub trait Ask: Send + Sync {
+    /// Pytanie GraphQL.
+    fn ask(&self, query: &str, variables: Value) -> Result<Value, Trouble>;
+    /// Odczyt spod adresu REST w podanej postaci (`Accept`); `None`, gdy GitHub niczego tam nie ma.
+    fn read(&self, path: &str, accept: &str) -> Result<Option<Vec<u8>>, Trouble>;
+    /// Odczyt logu. Są w nim kolory terminala, których `gh` bez wyraźnej zgody nie odda.
+    fn log(&self, path: &str) -> Result<Option<Vec<u8>>, Trouble>;
+}
+
+/// Czy `gh` się udało, co odpowiedziało i na co narzekało.
+type Answer = (bool, Vec<u8>, String);
 
 pub struct Gh {
     exe: PathBuf,
@@ -57,14 +74,14 @@ impl Gh {
         let started = self.command().args(args).creation_flags(CREATE_NEW_CONSOLE.0).spawn();
         started.map_err(|e| Trouble::Other(format!("Nie udało się otworzyć logowania: {e}")))
     }
-}
 
-impl Ask for Gh {
-    fn ask(&self, query: &str, variables: Value) -> Result<Value, Trouble> {
+    /// Jedno wywołanie `gh api`.
+    fn api(&self, args: &[&str], body: &str) -> Result<Answer, Trouble> {
         let other = |e: std::io::Error| Trouble::Other(format!("Nie udało się uruchomić gh: {e}"));
         let mut child = self
             .command()
-            .args(["api", "graphql", "--hostname", "github.com", "--input", "-"])
+            .args(["api", "--hostname", "github.com"])
+            .args(args)
             .env("GH_PROMPT_DISABLED", "1")
             .creation_flags(CREATE_NO_WINDOW.0)
             .stdin(Stdio::piped())
@@ -73,29 +90,74 @@ impl Ask for Gh {
             .spawn()
             .map_err(other)?;
         let (answer, complaint) = (drain(child.stdout.take()), drain(child.stderr.take()));
-        let body = json!({ "query": query, "variables": variables }).to_string();
         // Gdy `gh` od razu kończy z błędem, zapis się nie uda, ale powód poznamy z jego odpowiedzi.
         let _ = child.stdin.take().map(|mut input| input.write_all(body.as_bytes()));
 
         let since = Instant::now();
-        while child.try_wait().map_err(other)?.is_none() {
+        let status = loop {
+            if let Some(status) = child.try_wait().map_err(other)? {
+                break status;
+            }
             if since.elapsed() > PATIENCE {
                 let _ = child.kill();
                 let _ = child.wait();
                 return Err(Trouble::Offline);
             }
             thread::sleep(Duration::from_millis(25));
+        };
+        let (answer, complaint) = (answer.join().unwrap_or_default(), complaint.join().unwrap_or_default());
+        if answer.len() as u64 > LIMIT {
+            return Err(Trouble::Other("To jest za duże, żeby pokazać tutaj. Otwórz na GitHubie.".into()));
         }
-        understand(&answer.join().unwrap_or_default(), &complaint.join().unwrap_or_default())
+        Ok((status.success(), answer, String::from_utf8_lossy(&complaint).into_owned()))
     }
 }
 
-fn drain(pipe: Option<impl Read + Send + 'static>) -> thread::JoinHandle<String> {
+impl Ask for Gh {
+    fn ask(&self, query: &str, variables: Value) -> Result<Value, Trouble> {
+        let body = json!({ "query": query, "variables": variables }).to_string();
+        let (_, answer, complaint) = self.api(&["graphql", "--input", "-"], &body)?;
+        understand(&String::from_utf8_lossy(&answer), &complaint)
+    }
+
+    fn read(&self, path: &str, accept: &str) -> Result<Option<Vec<u8>>, Trouble> {
+        let (fine, answer, complaint) = self.api(&["--method", "GET", "--header", &format!("Accept: {accept}"), path], "")?;
+        received(fine, answer, &complaint)
+    }
+
+    fn log(&self, path: &str) -> Result<Option<Vec<u8>>, Trouble> {
+        colorful(path, |args| self.api(args, ""))
+    }
+}
+
+/// Starsze `gh` nie zna zgody na kolory i oddaje je bez pytania, więc wtedy pytamy jeszcze raz bez niej.
+fn colorful(path: &str, api: impl Fn(&[&str]) -> Result<Answer, Trouble>) -> Result<Option<Vec<u8>>, Trouble> {
+    let args = ["--allow-escape-sequences", "--method", "GET", path];
+    let (mut fine, mut answer, mut complaint) = api(&args)?;
+    if !fine && complaint.contains("unknown flag") {
+        (fine, answer, complaint) = api(&args[1..])?;
+    }
+    received(fine, answer, &complaint)
+}
+
+/// Po przekroczeniu limitu zamyka rurę, więc `gh` samo kończy, zamiast czekać na nas.
+fn drain(pipe: Option<impl Read + Send + 'static>) -> thread::JoinHandle<Vec<u8>> {
     thread::spawn(move || {
         let mut bytes = Vec::new();
-        let _ = pipe.map(|mut pipe| pipe.read_to_end(&mut bytes));
-        String::from_utf8_lossy(&bytes).into_owned()
+        let _ = pipe.map(|pipe| pipe.take(LIMIT + 1).read_to_end(&mut bytes));
+        bytes
     })
+}
+
+/// Odpowiedź REST. Kody poniżej znaczą „nie ma”: usunięte, wygasłe, puste repozytorium, nieznany zapis.
+fn received(fine: bool, answer: Vec<u8>, complaint: &str) -> Result<Option<Vec<u8>>, Trouble> {
+    if fine {
+        return Ok(Some(answer));
+    }
+    if ["404", "409", "410", "422"].iter().any(|code| complaint.contains(&format!("HTTP {code}"))) {
+        return Ok(None);
+    }
+    Err(trouble(&serde_json::from_slice(&answer).unwrap_or_default(), complaint))
 }
 
 /// Część danych bywa niedostępna (np. organizacja wymaga osobnej zgody), a reszta odpowiedzi jest dobra.
@@ -104,16 +166,25 @@ fn understand(answer: &str, complaint: &str) -> Result<Value, Trouble> {
     if answer["data"].as_object().is_some_and(|data| data.values().any(|part| !part.is_null())) {
         return Ok(answer["data"].take());
     }
+    Err(trouble(&answer, complaint))
+}
+
+/// Co poszło nie tak, na podstawie treści błędu i tego, na co narzekało `gh`.
+fn trouble(answer: &Value, complaint: &str) -> Trouble {
+    // Najpierw to: w treści jest nazwa repozytorium, a w niej może stać np. „authentication”.
+    if answer["errors"][0]["type"] == "NOT_FOUND" {
+        return Trouble::gone();
+    }
     let has = |parts: &[&str]| parts.iter().any(|part| complaint.contains(part));
     if has(&["gh auth login", "HTTP 401", "Bad credentials", "authentication"]) {
-        return Err(Trouble::SignedOut);
+        return Trouble::SignedOut;
     }
     if has(&["error connecting", "dial tcp", "no such host", "timeout", "connection", "HTTP 50"]) {
-        return Err(Trouble::Offline);
+        return Trouble::Offline;
     }
     let told = answer["errors"][0]["message"].as_str().or(answer["message"].as_str());
     let told = told.or(complaint.lines().find(|line| !line.trim().is_empty())).unwrap_or("brak odpowiedzi");
-    Err(Trouble::Other(format!("GitHub odpowiedział: {}", told.trim().chars().take(160).collect::<String>())))
+    Trouble::Other(format!("GitHub odpowiedział: {}", told.trim().chars().take(160).collect::<String>()))
 }
 
 #[cfg(test)]
@@ -127,6 +198,8 @@ mod tests {
         assert_eq!(understand("", "error connecting to api.github.com"), Err(Trouble::Offline));
         let limit = understand(r#"{"errors":[{"message":"API rate limit exceeded"}]}"#, "gh: API rate limit exceeded");
         assert_eq!(limit, Err(Trouble::Other("GitHub odpowiedział: API rate limit exceeded".into())));
+        let hidden = r#"{"data":{"r":null},"errors":[{"type":"NOT_FOUND","message":"Could not resolve to a Repository"}]}"#;
+        assert_eq!(understand(hidden, "gh: Could not resolve to a Repository with the name 'firma/authentication'"), Err(Trouble::gone()));
         assert!(understand("", "").is_err());
     }
 
@@ -135,5 +208,49 @@ mod tests {
         let answer = r#"{"data":{"r0":null,"r1":{"name":"a"}},"errors":[{"message":"SAML"}]}"#;
         assert_eq!(understand(answer, "gh: SAML").unwrap()["r1"]["name"], "a");
         assert!(understand(r#"{"data":{"r0":null},"errors":[{"message":"SAML"}]}"#, "").is_err());
+        let gone = r#"{"data":{"r":null},"errors":[{"type":"NOT_FOUND","message":"Could not resolve"}]}"#;
+        assert_eq!(understand(gone, "gh: Could not resolve"), Err(Trouble::gone()));
+    }
+
+    #[test]
+    fn missing_is_not_a_trouble() {
+        assert_eq!(received(true, b"log".to_vec(), ""), Ok(Some(b"log".to_vec())));
+        assert_eq!(received(false, b"{}".to_vec(), "gh: Not Found (HTTP 404)"), Ok(None));
+        assert_eq!(received(false, vec![], "gh: Bad credentials (HTTP 401)"), Err(Trouble::SignedOut));
+        let limit = received(false, br#"{"message":"API rate limit exceeded"}"#.to_vec(), "gh: API rate limit exceeded (HTTP 403)");
+        assert_eq!(limit, Err(Trouble::Other("GitHub odpowiedział: API rate limit exceeded".into())));
+    }
+
+    #[test]
+    fn older_gh_gives_the_log_too() {
+        let asked = std::cell::RefCell::new(Vec::new());
+        let ask = |old: bool| {
+            asked.borrow_mut().clear();
+            colorful("repos/firma/panel/actions/jobs/8/logs", |args| {
+                asked.borrow_mut().push(args.join(" "));
+                let unknown = old && args.contains(&"--allow-escape-sequences");
+                let complaint = if unknown { "unknown flag: --allow-escape-sequences" } else { "" };
+                Ok((!unknown, if unknown { vec![] } else { b"log".to_vec() }, complaint.into()))
+            })
+        };
+        let plain = "--method GET repos/firma/panel/actions/jobs/8/logs";
+        let allowed = format!("--allow-escape-sequences {plain}");
+        assert_eq!(ask(false), Ok(Some(b"log".to_vec())));
+        assert_eq!(*asked.borrow(), [allowed.as_str()]);
+        assert_eq!(ask(true), Ok(Some(b"log".to_vec())));
+        assert_eq!(*asked.borrow(), [allowed.as_str(), plain]);
+        // Inne błędy nie są powodem, żeby pytać drugi raz.
+        asked.borrow_mut().clear();
+        let missing = colorful("a", |args| {
+            asked.borrow_mut().push(args.join(" "));
+            Ok((false, vec![], "gh: Not Found (HTTP 404)".into()))
+        });
+        assert_eq!((missing, asked.borrow().len()), (Ok(None), 1));
+    }
+
+    #[test]
+    fn huge_answers_do_not_fill_memory() {
+        let endless = drain(Some(std::io::repeat(b'x')));
+        assert_eq!(endless.join().unwrap().len() as u64, LIMIT + 1);
     }
 }

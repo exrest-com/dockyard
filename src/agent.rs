@@ -1,6 +1,7 @@
 //! Asystent: spina sterowanie oknami, serwer MCP i rozmowę z Claude z oknem rozmowy.
 
 use crate::{
+    center::{self, Part},
     control::Tools,
     place_popup,
     voice::{Status, Voice, Work},
@@ -408,6 +409,7 @@ impl Agent {
     }
 
     fn order(self: &Arc<Self>, text: &str, spoken: bool) -> Reply<()> {
+        awake(&self.app).inspect_err(|message| self.emit(json!({ "kind": "error", "message": message, "login": false })))?;
         {
             let mut talk = self.talk();
             talk.add("user", text);
@@ -546,7 +548,7 @@ impl Agent {
         if let Some(window) = self.app.get_webview_window(LABEL) {
             return Ok(window);
         }
-        WebviewWindowBuilder::new(&self.app, LABEL, WebviewUrl::App("assistant.html".into()))
+        let window = WebviewWindowBuilder::new(&self.app, LABEL, WebviewUrl::App("assistant.html".into()))
             .title("Asystent")
             .decorations(false)
             .resizable(false)
@@ -555,7 +557,9 @@ impl Agent {
             .transparent(true)
             .shadow(false)
             .visible(false)
-            .build()
+            .build()?;
+        win::make_bare(&window)?;
+        Ok(window)
     }
 
     /// Okno zostaje otwarte, gdy asystent pracuje w innych programach. Pytanie o zgodę pokazujemy
@@ -569,7 +573,10 @@ impl Agent {
             self.app.emit_to(LABEL, "open", LABEL)?;
             self.emit(json!({ "kind": "window", "shown": true }));
             win::raise(HWND(window.hwnd()?.0));
-            self.warm_up();
+            // Wyłączony otwiera okno tylko po to, żeby zapytać o zgodę dla innej aplikacji.
+            if awake(&self.app).is_ok() {
+                self.warm_up();
+            }
         }
         if focus {
             window.show()?;
@@ -844,6 +851,7 @@ pub async fn agent_send(app: AppHandle, text: String) -> Reply<()> {
 /// Polecenie z wyszukiwarki: otwiera rozmowę i od razu je zleca.
 #[tauri::command]
 pub async fn ask_assistant(app: AppHandle, text: String) -> Reply<()> {
+    awake(&app)?;
     crate::hide_popup(&app);
     agent(&app).show(None, true).map_err(|e| e.to_string())?;
     agent_send(app, text).await
@@ -856,9 +864,38 @@ pub async fn toggle_assistant(window: WebviewWindow) -> Reply<()> {
         agent.hide();
         return Ok(());
     }
+    awake(window.app_handle())?;
     crate::hide_popup(window.app_handle());
     let screen = window.hwnd().ok().and_then(|h| win::screen_of(HWND(h.0)));
     agent.show(screen, true).map_err(|e| e.to_string())
+}
+
+/// Wyłączonego w centrum nie da się obudzić ani tekstem, ani głosem, ani z innej aplikacji.
+pub fn awake(app: &AppHandle) -> Reply<()> {
+    let on = center::is_on(app, Part::Assistant);
+    on.then_some(()).ok_or_else(|| "Asystent jest wyłączony. Włączysz go w centrum Dockyard.".into())
+}
+
+/// Wyłączony asystent nie słucha, nie mówi, nie ma okna i zwalnia pamięć. Sterowanie z innych aplikacji
+/// ma własną zgodę.
+pub fn switched(app: &AppHandle, on: bool) -> Reply<()> {
+    if !on {
+        let agent = agent(app);
+        agent.stop();
+        agent.hide();
+        // Nowy proces nie znałby poprzedniej rozmowy, więc znika i ona.
+        *agent.chat.lock().unwrap() = None;
+        agent.reset();
+    }
+    app.state::<Voice>().switched(app, on)
+}
+
+/// Okno asystenta od razu na ustawieniach.
+#[tauri::command]
+pub async fn assistant_settings(app: AppHandle) -> Reply<()> {
+    awake(&app)?;
+    crate::hide_popup(&app);
+    agent(&app).show(None, true).and_then(|_| app.emit_to(LABEL, "settings", ())).map_err(|e| e.to_string())
 }
 
 #[tauri::command]

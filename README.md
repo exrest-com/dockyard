@@ -4,8 +4,12 @@ Własny pasek dla Windows 11, napisany w Ruście i Tauri. Zastępuje pasek syste
 czego w Windows brakuje:
 
 - **Pasek i półka**: otwarte programy z podglądem okien, skróty przeciągane prosto z pulpitu.
-- **Okienka**: Start, wyszukiwarka, szybkie ustawienia, kalendarz, ukryte ikony.
+- **Okienka**: Start, wyszukiwarka, kalendarz, ukryte ikony.
+- **Centrum sterowania**: sieć, głośność, mikrofon i jasność; kółko myszy nad ikonami sieci i dźwięku albo nad
+  widgetem muzyki zmienia głośność bez otwierania okienka.
 - **Widgety**: pogoda, muzyka, zmiany z GitHuba, obciążenie i temperatury komputera.
+- **GitHub w okienku**: kod, pull requesty z różnicami w plikach, zgłoszenia, testy z logami i wydania, bez przeglądarki.
+- **Centrum Dockyard**: każdą z tych części można włączyć i wyłączyć na podglądzie pulpitu.
 - **Asystent**: rozmowa i sterowanie komputerem głosem albo tekstem, z pytaniem o zgodę przy poważnych krokach.
 
 ## Budowanie
@@ -17,7 +21,8 @@ cargo build --release
 .\target\release\dockyard.exe
 ```
 
-Prawy przycisk na pasku otwiera menu. „Zamknij i przywróć pasek Windows” kończy program, a po awarii
+Prawy przycisk na pasku otwiera menu, a w nim centrum Dockyard. Otwiera je też ponowne uruchomienie programu,
+więc jest do niego droga nawet przy wyłączonym pasku i półce. „Zamknij Dockyard” kończy program, a po awarii
 pasek systemowy wraca sam: pilnuje tego drugi, malutki proces.
 
 ```powershell
@@ -37,7 +42,7 @@ Testy, które ruszają prawdziwe okna, konta albo mikrofon, są oznaczone `#[ign
 | `crates/chat`, `crates/codex` | rozmowa przez Claude Code i przez Codex |
 | `crates/voice` | słuchanie i mówienie na komputerze, bez internetu |
 | `crates/controls` | głośność, jasność, Wi-Fi, Bluetooth, muzyka, obciążenie |
-| `crates/github` | zmiany z repozytoriów, czytane przez program `gh` |
+| `crates/github` | zmiany i wnętrze repozytoriów, tylko do odczytu, przez program `gh` |
 
 ## Ustawienia
 

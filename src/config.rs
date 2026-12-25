@@ -18,6 +18,27 @@ pub struct Item {
     pub target: String,
 }
 
+/// Części programu, które można wyłączyć w centrum. Nowy program ma włączone wszystko.
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Parts {
+    pub shelf: bool,
+    pub start: bool,
+    pub search: bool,
+    pub quick: bool,
+    pub calendar: bool,
+    pub preview: bool,
+    pub weather: bool,
+    pub music: bool,
+    pub assistant: bool,
+}
+
+impl Default for Parts {
+    fn default() -> Self {
+        Self { shelf: true, start: true, search: true, quick: true, calendar: true, preview: true, weather: true, music: true, assistant: true }
+    }
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
@@ -25,6 +46,7 @@ pub struct Config {
     pub replace_taskbar: bool,
     /// Półka nie chowa się, gdy zasłania okno.
     pub always_visible: bool,
+    pub parts: Parts,
     /// Zegary obciążenia mają własne pole na pasku; inaczej są w okienku z ukrytymi ikonami.
     pub meters: bool,
     /// Zmiany z GitHuba na pasku.
@@ -43,7 +65,7 @@ pub struct Config {
 
 impl Default for Config {
     fn default() -> Self {
-        Self { replace_taskbar: true, always_visible: false, meters: true, github: true, github_seen: String::new(), place: None, show_place: true, agent: Options::default(), voice: Default::default(), music: Default::default(), items: Vec::new() }
+        Self { replace_taskbar: true, always_visible: false, parts: Parts::default(), meters: true, github: true, github_seen: String::new(), place: None, show_place: true, agent: Options::default(), voice: Default::default(), music: Default::default(), items: Vec::new() }
     }
 }
 
@@ -74,6 +96,11 @@ impl Store {
             Err(_) => (Config::default(), false),
         };
         Self { dir, writable, data: Mutex::new(data) }
+    }
+
+    /// Zagląda do ustawień bez kopiowania; dla pętli, które robią to wiele razy na sekundę.
+    pub fn peek<T>(&self, look: impl FnOnce(&Config) -> T) -> T {
+        look(&self.data.lock().unwrap())
     }
 
     pub fn get(&self) -> Config {
@@ -216,7 +243,16 @@ mod tests {
         fs::write(dir.join("config.json"), old).unwrap();
         let config = Store::open(dir).get();
         assert!(config.always_visible && config.replace_taskbar && !config.music.others);
+        assert!(config.parts.shelf && config.parts.start && config.parts.assistant); // nic samo nie zniknęło
         assert_eq!((config.items.len(), config.music.last), (1, None));
+    }
+
+    #[test]
+    fn a_new_switch_does_not_forget_the_old_ones() {
+        let dir = temp_dir("czesci");
+        fs::write(dir.join("config.json"), r#"{ "parts": { "music": false } }"#).unwrap();
+        let parts = Store::open(dir).get().parts;
+        assert!(!parts.music && parts.weather && parts.preview);
     }
 
     #[test]

@@ -1,7 +1,7 @@
 //! Co jakiś czas sprawdza lekkim pytaniem, które repozytoria się ruszyły, i tylko o nie dopytuje.
 
 use crate::{
-    data::{self, Account, Change, Ci, Detail, Head, Kind, Repo, RepoView},
+    data::{self, plain, Account, Change, Ci, Detail, Head, Kind, Repo, RepoView},
     gh::{Ask, Trouble},
     time::before,
 };
@@ -260,12 +260,6 @@ fn shorten(changes: &mut Vec<Change>) {
     });
 }
 
-/// Nazwę wstawiamy do pytania, więc może mieć tylko znaki, na które pozwala GitHub.
-fn plain(name: &str) -> bool {
-    let fine = |part: &str| !part.is_empty() && part.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c));
-    name.split_once('/').is_some_and(|(owner, name)| fine(owner) && fine(name))
-}
-
 fn owners(viewer: &Value) -> Vec<Account> {
     let mut owners = vec![data::account(viewer)];
     let others = data::nodes(&viewer["repositories"]).map(|repo| &repo["owner"]);
@@ -350,6 +344,14 @@ mod tests {
                 return Err(Trouble::Offline);
             }
             Ok(names.iter().enumerate().map(|(at, name)| (format!("r{at}"), json!(detail(name)))).collect::<serde_json::Map<_, _>>().into())
+        }
+
+        fn read(&self, path: &str, _: &str) -> Result<Option<Vec<u8>>, Trouble> {
+            panic!("lista zmian nie czyta spod adresów: {path}")
+        }
+
+        fn log(&self, path: &str) -> Result<Option<Vec<u8>>, Trouble> {
+            self.read(path, "")
         }
     }
 

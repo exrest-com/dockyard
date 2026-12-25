@@ -83,7 +83,9 @@ pub struct App {
 }
 
 pub enum Order {
-    Level(u8),
+    Level { input: bool, level: u8 },
+    /// Głośniej albo ciszej o tyle, licząc od tego, co jest teraz.
+    Turn(i8),
     Mute { input: bool, muted: bool },
     Device(String),
     AppLevel { id: String, level: u8 },
@@ -228,6 +230,10 @@ impl Board {
         board
     }
 
+    fn speakers(&self) -> Reply<&Endpoint> {
+        self.output.as_ref().ok_or_else(|| "Nie ma podłączonych głośników ani słuchawek.".into())
+    }
+
     /// Jeden program miewa kilka strumieni dźwięku, a dla człowieka ma jedną głośność.
     fn each(&self, id: &str, change: impl Fn(&Session) -> Result<()>) -> Reply<()> {
         let mut found = self.sessions.iter().filter(|session| session.id == id).peekable();
@@ -257,14 +263,18 @@ impl Desk for Board {
 
     fn carry_out(&self, order: &Order) -> Reply<()> {
         match order {
-            Order::Level(level) => {
-                let output = self.output.as_ref().ok_or("Nie ma podłączonych głośników ani słuchawek.")?;
-                output.set_level(*level).map_err(explain(LOST))
+            Order::Level { input: false, level } => self.speakers()?.raise(*level).map_err(explain(LOST)),
+            // Wyciszony mikrofon zostaje wyciszony: samo ruszenie suwaka nie może zacząć nadawać.
+            Order::Level { input: true, level } => {
+                let mic = self.input.first().ok_or("Nie ma podłączonego mikrofonu.")?;
+                mic.set_level(*level).map_err(explain("Nie udało się zmienić głośności mikrofonu."))
             }
-            Order::Mute { input: false, muted } => {
-                let output = self.output.as_ref().ok_or("Nie ma podłączonych głośników ani słuchawek.")?;
-                output.mute(*muted).map_err(explain(LOST))
+            Order::Turn(by) => {
+                let speakers = self.speakers()?;
+                let now = speakers.read().map_err(explain(LOST))?;
+                turned(now, *by).map_or(Ok(()), |level| speakers.raise(level)).map_err(explain(LOST))
             }
+            Order::Mute { input: false, muted } => self.speakers()?.mute(*muted).map_err(explain(LOST)),
             Order::Mute { input: true, muted } => {
                 let result = self.input.iter().try_for_each(|mic| mic.mute(*muted));
                 result.map_err(explain("Nie udało się zmienić wyciszenia mikrofonu."))
@@ -346,6 +356,12 @@ fn switch(id: &str) -> Result<()> {
 
 /* ---- głośność urządzenia ---- */
 
+/// Nowa głośność po obrocie kółka. Ściszanie wyciszonego nic nie zmienia, bo ustawienie głośności włącza dźwięk.
+fn turned(now: Volume, by: i8) -> Option<u8> {
+    let level = (i16::from(now.level) + i16::from(by)).clamp(0, 100) as u8;
+    (!now.muted || by > 0).then_some(level)
+}
+
 struct Endpoint {
     volume: IAudioEndpointVolume,
     callback: IAudioEndpointVolumeCallback,
@@ -368,9 +384,13 @@ impl Endpoint {
         }
     }
 
-    /// Ruszenie suwaka zdejmuje wyciszenie, tak jak w Windows.
     fn set_level(&self, level: u8) -> Result<()> {
-        unsafe { self.volume.SetMasterVolumeLevelScalar(scalar(level), std::ptr::null())? };
+        unsafe { self.volume.SetMasterVolumeLevelScalar(scalar(level), std::ptr::null()) }
+    }
+
+    /// Ruszenie suwaka głośników zdejmuje wyciszenie, tak jak w Windows.
+    fn raise(&self, level: u8) -> Result<()> {
+        self.set_level(level)?;
         if level > 0 { self.mute(false) } else { Ok(()) }
     }
 
@@ -582,12 +602,23 @@ mod tests {
         assert_eq!(scalar(250), 1.0);
     }
 
+    #[test]
+    fn wheel_stays_in_range_and_never_unmutes_by_turning_down() {
+        let at = |level, muted| Volume { level, muted };
+        assert_eq!(turned(at(40, false), -2), Some(38));
+        assert_eq!((turned(at(99, false), 6), turned(at(1, false), -6)), (Some(100), Some(0)));
+        assert_eq!((turned(at(40, true), 2), turned(at(40, true), -2)), (Some(42), None));
+    }
+
     /// Bez żadnego urządzenia każde polecenie ma dać zrozumiały powód, a nie awarię.
     #[test]
     fn explains_missing_devices() {
         let mut board = Board::default();
         assert_eq!(board.read(), (Sound::default(), false));
-        assert!(board.carry_out(&Order::Level(10)).unwrap_err().contains("głośników"));
+        for order in [Order::Level { input: false, level: 10 }, Order::Turn(2)] {
+            assert!(board.carry_out(&order).unwrap_err().contains("głośników"));
+        }
+        assert!(board.carry_out(&Order::Level { input: true, level: 10 }).unwrap_err().contains("mikrofonu"));
         assert!(board.carry_out(&Order::AppLevel { id: "x".into(), level: 1 }).unwrap_err().contains("program"));
     }
 
@@ -639,12 +670,12 @@ mod tests {
         service.store(true, Relaxed);
         while states.recv_timeout(SOON).unwrap().output.is_none() {}
         service.store(false, Relaxed);
-        assert!(audio.order(Order::Level(1)).is_err());
+        assert!(audio.order(Order::Turn(1)).is_err());
         assert_eq!(states.recv_timeout(SOON).unwrap().output, None);
         service.store(true, Relaxed);
         assert!(states.recv_timeout(SOON).unwrap().output.is_some());
         audio.refresh();
-        assert!(audio.order(Order::Level(1)).is_ok());
+        assert!(audio.order(Order::Turn(1)).is_ok());
     }
 
     /// Czyta prawdziwe urządzenia tego komputera: `cargo test -p controls -- --ignored`.

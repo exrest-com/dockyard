@@ -27,6 +27,7 @@ desktop = { path = "crates/desktop" }
 github = { path = "crates/github" }
 link = { path = "crates/link" }
 voice = { path = "crates/voice" }
+windows-registry = "0.6"
 windows-core = "0.61" # wymaga go makro `implement`
 webview2-com = "0.39" # zgoda na mikrofon w oknie rozmowy na żywo
 webview2-core = { package = "windows-core", version = "0.62" } # takiego windows-core używa webview2-com

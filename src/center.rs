@@ -1,0 +1,211 @@
+//! Centrum Dockyard: jedno miejsce, w którym włącza się i wyłącza każdą część programu.
+//! Tych samych przełączników używają okno centrum, menu paska i asystent.
+
+use crate::{agent, config::{Config, Store}, github, Reply};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Map, Value};
+use std::{path::Path, sync::Mutex};
+use tauri::{AppHandle, Emitter, Manager};
+use tauri_plugin_autostart::ManagerExt;
+use windows_registry::CURRENT_USER;
+
+/// To, co da się włączyć i wyłączyć. Nazwy zna też ui/center.js.
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Part {
+    /// Własny pasek zamiast windowsowego.
+    Bar,
+    Shelf,
+    /// Półka nie chowa się pod oknami.
+    Always,
+    // Bez tych czterech przyciski na pasku otwierają to, co ma Windows.
+    Start,
+    Search,
+    Quick,
+    Calendar,
+    /// Miniatury okien po najechaniu na program.
+    Preview,
+    Weather,
+    Music,
+    Github,
+    Meters,
+    Assistant,
+    Autostart,
+}
+
+impl Part {
+    pub const ALL: [Part; 14] = {
+        use Part::*;
+        [Bar, Shelf, Always, Start, Search, Quick, Calendar, Preview, Weather, Music, Github, Meters, Assistant, Autostart]
+    };
+
+    /// Miejsce w ustawieniach. Autostart pamięta sam Windows.
+    fn slot(self, config: &mut Config) -> Option<&mut bool> {
+        let parts = &mut config.parts;
+        Some(match self {
+            Part::Bar => &mut config.replace_taskbar,
+            Part::Shelf => &mut parts.shelf,
+            Part::Always => &mut config.always_visible,
+            Part::Start => &mut parts.start,
+            Part::Search => &mut parts.search,
+            Part::Quick => &mut parts.quick,
+            Part::Calendar => &mut parts.calendar,
+            Part::Preview => &mut parts.preview,
+            Part::Weather => &mut parts.weather,
+            Part::Music => &mut parts.music,
+            Part::Github => &mut config.github,
+            Part::Meters => &mut config.meters,
+            Part::Assistant => &mut parts.assistant,
+            Part::Autostart => return None,
+        })
+    }
+
+    pub fn name(self) -> String {
+        json!(self).as_str().unwrap_or_default().to_owned()
+    }
+
+    pub fn named(name: &str) -> Option<Self> {
+        serde_json::from_value(json!(name)).ok()
+    }
+}
+
+pub fn is_on(app: &AppHandle, part: Part) -> bool {
+    read(app, part, &mut app.state::<Store>().get())
+}
+
+fn read(app: &AppHandle, part: Part, config: &mut Config) -> bool {
+    part.slot(config).map(|on| *on).unwrap_or_else(|| app.autolaunch().is_enabled().unwrap_or(false))
+}
+
+/// Wszystkie przełączniki: nazwa i czy włączone.
+pub fn state(app: &AppHandle) -> Map<String, Value> {
+    let mut config = app.state::<Store>().get();
+    Part::ALL.map(|part| (part.name(), read(app, part, &mut config).into())).into_iter().collect()
+}
+
+/// Szybkie przełączenia idą po kolei, żeby jako ostatni rozszedł się najnowszy stan.
+static TURN: Mutex<()> = Mutex::new(());
+
+pub fn set(app: &AppHandle, part: Part, on: bool) -> Reply<()> {
+    let _turn = TURN.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if part == Part::Autostart {
+        let auto = app.autolaunch();
+        let change = if on { auto.enable() } else { auto.disable() };
+        change.map_err(|e| format!("Nie udało się zmienić autostartu: {e}"))?;
+        // Wpis zrobiony przez administratora zostaje, a system nie zgłasza błędu.
+        if auto.is_enabled().is_ok_and(|now| now != on) {
+            return Err("Autostart ustawił administrator. Zmień go w Menedżerze zadań, na karcie Aplikacje autostartu.".into());
+        }
+    } else {
+        app.state::<Store>().update(|config| {
+            if let Some(slot) = part.slot(config) {
+                *slot = on;
+            }
+        })?;
+    }
+    match part {
+        Part::Github => github::switched(app),
+        Part::Assistant => agent::switched(app, on)?,
+        _ => {}
+    }
+    app.emit("parts", state(app)).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn center_state(app: AppHandle) -> Map<String, Value> {
+    state(&app)
+}
+
+#[tauri::command]
+pub async fn center_set(app: AppHandle, part: Part, on: bool) -> Reply<()> {
+    set(&app, part, on)
+}
+
+const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+const APPROVED: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
+/// Pod tą nazwą program uruchamiał się z Windows, zanim nazwał się Dockyard.
+const FORMER: &str = "Polka";
+
+/// Przenosi autostart na nową nazwę. Wyłączony w Menedżerze zadań zostaje wyłączony.
+pub fn carry_autostart(app: &AppHandle) {
+    let open = |path| CURRENT_USER.options().read().write().open(path).ok();
+    let Some(run) = open(RUN).filter(|run| run.get_value(FORMER).is_ok()) else { return };
+    let approved = open(APPROVED);
+    let choice = approved.as_ref().and_then(|key| key.get_value(FORMER).ok());
+    if allowed(choice.as_deref()) {
+        if let Err(message) = app.autolaunch().enable() {
+            return eprintln!("autostart: {message}"); // stary wpis zostaje do następnego razu
+        }
+    }
+    let _ = run.remove_value(FORMER);
+    let _ = approved.map(|key| key.remove_value(FORMER));
+}
+
+/// Po przeniesieniu programu w inne miejsce wpis wskazywałby plik, którego już nie ma.
+pub fn mend_autostart(app: &AppHandle) {
+    let Ok(run) = CURRENT_USER.open(RUN) else { return };
+    let Ok(command) = run.get_string(&app.package_info().name) else { return };
+    if !program(&command).exists() && is_on(app, Part::Autostart) {
+        if let Err(message) = app.autolaunch().enable() {
+            eprintln!("autostart: {message}");
+        }
+    }
+}
+
+/// Plik z wpisu autostartu: w cudzysłowie albo do pierwszego argumentu.
+fn program(command: &str) -> &Path {
+    let command = command.trim();
+    let path = match command.strip_prefix('"') {
+        Some(rest) => rest.split('"').next(),
+        None => command.split(" --").next(),
+    };
+    Path::new(path.unwrap_or(command))
+}
+
+/// Menedżer zadań zapisuje wyłączony program nieparzystą liczbą na początku.
+fn allowed(choice: Option<&[u8]>) -> bool {
+    choice.and_then(|bytes| bytes.first()).is_none_or(|first| first % 2 == 0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_switch_has_its_own_place() {
+        for part in Part::ALL {
+            let mut config = Config::default();
+            let Some(slot) = part.slot(&mut config) else {
+                assert_eq!(part, Part::Autostart);
+                continue;
+            };
+            *slot = !*slot;
+            let changed = Part::ALL.into_iter().filter(|other| {
+                let was = other.slot(&mut Config::default()).copied();
+                other.slot(&mut config).copied() != was
+            });
+            assert_eq!(changed.collect::<Vec<_>>(), [part]);
+        }
+    }
+
+    #[test]
+    fn names_go_both_ways() {
+        for part in Part::ALL {
+            assert_eq!(Part::named(&part.name()), Some(part));
+        }
+        assert_eq!(Part::named("lodówka"), None);
+    }
+
+    #[test]
+    fn finds_the_program_in_an_autostart_entry() {
+        for command in [r#""C:\Moje programy\Dockyard.exe" --autostart"#, r"C:\Moje programy\Dockyard.exe --autostart", r#""C:\Moje programy\Dockyard.exe""#] {
+            assert_eq!(program(command), Path::new(r"C:\Moje programy\Dockyard.exe"), "{command}");
+        }
+    }
+
+    #[test]
+    fn autostart_switched_off_in_task_manager_stays_off() {
+        assert!(allowed(None) && allowed(Some(&[2, 0, 0])) && allowed(Some(&[6])) && allowed(Some(&[])));
+        assert!(!allowed(Some(&[3, 0, 0, 0, 1, 2])) && !allowed(Some(&[7])));
+    }
+}

@@ -1,6 +1,7 @@
 /* Okno ma stałą wysokość, a karta tylko taką, jakiej potrzebuje, i stoi na jego dnie. */
 html { display: flex; flex-direction: column; justify-content: flex-end; }
 body { flex: none; height: auto; max-height: 100%; --at-x: calc(100% + 8px); }
+h1 { flex: none; margin: 0; padding: 14px 20px 0; font-size: 16px; font-weight: 600; }
 main { display: flex; flex-direction: column; gap: 10px; min-height: 0; padding: 12px; overflow: hidden auto; }
 /* Tylko przy pierwszym otwarciu tuż po starcie programu. */
 main:not(:has(section:not([hidden])))::before { content: "Odczytuję ustawienia…"; padding: 14px 6px; text-align: center; color: var(--muted); }
@@ -15,7 +16,7 @@ button:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 /* ---- wiersze ---- */
 
 .row { display: flex; align-items: center; gap: 4px; min-height: 48px; padding: 5px 8px 5px 10px; }
-.row + .row, .fold + .row, #volume + .row, #levels .row + .row { border-top: 1px solid var(--line); }
+.row + .row, .fold + .row, .fold + #talk .row, :is(#volume, #talk) + .row, #levels .row + .row { border-top: 1px solid var(--line); }
 /* Kółko pod ikoną oznacza, że da się ją kliknąć. */
 .glyph { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; }
 svg.glyph { padding: 7px; }
@@ -55,7 +56,7 @@ button.open:disabled .chevron { display: none; }
 .strip .name { display: block; margin-bottom: -1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .strip output { width: 26px; text-align: right; font-variant-numeric: tabular-nums; }
 .strip.muted output { color: var(--muted); }
-#volume .strip { min-height: 54px; }
+#sound > div > .strip { min-height: 54px; }
 
 [type="range"] { appearance: none; display: block; width: 100%; height: 22px; margin: 0; background: none; --thumb: 16px; }
 [type="range"]::-webkit-slider-runnable-track {

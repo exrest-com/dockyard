@@ -20,7 +20,8 @@ export async function loadApps() {
     loadedAt = Date.now();
     apps = (await invoke("list_apps")).sort(byName);
   }
-  assistant = !(await invoke("agent_state")).problem;
+  const [{ problem }, parts] = await Promise.all([invoke("agent_state"), invoke("center_state")]);
+  assistant = parts.assistant && !problem;
   return apps;
 }
 

@@ -7,6 +7,7 @@
 
 use crate::{
     agent::{Agent, LABEL},
+    config::Config,
     live::{self, Do, Expired, Page, Session},
     Reply, Store,
 };
@@ -1284,13 +1285,18 @@ pub struct Voice {
     dir: PathBuf,
 }
 
+/// Wyłączony asystent nie czeka na hasło, ale ustawienie zostaje na później.
+fn in_force(config: &Config) -> Options {
+    Options { wake: config.voice.wake && config.parts.assistant, ..config.voice.clone() }
+}
+
 fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
     value.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 pub fn start(app: &AppHandle) -> tauri::Result<()> {
     let dir = app.path().app_local_data_dir()?.join("mowa");
-    let options = app.state::<Store>().get().voice;
+    let options = in_force(&app.state::<Store>().get());
     let (inbox, notes) = channel();
     let mind = Mind::new(options, models::installed(&dir), Instant::now());
     let status = Arc::new(Mutex::new(mind.status()));
@@ -1732,7 +1738,8 @@ impl Voice {
         let _ = self.inbox.send(Note::Typed(text));
     }
 
-    /// Przy wyłączaniu programu: koniec rozmowy i Codexa. Czeka krótko, żeby nie zatrzymać zamykania.
+    /// Koniec rozmowy i Codexa, gdy wyłącza się program albo sam asystent. Czeka krótko, żeby nie
+    /// zatrzymać zamykania.
     pub fn quit(&self) {
         let (done, wait) = channel();
         let _ = self.inbox.send(Note::Quit(done));
@@ -1759,8 +1766,21 @@ impl Voice {
             change(&mut c.voice);
             sample = before.voice != c.voice.voice || before.rate != c.voice.rate;
         })?;
-        let _ = self.inbox.send(Note::Set { options: config.voice, sample });
+        let _ = self.inbox.send(Note::Set { options: in_force(&config), sample });
         Ok(())
+    }
+
+    /// Asystenta właśnie włączono albo wyłączono w centrum. Wraca, gdy mikrofon już o tym wie.
+    pub fn switched(&self, app: &AppHandle, on: bool) -> Reply<()> {
+        let options = in_force(&app.state::<Store>().get());
+        let _ = self.inbox.send(Note::Set { options, sample: false });
+        if on {
+            return Ok(());
+        }
+        let ended = self.ask(|done| Note::Dictate { on: false, keep: false, done });
+        let ended = ended.and(self.ask(|done| Note::Talk { on: false, done }));
+        self.quit();
+        ended
     }
 
     fn download(&self, app: &AppHandle) -> Reply<()> {
@@ -1882,12 +1902,18 @@ pub async fn voice_remove(app: AppHandle) -> Reply<()> {
 
 #[tauri::command]
 pub async fn voice_dictate(app: AppHandle, on: bool, keep: Option<bool>) -> Reply<()> {
+    if on {
+        crate::agent::awake(&app)?;
+    }
     with(app, move |voice, _| voice.ask(|done| Note::Dictate { on, keep: keep.unwrap_or(false), done })).await
 }
 
 /// Kliknięcie w kulę asystenta: rozmowa bez hasła.
 #[tauri::command]
 pub async fn voice_talk(app: AppHandle, on: bool) -> Reply<()> {
+    if on {
+        crate::agent::awake(&app)?;
+    }
     with(app, move |voice, _| voice.ask(|done| Note::Talk { on, done })).await
 }
 
