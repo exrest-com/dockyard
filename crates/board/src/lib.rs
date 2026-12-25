@@ -118,7 +118,7 @@ pub struct Fan {
     pub rpm: Option<u32>,
     /// Czy umiemy zmieniać obroty tego gniazda.
     pub can: bool,
-    /// Czy gniazdo jest w trybie ręcznym, czyli trzyma je jakiś program. Puste, gdy nie wiadomo.
+    /// Czy gniazdo jest w trybie ręcznym: trzyma je jakiś program albo tak zostawił je BIOS. Puste, gdy nie wiadomo.
     pub manual: Option<bool>,
     /// Wypełnienie, o które ktoś ostatnio poprosił układ, w procentach. Puste, gdy nie wiadomo.
     pub target: Option<u8>,
@@ -161,8 +161,11 @@ pub(crate) trait Chip: Send {
     /// Wartości w kolejności obu spisów. Puste, gdy układ nie odpowiada. Przedtem trzeba zająć `locks::ISA`.
     fn measure(&self) -> Option<Values>;
 
-    // Poniższe trzy też wymagają zajęcia `locks::ISA`. Numer to miejsce w spisie `fans`.
+    // Poniższe cztery też wymagają zajęcia `locks::ISA`. Numer to miejsce w spisie `fans`.
     fn origin(&self, _fan: usize) -> Result<Origin, String> {
+        Err(NO_CONTROL.into())
+    }
+    fn current(&self, _fan: usize) -> Result<Origin, String> {
         Err(NO_CONTROL.into())
     }
     fn set(&self, _fan: usize, _speed: u8) -> Result<(), String> {
@@ -297,6 +300,11 @@ impl Board {
     /// wracamy do automatu, a jeśli układ nie zdradza, jaki to był automat, kończy się to błędem.
     pub fn origin(&self, fan: &str) -> Result<Origin, String> {
         self.control(fan, |chip, number| chip.origin(number))
+    }
+
+    /// Ustawienia takie, jakie są teraz, także ręczne. Dla gniazda, które zostawił ręcznym sam BIOS: innych nie miało.
+    pub fn current(&self, fan: &str) -> Result<Origin, String> {
+        self.control(fan, |chip, number| chip.current(number))
     }
 
     /// Przejmuje gniazdo i ustawia wypełnienie w procentach. Udaje się dopiero, gdy układ to potwierdzi.

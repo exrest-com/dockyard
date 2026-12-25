@@ -45,6 +45,11 @@ const RARELY: Duration = Duration::from_secs(60);
 /// Dopiero po takim czasie mówimy, że gniazda nie chcą wrócić.
 const LATE: Duration = Duration::from_secs(5);
 
+/// Tyle odczytów z rzędu ręczne gniazdo ma mieć te same obroty, żeby było wiadomo, że nikt go nie pilnuje.
+/// Gdy ktoś je przy nas zmienił, czekamy dłużej.
+const STILL: u32 = 4;
+const LONG_STILL: u32 = 40;
+
 /// Lista trzymanych gniazd.
 pub(crate) const SOCKETS: &str = "gniazda.txt";
 pub const CPU: &str = "cpu/package";
@@ -106,6 +111,8 @@ struct Seen {
     fresh: Condvar,
     /// Czujniki karty graficznej, bo wentylatory obudowy mogą słuchać także jej.
     guests: Mutex<Vec<Sensor>>,
+    /// Czy działa inny program od wentylatorów.
+    rival: AtomicBool,
     /// Czy trzymamy jakieś gniazdo i kiedy wątek ostatnio dał znak życia.
     holds: Arc<AtomicBool>,
     beat: Arc<AtomicU64>,
@@ -114,7 +121,7 @@ struct Seen {
 impl Lookout {
     /// Gniazda po poprzedniej usłudze, która nie zdążyła ich oddać, wracają do BIOS-u od razu.
     pub fn new(folder: PathBuf) -> Self {
-        let holds = !journal(&folder).is_empty();
+        let holds = !left(&folder).0.is_empty();
         let mut lookout = Self::over(move || Keeper::new(&folder), STALE);
         if holds {
             lookout.seen.holds.store(true, Relaxed);
@@ -169,6 +176,11 @@ impl Lookout {
         })
     }
 
+    /// Mówi, czy działa inny program od wentylatorów.
+    pub fn beware(&self, rival: bool) {
+        self.seen.rival.store(rival, Relaxed);
+    }
+
     /// Czy żadne gniazdo nie jest już nasze.
     pub fn is_clear(&self) -> bool {
         !self.seen.holds.load(Relaxed)
@@ -207,6 +219,7 @@ fn run(mut keeper: Keeper, orders: &Receiver<Order>, seen: &Seen) {
             returns += 1;
         }
         let guests = seen.guests.lock().unwrap().clone();
+        keeper.beware(seen.rival.load(Relaxed));
         let machine = keeper.look(&order, guests, Instant::now());
         seen.holds.store(!keeper.is_clear(), Relaxed);
         seen.beat.store(awake(), Relaxed);
@@ -240,6 +253,7 @@ fn run(mut keeper: Keeper, orders: &Receiver<Order>, seen: &Seen) {
 pub trait Hardware {
     fn read(&mut self) -> board::Reading;
     fn origin(&self, fan: &str) -> Result<Origin, String>;
+    fn current(&self, fan: &str) -> Result<Origin, String>;
     fn set(&self, fan: &str, speed: u8) -> Result<(), String>;
     fn release(&self, fan: &str, origin: Origin) -> Result<(), String>;
 }
@@ -251,6 +265,10 @@ impl Hardware for Board {
 
     fn origin(&self, fan: &str) -> Result<Origin, String> {
         Board::origin(self, fan)
+    }
+
+    fn current(&self, fan: &str) -> Result<Origin, String> {
+        Board::current(self, fan)
     }
 
     fn set(&self, fan: &str, speed: u8) -> Result<(), String> {
@@ -281,21 +299,42 @@ fn journal(folder: &std::path::Path) -> Journal {
     Journal::open(folder.join(SOCKETS))
 }
 
+/// Co zostało po poprzedniej usłudze. Gdy zginęła sama lista, gniazda znamy z zapisu ustawień.
+fn left(folder: &std::path::Path) -> (Journal, Origins) {
+    let (mut journal, origins) = (journal(folder), Origins::open(folder.join("gniazda-przedtem.json")));
+    for fan in origins.known.keys() {
+        let _ = journal.take(fan);
+    }
+    (journal, origins)
+}
+
 impl Keeper {
     pub fn new(folder: &std::path::Path) -> Self {
         let open: Open = Box::new(|| Ok(Box::new(Board::open(Modules::OURS)?)));
-        Self::over(open, journal(folder), Origins::open(folder.join("gniazda-przedtem.json")))
+        let (journal, origins) = left(folder);
+        Self::over(open, journal, origins)
     }
 
     pub(crate) fn over(open: Open, journal: Journal, origins: Origins) -> Self {
         // Bez wpisu w dzienniku niczego nie trzymamy, więc to resztki.
         let origins = if journal.is_empty() { Origins { known: BTreeMap::new(), ..origins } } else { origins };
-        let sockets = Sockets { board: None, last: board::Reading::default(), guests: Vec::new(), origins, spun: HashSet::new(), calm: HashMap::new(), beat: Arc::default(), holds: Arc::default(), leaving: false };
+        let orphans = journal.taken().into_iter().filter(|fan| !origins.known.contains_key(fan)).collect();
+        let sockets = Sockets {
+            board: None, last: board::Reading::default(), guests: Vec::new(), origins, orphans, traces: HashMap::new(), rival: false,
+            spun: HashSet::new(), calm: HashMap::new(), beat: Arc::default(), holds: Arc::default(), leaving: false,
+        };
         Self { open, sockets, engine: Engine::new(journal), trouble: None, next: None, blank: 0, met: false }
     }
 
     pub fn is_clear(&self) -> bool {
         self.engine.is_clear()
+    }
+
+    /// Czy działa inny program od wentylatorów. Gdy się skończy, to, co po nim zostało, jest niczyje.
+    fn beware(&mut self, rival: bool) {
+        if mem::replace(&mut self.sockets.rival, rival) && !rival {
+            self.engine.forgive();
+        }
     }
 
     /// Oddaje wszystkie gniazda i zamyka sterownik.
@@ -307,7 +346,11 @@ impl Keeper {
             self.sockets.leaving = true;
             self.engine.give_back_all(&mut self.sockets);
             self.sockets.leaving = false;
+            self.sockets.origins.retain(&self.engine.held());
         }
+        // Do następnego otwarcia nikt nie patrzy, więc gniazda może w tym czasie wziąć ktoś inny.
+        self.sockets.traces.clear();
+        self.engine.forgive();
         (self.sockets.board, self.trouble, self.next, self.blank) = (None, None, None, 0);
     }
 
@@ -332,8 +375,8 @@ impl Keeper {
             self.sockets.board = None;
         }
         let fans = reading.fans.into_iter().map(|mut fan| {
-            if held.contains(&fan.id) {
-                fan.manual = None; // to nasz ślad, a nie innego programu
+            if held.contains(&fan.id) || fan.manual == Some(true) && self.sockets.stranger(&fan.id) != Some(true) {
+                fan.manual = None; // to ślad po nas albo po BIOS-ie, a nie innego programu
             }
             let shown = state.fans.iter().find(|shown| shown.fan.id == fan.id);
             Socket {
@@ -372,6 +415,11 @@ struct Sockets {
     last: board::Reading,
     guests: Vec<Sensor>,
     origins: Origins,
+    /// Gniazda, które zmieniliśmy my albo poprzednia usługa, ale nie wiadomo, jakie były przedtem.
+    orphans: HashSet<String>,
+    /// Co się dzieje z gniazdami, których nie trzymamy.
+    traces: HashMap<String, Trace>,
+    rival: bool,
     /// Gniazda, z których przyszedł już sygnał obrotów.
     spun: HashSet<String>,
     /// Wygładzone temperatury procesora.
@@ -384,7 +432,46 @@ struct Sockets {
     leaving: bool,
 }
 
+/// Ślad gniazda, którego nie trzymamy. BIOS potrafi zostawić je ręcznym i więcej do niego nie zagląda, a działający
+/// program co chwilę zmienia mu obroty.
+#[derive(Default)]
+struct Trace {
+    target: Option<u8>,
+    still: u32,
+    /// Ktoś je przy nas zmienił.
+    stirred: bool,
+}
+
+impl Trace {
+    fn note(&mut self, manual: Option<bool>, target: Option<u8>) {
+        match (manual, target) {
+            (Some(true), Some(target)) if self.target.is_none_or(|was| was.abs_diff(target) <= 1) => {
+                self.target.get_or_insert(target);
+                self.still = self.still.saturating_add(1);
+            }
+            (Some(true), Some(_)) => *self = Self { target, still: 0, stirred: true },
+            // Rządzi automat, więc jeśli gniazdo stanie się ręczne, to ktoś je właśnie bierze.
+            (Some(false), _) => *self = Self { target: None, still: 0, stirred: true },
+            _ => {}
+        }
+    }
+
+    fn stranger(&self) -> Option<bool> {
+        match self.still >= if self.stirred { LONG_STILL } else { STILL } {
+            true => Some(false),
+            false => self.stirred.then_some(true),
+        }
+    }
+}
+
 impl Sockets {
+    /// Gniazdo nie jest już nasze.
+    fn forget(&mut self, fan: &str, trace: Trace) {
+        self.origins.forget(fan);
+        self.orphans.remove(fan);
+        self.traces.insert(fan.to_owned(), trace);
+    }
+
     /// Procesor potrafi w sekundę skoczyć o kilkanaście stopni i wrócić. Wentylatory nie mają za tym gonić,
     /// chyba że robi się naprawdę gorąco.
     fn calm(&mut self, sensor: &board::Sensor) -> Option<u8> {
@@ -422,6 +509,9 @@ impl Source for Sockets {
         }).collect();
         let now = &self.last;
         self.spun.extend(now.fans.iter().filter(|fan| fan.rpm.is_some_and(|rpm| rpm > 0)).map(|fan| fan.id.clone()));
+        for fan in now.fans.iter().filter(|fan| !self.origins.known.contains_key(&fan.id)) {
+            self.traces.entry(fan.id.clone()).or_default().note(fan.manual, fan.target);
+        }
         let cpu = now.sensors.iter().any(|sensor| sensor.id == CPU).then(|| CPU.to_owned());
         let fans: Vec<Fan> = now.fans.iter().filter(|fan| fan.can).map(|fan| Fan {
             id: fan.id.clone(),
@@ -451,19 +541,32 @@ impl Source for Sockets {
         true
     }
 
+    fn stranger(&self, fan: &str) -> Option<bool> {
+        if self.rival || self.orphans.contains(fan) {
+            return Some(true);
+        }
+        self.traces.get(fan)?.stranger()
+    }
+
     fn restore(&mut self, fan: &str, speed: u8) -> Result<(), String> {
         self.opened()?.set(fan, speed)?;
-        self.origins.forget(fan);
+        let stirred = self.traces.get(fan).is_some_and(|trace| trace.stirred);
+        self.forget(fan, Trace { stirred, ..Trace::default() }); // kto miał właściciela, ten ma go dalej
         Ok(())
     }
 
     fn set(&mut self, fan: &str, speed: u8) -> Result<(), String> {
         self.holds.store(true, Relaxed);
         if !self.origins.known.contains_key(fan) {
-            match self.opened()?.origin(fan) {
+            let board = self.opened()?;
+            // Zostawione przez BIOS wróci takie, jakie było, także ręczne.
+            let left = self.manual(fan) != Some(false) && self.stranger(fan) != Some(true);
+            match if left { board.current(fan) } else { board.origin(fan) } {
                 Ok(origin) => self.origins.keep(fan, origin)?,
                 // Trzyma je ktoś inny i nie ma do czego wracać. Wolno wtedy najwyżej chłodzić na całość.
-                Err(_) if speed == 100 && self.manual(fan) == Some(true) => {}
+                Err(_) if speed == 100 && self.manual(fan) == Some(true) => {
+                    self.orphans.insert(fan.to_owned());
+                }
                 Err(why) => return Err(why),
             }
         }
@@ -476,11 +579,12 @@ impl Source for Sockets {
             // Komputer uruchomił się od nowa i rządzi już BIOS, być może z nowymi ustawieniami.
             Some(_) if self.origins.rebooted && self.manual(fan) == Some(false) => {}
             Some(origin) => board.release(fan, *origin)?,
-            // Nic nie zmieniliśmy.
+            // Nic nie zmieniliśmy, np. układ odmówił już przy pytaniu o ustawienia.
+            None if !self.orphans.contains(fan) => return Ok(()),
             None if self.manual(fan) == Some(false) => {}
             None => board.release(fan, board.origin(fan)?)?,
         }
-        self.origins.forget(fan);
+        self.forget(fan, Trace { still: STILL, ..Trace::default() }); // to, co w nim teraz jest, wpisaliśmy my
         Ok(())
     }
 }
@@ -531,7 +635,16 @@ impl Origins {
         })
     }
 
-    /// Nieudany zapis nie szkodzi: bez wpisu w dzienniku nikt tu nie zagląda.
+    /// Zostawia tylko te gniazda, które jeszcze trzymamy.
+    fn retain(&mut self, held: &[String]) {
+        let before = self.known.len();
+        self.known.retain(|fan, _| held.contains(fan));
+        if self.known.len() < before {
+            let _ = self.save();
+        }
+    }
+
+    /// Nieudany zapis nie szkodzi: następna usługa odda wtedy gniazdo jeszcze raz, z tymi samymi ustawieniami.
     fn forget(&mut self, fan: &str) {
         if self.known.remove(fan).is_some() {
             let _ = self.save();
@@ -568,6 +681,10 @@ pub(crate) mod tests {
         reads: u32,
         deny_release: bool,
         deny_set: bool,
+        /// Magistralę trzyma ktoś inny.
+        busy: bool,
+        /// Tyle następnych odczytów nie powie nic o gniazdach.
+        blank: u32,
         log: Vec<String>,
     }
 
@@ -622,12 +739,18 @@ pub(crate) mod tests {
         }
     }
 
+    /// Tryb ręczny udawanej płyty.
+    const MANUAL: u8 = 1;
+
     struct Opened(Fake);
 
     impl Opened {
         /// Układ, który się nie odzywa, niczego też nie przyjmie.
         fn answering(&self, fan: &str) -> Result<std::sync::MutexGuard<'_, State>, String> {
             let now = self.0.now();
+            if now.busy {
+                return Err("zajęta".into());
+            }
             if now.reading.fans.iter().any(|one| one.id == fan) { Ok(now) } else { Err("nie odpowiada".into()) }
         }
     }
@@ -649,8 +772,15 @@ pub(crate) mod tests {
             if let Some(gate) = gate {
                 let _ = gate.recv(); // zawieszony sterownik
             }
-            let now = self.0.now();
+            let mut now = self.0.now();
             let mut reading = now.reading.clone();
+            if now.blank > 0 {
+                now.blank -= 1;
+                for fan in &mut reading.fans {
+                    (fan.manual, fan.target, fan.speed, fan.rpm) = (None, None, None, None);
+                }
+                return reading;
+            }
             for fan in &mut reading.fans {
                 if let Some(speed) = now.manual.get(&fan.id) {
                     (fan.manual, fan.target, fan.speed) = (Some(true), Some(*speed), Some(*speed));
@@ -665,6 +795,11 @@ pub(crate) mod tests {
                 true => Err("trzyma je inny program".into()),
                 false => Ok(Origin { mode: 7, command: 90 }),
             }
+        }
+
+        fn current(&self, fan: &str) -> Result<Origin, String> {
+            let speed = self.answering(fan)?.manual.get(fan).copied();
+            speed.map_or_else(|| self.origin(fan), |command| Ok(Origin { mode: MANUAL, command }))
         }
 
         fn set(&self, fan: &str, speed: u8) -> Result<(), String> {
@@ -683,7 +818,10 @@ pub(crate) mod tests {
             if now.deny_release {
                 return Err("nie wraca".into());
             }
-            now.manual.remove(fan);
+            match origin.mode {
+                MANUAL => now.manual.insert(fan.into(), origin.command),
+                _ => now.manual.remove(fan),
+            };
             Ok(())
         }
     }
@@ -812,7 +950,11 @@ pub(crate) mod tests {
             let fake = Fake::with_fans(60);
             fake.now().manual.insert("board/x/fan0".into(), 35);
             let (mut keeper, now, on) = (fake.keeper(), Instant::now(), wanted(&[follow("fan0", CPU)]));
-            assert_eq!(keeper.look(&on, vec![], now).unwrap().fans[0].driven, Some(Driven::Other));
+            keeper.beware(true);
+            for _ in 0..STILL * 2 {
+                let seen = keeper.look(&on, vec![], now).unwrap().fans.remove(0);
+                assert_eq!((seen.driven, seen.fan.manual), (Some(Driven::Other), Some(true)));
+            }
             fake.heat(96);
             keeper.look(&on, vec![], now);
             assert_eq!(fake.manual("fan0"), Some(100));
@@ -826,6 +968,268 @@ pub(crate) mod tests {
             }
             assert_eq!((fake.manual("fan0"), keeper.is_clear()), (Some(35), true), "{leave}");
         }
+    }
+
+    /// Tak jest na płycie MSI właściciela: wszystkie gniazda są ręczne od startu, a żaden program ich nie trzyma.
+    #[test]
+    fn takes_a_socket_that_the_bios_left_manual_and_returns_it_as_it_was() {
+        for off in [false, true] {
+            let fake = Fake::with_fans(60);
+            for (one, speed) in [("fan0", 35), ("fan1", 40)] {
+                fake.now().manual.insert(format!("board/x/{one}"), speed);
+            }
+            let (mut keeper, now, on) = (fake.keeper(), Instant::now(), wanted(&[follow("fan0", CPU)]));
+            for _ in 1..STILL {
+                let seen = keeper.look(&on, vec![], now).unwrap().fans.remove(0);
+                assert_eq!((seen.driven, seen.fan.manual), (None, None), "jeszcze patrzymy, czy ktoś go nie pilnuje");
+            }
+            assert!(fake.now().log.is_empty());
+            let fans = keeper.look(&on, vec![], now).unwrap().fans;
+            assert_eq!((fans[0].driven, fans[1].driven, fans[1].fan.manual), (Some(Driven::Curve), None, None));
+            for _ in 0..30 {
+                assert_eq!(keeper.look(&on, vec![], now).unwrap().fans[0].driven, Some(Driven::Curve));
+            }
+            assert_eq!((fake.manual("fan0"), fake.manual("fan1")), (Some(60), Some(40)), "innego nie ruszamy");
+
+            if off {
+                keeper.look(&wanted(&[]), vec![], now);
+            } else {
+                keeper.retire();
+            }
+            assert_eq!((fake.manual("fan0"), keeper.is_clear()), (Some(35), true), "wraca takie, jakie było");
+            if off {
+                keeper.look(&on, vec![], now);
+                assert_eq!(fake.manual("fan0"), Some(60), "włączone jeszcze raz działa od razu");
+            }
+        }
+    }
+
+    #[test]
+    fn a_socket_someone_keeps_changing_is_left_alone() {
+        let fake = Fake::with_fans(60);
+        let (mut keeper, now, on) = (fake.keeper(), Instant::now(), wanted(&[follow("fan0", CPU)]));
+        let program = |speed: u8| fake.now().manual.insert("board/x/fan0".into(), speed);
+        // Zmienia obroty, zanim zdążymy uznać, że nikogo nie ma.
+        for speed in [40, 40, 44, 44, 44, 44, 44, 47, 50, 50, 50, 50] {
+            program(speed);
+            keeper.look(&on, vec![], now);
+        }
+        assert_eq!((keeper.look(&on, vec![], now).unwrap().fans[0].driven, fake.now().log.len()), (Some(Driven::Other), 0));
+        for _ in 0..LONG_STILL {
+            keeper.look(&on, vec![], now);
+        }
+        assert_eq!(fake.manual("fan0"), Some(60), "skończył, więc gniazdo jest wolne");
+
+        // Odezwał się dopiero po tym, jak je wzięliśmy.
+        for _ in 0..4 {
+            program(48);
+            keeper.look(&on, vec![], now);
+        }
+        assert_eq!((keeper.look(&on, vec![], now).unwrap().fans[0].driven, fake.manual("fan0")), (Some(Driven::Other), Some(48)), "z jego obrotami");
+        for _ in 0..LONG_STILL * 2 {
+            keeper.look(&on, vec![], now);
+        }
+        assert_eq!((fake.manual("fan0"), keeper.is_clear()), (Some(48), true), "i już się nie szarpiemy");
+        keeper.look(&wanted(&[]), vec![], now);
+        keeper.look(&on, vec![], now);
+        assert_eq!(fake.manual("fan0"), Some(60), "człowiek włączył je jeszcze raz");
+    }
+
+    #[test]
+    fn a_rare_guest_is_noticed_in_the_end() {
+        let fake = Fake::with_fans(60);
+        fake.now().manual.insert("board/x/fan0".into(), 40);
+        let (mut keeper, start, on) = (fake.keeper(), Instant::now(), wanted(&[follow("fan0", CPU)]));
+        let mut last = None;
+        for turn in 0..200 {
+            if turn % 14 == 13 {
+                fake.now().manual.insert("board/x/fan0".into(), 40 + turn as u8 % 7); // co 21 sekund
+            }
+            last = keeper.look(&on, vec![], start + EVERY * turn).unwrap().fans[0].driven;
+        }
+        assert_eq!(last, Some(Driven::Other));
+    }
+
+    #[test]
+    fn what_a_finished_program_left_can_be_taken_again() {
+        let fake = Fake::with_fans(60);
+        let (mut keeper, now, on) = (fake.keeper(), Instant::now(), wanted(&[follow("fan0", CPU)]));
+        keeper.look(&on, vec![], now);
+        keeper.beware(true);
+        for _ in 0..6 {
+            fake.now().manual.insert("board/x/fan0".into(), 33);
+            keeper.look(&on, vec![], now);
+        }
+        for _ in 0..LONG_STILL * 2 {
+            assert_eq!(keeper.look(&on, vec![], now).unwrap().fans[0].driven, Some(Driven::Other));
+        }
+        assert_eq!(fake.manual("fan0"), Some(33));
+        keeper.beware(false);
+        for _ in 0..LONG_STILL {
+            keeper.look(&on, vec![], now);
+        }
+        assert_eq!(fake.manual("fan0"), Some(60));
+    }
+
+    #[test]
+    fn a_refusal_does_not_touch_the_socket() {
+        let fake = Fake::with_fans(60);
+        fake.now().manual.insert("board/x/fan0".into(), 35);
+        let (mut keeper, now, on) = (fake.keeper(), Instant::now(), wanted(&[follow("fan0", CPU)]));
+        for _ in 1..STILL {
+            keeper.look(&on, vec![], now);
+        }
+        fake.now().busy = true;
+        assert_eq!(keeper.look(&on, vec![], now).unwrap().trouble.as_deref(), Some("zajęta"));
+        fake.now().busy = false;
+        assert!(keeper.is_clear() && fake.now().log.is_empty(), "{:?}", fake.now().log);
+        for _ in 0..20 {
+            keeper.look(&on, vec![], now);
+        }
+        assert_eq!(fake.manual("fan0"), Some(60), "udaje się za którymś razem");
+        keeper.retire();
+        assert_eq!(fake.manual("fan0"), Some(35));
+    }
+
+    #[test]
+    fn an_empty_reading_decides_nothing() {
+        // Zostawione przez BIOS, z jednym pustym odczytem na początku albo w trakcie patrzenia.
+        for empty in [0, 2] {
+            let fake = Fake::with_fans(60);
+            fake.now().manual.insert("board/x/fan0".into(), 35);
+            let (mut keeper, now, on) = (fake.keeper(), Instant::now(), wanted(&[follow("fan0", CPU)]));
+            for turn in 0..STILL {
+                fake.now().blank = (turn == empty) as u32;
+                assert_eq!(keeper.look(&on, vec![], now).unwrap().fans[0].driven, None);
+            }
+            assert!(fake.now().log.is_empty());
+            assert_eq!(keeper.look(&on, vec![], now).unwrap().fans[0].driven, Some(Driven::Curve));
+            keeper.retire();
+            assert_eq!(fake.manual("fan0"), Some(35));
+        }
+
+        // Przegrzanie nie czeka, ale i tak pamięta, jakie było.
+        let fake = Fake::with_fans(96);
+        fake.now().manual.insert("board/x/fan0".into(), 35);
+        let (mut keeper, now, on) = (fake.keeper(), Instant::now(), wanted(&[follow("fan0", CPU)]));
+        fake.now().blank = 1;
+        keeper.look(&on, vec![], now);
+        assert_eq!(fake.manual("fan0"), Some(100));
+        keeper.retire();
+        assert_eq!(fake.manual("fan0"), Some(35));
+
+        // Działa inny program, a płyta długo milczy, bo to on zajmuje magistralę.
+        let fake = Fake::with_fans(60);
+        fake.now().manual.insert("board/x/fan0".into(), 40);
+        let mut keeper = fake.keeper();
+        keeper.beware(true);
+        for seen in [0, 1] {
+            fake.now().blank = 30;
+            for _ in 0..30 {
+                keeper.look(&on, vec![], now);
+            }
+            assert!(fake.now().log.is_empty(), "{seen}: {:?}", fake.now().log);
+            assert_eq!(keeper.look(&on, vec![], now).unwrap().fans[0].driven, Some(Driven::Other));
+        }
+    }
+
+    #[test]
+    fn a_speed_of_the_automatic_mode_is_never_left_as_a_manual_one() {
+        let fake = Fake::with_fans(60);
+        fake.now().manual.insert("board/x/fan0".into(), 50);
+        fake.now().reading.fans[0].target = Some(20); // tyle daje automat
+        let (mut keeper, now, on) = (fake.keeper(), Instant::now(), wanted(&[follow("fan0", CPU)]));
+        for _ in 0..STILL {
+            keeper.look(&on, vec![], now);
+        }
+        fake.heat(96);
+        for _ in 0..5 {
+            fake.now().manual.remove("board/x/fan0"); // ktoś przełącza na automat
+            keeper.look(&on, vec![], now);
+        }
+        assert_eq!(fake.manual("fan0"), Some(100));
+        fake.heat(50);
+        for _ in 0..12 {
+            keeper.look(&on, vec![], now);
+        }
+        assert_eq!(fake.manual("fan0"), Some(50), "wraca to, co było na początku");
+    }
+
+    #[test]
+    fn an_owner_is_remembered_after_overheating_but_not_after_a_break() {
+        let fake = Fake::with_fans(60);
+        let (mut keeper, now, on) = (fake.keeper(), Instant::now(), wanted(&[follow("fan0", CPU)]));
+        for speed in [40, 44, 40, 44] {
+            fake.now().manual.insert("board/x/fan0".into(), speed);
+            keeper.look(&on, vec![], now);
+        }
+        fake.heat(96);
+        keeper.look(&on, vec![], now);
+        assert_eq!(fake.manual("fan0"), Some(100));
+        fake.heat(50);
+        for _ in 0..12 {
+            keeper.look(&on, vec![], now);
+        }
+        assert_eq!(fake.manual("fan0"), Some(44), "wraca do właściciela i tam zostaje");
+
+        // Na czas gry oddane BIOS-owi. Zanim wróciliśmy, wziął je ktoś inny.
+        let fake = Fake::with_fans(60);
+        fake.now().manual.insert("board/x/fan0".into(), 35);
+        let mut keeper = fake.keeper();
+        for _ in 0..STILL {
+            keeper.look(&on, vec![], now);
+        }
+        keeper.retire();
+        assert_eq!(fake.manual("fan0"), Some(35));
+        fake.now().manual.insert("board/x/fan0".into(), 72);
+        assert_eq!(keeper.look(&on, vec![], now).unwrap().fans[0].driven, None, "najpierw patrzymy");
+    }
+
+    #[test]
+    fn a_lost_list_is_rebuilt_from_the_saved_settings() {
+        let folder = std::env::temp_dir().join(format!("dockyard-gniazda-{}-lista", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let page = Page { boot: boot(), uptime: uptime(), fans: [("board/x/fan0".to_owned(), Origin { mode: MANUAL, command: 35 })].into() };
+        std::fs::write(folder.join("gniazda-przedtem.json"), serde_json::to_vec(&page).unwrap()).unwrap();
+        let fake = Fake::with_fans(60);
+        fake.now().manual.insert("board/x/fan0".into(), 30); // nasze, po awarii
+        let (journal, origins) = left(&folder);
+        let mut keeper = fake.after(journal, origins);
+        keeper.retire();
+        assert_eq!((fake.manual("fan0"), keeper.is_clear()), (Some(35), true));
+        assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 0);
+        std::fs::remove_dir(&folder).unwrap();
+    }
+
+    #[test]
+    fn a_socket_that_is_gone_after_a_restart_is_forgotten_completely() {
+        let fake = Fake::with_fans(60);
+        fake.now().manual.insert("board/x/fan0".into(), 35);
+        let fans = mem::take(&mut fake.now().reading.fans);
+        let mut journal = Journal::default();
+        journal.take("board/x/fan0").unwrap();
+        let known = [("board/x/fan0".to_owned(), Origin { mode: 3, command: 20 })].into();
+        let mut keeper = fake.after(journal, Origins { file: None, known, rebooted: true });
+        keeper.retire();
+        assert!(keeper.is_clear());
+        fake.now().reading.fans = fans; // układ odezwał się dopiero teraz
+        for _ in 0..STILL {
+            keeper.look(&wanted(&[follow("fan0", CPU)]), vec![], Instant::now());
+        }
+        assert_eq!(fake.manual("fan0"), Some(60));
+    }
+
+    #[test]
+    fn a_socket_of_a_dead_helper_is_not_taken_for_the_one_left_by_the_bios() {
+        let fake = Fake::with_fans(60);
+        fake.now().manual.insert("board/x/fan0".into(), 30);
+        let mut journal = Journal::default();
+        journal.take("board/x/fan0").unwrap();
+        let (mut keeper, on) = (fake.after(journal, Origins::default()), wanted(&[follow("fan0", CPU)]));
+        for _ in 0..LONG_STILL {
+            keeper.look(&on, vec![], Instant::now());
+        }
+        assert!(keeper.sockets.origins.known.is_empty(), "nie wiadomo, jakie było przed nami");
     }
 
     #[test]

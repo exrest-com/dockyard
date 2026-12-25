@@ -724,6 +724,12 @@ impl Chip for Nuvoton {
         }
     }
 
+    fn current(&self, fan: usize) -> Result<Origin, String> {
+        self.registers.begin(SHORT);
+        let (control, now) = self.state(fan)?;
+        Ok(Origin { mode: self.own(control, now.mode), ..now })
+    }
+
     fn set(&self, fan: usize, speed: u8) -> Result<(), String> {
         self.registers.begin(SHORT);
         let (control, now) = self.state(fan)?;
@@ -748,7 +754,9 @@ impl Chip for Nuvoton {
         let (control, now) = self.state(fan)?;
         let mode = self.own(control, origin.mode);
         self.apply(control, now.mode, mode, origin.command).ok_or(KEPT)?;
-        // Samego polecenia nie sprawdzamy: układ, który znów kieruje wentylatorem, może je zmienić.
-        (self.own(control, self.state(fan)?.1.mode) == mode).then_some(()).ok_or(KEPT.into())
+        let after = self.state(fan)?.1;
+        // Układ, który znów kieruje wentylatorem, może zmienić polecenie. Ręczne gniazdo ma wrócić z tym samym.
+        let back = self.own(control, after.mode) == mode && (!self.is_manual(control, mode) || after.command == origin.command);
+        back.then_some(()).ok_or(KEPT.into())
     }
 }

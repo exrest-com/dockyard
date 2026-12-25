@@ -23,6 +23,8 @@ const CALM: Duration = Duration::from_secs(30);
 /// Tyle razy w ciągu `CONTEST` ktoś może zmienić obroty po nas, zanim ustąpimy.
 const PUSHES: usize = 3;
 const CONTEST: Duration = Duration::from_secs(60);
+/// To samo dla wentylatora, który wzięliśmy ręczny: tamten program mógł się po prostu rzadko odzywać.
+const LONG_CONTEST: Duration = Duration::from_secs(15 * 60);
 /// Tyle odczytów czekamy, zanim spróbujemy znowu po kłopocie albo po innym programie.
 const LATER: u32 = 10;
 const RETRIES: u32 = 3;
@@ -43,6 +45,10 @@ struct Drive {
     /// Zabrany innemu programowi, bo zrobiło się za gorąco, i obroty, które tamten ustawił.
     borrowed: bool,
     theirs: Option<u8>,
+    /// Wzięty ręczny, bo nikt go nie pilnował.
+    claimed: bool,
+    /// Ktoś się o niego upomniał, więc sami go już nie weźmiemy, dopóki człowiek nie włączy go jeszcze raz.
+    contested: bool,
     pushes: Vec<Instant>,
     /// Sprzęt potrafi powtórzyć nam ustawione obroty, więc inna wartość znaczy, że ktoś je zmienił.
     echoes: bool,
@@ -82,6 +88,7 @@ impl Engine {
             let drive = self.drives.entry(fan.id.clone()).or_default();
             drive.spun |= fan.rpm.is_some_and(|rpm| rpm > 0); // także wtedy, gdy kręci nim automat
             let Some(rule) = rules.iter().find(|rule| rule.fan == fan.id) else {
+                (drive.other, drive.contested) = (None, false);
                 if self.journal.holds(&fan.id) {
                     trouble = drive.let_go(source, &mut self.journal, fan).err().or(trouble.take());
                 }
@@ -90,6 +97,7 @@ impl Engine {
             let goal = drive.aim(fan, rule, &reading);
             let wish = drive.heat.map(|heat| rule.curve.at(heat));
             let driven = match goal {
+                Some(_) if drive.waits(source, &self.journal, fan) => None,
                 Some(_) if drive.yields(source, &mut self.journal, fan, now) => Some(Driven::Other),
                 Some(goal) => drive.follow(goal, source, &mut self.journal, fan, now).unwrap_or_else(|message| {
                     trouble = Some(message);
@@ -106,6 +114,11 @@ impl Engine {
     /// Wentylatory, które trzymamy.
     pub fn held(&self) -> Vec<String> {
         self.journal.taken()
+    }
+
+    /// Program, któremu ustąpiliśmy, się skończył, więc jego wentylatory można znowu wziąć.
+    pub fn forgive(&mut self) {
+        self.drives.values_mut().for_each(|drive| drive.contested = false);
     }
 
     /// Czy nie trzymamy już żadnego wentylatora.
@@ -145,7 +158,7 @@ fn give_back(source: &mut dyn Source, journal: &mut Journal, drive: &mut Drive, 
     }
     journal.give_back(fan);
     (drive.set, drive.low_since, drive.failures) = (None, None, 0);
-    (drive.borrowed, drive.theirs) = (false, None);
+    (drive.borrowed, drive.theirs, drive.claimed) = (false, None, false);
     drive.still = 0;
     Ok(())
 }
@@ -207,9 +220,20 @@ impl Drive {
         self.still > PATIENCE
     }
 
+    /// Czy trzeba jeszcze popatrzeć, kto trzyma wentylator. Pojedynczy pusty odczyt też niczego nie rozstrzyga.
+    fn waits(&self, source: &dyn Source, journal: &Journal, fan: &Fan) -> bool {
+        let idle = self.set.is_none() && self.other.is_none() && !self.alarm;
+        idle && !journal.holds(&fan.id) && match fan.hands {
+            Some(Hands::Manual) => source.stranger(&fan.id).is_none(),
+            Some(Hands::Auto) => false,
+            None => source.echoes(),
+        }
+    }
+
     /// Czy wentylator należy teraz do innego programu.
     fn yields(&mut self, source: &mut dyn Source, journal: &mut Journal, fan: &Fan, now: Instant) -> bool {
-        self.pushes.retain(|push| now.duration_since(*push) < CONTEST);
+        let memory = if self.claimed { LONG_CONTEST } else { CONTEST };
+        self.pushes.retain(|push| now.duration_since(*push) < memory);
         let manual = fan.hands == Some(Hands::Manual);
         let theirs = fan.target.map(|target| if fan.pump { target.max(fan.min) } else { target });
         if let Some(set) = self.set {
@@ -221,10 +245,15 @@ impl Drive {
                 self.set = None;
                 self.pushes.push(now);
                 self.borrowed &= manual;
-                self.theirs = theirs;
+                self.theirs = theirs.filter(|_| manual); // obroty z automatu nie są niczyim ustawieniem
             }
-        } else if self.other.is_none() && manual && !journal.holds(&fan.id) {
-            self.other = Some(0); // ręczny, choć nie nasz
+        } else if manual && !journal.holds(&fan.id) {
+            // Ręczny, choć nie nasz.
+            if !self.contested && source.stranger(&fan.id) == Some(false) {
+                (self.other, self.claimed) = (None, true);
+            } else {
+                self.other.get_or_insert(0);
+            }
         }
         if self.alarm {
             // Nasz czy cudzy, przegrzać niczego nie może. Cudzy po ostygnięciu wraca do tamtego programu.
@@ -233,19 +262,26 @@ impl Drive {
             }
             return false;
         }
-        if self.borrowed || self.other.is_none() && self.pushes.len() > PUSHES {
+        let fought = self.other.is_none() && self.pushes.len() > PUSHES;
+        if self.borrowed || fought {
             self.pushes.clear();
+            self.contested |= fought;
+            self.borrowed |= self.claimed && manual; // wraca z obrotami, o które tamten się upomniał
             if give_back(source, journal, self, &fan.id).is_err() {
                 return false; // nie dał się oddać, więc dalej za niego odpowiadamy
             }
             self.other = Some(0);
         }
         let Some(quiet) = &mut self.other else { return false };
-        *quiet = if fan.hands == Some(Hands::Manual) { 0 } else { *quiet + 1 };
+        *quiet = match fan.hands {
+            Some(Hands::Manual) => 0,
+            None if source.echoes() => *quiet,
+            _ => *quiet + 1,
+        };
         if *quiet < LATER {
             return true;
         }
-        self.other = None;
+        (self.other, self.contested) = (None, false);
         false
     }
 

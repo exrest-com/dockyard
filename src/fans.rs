@@ -5,6 +5,7 @@
 //! którego nie lubią niektóre gry (`games`). Gniazdami płyty rządzi BIOS, dopóki człowiek nie odda ich nam po jednym.
 
 mod games;
+mod rivals;
 
 use crate::{config::Store, Reply};
 use fans::{board, Ask, Client, Curve, Driven, Fan, Lost, Nvidia, Reading, Rule, Sensor, Shown, Socket, Source, State, CPU, PUMP};
@@ -163,6 +164,8 @@ struct Board {
     state: Option<State>,
     /// Gra, na czas której nie czytamy płyty.
     game: Option<&'static str>,
+    /// Inny program od wentylatorów, który teraz działa.
+    rival: Option<&'static str>,
 }
 
 /// Co budzi wątek.
@@ -210,6 +213,8 @@ struct Mainboard {
     status: Status,
     trouble: Option<String>,
     game: Option<&'static str>,
+    /// Inny program od wentylatorów, który teraz działa.
+    rival: Option<&'static str>,
     /// Czego brakuje, żeby dało się włączyć.
     missing: Option<String>,
     sensors: Vec<board::Sensor>,
@@ -243,9 +248,9 @@ struct Seen {
 fn view(app: &AppHandle) -> View {
     let fans = app.state::<Fans>();
     let (curve, options) = app.state::<Store>().peek(|config| (config.curve.clone(), config.fans.clone()));
-    let (status, lost, outdated, state, game) = {
+    let (status, lost, outdated, state, game, rival) = {
         let board = fans.board.lock().unwrap();
-        (board.status, board.trouble.clone(), board.outdated, board.state.clone(), board.game)
+        (board.status, board.trouble.clone(), board.outdated, board.state.clone(), board.game, board.rival)
     };
     let status = if fans.asking.load(SeqCst) { Status::Starting } else { status };
     let on = options.on && !fans.halted.load(SeqCst);
@@ -291,6 +296,7 @@ fn view(app: &AppHandle) -> View {
             status: proven(on, known),
             trouble: lost.filter(|_| on).or(stuck),
             game: game.filter(|_| on),
+            rival,
             missing: if known { None } else { board::ready().err().map(|missing| missing.to_string()) },
             fans: seen.fans.into_iter().map(|socket| plug(socket, &seen.sensors)).collect(),
             sensors: seen.sensors,
@@ -422,17 +428,19 @@ fn run(app: &AppHandle, woken: &Receiver<Wake>) {
         let free = LIVE && !fans.asking.load(SeqCst);
         let card = free && card && !fans.halted.load(SeqCst);
         let machine = free && machine && !fans.blind.load(SeqCst);
-        let game = if machine { truce.with(&running(), Instant::now()) } else { None };
+        let running = if machine { running() } else { Vec::new() };
+        let game = if machine { truce.with(&running, Instant::now()) } else { None };
+        let rival = rivals::among(&running);
         fans.board.lock().unwrap().game = game;
         let pause = if card || machine && game.is_none() {
             if client.is_none() && failures == 0 {
                 fans.board.lock().unwrap().status = Status::Starting;
             }
-            let answer = keep(app, &mut client, card, machine && game.is_none());
+            let answer = keep(app, &mut client, card, machine && game.is_none(), rival.is_some());
             let mut board = fans.board.lock().unwrap();
             match answer {
                 Ok(state) => {
-                    *board = Board { status: Status::Works, state: Some(state), game, ..Board::default() };
+                    *board = Board { status: Status::Works, state: Some(state), game, rival, ..Board::default() };
                     failures = 0;
                     // Rozkręcone na próbę gniazdo ma wrócić na czas.
                     Some(fans.until_still().map_or(EVERY, |left| EVERY.min(left)))
@@ -444,7 +452,7 @@ fn run(app: &AppHandle, woken: &Receiver<Wake>) {
                     // Pierwsze potknięcie, np. po uśpieniu komputera, naprawia się samo.
                     let status = if failures < 3 && !outdated { Status::Starting } else { Status::Trouble };
                     let trouble = (status == Status::Trouble).then(|| told(&lost));
-                    *board = Board { status, trouble, outdated, state: None, game };
+                    *board = Board { status, trouble, outdated, state: None, game, rival };
                     (!outdated).then(|| LONGEST_PAUSE.min(Duration::from_secs(1 << failures.min(6))))
                 }
             }
@@ -494,11 +502,11 @@ fn told(lost: &Lost) -> String {
 }
 
 /// Podtrzymuje rozmowę, a gdy jej nie ma, uruchamia usługę.
-fn keep(app: &AppHandle, client: &mut Option<Client>, card: bool, machine: bool) -> Result<State, Lost> {
+fn keep(app: &AppHandle, client: &mut Option<Client>, card: bool, machine: bool, rival: bool) -> Result<State, Lost> {
     let (curve, options) = app.state::<Store>().peek(|config| (config.curve.clone(), config.fans.clone()));
     let sockets = if machine { sockets(&options, &app.state::<Fans>().spinning()) } else { Vec::new() };
     let rules = |state: &State| -> Vec<Rule> { state.fans.iter().filter_map(|shown| rule(&curve, &options, &shown.fan, &state.sensors)).collect() };
-    let ask = |known: Option<&State>| Ask { card, machine, rules: known.filter(|_| card).map(rules).unwrap_or_default(), sockets: sockets.clone() };
+    let ask = |known: Option<&State>| Ask { card, machine, rules: known.filter(|_| card).map(rules).unwrap_or_default(), sockets: sockets.clone(), rival };
     let fresh = client.is_none();
     if fresh {
         *client = Some(connect()?);

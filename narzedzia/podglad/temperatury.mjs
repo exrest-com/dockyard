@@ -177,8 +177,9 @@ const ASK = "Karta steruje sobą sama. Przy włączeniu Windows zapyta o zgodę 
   const socket = (more) => P.run(`Object.assign(rig.machine.fans.find(({ id }) => id === "board/nct6687d/fan3"), ${JSON.stringify(more)})`);
   await P.click("Obudowa 2");
   await socket({ manual: true }); await sleep(2200); p = await plug(); s = await P.see(); is("trzyma je inny program", [p.name, p.on, s.read[2].endsWith("teraz steruje inny program")], ["Steruje inny program", false, true]);
-  await socket({ manual: null, on: true, driven: "other" }); await sleep(2200); p = await plug(); is("inny program przejął nasze", [p.name, p.on, p.says, p.board], ["Steruje inny program", true, "Dockyard się nie wtrąca", "Działa. Częścią gniazd steruje inny program"]);
-  await P.click("Rozkręć na chwilę"); await sleep(80); is("cudzego nie rozkręca i nie udaje, że rozkręca", (await plug()).says, "Dockyard się nie wtrąca");
+  await socket({ manual: null, on: true, driven: "other" }); await sleep(2200); p = await plug(); is("inny program przejął nasze", [p.name, p.on, p.says, p.board], ["Steruje inny program", true, "Coś innego zmienia te obroty, więc Dockyard ustępuje", "Działa. Częścią gniazd steruje inny program"]);
+  await P.run(`rig.machine.rival = "FanControl"`); await sleep(2200); p = await plug(); s = await P.see(); is("znany program ma nazwę", [p.name, p.says, s.read[2].endsWith("teraz steruje FanControl")], ["Steruje FanControl", "Zamknij FanControl, a Dockyard przejmie gniazdo", true]); await P.run(`rig.machine.rival = null`);
+  await P.click("Rozkręć na chwilę"); await sleep(80); is("cudzego nie rozkręca i nie udaje, że rozkręca", (await plug()).says, "Coś innego zmienia te obroty, więc Dockyard ustępuje");
   await socket({ driven: null }); await sleep(2200); p = await plug(); is("jeszcze nie przejęte", [p.name, p.says], ["Steruje Dockyard", "Przejmuję gniazdo…"]);
   await socket({ manual: false, on: false }); await sleep(2200);
   for (const name of ["Obudowa 1", "Pompka", "Obudowa 6"]) { await P.click(name); await toggle(); await sleep(60); }

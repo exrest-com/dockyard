@@ -91,6 +91,7 @@ impl<'a> Desk<'a> {
         let silent = !state.sensors.is_empty() && state.sensors.iter().all(|sensor| sensor.heat.is_none());
         self.dead = if silent { self.dead + 1 } else { 0 };
         state.trouble = state.trouble.or_else(|| self.card.trouble());
+        self.lookout.beware(ask.rival);
         state.machine = self.lookout.look(ask.machine, &ask.sockets, guests);
         alive();
         let mut line = serde_json::to_vec(&state)?;

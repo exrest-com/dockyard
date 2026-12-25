@@ -547,6 +547,20 @@ fn drives_an_msi_board() {
     assert_eq!((fake.value(0xA2F), fake.value(0xA00)), (0xFF, 0b1000_0001));
     board.release(last, origin).unwrap();
     assert_eq!((fake.value(0xA2F), fake.value(0xA00)), (0, 0b0000_0001));
+
+    // Pierwsze zostawił ręcznym BIOS, więc takie ma wrócić.
+    let cpu = "board/nct6687d/fan0";
+    fake.writes();
+    let left = board.current(cpu).unwrap();
+    assert_eq!((left, fake.writes()), (Origin { mode: 1, command: 11 }, vec![]));
+    board.set(cpu, 80).unwrap();
+    assert_eq!((fake.value(0xA28), fake.value(0xA00)), (204, 1));
+    board.release(cpu, left).unwrap();
+    assert_eq!((fake.value(0xA28), fake.value(0xA00), fake.is_tidy()), (11, 1, true));
+    // Zostaje przy naszych obrotach, więc to nie jest powrót, choć tryb się zgadza.
+    board.set(cpu, 30).unwrap();
+    fake.state().deaf = [0xA28].into();
+    assert_eq!(board.release(cpu, left), Err(KEPT.into()));
 }
 
 #[test]

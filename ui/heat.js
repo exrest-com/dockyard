@@ -199,8 +199,8 @@ export function createHeat(say) {
     const driven = (kept && ["full", "other"].find((how) => some.some((fan) => fan.driven === how))) || (kept && some[0].driven);
     const rest = driven ? driven === "auto" : rests(some[0]) && at !== null && at < some[0].min;
     const why = socket && spins(socket) ? "teraz rozkręcony na próbę"
-      : socket && !socket.on ? `teraz steruje ${socket.manual === true ? "inny program" : "BIOS"}`
-      : { full: "teraz pełne obroty, dla bezpieczeństwa", other: "teraz steruje inny program" }[driven];
+      : socket && !socket.on ? `teraz steruje ${socket.manual === true ? stranger() : "BIOS"}`
+      : { full: "teraz pełne obroty, dla bezpieczeństwa", other: `teraz steruje ${socket ? stranger() : "inny program"}` }[driven];
     write(wish, "Według krzywej", asks === null ? "–" : `${asks}%`, why ?? (rest ? "karta decyduje sama" : heat === null ? "" : `obrotów przy ${heat}°C`));
     if (heat === null) return;
     const across = x(clamp(heat, COOL, HOT));
@@ -245,7 +245,8 @@ export function createHeat(say) {
   board.input.before(again, driver);
   const games = el("p", "about", { textContent: "Odczyt płyty i procesora korzysta ze sterownika PawnIO. Niektóre gry z ochroną przed oszustami, np. Battlefield 6, mogą się przez to wyłączać. Na czas znanych gier Dockyard się odłącza, a przełącznik wyłączysz w każdej chwili." });
 
-  // np. MSI Center albo FanControl
+  /** Kto trzyma gniazdo, którego nie bierzemy. Z nazwy znamy tylko kilka programów. */
+  const stranger = () => state?.machine?.rival ?? "inny program";
   const isForeign = ({ on, driven, manual }) => driven === "other" || (!on && !driven && manual === true);
 
   function boardStatus({ on, status, trouble, game, missing }) {
@@ -256,7 +257,7 @@ export function createHeat(say) {
     if (state.outdated) return "Pomocnik jest ze starszej wersji Dockyarda";
     if (status !== "works") return "Uruchamiam odczyt…";
     const ours = sockets().filter((socket) => socket.on && !isForeign(socket)).map(({ name }) => name);
-    if (!ours.length) return sockets().some(isForeign) ? "Działa. Częścią gniazd steruje inny program" : "Działa. Gniazdami steruje BIOS";
+    if (!ours.length) return sockets().some(isForeign) ? `Działa. Częścią gniazd steruje ${stranger()}` : "Działa. Gniazdami steruje BIOS";
     return `Działa. Dockyard steruje${ours.length > 2 ? ` ${ours.length} gniazdami` : `: ${ours.join(", ")}`}`;
   }
 
@@ -315,14 +316,15 @@ export function createHeat(say) {
     plug.input.checked = on;
     plug.input.disabled = Boolean(busy);
     plug.box.classList.toggle("off", !on);
-    const stranger = isForeign({ ...socket, on });
-    put(plug.box.querySelector("b"), stranger ? "Steruje inny program" : on ? "Steruje Dockyard" : "Steruje BIOS");
+    const foreign = isForeign({ ...socket, on });
+    const { rival } = state.machine;
+    put(plug.box.querySelector("b"), foreign ? `Steruje ${stranger()}` : on ? "Steruje Dockyard" : "Steruje BIOS");
     pump.hidden = socket.pump && !socket.marked; // tu wiadomo to z opisu płyty
     pump.ariaPressed = String(Boolean(socket.marked));
     pump.ariaDisabled = String(Boolean(busy));
     whirl.ariaDisabled = String(Boolean(busy || socket.spinning));
     put(whirl, socket.spinning ? "Rozkręcam…" : "Rozkręć na chwilę");
-    const now = { full: "Teraz pełne obroty, dla bezpieczeństwa", other: "Dockyard się nie wtrąca", curve: "Obroty idą według krzywej niżej" }[socket.driven];
+    const now = { full: "Teraz pełne obroty, dla bezpieczeństwa", other: rival ? `Zamknij ${rival}, a Dockyard przejmie gniazdo` : "Coś innego zmienia te obroty, więc Dockyard ustępuje", curve: "Obroty idą według krzywej niżej" }[socket.driven];
     const wait = state.machine.trouble ?? "Przejmuję gniazdo…";
     put(plug.about, (mine && busy.about) || (spins(socket) ? "Pełne obroty przez chwilę. Posłuchaj, który to" : on || socket.spinning ? (now ?? wait) : "Krzywa niżej zadziała po włączeniu"));
     const least = "Pompka nigdy nie zejdzie poniżej 60%.";

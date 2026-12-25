@@ -12,7 +12,7 @@ export const fan = (n, more = {}) => ({ id: `nvidia/0/fan${n}`, name: `Wentylato
 export const fans = (more = {}) => ({ on: false, status: "off", trouble: null, installed: false, outdated: false, support: null, sensors: [{ id: "nvidia/0/core", name: "Karta graficzna", heat: 60 }], fans: [fan(0), fan(1)], machine: machine(), ...more });
 
 /** Płyta główna i procesor; `seen` to odczyt z płyty właściciela. */
-export const machine = (more = {}) => ({ on: false, status: "off", trouble: null, game: null, missing: null, sensors: [], fans: [], ...more });
+export const machine = (more = {}) => ({ on: false, status: "off", trouble: null, game: null, rival: null, missing: null, sensors: [], fans: [], ...more });
 /** Gniazdo płyty tak, jak je podaje Rust: pompka nie schodzi poniżej 60%, gniazdo bez sygnału obrotów poniżej 40%. */
 export const socket = (n, name, rpm, more = {}) => ({ id: `board/nct6687d/fan${n}`, name, pump: name === "Pompka", known: true, speed: rpm ? 35 : 40, rpm, can: true, min: name === "Pompka" ? 60 : rpm ? 30 : 40, max: 100, manual: false, marked: false, on: false, driven: null, wish: null, curve: usual, sensors: ["cpu/package"], spinning: false, ...more });
 export const seen = {

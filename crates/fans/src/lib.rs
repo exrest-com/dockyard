@@ -28,7 +28,7 @@ use serde::{Deserialize, Serialize};
 
 /// Wersja usługi. Podnieś ją przy każdej zmianie tego, co robi albo mówi: zainstalowana usługa nie zmienia się
 /// razem z programem i dopiero inny numer każe człowiekowi ją odświeżyć.
-pub const VERSION: u32 = 3;
+pub const VERSION: u32 = 4;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Sensor {
@@ -46,7 +46,7 @@ pub struct Sensor {
 pub enum Hands {
     /// Fabryczny automat.
     Auto,
-    /// Jakiś program: my albo inny.
+    /// Jakiś program, my albo inny, a na niektórych płytach także BIOS, który tak je zostawił.
     Manual,
 }
 
@@ -89,6 +89,11 @@ pub trait Source {
     /// Czy odczyt na pewno powtarza ustawione obroty. Inne znaczą wtedy, że ktoś je zmienił.
     fn echoes(&self) -> bool {
         false
+    }
+    /// Czy ręczny wentylator, którego nie trzymamy, trzyma inny program. `false` znaczy, że nikt go nie pilnuje
+    /// i można go wziąć, a puste, że jeszcze nie wiadomo.
+    fn stranger(&self, _fan: &str) -> Option<bool> {
+        Some(true)
     }
     /// Nikt tego urządzenia teraz nie potrzebuje, więc można je zamknąć. Następny odczyt otworzy je znowu.
     fn rest(&mut self) {}
@@ -151,6 +156,8 @@ pub struct Ask {
     pub rules: Vec<Rule>,
     /// Gniazda płyty. Tych, których tu nie ma, nie ruszamy.
     pub sockets: Vec<Rule>,
+    /// Działa inny program od wentylatorów, więc ręczne gniazda są jego.
+    pub rival: bool,
 }
 
 impl Ask {
