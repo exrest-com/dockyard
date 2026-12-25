@@ -50,6 +50,7 @@ use std::{
 use tauri::{
     async_runtime::spawn_blocking,
     menu::{CheckMenuItemBuilder, Menu, MenuBuilder, MenuEvent, MenuItemBuilder},
+    webview::PageLoadEvent,
     AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, RunEvent,
     WebviewWindow, Window, WindowEvent, Wry,
 };
@@ -883,11 +884,15 @@ fn main() {
     if native::run_as_guard() {
         return;
     }
-    update::wait_for_former();
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, args, _| started_again(app, &args)))
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec![AUTOSTART])))
         .plugin(page::revive())
+        .on_page_load(|page, load| {
+            if load.event() == PageLoadEvent::Finished && page.label() != music::PLAYER {
+                update::alive();
+            }
+        })
         .invoke_handler(music::fenced(tauri::generate_handler![
             items,
             set_layout,

@@ -5,7 +5,7 @@ use crate::Reply;
 use sha2::{Digest, Sha256};
 use std::{
     env, fs, io,
-    os::windows::process::CommandExt,
+    os::windows::{fs::OpenOptionsExt, process::CommandExt},
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     thread,
@@ -13,6 +13,7 @@ use std::{
 };
 use windows::Win32::{
     Foundation::{ERROR_LOCK_VIOLATION, ERROR_SHARING_VIOLATION},
+    Storage::FileSystem::DELETE,
     System::Threading::CREATE_NO_WINDOW,
 };
 
@@ -31,20 +32,26 @@ impl Place {
         env::current_exe().map(|exe| Self { exe }).map_err(explain)
     }
 
+    pub fn at(exe: PathBuf) -> Self {
+        Self { exe }
+    }
+
     pub fn exe(&self) -> &Path {
         &self.exe
     }
 
-    /// Tu czeka nowy plik: obok, czyli na tym samym dysku.
+    /// Tu czeka nowy plik: obok, czyli na tym samym dysku. Inaczej niż w podmien.ps1, żeby nie weszły sobie w drogę.
     pub fn fresh(&self) -> PathBuf {
-        let mut path = self.exe.clone().into_os_string();
-        path.push(".nowy");
-        path.into()
+        self.exe.with_file_name(format!("{}-nowy.exe", self.stem()))
+    }
+
+    fn stem(&self) -> String {
+        self.exe.file_stem().unwrap_or_default().to_string_lossy().into_owned()
     }
 
     /// Początek nazwy odłożonych plików; dalej jest czas i `.exe`.
     fn former(&self) -> String {
-        format!("{}-stary-", self.exe.file_stem().unwrap_or_default().to_string_lossy())
+        format!("{}-stary-", self.stem())
     }
 
     /// Pusty nowy plik. Od razu wiadomo, czy w tym folderze wolno zapisywać.
@@ -58,7 +65,8 @@ impl Place {
 
     /// Czy nowy plik jest dokładnie tym z wydania. `sum` to SHA-256 zapisane szesnastkowo.
     pub fn verify(&self, size: u64, sum: &str) -> Reply<()> {
-        let mut file = fs::File::open(self.fresh()).map_err(explain)?;
+        let mut file = fs::OpenOptions::new().read(true).write(true).open(self.fresh()).map_err(explain)?;
+        file.sync_all().map_err(explain)?; // po braku prądu nazwa bez treści byłaby gorsza niż stary program
         let mut hash = Sha256::new();
         let read = io::copy(&mut file, &mut hash).map_err(explain)?;
         let found: String = hash.finalize().iter().map(|byte| format!("{byte:02x}")).collect();
@@ -68,6 +76,9 @@ impl Place {
     /// Stawia nowy plik na miejscu działającego i mówi, gdzie leży stary. Po błędzie wszystko jest jak przedtem.
     pub fn swap(&self, time: &str) -> Reply<PathBuf> {
         let old = self.exe.with_file_name(format!("{}{time}.exe", self.former()));
+        // Przez chwilę między zmianami nazw programu nie ma, więc na antywirusa czekamy przed nią.
+        let free = || fs::OpenOptions::new().access_mode(DELETE.0).open(self.fresh()).map(drop);
+        patiently(free).map_err(explain)?;
         patiently(|| fs::rename(&self.exe, &old)).map_err(explain)?;
         if let Err(e) = patiently(|| fs::rename(self.fresh(), &self.exe)) {
             self.restore(&old)?;
@@ -80,6 +91,13 @@ impl Place {
     pub fn restore(&self, old: &Path) -> Reply<()> {
         let lost = |_| format!("Nie udało się przywrócić programu. Jego plik nazywa się teraz {}.", old.display());
         patiently(|| fs::rename(old, &self.exe)).map_err(lost)
+    }
+
+    /// Nowy plik nie działa: odchodzi na bok, a stary wraca.
+    pub fn retreat(&self, old: &Path) -> Reply<()> {
+        let broken = self.exe.with_file_name(format!("{}0.exe", self.former()));
+        patiently(|| fs::rename(&self.exe, &broken)).map_err(explain)?;
+        self.restore(old)
     }
 
     /// Usuwa odłożone pliki i niedokończone pobieranie. Tego, co jeszcze działa, Windows i tak nie skasuje.
@@ -150,7 +168,6 @@ pub fn explain(e: io::Error) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::windows::fs::OpenOptionsExt;
 
     /// Folder na zwykłe pliki; znika razem ze zmienną.
     struct Folder(PathBuf);
@@ -207,6 +224,17 @@ mod tests {
     }
 
     #[test]
+    fn broken_new_file_gives_way_to_the_old_one() {
+        let folder = Folder::new("powrot");
+        let place = folder.place("stary", "zepsuty");
+        let old = place.swap("7").unwrap();
+        place.retreat(&old).unwrap();
+        assert_eq!(folder.files(), pairs(&[("Dockyard-stary-0.exe", "zepsuty"), ("Dockyard.exe", "stary")]));
+        place.sweep();
+        assert_eq!(folder.files(), pairs(&[("Dockyard.exe", "stary")]));
+    }
+
+    #[test]
     fn half_done_swap_goes_back() {
         let folder = Folder::new("cofniecie");
         let place = folder.place("stary", "nowy");
@@ -222,7 +250,7 @@ mod tests {
         for busy in [place.exe.clone(), place.fresh()] {
             let _held = fs::OpenOptions::new().read(true).share_mode(1).open(busy).unwrap(); // wolno tylko czytać
             assert!(place.swap("1").unwrap_err().contains("zajęty"));
-            assert_eq!(folder.files(), pairs(&[("Dockyard.exe", "stary"), ("Dockyard.exe.nowy", "nowy")]));
+            assert_eq!(folder.files(), pairs(&[("Dockyard-nowy.exe", "nowy"), ("Dockyard.exe", "stary")]));
         }
     }
 

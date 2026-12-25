@@ -1,5 +1,7 @@
 # Wydaje nowa wersje: podnosi numer, sprawdza, buduje i publikuje Dockyard.exe w wydaniach na GitHubie.
 # Dzialajacy Dockyard znajdzie ja sam i pokaze w Centrum, w dziale Ustawienia.
+# Wszystko dzieje sie w osobnej kopii zrobionej z main, wiec zmiany zapisane w projekcie w trakcie budowania
+# ani nie wejda do wydania, ani nie zgina.
 param(
   [Parameter(Mandatory)][string]$Wersja,   # np. 0.2.0
   [switch]$Sprawdz                         # tylko powiedz, co by sie stalo
@@ -25,24 +27,32 @@ try {
     'Cargo.lock'      = '(\nname = "dockyard"\r?\nversion = ")' + $numer + '(")'
     'tauri.conf.json' = '(\n  "version": ")' + $numer + '(")'
   }
-  $przed = @{}; $po = @{}; $klopoty = @()
+  $po = @{}; $klopoty = @()
   foreach ($plik in $wzory.Keys) {
-    $przed[$plik] = [IO.File]::ReadAllText("$folder\$plik", $utf8)
-    if ([regex]::Matches($przed[$plik], $wzory[$plik]).Count -ne 1) { $klopoty += "w $plik nie ma dokladnie jednej wersji $obecna" }
-    $po[$plik] = [regex]::Replace($przed[$plik], $wzory[$plik], "`${1}$Wersja`${2}")
+    $przed = [IO.File]::ReadAllText("$folder\$plik", $utf8)
+    if ([regex]::Matches($przed, $wzory[$plik]).Count -ne 1) { $klopoty += "w $plik nie ma dokladnie jednej wersji $obecna" }
+    $po[$plik] = [regex]::Replace($przed, $wzory[$plik], "`${1}$Wersja`${2}")
   }
 
   if ([version]$Wersja -le [version]$obecna) { $klopoty += "wersja $Wersja nie jest wyzsza od obecnej $obecna" }
   $galaz = git rev-parse --abbrev-ref HEAD
   if ($galaz -ne 'main') { $klopoty += "to jest galaz $galaz, a wydaje sie z main" }
   if (git status --porcelain) { $klopoty += 'sa zmiany bez zapisu (git status)' }
-  if ((git remote get-url origin) -notmatch [regex]::Escape($repo)) { $klopoty += "origin nie prowadzi do $repo" }
+  $origin = git remote get-url origin
+  if ($origin -notmatch [regex]::Escape($repo)) { $klopoty += "origin nie prowadzi do $repo" }
   $zdalne = @(git ls-remote origin)        # sam odczyt, niczego nie pobiera
   if ($LASTEXITCODE -ne 0) { $klopoty += 'nie da sie odczytac origin' }
+  $podstawa = git rev-parse HEAD
   $main = $zdalne | Where-Object { $_ -match "`trefs/heads/main$" } | ForEach-Object { ($_ -split "`t")[0] }
-  if ($main -ne (git rev-parse HEAD)) { $klopoty += 'main nie zgadza sie z origin/main' }
+  if ($main -ne $podstawa) { $klopoty += 'main nie zgadza sie z origin/main' }
   if ((git tag --list $etykieta) -or ($zdalne -match "`trefs/tags/$([regex]::Escape($etykieta))$")) { $klopoty += "etykieta $etykieta juz istnieje" }
   foreach ($program in 'cargo', 'gh') { if (-not (Get-Command $program -ErrorAction SilentlyContinue)) { $klopoty += "nie ma programu $program" } }
+  if (Get-Command gh -ErrorAction SilentlyContinue) {
+    $ErrorActionPreference = 'Continue'    # gh pisze o klopotach na wyjsciu bledow, a to nie ma przerwac skryptu
+    gh auth status --hostname github.com *> $null
+    if ($LASTEXITCODE -ne 0) { $klopoty += 'gh nie jest zalogowany (gh auth login)' }
+    $ErrorActionPreference = 'Stop'
+  }
 
   $poprzednia = git tag --list 'v*' --merged HEAD --sort=-v:refname | Select-Object -First 1
   $zakres = if ($poprzednia) { "$poprzednia..HEAD" } else { 'HEAD' }
@@ -50,16 +60,19 @@ try {
   if (-not $notatki) { $klopoty += "od $poprzednia nie ma zadnych zmian" }
 
   $wyniki = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { "$folder\target" }
+  $kopia = Join-Path ([IO.Path]::GetTempPath()) "dockyard-wydanie-$Wersja-$PID"
   $exe = "$wyniki\wydanie\Dockyard.exe"    # GitHub bierze nazwe z pliku, a cargo daje mala litere
   $opis = "$wyniki\wydanie\notatki.md"
+  # gh loguje tez samego gita, bez zmiany jego ustawien
+  $git = @('git', '-c', 'credential.helper=', '-c', 'credential.helper=!gh auth git-credential')
   $budowa = @(
     ,@('cargo', 'test', '--workspace', '--locked')
     ,@('cargo', 'build', '--release', '--locked')
   )
   $wydanie = @(
-    ,@('git', 'commit', '-m', "Wersja $Wersja", '--', 'Cargo.toml', 'Cargo.lock', 'tauri.conf.json')
+    ,@('git', 'commit', '-q', '-m', "Wersja $Wersja", '--', 'Cargo.toml', 'Cargo.lock', 'tauri.conf.json')
     ,@('git', 'tag', '-a', $etykieta, '-m', "Dockyard $Wersja")
-    ,@('git', 'push', '--atomic', 'origin', 'main', $etykieta)
+    ,($git + @('push', '--atomic', 'origin', 'HEAD:refs/heads/main', "refs/tags/$etykieta"))
     ,@('gh', 'release', 'create', $etykieta, $exe, '--repo', $repo, '--title', "Dockyard $Wersja", '--notes-file', $opis, '--verify-tag', '--latest')
   )
   function Format-Krok($krok) { ($krok | ForEach-Object { if ($_ -match '\s') { "`"$_`"" } else { $_ } }) -join ' ' }
@@ -73,33 +86,45 @@ try {
   "wersja: $obecna -> $Wersja w plikach: $($wzory.Keys -join ', ')"
   "zmiany od: $(if ($poprzednia) { $poprzednia } else { 'poczatku, bo nie ma jeszcze zadnej etykiety' })"
   $notatki | ForEach-Object { "  $_" }
-  if ($Sprawdz) { 'kroki:'; $budowa + $wydanie | ForEach-Object { "  $(Format-Krok $_)" } }
+  if ($Sprawdz) { "kroki, w kopii ${kopia}:"; $budowa + $wydanie | ForEach-Object { "  $(Format-Krok $_)" } }
   if ($klopoty) { 'tak sie nie da wydac:'; $klopoty | ForEach-Object { "  - $_" }; exit 1 }
   if ($Sprawdz) { 'wszystko gotowe do wydania'; exit 0 }
 
-  $gotowe = -1                             # ile krokow wydania juz sie udalo; -1: jeszcze budowanie
+  $gotowe = 0                              # ile krokow wydania juz sie udalo
+  $cel = $env:CARGO_TARGET_DIR
   try {
-    foreach ($plik in $po.Keys) { [IO.File]::WriteAllText("$folder\$plik", $po[$plik], $utf8) }
-    foreach ($krok in $budowa) { Invoke-Krok $krok }
-    New-Item -ItemType Directory -Force (Split-Path $exe) | Out-Null
-    Copy-Item -LiteralPath "$wyniki\release\dockyard.exe" $exe -Force
-    [IO.File]::WriteAllText($opis, ($notatki -join "`n"), $utf8)
-    # To samo pytanie zada nowemu plikowi dzialajacy Dockyard, zanim sie podmieni.
-    $proba = Start-Process -FilePath $exe -ArgumentList '--wersja', $Wersja -Wait -PassThru
-    if ($proba.ExitCode -ne 0) { throw "Zbudowany plik nie przedstawia sie jako $Wersja" }
-    $gotowe = 0
-    foreach ($krok in $wydanie) { Invoke-Krok $krok; $gotowe += 1 }
+    git clone -q --no-hardlinks --branch main $folder $kopia
+    if ($LASTEXITCODE -ne 0) { throw 'Nie udalo sie zrobic kopii projektu' }
+    Push-Location $kopia
+    try {
+      if ((git rev-parse HEAD) -ne $podstawa) { throw 'Projekt zmienil sie w trakcie robienia kopii' }
+      git remote set-url origin $origin
+      foreach ($dane in 'user.name', 'user.email') { $wartosc = git -C $folder config $dane; if ($wartosc) { git config $dane $wartosc } }
+      foreach ($plik in $po.Keys) { [IO.File]::WriteAllText("$kopia\$plik", $po[$plik], $utf8) }
+      $env:CARGO_TARGET_DIR = $wyniki      # zbudowane wczesniej biblioteki przydadza sie i tutaj
+      foreach ($krok in $budowa) { Invoke-Krok $krok }
+      New-Item -ItemType Directory -Force (Split-Path $exe) | Out-Null
+      Copy-Item -LiteralPath "$wyniki\release\dockyard.exe" $exe -Force
+      [IO.File]::WriteAllText($opis, ($notatki -join "`n"), $utf8)
+      # To samo pytanie zada nowemu plikowi dzialajacy Dockyard, zanim sie podmieni.
+      $proba = Start-Process -FilePath $exe -ArgumentList '--wersja', $Wersja -Wait -PassThru
+      if ($proba.ExitCode -ne 0) { throw "Zbudowany plik nie przedstawia sie jako $Wersja" }
+      foreach ($krok in $wydanie) { Invoke-Krok $krok; $gotowe += 1 }
+    } finally { Pop-Location }
   } catch {
     "$_"
-    if ($gotowe -le 0) {
-      foreach ($plik in $przed.Keys) { [IO.File]::WriteAllText("$folder\$plik", $przed[$plik], $utf8) }
-      'Nic nie zostalo wydane, a w plikach jest znowu poprzednia wersja.'
+    if ($gotowe -lt 3) {
+      'Nic nie zostalo wydane, a projekt jest taki jak przedtem. Jesli main na GitHubie poszedl w miedzyczasie dalej, pobierz go i sprobuj jeszcze raz.'
     } else {
-      'Wydanie jest w polowie. Zostalo do zrobienia:'
-      $wydanie[$gotowe..($wydanie.Count - 1)] | ForEach-Object { "  $(Format-Krok $_)" }
+      'Numer i etykieta sa juz na GitHubie, brakuje samego wydania. Dokonczy je:'
+      "  $(Format-Krok $wydanie[3])"
     }
     exit 1
+  } finally {
+    $env:CARGO_TARGET_DIR = $cel
+    if (Test-Path -LiteralPath $kopia) { Remove-Item -LiteralPath $kopia -Recurse -Force -ErrorAction SilentlyContinue }
   }
+  'Zeby miec nowy numer takze w projekcie, pobierz main: git pull --ff-only'
   "gotowe: https://github.com/$repo/releases/tag/$etykieta"
 } finally {
   [Console]::OutputEncoding = $kodowanie

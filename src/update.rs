@@ -1,27 +1,25 @@
 //! Aktualizacje: nowa wersja czeka w wydaniach na GitHubie, a po kliknięciu program pobiera ją, sprawdza,
 //! podmienia własny plik i uruchamia się od nowa. Bez kliknięcia nigdy nic nie instaluje.
 
+mod nurse;
 mod swap;
 
 use crate::Reply;
 use github::{Bounds, Gh, Release, Trouble};
 use serde::Serialize;
 use std::{
-    env, process,
+    env,
     sync::{
         atomic::{AtomicBool, Ordering::SeqCst},
         mpsc::{channel, Sender},
-        Mutex,
+        Mutex, TryLockError,
     },
     thread,
     time::{Duration, Instant},
 };
+pub use nurse::alive;
 use swap::{explain, Place};
 use tauri::{async_runtime::spawn_blocking, AppHandle, Emitter, Manager};
-use windows::Win32::{
-    Foundation::CloseHandle,
-    System::Threading::{OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE},
-};
 
 const REPO: &str = "exrest-com/dockyard";
 /// Pod taką nazwą wydaje go narzedzia/wydaj.ps1.
@@ -31,8 +29,6 @@ const LABEL: &str = "center";
 
 /// Pytanie do nowego pliku: czy to ta wersja. Odpowiada kodem wyjścia, bez okien.
 const ASK: &str = "--wersja";
-/// Nowa wersja dostaje numer procesu starej, na której koniec ma poczekać.
-const AFTER: &str = "--po";
 
 /// Tuż po starcie komputera i tak nie ma jeszcze sieci.
 const SOON: Duration = Duration::from_secs(45);
@@ -50,7 +46,8 @@ const SILENCE: Duration = Duration::from_secs(60);
 const DOWNLOAD: Duration = Duration::from_secs(20 * 60);
 /// Pierwsze uruchomienie bywa wolne, bo plik ogląda antywirus.
 const TRIAL: Duration = Duration::from_secs(20);
-const FAREWELL: Duration = Duration::from_secs(20);
+/// Tyle zamykany program czeka na dokończenie podmiany.
+const FAREWELL: Duration = Duration::from_secs(15);
 
 const LEAVING: &str = "Dockyard właśnie się zamyka.";
 
@@ -70,6 +67,8 @@ struct Board {
     checked: bool,
     busy: Option<Busy>,
     trouble: Option<String>,
+    /// Wersja, która nie wstała.
+    fallen: Option<String>,
 }
 
 /// Wersja nowsza od naszej.
@@ -111,7 +110,9 @@ impl Board {
             available: self.found.as_ref().map(|found| found.news.clone()),
             checked: self.checked,
             busy: self.busy,
-            trouble: self.trouble.clone(),
+            trouble: self.trouble.clone().or_else(|| {
+                self.fallen.as_ref().map(|version| format!("Wersja {version} nie uruchomiła się na tym komputerze, więc wróciła poprzednia."))
+            }),
         }
     }
 
@@ -131,7 +132,7 @@ impl Board {
     /// Drugie kliknięcie nie zaczyna drugiej podmiany.
     fn begin(&mut self) -> Option<Found> {
         let found = self.found.clone().filter(|_| self.busy.is_none())?;
-        (self.busy, self.trouble) = (Some(Busy { done: 0, total: found.file.size }), None);
+        (self.busy, self.trouble, self.fallen) = (Some(Busy { done: 0, total: found.file.size }), None, None);
         Some(found)
     }
 
@@ -147,7 +148,8 @@ impl Board {
 
 pub fn start(app: &AppHandle) {
     let (wake, woken) = channel();
-    app.manage(Update { board: Mutex::default(), wake, files: Mutex::default(), leaving: AtomicBool::new(false) });
+    let board = Board { fallen: nurse::fallen(), ..Board::default() };
+    app.manage(Update { board: Mutex::new(board), wake, files: Mutex::default(), leaving: AtomicBool::new(false) });
     if cfg!(debug_assertions) {
         return; // kopia do prób nie pyta sama i nie rusza plików
     }
@@ -157,8 +159,10 @@ pub fn start(app: &AppHandle) {
         loop {
             let _ = woken.recv_timeout(pause);
             // Skoro działamy, stary plik nie jest już potrzebny.
-            if let (Ok(_files), Ok(place)) = (app.state::<Update>().files.try_lock(), Place::ours()) {
-                place.sweep();
+            if nurse::is_alive() {
+                if let (Ok(_files), Ok(place)) = (app.state::<Update>().files.try_lock(), Place::ours()) {
+                    place.sweep();
+                }
             }
             pause = if check(&app, false) { EVERY } else { AGAIN };
             while woken.try_recv().is_ok() {}
@@ -179,8 +183,12 @@ fn tell(app: &AppHandle, board: &Board) {
     let _ = app.emit_to(LABEL, "update", board.view());
 }
 
+fn look() -> Reply<Option<Found>> {
+    Gh::find().and_then(|gh| github::latest(&gh, REPO, FILE)).map_err(say).and_then(newer)
+}
+
 fn check(app: &AppHandle, asked: bool) -> bool {
-    let found = Gh::find().and_then(|gh| github::latest(&gh, REPO, FILE)).map_err(say).and_then(newer);
+    let found = look();
     let fine = found.is_ok();
     change(app, |board| board.take(found, asked));
     fine
@@ -236,7 +244,15 @@ pub async fn update_install(app: AppHandle) -> Reply<()> {
     let Some(found) = change(&app, Board::begin) else { return Ok(()) };
     thread::spawn(move || {
         if let Err(message) = install(&app, &found) {
-            change(&app, |board| (board.busy, board.trouble) = (None, Some(message)));
+            // Mogło się nie udać dlatego, że wydanie w międzyczasie się zmieniło.
+            let leaving = app.state::<Update>().leaving.load(SeqCst);
+            let fresh = if leaving { Err(message.clone()) } else { look() };
+            change(&app, |board| {
+                if let Ok(found) = fresh {
+                    board.found = found;
+                }
+                (board.busy, board.trouble) = (None, Some(message));
+            });
         }
     });
     Ok(())
@@ -248,8 +264,12 @@ fn install(app: &AppHandle, found: &Found) -> Reply<()> {
     let place = Place::ours()?;
     let result = prepare(app, &place, found).and_then(|()| {
         let old = place.swap(&digits(&github::now()))?;
-        let started = swap::quiet(place.exe()).args([AFTER, &process::id().to_string()]).spawn();
-        started.map(drop).or_else(|e| place.restore(&old).and(Err(explain(e))))
+        // Nową wersję uruchamia stary plik, gdy my już skończymy.
+        let sent = match state.leaving.load(SeqCst) {
+            true => Err(LEAVING.into()),
+            false => nurse::send(&old, place.exe(), &found.news.version).map_err(explain),
+        };
+        sent.or_else(|message| place.restore(&old).and(Err(message)))
     });
     result.inspect_err(|_| place.discard())?;
     app.exit(0); // odtąd jak po „Zamknij Dockyard”
@@ -294,39 +314,24 @@ fn digits(time: &str) -> String {
 pub fn leave(app: &AppHandle) {
     if let Some(state) = app.try_state::<Update>() {
         state.leaving.store(true, SeqCst);
-        drop(state.files.lock());
+        let since = Instant::now();
+        while matches!(state.files.try_lock(), Err(TryLockError::WouldBlock)) && since.elapsed() < FAREWELL {
+            thread::sleep(Duration::from_millis(50));
+        }
     }
 }
 
-/// Kod wyjścia dla starej wersji, która sprawdza nowy plik przed podmianą. `None` przy zwykłym uruchomieniu.
+/// Role bez okien: odpowiedź dla starej wersji, która sprawdza nowy plik, i opiekun podmiany.
+/// Zwraca kod wyjścia, a przy zwykłym uruchomieniu `None`.
 pub fn introduce() -> Option<i32> {
+    if env::args().nth(1).as_deref() == Some(nurse::NURSE) {
+        return Some(nurse::attend(env::args().skip(2)).map_or(1, |()| 0));
+    }
     answer(env::args().skip(1))
 }
 
 fn answer(mut args: impl Iterator<Item = String>) -> Option<i32> {
     (args.next()? == ASK).then(|| i32::from(args.next().as_deref() != Some(VERSION)))
-}
-
-/// Dwa Dockyardy naraz nie mogą działać, więc nowy czeka, aż stary zapisze swoje i skończy.
-pub fn wait_for_former() {
-    if let Some(pid) = former(env::args().skip(1)) {
-        ended(pid, FAREWELL);
-    }
-}
-
-fn former(mut args: impl Iterator<Item = String>) -> Option<u32> {
-    args.next().filter(|arg| arg == AFTER)?;
-    args.next()?.parse().ok()
-}
-
-/// Czeka na koniec procesu. Gdy go już nie ma, nie ma też na co czekać.
-fn ended(pid: u32, limit: Duration) {
-    unsafe {
-        if let Ok(process) = OpenProcess(PROCESS_SYNCHRONIZE, false, pid) {
-            WaitForSingleObject(process, limit.as_millis() as u32);
-            let _ = CloseHandle(process);
-        }
-    }
 }
 
 #[cfg(test)]
@@ -411,17 +416,12 @@ mod tests {
     }
 
     #[test]
-    fn waits_for_the_end_of_the_former_one() {
-        let ask = |args: &[&str]| former(args.iter().map(|arg| arg.to_string()));
-        assert_eq!((ask(&[AFTER, "12"]), ask(&[AFTER, "x"]), ask(&[AFTER]), ask(&["--guard", "12"])), (Some(12), None, None, None));
-
-        let mut command = swap::quiet("cmd.exe".as_ref());
-        let mut program = command.args(["/d", "/q", "/k"]).stdin(process::Stdio::piped()).spawn().unwrap();
-        ended(program.id(), Duration::from_millis(200));
-        assert!(program.try_wait().unwrap().is_none());
-        drop(program.stdin.take());
-        ended(program.id(), FAREWELL);
-        assert!(program.try_wait().unwrap().is_some());
+    fn a_fallen_version_is_told_until_the_next_try() {
+        let mut board = Board { fallen: Some("0.2.0".into()), ..Board::default() };
+        board.take(Ok(found("v999.0.0")), false);
+        assert!(board.view().trouble.unwrap().contains("0.2.0"));
+        board.begin();
+        assert_eq!(board.view().trouble, None);
     }
 
     #[test]
