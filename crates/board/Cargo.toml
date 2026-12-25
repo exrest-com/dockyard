@@ -3,6 +3,7 @@ name = "board"
 version = "0.1.0"
 description = "Płyta główna i procesor przez PawnIO: temperatury, obroty i wypełnienie wentylatorów, a na części płyt także ich zmiana"
 edition = "2021"
+license = "GPL-3.0-only AND MPL-2.0 AND LGPL-2.1-or-later"
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }

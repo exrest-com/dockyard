@@ -3,6 +3,7 @@ name = "link"
 version = "0.1.0"
 description = "Narzędzia agenta wystawione przez MCP i podłączone do Claude"
 edition = "2021"
+license.workspace = true
 
 [dependencies]
 agent-api = { path = "../agent-api" }

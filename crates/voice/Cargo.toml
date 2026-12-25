@@ -3,6 +3,7 @@ name = "voice"
 version = "0.1.0"
 description = "Słuchanie (hasło, rozmowa, dyktowanie) i mówienie, w całości na tym komputerze"
 edition = "2021"
+license.workspace = true
 
 [dependencies]
 bzip2 = "0.6"

@@ -3,6 +3,7 @@ name = "github"
 version = "0.1.0"
 description = "Zmiany w repozytoriach z GitHuba: co weszło, co czeka i czy testy przechodzą"
 edition = "2021"
+license.workspace = true
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }

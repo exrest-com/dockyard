@@ -3,6 +3,7 @@ name = "desktop"
 version = "0.1.0"
 description = "Szybkie sterowanie Windows dla agenta: drzewo UI jako tekst i serie kroków"
 edition = "2021"
+license.workspace = true
 
 [dependencies]
 agent-api = { path = "../agent-api" }

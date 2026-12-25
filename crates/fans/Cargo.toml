@@ -3,6 +3,7 @@ name = "fans"
 version = "0.1.0"
 description = "Sterowanie wentylatorami: krzywe, zabezpieczenia i usługa z uprawnieniami administratora"
 edition = "2021"
+license.workspace = true
 
 [dependencies]
 board = { path = "../board" }

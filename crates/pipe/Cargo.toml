@@ -3,6 +3,7 @@ name = "pipe"
 version = "0.1.0"
 description = "Nazwane potoki między częściami Dockyarda"
 edition = "2021"
+license.workspace = true
 
 [dependencies.windows]
 version = "0.61"
