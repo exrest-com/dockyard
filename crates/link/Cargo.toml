@@ -7,6 +7,7 @@ edition = "2021"
 [dependencies]
 agent-api = { path = "../agent-api" }
 base64 = "0.22"
+pipe = { path = "../pipe" }
 serde = { version = "1", features = ["derive"] }
 # Cudzy plik ustawień Claude ma po naszej zmianie zachować kolejność kluczy i dokładne liczby.
 serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }

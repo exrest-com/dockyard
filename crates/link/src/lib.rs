@@ -4,7 +4,6 @@
 //! (`proxy`), który przekazuje komunikaty nazwanym potokiem (`pipe`) do serwera (`server`).
 
 pub mod connect;
-mod pipe;
 mod protocol;
 mod proxy;
 mod server;

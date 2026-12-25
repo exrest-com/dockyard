@@ -1,4 +1,5 @@
-//! Nazwany potok dostępny tylko dla bieżącego użytkownika.
+//! Nazwane potoki: prywatny (tylko dla bieżącego użytkownika) i usługi systemowej (dla zalogowanych
+//! przy tym komputerze).
 //!
 //! Wszystkie operacje są typu overlapped: na zwykłym uchwycie czekające czytanie wstrzymałoby
 //! pisanie z innego wątku.
@@ -13,8 +14,8 @@ use windows::{
     Win32::{
         Foundation::{
             CloseHandle, LocalFree, ERROR_ACCESS_DENIED, ERROR_BROKEN_PIPE, ERROR_IO_PENDING,
-            ERROR_NO_DATA, ERROR_PIPE_BUSY, ERROR_PIPE_CONNECTED, ERROR_PIPE_NOT_CONNECTED,
-            GENERIC_READ, GENERIC_WRITE, HANDLE, HLOCAL, WIN32_ERROR,
+            ERROR_NO_DATA, ERROR_OPERATION_ABORTED, ERROR_PIPE_BUSY, ERROR_PIPE_CONNECTED, ERROR_PIPE_NOT_CONNECTED,
+            GENERIC_READ, GENERIC_WRITE, HANDLE, HLOCAL, WAIT_OBJECT_0, WIN32_ERROR,
         },
         Security::{
             Authorization::{
@@ -38,7 +39,7 @@ use windows::{
             RemoteDesktop::ProcessIdToSessionId,
             Threading::{
                 CreateEventW, GetCurrentProcess, GetCurrentProcessId, OpenProcessToken, SetEvent,
-                WaitForMultipleObjects, INFINITE,
+                WaitForMultipleObjects, WaitForSingleObject, INFINITE,
             },
             IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED},
         },
@@ -46,6 +47,10 @@ use windows::{
 };
 
 const BUFFER: u32 = 64 * 1024;
+/// Czytanie i pisanie, ale bez prawa do zakładania własnych egzemplarzy potoku pod tą samą nazwą.
+const TALK: u32 = 0x0012_019B;
+/// Konto, na którym działają usługi Windows.
+const SYSTEM: &str = "S-1-5-18";
 
 pub struct Handle(HANDLE);
 
@@ -74,20 +79,39 @@ impl Event {
             let _ = SetEvent(self.0 .0);
         }
     }
+
+    pub fn is_set(&self) -> bool {
+        unsafe { WaitForSingleObject(self.0 .0, 0) == WAIT_OBJECT_0 }
+    }
 }
 
 /// Jeden koniec połączenia. Czytać i pisać można jednocześnie z różnych wątków.
 pub struct Pipe(Handle);
 
 impl Pipe {
-    pub fn write_all(&self, mut bytes: &[u8]) -> io::Result<()> {
+    pub fn write_all(&self, bytes: &[u8]) -> io::Result<()> {
+        self.write(bytes, None)
+    }
+
+    /// Jak `write_all`, ale nie czeka w nieskończoność na kogoś, kto przestał czytać.
+    pub fn write_within(&self, bytes: &[u8], patience: Duration) -> io::Result<()> {
+        self.write(bytes, Some(patience))
+    }
+
+    fn write(&self, mut bytes: &[u8], patience: Option<Duration>) -> io::Result<()> {
         while !bytes.is_empty() {
             let part = &bytes[..bytes.len().min(1 << 20)];
-            let sent =
-                self.run(None, |io| unsafe { WriteFile(self.0 .0, Some(part), None, Some(io)) })?;
-            bytes = &bytes[sent..];
+            let start = |io| unsafe { WriteFile(self.0 .0, Some(part), None, Some(io)) };
+            bytes = &bytes[self.run(None, patience, start)?..];
         }
         Ok(())
+    }
+
+    /// Czyta to, co przyjdzie w tym czasie; potem albo po sygnale `stop` zwraca `TimedOut`.
+    /// Zero znaczy, że druga strona się rozłączyła.
+    pub fn read_within(&self, buffer: &mut [u8], stop: Option<&Event>, patience: Duration) -> io::Result<usize> {
+        let start = |io| unsafe { ReadFile(self.0 .0, Some(buffer), None, Some(io)) };
+        gone_is_zero(self.run(stop, Some(patience), start))
     }
 
     /// Zrywa połączenie od strony serwera. Budzi też wątki, które na nim czekają.
@@ -97,10 +121,11 @@ impl Pipe {
         }
     }
 
-    /// Wykonuje operację do końca albo do sygnału `stop`.
+    /// Wykonuje operację do końca, do sygnału `stop` albo do końca cierpliwości.
     fn run(
         &self,
         stop: Option<&Event>,
+        patience: Option<Duration>,
         start: impl FnOnce(*mut OVERLAPPED) -> windows::core::Result<()>,
     ) -> io::Result<usize> {
         let done = Event::new()?;
@@ -112,15 +137,20 @@ impl Pipe {
             match start(io) {
                 Err(e) if !is(&e, ERROR_IO_PENDING) => return Err(plain(e)),
                 Err(_) => {
-                    if let Some(stop) = stop {
-                        WaitForMultipleObjects(&[done.0 .0, stop.0 .0], false, INFINITE);
+                    if stop.is_some() || patience.is_some() {
+                        let stop = stop.map_or(done.0 .0, |stop| stop.0 .0);
+                        let limit = patience.map_or(INFINITE, |time| time.as_millis().min(INFINITE as u128 - 1) as u32);
+                        WaitForMultipleObjects(&[done.0 .0, stop], false, limit);
                         // Gdy operacja już się skończyła, nie ma czego anulować i wynik zostaje.
                         let _ = CancelIoEx(self.0 .0, Some(io));
                     }
                 }
                 Ok(()) => {}
             }
-            GetOverlappedResult(self.0 .0, io, &mut count, true).map_err(plain)?;
+            GetOverlappedResult(self.0 .0, io, &mut count, true).map_err(|e| match is(&e, ERROR_OPERATION_ABORTED) {
+                true => ErrorKind::TimedOut.into(),
+                false => plain(e),
+            })?;
         }
         Ok(count as usize)
     }
@@ -128,14 +158,14 @@ impl Pipe {
 
 impl Read for &Pipe {
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
-        match self.run(None, |io| unsafe { ReadFile(self.0 .0, Some(buffer), None, Some(io)) }) {
-            Err(e)
-                if [ERROR_BROKEN_PIPE, ERROR_PIPE_NOT_CONNECTED].iter().any(|c| same(&e, *c)) =>
-            {
-                Ok(0)
-            }
-            result => result,
-        }
+        gone_is_zero(self.run(None, None, |io| unsafe { ReadFile(self.0 .0, Some(buffer), None, Some(io)) }))
+    }
+}
+
+fn gone_is_zero(read: io::Result<usize>) -> io::Result<usize> {
+    match read {
+        Err(e) if [ERROR_BROKEN_PIPE, ERROR_PIPE_NOT_CONNECTED].iter().any(|c| same(&e, *c)) => Ok(0),
+        result => result,
     }
 }
 
@@ -147,9 +177,20 @@ pub struct Listener {
 }
 
 impl Listener {
+    /// Prywatny: tylko dla tego samego użytkownika w tej samej sesji.
     pub fn new(name: &str) -> io::Result<Self> {
-        let path = path(name)?;
-        let access = Descriptor::only_me()?;
+        let me = my_sid()?;
+        Self::open(path(name)?, Descriptor::new(&format!("O:{me}D:P(A;;GA;;;{me})"))?)
+    }
+
+    /// Dla usługi systemowej: rozmawiać może każdy zalogowany przy tym komputerze, nikt z sieci.
+    /// Właścicielem jest system i po tym klient poznaje, że nikt się nie podszywa.
+    pub fn system(name: &str) -> io::Result<Self> {
+        let access = Descriptor::new(&format!("O:SYG:SYD:P(A;;GA;;;SY)(A;;{TALK:#x};;;IU)"))?;
+        Self::open(system_path(name), access)
+    }
+
+    fn open(path: HSTRING, access: Descriptor) -> io::Result<Self> {
         let mut tries = 0;
         let next = loop {
             // Pierwszeństwo do nazwy: inny program nie podstawi się wcześniej pod Dockyard.
@@ -158,8 +199,7 @@ impl Listener {
                 // Po poprzednim serwerze nazwa zwalnia się dopiero, gdy skończą jego wątki.
                 Err(e) if same(&e, ERROR_ACCESS_DENIED) && tries < 20 => tries += 1,
                 Err(e) if same(&e, ERROR_ACCESS_DENIED) => {
-                    let why = "Agent działa już w innym oknie Dockyard.";
-                    return Err(Error::new(ErrorKind::AddrInUse, why));
+                    return Err(ErrorKind::AddrInUse.into());
                 }
                 Err(e) => return Err(e),
             }
@@ -170,8 +210,16 @@ impl Listener {
 
     /// Następny klient albo błąd, także po sygnale `stop`.
     pub fn accept(&mut self, stop: &Event) -> io::Result<Pipe> {
+        self.wait(stop, None)
+    }
+
+    pub fn accept_within(&mut self, stop: &Event, patience: Duration) -> io::Result<Pipe> {
+        self.wait(stop, Some(patience))
+    }
+
+    fn wait(&mut self, stop: &Event, patience: Option<Duration>) -> io::Result<Pipe> {
         let next = &self.next;
-        let waited = next.run(Some(stop), |io| unsafe { ConnectNamedPipe(next.0 .0, Some(io)) });
+        let waited = next.run(Some(stop), patience, |io| unsafe { ConnectNamedPipe(next.0 .0, Some(io)) });
         match waited {
             Err(e) if same(&e, ERROR_PIPE_CONNECTED) => {}
             Err(e) => {
@@ -221,8 +269,15 @@ fn create(path: &HSTRING, access: &Descriptor, first: bool) -> io::Result<Pipe> 
 
 /// Łączy się z serwerem tego samego użytkownika. Nie czeka, gdy serwera nie ma.
 pub fn connect(name: &str) -> io::Result<Pipe> {
-    let path = path(name)?;
-    let access = (GENERIC_READ | GENERIC_WRITE).0;
+    join(path(name)?, (GENERIC_READ | GENERIC_WRITE).0, &my_sid()?)
+}
+
+/// Łączy się z usługą systemową, a z niczym, co tylko ją udaje.
+pub fn connect_system(name: &str) -> io::Result<Pipe> {
+    join(system_path(name), TALK, SYSTEM)
+}
+
+fn join(path: HSTRING, access: u32, whose: &str) -> io::Result<Pipe> {
     // Bez tego obcy serwer mógłby działać w naszym imieniu.
     let flags = FILE_FLAG_OVERLAPPED | SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION;
     let mut tries = 0;
@@ -238,8 +293,8 @@ pub fn connect(name: &str) -> io::Result<Pipe> {
             Err(e) => return Err(plain(e)),
         }
     };
-    // Zaraz wyślemy sekret i treść ekranu, więc sprawdzamy, czyj to potok.
-    if owner(&pipe)? != my_sid()? {
+    // Zaraz wyślemy np. sekret i treść ekranu, więc sprawdzamy, czyj to potok.
+    if owner(&pipe)? != whose {
         return Err(Error::new(ErrorKind::PermissionDenied, "potok należy do innego użytkownika"));
     }
     Ok(pipe)
@@ -252,15 +307,18 @@ fn path(name: &str) -> io::Result<HSTRING> {
     Ok(HSTRING::from(format!(r"\\.\pipe\{name}-{session}")))
 }
 
+fn system_path(name: &str) -> HSTRING {
+    HSTRING::from(format!(r"\\.\pipe\{name}"))
+}
+
 struct Descriptor(PSECURITY_DESCRIPTOR);
 
 // Po utworzeniu tylko do odczytu.
 unsafe impl Send for Descriptor {}
 
 impl Descriptor {
-    fn only_me() -> io::Result<Self> {
-        let me = my_sid()?;
-        let rules = HSTRING::from(format!("O:{me}D:P(A;;GA;;;{me})"));
+    fn new(rules: &str) -> io::Result<Self> {
+        let rules = HSTRING::from(rules);
         let mut made = PSECURITY_DESCRIPTOR::default();
         unsafe {
             ConvertStringSecurityDescriptorToSecurityDescriptorW(

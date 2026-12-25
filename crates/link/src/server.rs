@@ -1,10 +1,8 @@
 //! Serwer MCP w działającym Dockyard: wielu klientów naraz, ale jedna mysz.
 
-use crate::{
-    pipe::{Event, Listener, Pipe},
-    protocol::{self, Client, Message, INVALID_PARAMS, INVALID_REQUEST},
-};
+use crate::protocol::{self, Client, Message, INVALID_PARAMS, INVALID_REQUEST};
 use agent_api::{Host, Output, Toolbox};
+use pipe::{Event, Listener, Pipe};
 use serde_json::{json, Value};
 use std::{
     collections::HashMap,
@@ -43,7 +41,10 @@ type Clients = Arc<Mutex<Vec<(Weak<Session>, Weak<Pipe>)>>>;
 /// `gate` decyduje tuż przed każdym wywołaniem, także tylko czytającym, czy klient może z niego
 /// skorzystać. Tekst odmowy dostaje model. Ma odpowiadać od razu, bo wstrzymuje kolejkę.
 pub fn serve(name: &str, toolbox: Arc<dyn Toolbox>, open: Open, gate: Gate) -> io::Result<Server> {
-    let mut listener = Listener::new(name)?;
+    let mut listener = Listener::new(name).map_err(|e| match e.kind() {
+        io::ErrorKind::AddrInUse => io::Error::new(e.kind(), "Agent działa już w innym oknie Dockyard."),
+        _ => e,
+    })?;
     let stop = Arc::new(Event::new()?);
     let shared = Shared::new(toolbox, open, gate)?;
     let clients = Clients::default();
@@ -627,7 +628,7 @@ mod tests {
             serve(&name, fake.clone(), open, Box::new(|_| Ok(()))).unwrap()
         };
         let server = start();
-        let pipe = crate::pipe::connect(&name).unwrap();
+        let pipe = pipe::connect(&name).unwrap();
         let mut lines = BufReader::new(&pipe).lines();
         let say = |line: Value| pipe.write_all(format!("{line}\n").as_bytes()).unwrap();
         say(serde_json::from_str(&greeting("zły klucz")).unwrap());

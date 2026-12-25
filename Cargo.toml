@@ -24,6 +24,7 @@ chat = { path = "crates/chat" }
 codex = { path = "crates/codex" }
 controls = { path = "crates/controls" }
 desktop = { path = "crates/desktop" }
+fans = { path = "crates/fans" }
 github = { path = "crates/github" }
 link = { path = "crates/link" }
 voice = { path = "crates/voice" }

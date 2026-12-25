@@ -4,11 +4,11 @@
 //! klient nie zauważa, że Dockyard wystartował później albo został uruchomiony ponownie.
 
 use crate::{
-    pipe::{self, Pipe},
     protocol::{self, Message, INTERNAL_ERROR, INVALID_PARAMS, INVALID_REQUEST, PARSE_ERROR},
     server, KEY_VAR, PIPE,
 };
 use agent_api::Output;
+use pipe::Pipe;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{

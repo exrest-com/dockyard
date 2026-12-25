@@ -5,10 +5,10 @@ mod agent;
 mod browsers;
 mod center;
 mod config;
-mod curve;
 mod control;
 mod dock;
 mod drop;
+mod fans;
 mod github;
 mod github_window;
 mod glass;
@@ -871,6 +871,10 @@ fn main() {
     if std::env::args().nth(1).as_deref() == Some("--mcp") {
         std::process::exit(link::run_proxy());
     }
+    // Usługa wentylatorów i jej instalacja, też bez okien.
+    if let Some(code) = ::fans::helper(std::env::args().nth(1).as_deref()) {
+        std::process::exit(code);
+    }
     if native::run_as_guard() {
         return;
     }
@@ -909,8 +913,10 @@ fn main() {
             panel_ready,
             center::center_state,
             center::center_set,
-            curve::curve,
-            curve::curve_set,
+            fans::fans_state,
+            fans::fans_switch,
+            fans::fans_rule,
+            fans::fans_remove,
             place_kept,
             place_settings,
             place_wanted,
@@ -1022,6 +1028,7 @@ fn main() {
             quick::start(app.handle());
             music::start(app.handle());
             github::start(app.handle());
+            fans::start(app.handle());
             voice::start(app.handle())?;
             agent::start(app.handle());
             prepare_popups(app.handle().clone());
