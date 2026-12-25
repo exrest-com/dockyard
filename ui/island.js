@@ -26,6 +26,7 @@ let settling = 0;
 /** Rozmiar bez skalowania, które wyspa ma przy pojawianiu się. */
 const size = () => [Math.ceil(parseFloat(getComputedStyle(island).width)), island.offsetHeight];
 const place = (width, height) => invoke("island_shape", { width, height });
+place(0, 0); // po awarii strony mogło zostać puste okno
 
 /** Płynnie przechodzi do rozmiaru, jakiego chce treść. Okno rośnie przed ruchem, a maleje po nim. */
 function reshape() {

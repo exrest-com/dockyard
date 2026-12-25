@@ -26,7 +26,7 @@ use webview2_com::{
 use webview2_core::{Interface, PWSTR};
 
 /// Jedyne okno, które rozmawia: trzyma mikrofon i głośnik.
-const WINDOW: &str = "aura";
+pub const WINDOW: &str = "aura";
 /// Adres stron wbudowanych w program; tylko one dostają mikrofon.
 const OURS: &str = "http://tauri.localhost";
 /// Tyle czekamy na ofertę ze strony, a potem na połączenie (zimny Codex potrzebuje chwili).

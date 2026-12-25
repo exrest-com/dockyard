@@ -1,5 +1,6 @@
 //! Wspólne operacje na oknach i monitorach.
 
+use serde::{Deserialize, Serialize};
 use std::{mem::size_of, thread, time::Duration};
 use windows::{
     core::BOOL,
@@ -20,12 +21,12 @@ use windows::{
             },
             Shell::{DefSubclassProc, SetWindowSubclass},
             WindowsAndMessaging::{
-                EnumWindows, GetAncestor, GetClassNameW, GetForegroundWindow, GetWindowLongPtrW, GetWindowRect,
+                EnumWindows, GetAncestor, GetClassNameW, GetForegroundWindow, GetWindowLongPtrW, GetWindowPlacement, GetWindowRect,
                 GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, IsZoomed,
-                SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindowAsync,
+                SetForegroundWindow, SetWindowLongPtrW, SetWindowPlacement, SetWindowPos, ShowWindowAsync,
                 GA_ROOTOWNER, GWL_EXSTYLE, GWL_STYLE, HWND_TOPMOST, SWP_ASYNCWINDOWPOS,
                 SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, WM_NCACTIVATE, SW_HIDE, WindowFromPoint, SW_RESTORE,
-                SW_SHOWNOACTIVATE, WS_CAPTION, WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+                SW_SHOWMAXIMIZED, SW_SHOWMINIMIZED, SW_SHOWNOACTIVATE, WINDOWPLACEMENT, WPF_RESTORETOMAXIMIZED, WS_CAPTION, WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
                 WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
             },
         },
@@ -230,6 +231,40 @@ pub fn place(hwnd: HWND, want: &RECT) {
     }
 }
 
+/// Gdzie stoi zwykłe okno i czy zajmuje cały ekran.
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
+pub struct Frame {
+    pub left: i32,
+    pub top: i32,
+    pub right: i32,
+    pub bottom: i32,
+    pub maximized: bool,
+}
+
+/// Miejsce okna po przywróceniu, także gdy jest teraz zmaksymalizowane albo zminimalizowane.
+pub fn frame(hwnd: HWND) -> Option<Frame> {
+    let mut place = WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
+    unsafe { GetWindowPlacement(hwnd, &mut place) }.ok()?;
+    let shown = place.showCmd as i32;
+    let returns = shown == SW_SHOWMINIMIZED.0 && place.flags.contains(WPF_RESTORETOMAXIMIZED);
+    let RECT { left, top, right, bottom } = place.rcNormalPosition;
+    Some(Frame { left, top, right, bottom, maximized: shown == SW_SHOWMAXIMIZED.0 || returns })
+}
+
+/// Ustawia schowane okno. Gdy monitora już nie ma, Windows sam przesuwa je na widoczny.
+pub fn set_frame(hwnd: HWND, frame: &Frame) {
+    let place = WINDOWPLACEMENT {
+        length: size_of::<WINDOWPLACEMENT>() as u32,
+        showCmd: SW_HIDE.0 as u32,
+        rcNormalPosition: RECT { left: frame.left, top: frame.top, right: frame.right, bottom: frame.bottom },
+        ..Default::default()
+    };
+    // Przy przejściu na monitor o innej skali Windows sam zmienia rozmiar, więc drugi raz ustawia go na nowo.
+    for _ in 0..2 {
+        let _ = unsafe { SetWindowPlacement(hwnd, &place) };
+    }
+}
+
 /// Windows pozwala zmieniać okno pierwszoplanowe tylko procesowi, który ostatnio dostał wejście.
 /// Kliknięcie trafia do procesu WebView2, więc puste zdarzenie myszy przenosi to prawo na nas.
 pub fn claim_foreground() {
@@ -328,7 +363,7 @@ fn app_window_rect(hwnd: HWND) -> Option<RECT> {
         if !IsWindowVisible(hwnd).as_bool()
             || IsIconic(hwnd).as_bool()
             || ex_style(hwnd) & overlay != 0
-            || (pid(hwnd) == std::process::id() && !crate::music::is_player(hwnd))
+            || (pid(hwnd) == std::process::id() && !crate::is_app_window(hwnd))
             || is_cloaked(hwnd)
             || is_shell_class(&class_name(hwnd))
         {

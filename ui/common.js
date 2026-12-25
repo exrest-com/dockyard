@@ -108,7 +108,9 @@ async function paintGlass() {
   if (!image) return style.removeProperty("--wall");
   const wall = new Image();
   wall.src = image;
-  await wall.decode();
+  // Schowana strona nie rysuje, więc na `decode` czekałaby aż do otwarcia.
+  if (document.hidden) await new Promise((resolve) => (wall.onload = wall.onerror = resolve));
+  else await wall.decode();
 
   const canvas = document.createElement("canvas");
   canvas.width = 480;
@@ -128,6 +130,3 @@ paintGlass();
 
 // Menu przeglądarki (Odśwież, Zbadaj…) nie ma tu czego szukać. Faza capture, bo ikony zatrzymują to zdarzenie, zanim dotarłoby do okna.
 addEventListener("contextmenu", (event) => event.preventDefault(), { capture: true });
-
-// Program sprawdza, czy strona działa; gdy zamilknie, wraca pasek Windows.
-listen("ping", () => invoke("alive"));

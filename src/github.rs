@@ -1,6 +1,6 @@
 //! GitHub na pasku: ostatnia zmiana w repozytoriach, a po kliknięciu okienko ze wszystkim, co weszło.
 
-use crate::{config::Store, dock::Dock, hide_popup, report, shell, taskbar::Taskbar, Popup, Reply};
+use crate::{config::Store, dock::Dock, github_window, hide_popup, report, shell, taskbar::Taskbar, Popup, Reply};
 use github::{now, Change, Found, Gh, Look, RepoView, Snapshot, Trouble, Watch};
 use serde::Serialize;
 use std::{
@@ -121,6 +121,10 @@ fn on(app: &AppHandle) -> bool {
 }
 
 fn is_open(app: &AppHandle) -> bool {
+    github_window::exists() || popup_open(app)
+}
+
+fn popup_open(app: &AppHandle) -> bool {
     *app.state::<Dock>().popup.lock().unwrap() == Some(Popup::Github)
 }
 
@@ -148,8 +152,12 @@ fn check(app: &AppHandle, watch: &mut Option<Watch>) {
     let (news, view) = (board.news(on(app), &arrived), board.view());
     drop(board);
     let _ = app.emit("github-news", news);
-    if is_open(app) {
-        let _ = app.emit_to(LABEL, "github", view);
+    // Schowane okienko nie może dostać nowości, bo od razu uznałoby je za obejrzane.
+    if popup_open(app) {
+        let _ = app.emit_to(LABEL, "github", &view);
+    }
+    if github_window::exists() {
+        let _ = app.emit_to(github_window::LABEL, "github", &view);
     }
 }
 

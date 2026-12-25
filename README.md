@@ -8,7 +8,7 @@ czego w Windows brakuje:
 - **Centrum sterowania**: sieć, głośność, mikrofon i jasność; kółko myszy nad ikonami sieci i dźwięku albo nad
   widgetem muzyki zmienia głośność bez otwierania okienka.
 - **Widgety**: pogoda, muzyka, zmiany z GitHuba, obciążenie i temperatury komputera.
-- **GitHub w okienku**: kod, pull requesty z różnicami w plikach, zgłoszenia, testy z logami i wydania, bez przeglądarki.
+- **GitHub w okienku**: kod, pull requesty z różnicami w plikach, zgłoszenia, testy z logami i wydania, bez przeglądarki. Przycisk w rogu otwiera to samo miejsce w dużym oknie.
 - **Centrum Dockyard**: każdą z tych części można włączyć i wyłączyć na podglądzie pulpitu.
 - **Asystent**: rozmowa i sterowanie komputerem głosem albo tekstem, z pytaniem o zgodę przy poważnych krokach.
 
@@ -43,6 +43,15 @@ Testy, które ruszają prawdziwe okna, konta albo mikrofon, są oznaczone `#[ign
 | `crates/voice` | słuchanie i mówienie na komputerze, bez internetu |
 | `crates/controls` | głośność, jasność, Wi-Fi, Bluetooth, muzyka, obciążenie |
 | `crates/github` | zmiany i wnętrze repozytoriów, tylko do odczytu, przez program `gh` |
+
+## Żeby zostało lekkie
+
+Cały program to jeden proces stron na wszystkie okna, ok. 200 MB. Nowa rzecz dokłada kilka megabajtów, jeśli trzyma się tych zasad:
+
+- Okno powstaje przez `page::window`. Inaczej dostaje własny proces, czyli kolejne 25–45 MB.
+- Okienko otwierane z paska dopisuje się do `Popup`, a wtedy samo zasypia po schowaniu.
+- To, co rusza się przez cały dzień, idzie przez `ui/pace.js`. Zwykła animacja CSS bez końca rysuje się z każdym odświeżeniem ekranu.
+- Zdarzenia dla jednego okna wysyła `emit_to`, a strona słucha ich ze swoją etykietą. `emit` budzi wszystkie okna.
 
 ## Ustawienia
 

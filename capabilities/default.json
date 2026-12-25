@@ -1,6 +1,6 @@
 {
   "identifier": "default",
   "description": "Nasłuch zdarzeń z backendu; reszta idzie przez własne komendy",
-  "windows": ["bar", "picker", "start", "search", "weather", "calendar", "quick", "music", "tray", "github", "center", "assistant", "island", "aura", "touch", "preview", "panel-*"],
+  "windows": ["bar", "picker", "start", "search", "weather", "calendar", "quick", "music", "tray", "github", "github-window", "center", "assistant", "island", "aura", "touch", "preview", "panel-*"],
   "permissions": ["core:event:default"]
 }

@@ -36,7 +36,6 @@ pub use search::play as play_song;
 use tauri::{
     async_runtime::spawn_blocking,
     http::StatusCode,
-    image::Image,
     ipc::Invoke,
     webview::{Color, NewWindowResponse, PageLoadEvent, PermissionKind, PermissionResponse},
     AppHandle, Emitter, Manager, Runtime, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
@@ -145,6 +144,8 @@ struct Shared {
     waiting: Mutex<Option<Sender<Sign>>>,
     /// Okno odtwarzacza powstaje tylko raz naraz.
     turn: Mutex<()>,
+    /// Co i kiedy ostatnio usłyszały strony.
+    told: Mutex<Option<(Instant, View)>>,
 }
 
 #[derive(Default)]
@@ -265,7 +266,7 @@ enum Source {
 }
 
 /// To, co rysują paski i okienko.
-#[derive(Clone, Serialize)]
+#[derive(Clone, PartialEq, Serialize)]
 pub struct View {
     track: Option<Track>,
     /// Czy własny odtwarzacz jest uruchomiony, choćby schowany.
@@ -276,13 +277,13 @@ pub struct View {
     places: Vec<Place>,
 }
 
-#[derive(Clone, Serialize)]
+#[derive(Clone, PartialEq, Serialize)]
 struct Place {
     id: &'static str,
     name: &'static str,
 }
 
-#[derive(Clone, Serialize)]
+#[derive(Clone, PartialEq, Serialize)]
 struct Track {
     id: String,
     source: Source,
@@ -295,6 +296,24 @@ struct Track {
     duration: u64,
     rate: f64,
     can: Can,
+}
+
+/// Przeglądarka co chwilę podaje, gdzie jest utwór. Strony same liczą upływ czasu, więc dopóki się zgadza,
+/// nie ma o czym mówić.
+const DRIFT: u64 = 1200;
+
+impl View {
+    fn follows(&self, before: &View, passed: Duration) -> bool {
+        let mut expected = before.clone();
+        if let (Some(old), Some(new)) = (&mut expected.track, &self.track) {
+            let moved = if old.playing { (passed.as_millis() as f64 * old.rate) as u64 } else { 0 };
+            if (old.position + moved).abs_diff(new.position) > DRIFT {
+                return false;
+            }
+            old.position = new.position;
+        }
+        expected == *self
+    }
 }
 
 impl Track {
@@ -331,6 +350,7 @@ pub fn start(app: &AppHandle) {
         board: Mutex::default(),
         waiting: Mutex::default(),
         turn: Mutex::default(),
+        told: Mutex::default(),
     });
     let media = Media::start({
         let shared = shared.clone();
@@ -428,7 +448,20 @@ impl Shared {
     }
 
     fn tell(&self) {
-        let _ = self.app.emit("music", self.view());
+        self.say(self.view());
+    }
+
+    fn tell_news(&self) {
+        let view = self.view();
+        let known = self.told.lock().unwrap().as_ref().is_some_and(|(at, before)| view.follows(before, at.elapsed()));
+        if !known {
+            self.say(view);
+        }
+    }
+
+    fn say(&self, view: View) {
+        *self.told.lock().unwrap() = Some((Instant::now(), view.clone()));
+        let _ = self.app.emit("music", view);
     }
 
     /// Windows zgłosił zmianę. Wołane z wątku odtwarzaczy.
@@ -459,7 +492,7 @@ impl Shared {
         if look {
             self.look_again(fresh);
         }
-        self.tell();
+        self.tell_news();
         if playing {
             self.sign(Sign::Playing);
         }
@@ -575,7 +608,7 @@ fn is_shown() -> bool {
     player_exists() && win::is_visible(HWND(WINDOW.load(SeqCst) as _))
 }
 
-/// Odtwarzacz to jedyne nasze okno, które na pasku zachowuje się jak okno zwykłego programu.
+/// Czy to okno odtwarzacza. Na pasku zachowuje się jak okno zwykłego programu.
 pub fn is_player(hwnd: HWND) -> bool {
     !hwnd.is_invalid() && hwnd.0 as isize == WINDOW.load(SeqCst)
 }
@@ -587,14 +620,6 @@ pub fn item() -> crate::config::Item {
 
 pub fn icon() -> Vec<u8> {
     ICON.to_vec()
-}
-
-fn window_icon() -> Option<Image<'static>> {
-    let mut reader = png::Decoder::new(ICON).read_info().ok()?;
-    let mut rgba = vec![0; reader.output_buffer_size()];
-    let info = reader.next_frame(&mut rgba).ok()?;
-    let right = info.color_type == png::ColorType::Rgba && info.bit_depth == png::BitDepth::Eight;
-    right.then(|| Image::new_owned(rgba, info.width, info.height))
 }
 
 /// Dokąd wolno przejść w oknie odtwarzacza.
@@ -735,7 +760,7 @@ impl Shared {
                     }
                 }
             });
-        if let Some(icon) = window_icon() {
+        if let Some(icon) = shell::window_icon(ICON) {
             builder = builder.icon(icon)?;
         }
         let window = builder.build()?;
@@ -1222,6 +1247,21 @@ mod tests {
         }
     }
 
+    #[test]
+    fn passing_time_alone_is_not_news() {
+        let view = |playing, position| {
+            let mut track = Track::of(&session("a", "Utwór", playing, 1), None);
+            (track.position, track.duration) = (position, 200_000);
+            View { track: Some(track), player: true, starting: false, others: true, place: "", places: Vec::new() }
+        };
+        let after = Duration::from_secs(5);
+        assert!(view(true, 15_300).follows(&view(true, 10_000), after));
+        assert!(!view(true, 60_000).follows(&view(true, 10_000), after)); // przewinięty
+        assert!(!view(true, 10_000).follows(&view(true, 10_000), after)); // zaciął się
+        assert!(!view(false, 15_000).follows(&view(true, 10_000), after)); // pauza
+        assert!(view(false, 10_000).follows(&view(false, 10_000), after));
+    }
+
     fn url(text: &str) -> Url {
         text.parse().unwrap()
     }
@@ -1464,7 +1504,7 @@ mod tests {
 
     #[test]
     fn icon_is_readable() {
-        assert!(window_icon().is_some_and(|icon| icon.width() == 256));
+        assert!(shell::window_icon(ICON).is_some_and(|icon| icon.width() == 256));
     }
 
     #[tauri::command]

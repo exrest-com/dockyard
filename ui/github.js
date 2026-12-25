@@ -3,6 +3,8 @@ import { ago, count, day, face, GITHUB, sentence, SIGNS, TESTS, what } from "./c
 import { el, invoke, label, listen, onOpen } from "./common.js";
 
 const $ = (id) => document.getElementById(id);
+const big = label === "github-window"; // ta sama strona w zwykłym, dużym oknie
+const ours = { target: { kind: "AnyLabel", label } }; // zdarzenia tylko dla tego okna
 const ALL = ""; // wszystkie konta naraz
 const clock = new Intl.DateTimeFormat("pl", { hour: "2-digit", minute: "2-digit" });
 
@@ -164,6 +166,7 @@ function drawHeader() {
     $("about").textContent = join(account ? account.login : `Konto ${me.login}`, count(own.length, "repozytorium", "repozytoria", "repozytoriów"));
   }
   $("title").title = $("title").textContent;
+  document.title = place ? `${$("title").textContent} – GitHub` : "GitHub"; // nazwa dużego okna na pasku
   $("about").title = $("about").textContent;
   $("visit").onclick = () => open(address(place, repo) ?? `https://github.com/${encodeURIComponent(account?.login ?? me.login)}`);
   for (const button of $("tabs").children) button.ariaSelected = String(button.dataset.tab === tab);
@@ -292,6 +295,7 @@ function draw() {
   document.body.classList.toggle("inside", Boolean(here()));
   $("tools").hidden = $("owners").hidden = !now;
   for (const id of ["visit", "refresh"]) $(id).hidden = !now;
+  $("enlarge").hidden = !now || big;
   drawTrouble();
   if (!now) {
     $("title").textContent = "GitHub";
@@ -430,23 +434,29 @@ function refresh() {
 
 function show(next) {
   const text = JSON.stringify([next.now, next.trouble]);
-  for (const id of next.unread) marks.add(id);
-  if (next.unread.length) invoke("github_seen");
+  const fresh = next.unread.filter((id) => !marks.has(id));
+  for (const id of fresh) marks.add(id);
   view = next;
-  if (text === drawn && !next.unread.length) return; // przerysowanie tego samego gubiłoby zaznaczenie
+  seen();
+  if (text === drawn && !fresh.length) return; // przerysowanie tego samego gubiłoby zaznaczenie
   drawn = text;
   const place = here();
-  if (!place || place.look.what === "changes" || !next.now) return redraw(), freshen(next);
+  if (!place || place.look.what === "changes" || !next.now) return redraw(), freshen(fresh);
   // Tego, co człowiek właśnie czyta, nie ruszamy: zwinęłyby się pliki i zniknęło zaznaczenie.
   drawTrouble();
   drawOwners();
 }
 
 /** Coś weszło do repozytorium, na które człowiek patrzy. */
-function freshen(next) {
+function freshen(fresh) {
   const place = here();
-  const mine = ({ id, repo }) => repo === place?.look.repo && next.unread.includes(id);
-  if (place && next.now?.changes.some(mine)) look(place, true);
+  const mine = ({ id, repo }) => repo === place?.look.repo && fresh.includes(id);
+  if (place && view.now?.changes.some(mine)) look(place, true);
+}
+
+/** Duże okno może stać pod innymi. Dopóki człowiek do niego nie zajrzy, licznik na pasku zostaje. */
+function seen() {
+  if (view.unread.length && (!big || document.hasFocus())) invoke("github_seen");
 }
 
 for (const button of $("tabs").children) {
@@ -463,7 +473,20 @@ $("refresh").addEventListener("click", refresh);
 addEventListener("keydown", ({ key }) => {
   if (key !== "Escape") return;
   if (here()) leave();
-  else invoke("close_popup");
+  else if (!big) invoke("close_popup");
+});
+// Odświeżamy dane, a nie stronę, która zgubiłaby miejsce.
+addEventListener("keydown", (event) => {
+  const { key, ctrlKey, altKey } = event;
+  if (key === "F5" || (ctrlKey && key.toLowerCase() === "r")) refresh();
+  else if (altKey && key === "ArrowLeft") here() && leave();
+  else return;
+  event.preventDefault();
+});
+$("enlarge").addEventListener("click", () => {
+  const steps = trail.map(({ look, part }) => ({ look, part }));
+  if (here()) steps.at(-1).data = here().data; // już przeczytane, więc duże okno nie musi pytać drugi raz
+  invoke("github_window", { place: { owner, tab, trail: steps, marks: [...marks], wanted: $("search").value, at: $("content").scrollTop } }).catch((reason) => console.error(reason));
 });
 addEventListener("mouseup", ({ button }) => button === 3 && here() && leave()); // „wstecz” na myszy
 
@@ -471,7 +494,7 @@ draw();
 await listen("github", ({ payload }) => {
   document.body.classList.remove("busy");
   show(payload);
-});
+}, ours);
 /** Zamknięte okienko niczego nie trzyma w pamięci. Sprzątamy, gdy już znikło. */
 let closing = 0;
 await listen("close", () => {
@@ -480,8 +503,10 @@ await listen("close", () => {
     kept.clear();
     $("content").replaceChildren();
   }, 500);
-}, { target: { kind: "AnyLabel", label } });
-onOpen(async () => {
+}, ours);
+
+/** Okienko zaczyna zawsze od listy głównej. */
+async function begin() {
   clearTimeout(closing);
   // Okienko staje nad prostokątem na pasku, więc tapeta za szkłem przesuwa się razem z nim.
   invoke("popup_left").then((left) => document.body.style.setProperty("--at-x", `${-left - 8}px`));
@@ -493,4 +518,30 @@ onOpen(async () => {
   $("content").scrollTop = 0;
   show(await invoke("github_state"));
   $("search").focus();
-});
+}
+
+/** Duże okno zaczyna tam, gdzie człowiek był w okienku. */
+async function settle() {
+  const place = await invoke("github_place");
+  if (place) {
+    [owner, tab, homeAt] = [place.owner, place.tab, 0];
+    trail = place.trail.map(({ look, part, data }) => ({ look, part, data: data ?? null, trouble: null, at: 0 }));
+    if (here()?.data) keep(JSON.stringify(here().look), { data: here().data, at: Date.now() });
+    marks = new Set(place.marks);
+  }
+  if (!drawn) show(await invoke("github_state"));
+  moved();
+  if (!place) return;
+  $("search").value = place.wanted;
+  if (place.wanted) drawContent();
+  $("content").scrollTop = place.at;
+  if (here()) look(here());
+}
+
+if (big) {
+  document.documentElement.classList.add("window");
+  addEventListener("focus", seen);
+  addEventListener("blur", () => (marks = new Set())); // to już człowiek widział
+  await listen("github-place", settle, ours);
+  settle();
+} else onOpen(begin);

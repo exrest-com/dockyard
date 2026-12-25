@@ -273,6 +273,7 @@ await listen("dock", ({ payload }) => {
   root.dataset.mode = payload.mode;
   if (!payload.over) setNear(null);
 });
+invoke("dock_ready");
 await listen("items", ({ payload }) => showItems(payload));
 await listen("problem", ({ payload }) => showProblem(payload));
 await onFiles({ enter: openSlot, over: moveSlot, leave: () => (leaveTimer = setTimeout(closeSlot, 140)), drop: dropFiles });

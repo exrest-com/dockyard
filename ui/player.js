@@ -51,11 +51,12 @@ export async function paintCover(box, id) {
   const uri = id && (await coverUri(id));
   if (id && !uri) covers.delete(id); // utwór zdążył się zmienić; gdy wróci, zapytamy jeszcze raz
   const next = uri && el("img", "", { src: uri, alt: "", draggable: false });
-  if (next) await next.decode().catch(() => {});
+  if (next && !document.hidden) await next.decode().catch(() => {});
   if (box.dataset.cover !== (id ?? "")) return; // w międzyczasie zaczął się inny utwór
   if (id && !uri) box.dataset.cover = ""; // następnym razem spróbujemy jeszcze raz
   const old = [...box.querySelectorAll("img")];
   if (next) box.append(next);
+  if (document.hidden) return old.forEach((image) => image.remove()); // schowana strona nie dokończyłaby przenikania
   const fade = next
     ? next.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260, easing: "ease-out" })
     : old.at(-1)?.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 200, fill: "forwards" });

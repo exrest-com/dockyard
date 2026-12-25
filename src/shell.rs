@@ -6,6 +6,7 @@ use std::{
     ffi::c_void, mem::size_of, os::windows::process::CommandExt, path::Path, process::Command, thread,
     time::Duration,
 };
+use tauri::image::Image;
 use windows::{
     core::{Error, Result, HSTRING, PCWSTR, PWSTR},
     Win32::{
@@ -185,6 +186,15 @@ fn image_png(target: &str, size: i32, kind: SIIGBF) -> Result<Vec<u8>> {
         to_straight_rgba(&mut bgra);
         encode_png(width, height, &bgra).ok_or_else(|| Error::from(E_FAIL))
     }
+}
+
+/// Ikona naszego okna z obrazka wbudowanego w program.
+pub fn window_icon(png: &[u8]) -> Option<Image<'static>> {
+    let mut reader = png::Decoder::new(png).read_info().ok()?;
+    let mut rgba = vec![0; reader.output_buffer_size()];
+    let info = reader.next_frame(&mut rgba).ok()?;
+    let right = info.color_type == png::ColorType::Rgba && info.bit_depth == png::BitDepth::Eight;
+    right.then(|| Image::new_owned(rgba, info.width, info.height))
 }
 
 pub fn data_uri(png: &[u8]) -> String {

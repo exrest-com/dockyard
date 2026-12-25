@@ -52,6 +52,8 @@ pub struct Dock {
     pub catcher: Mutex<Option<isize>>,
     /// Nad paskiem są właśnie przeciągane pliki.
     pub files_over: AtomicBool,
+    /// Strona półki dopiero wstała, także po awarii, i nie wie, jak ma wyglądać.
+    pub unaware: AtomicBool,
     /// Do kiedy półka ma być odsłonięta, żeby było widać, co się na niej zmienia.
     shown_until: Mutex<Option<Instant>>,
 }
@@ -151,7 +153,7 @@ struct PopupWatch {
 impl PopupWatch {
     fn check(&mut self, app: &AppHandle) {
         let front = unsafe { GetForegroundWindow() };
-        if win::pid(front) == std::process::id() && !crate::agent::is_window(app, front) && !crate::music::is_player(front) {
+        if win::pid(front) == std::process::id() && !crate::agent::is_window(app, front) && !crate::is_app_window(front) {
             self.seen = true;
             self.away = None;
         } else if self.seen && self.away.get_or_insert_with(Instant::now).elapsed() > AWAY_DELAY.max(crate::tray::grace()) {
@@ -262,10 +264,13 @@ fn run(app: AppHandle, hwnd: HWND) {
         let over = mode == Mode::Open && (held || (known && contains(&layout.bar, cursor)));
 
         let next = View { mode, over };
-        if next != view {
+        let changed = next != view;
+        if changed {
             win::set_click_through(hwnd, !over);
             win::set_visible(hwnd, mode != Mode::Hidden);
             view = next;
+        }
+        if changed || dock.unaware.swap(false, Relaxed) {
             let _ = app.emit_to("bar", "dock", view);
         }
     }

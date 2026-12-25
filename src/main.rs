@@ -9,12 +9,14 @@ mod control;
 mod dock;
 mod drop;
 mod github;
+mod github_window;
 mod glass;
 mod island;
 mod live;
 mod music;
 mod load;
 mod native;
+mod page;
 mod power;
 mod preview;
 mod quick;
@@ -47,7 +49,7 @@ use tauri::{
     async_runtime::spawn_blocking,
     menu::{CheckMenuItemBuilder, Menu, MenuBuilder, MenuEvent, MenuItemBuilder},
     AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, RunEvent,
-    WebviewUrl, WebviewWindow, WebviewWindowBuilder, Window, WindowEvent, Wry,
+    WebviewWindow, Window, WindowEvent, Wry,
 };
 use tauri_plugin_autostart::MacosLauncher;
 use taskbar::{Group, Status, Taskbar};
@@ -83,6 +85,9 @@ pub enum Popup {
 }
 
 impl Popup {
+    const ALL: [Popup; 10] = [
+        Popup::Start, Popup::Search, Popup::Weather, Popup::Calendar, Popup::Quick, Popup::Music, Popup::Tray, Popup::Github, Popup::Center, Popup::Picker,
+    ];
     /// Przezroczysty zapas wokół okienka na cień i zaokrąglone rogi, taki sam jak w popup.css.
     const ROOM: (f64, f64) = (8.0, 10.0);
 
@@ -123,7 +128,7 @@ impl Popup {
         if let Some(window) = app.get_webview_window(label) {
             return Ok(window);
         }
-        let window = WebviewWindowBuilder::new(app, label, WebviewUrl::App(format!("{label}.html").into()))
+        let window = page::window(app, label, &format!("{label}.html"))
             .title(title)
             .decorations(false)
             .resizable(false)
@@ -140,7 +145,7 @@ impl Popup {
 
 /// Ukryte, przezroczyste okno zawsze na wierzchu, które nigdy nie zabiera fokusu.
 pub fn overlay(app: &AppHandle, label: &str, title: &str, click_through: bool) -> tauri::Result<WebviewWindow> {
-    let window = WebviewWindowBuilder::new(app, label, WebviewUrl::App(format!("{label}.html").into()))
+    let window = page::window(app, label, &format!("{label}.html"))
         .title(title)
         .decorations(false)
         .transparent(true)
@@ -212,9 +217,19 @@ fn report(app: &AppHandle, message: String) {
     let _ = app.emit_to("bar", "problem", message);
 }
 
+/// Nasze okna, które zachowują się jak okna zwykłych programów: mają ikonę na pasku i nie chowają się same.
+pub fn is_app_window(hwnd: HWND) -> bool {
+    music::is_player(hwnd) || github_window::is_it(hwnd)
+}
+
 #[tauri::command]
 fn items(app: AppHandle) -> Vec<Item> {
     app.state::<Store>().get().items
+}
+
+#[tauri::command]
+fn dock_ready(app: AppHandle) {
+    app.state::<Dock>().unaware.store(true, Relaxed);
 }
 
 #[tauri::command]
@@ -232,6 +247,7 @@ async fn icon(app: AppHandle, target: String) -> Reply<String> {
     let png = spawn_blocking(move || match kept.as_ref().and_then(|file| fs::read(file).ok()) {
         Some(png) => Ok(png),
         None if target == music::TARGET => Ok(music::icon()),
+        None if target == github_window::TARGET => Ok(github_window::icon()),
         None => shell::icon_png(&target, ICON_SIZE).inspect(|png| {
             if let Some(file) = kept {
                 let _ = fs::write(file, png);
@@ -250,6 +266,9 @@ async fn icon(app: AppHandle, target: String) -> Reply<String> {
 async fn launch(app: AppHandle, target: String) -> Reply<()> {
     if target == music::TARGET {
         return spawn_blocking(move || music::open_chosen(&app)).await.map_err(|e| e.to_string())?;
+    }
+    if target == github_window::TARGET {
+        return spawn_blocking(move || github_window::open(&app, None)).await.map_err(|e| e.to_string())?;
     }
     spawn_blocking(move || shell::launch(&target))
         .await
@@ -377,12 +396,15 @@ fn current_popup(window: WebviewWindow) -> Option<String> {
     popup.map(|popup| popup.shape().0.into())
 }
 
+/// Tyle mają okienka na pierwsze wczytanie, zanim zasną.
+const LOADED: Duration = Duration::from_secs(8);
+
 /// Okienka powstają zaraz po starcie i czekają ukryte. Tworzone dopiero po kliknięciu otwierały się
 /// z opóźnieniem, a drugie, niecierpliwe kliknięcie je zamykało.
 fn prepare_popups(app: AppHandle) {
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(1500));
-        for popup in [Popup::Start, Popup::Search, Popup::Weather, Popup::Calendar, Popup::Quick, Popup::Music, Popup::Tray, Popup::Github, Popup::Center, Popup::Picker] {
+        for popup in Popup::ALL {
             let _turn = app.state::<PopupTurn>();
             let _turn = _turn.0.lock().unwrap();
             if let Err(e) = popup.window(&app) {
@@ -394,6 +416,15 @@ fn prepare_popups(app: AppHandle) {
         }
         if let Err(e) = island::create(&app) {
             eprintln!("wyspa: {e}");
+        }
+        std::thread::sleep(LOADED);
+        for popup in Popup::ALL {
+            let _turn = app.state::<PopupTurn>();
+            let _turn = _turn.0.lock().unwrap();
+            let open = *app.state::<Dock>().popup.lock().unwrap() == Some(popup);
+            if let Some(window) = app.get_webview_window(popup.shape().0).filter(|_| !open) {
+                page::sleep(&window, true);
+            }
         }
     });
 }
@@ -411,6 +442,7 @@ pub fn hide_popup(app: &AppHandle) {
         if *open != Some(popup) {
             if let Some(window) = app.get_webview_window(label) {
                 let _ = window.hide();
+                page::sleep(&window, true);
             }
         }
     });
@@ -452,6 +484,7 @@ fn show_popup(app: &AppHandle, popup: Popup, screen: Option<Screen>, over: Optio
     place_popup(&window, &screen, size, side, floor)?;
     window.set_title(title)?;
     *dock.popup.lock().unwrap() = Some(popup);
+    page::sleep(&window, false);
     app.emit_to(label, "open", popup)?;
     window.show()?;
     win::activate(HWND(window.hwnd()?.0));
@@ -661,7 +694,7 @@ async fn app_menu(window: WebviewWindow, target: String) -> Reply<()> {
     let Some(group) = app.state::<Taskbar>().group(&target) else { return Ok(()) };
     let pinned = app.state::<Store>().get().items.iter().any(|i| i.target == target);
     let build = || {
-        let open = if target == music::TARGET { "Pokaż okno" } else { "Nowe okno" };
+        let open = if [music::TARGET, github_window::TARGET].contains(&target.as_str()) { "Pokaż okno" } else { "Nowe okno" };
         let mut menu = MenuBuilder::new(app).text(format!("open:{target}"), open);
         if !pinned {
             menu = menu.text(format!("pin:{target}"), "Dodaj do półki");
@@ -694,7 +727,8 @@ fn popup(window: &WebviewWindow, menu: tauri::Result<Menu<Wry>>) -> tauri::Resul
     // Menu musi na chwilę dostać fokus. Jeśli nic go potem nie przejęło, oddajemy go z powrotem.
     // Robimy to na wątku głównym, żeby najpierw wykonał się wybór z menu.
     let _ = window.run_on_main_thread(move || {
-        if win::pid(unsafe { GetForegroundWindow() }) == std::process::id() {
+        let front = unsafe { GetForegroundWindow() };
+        if win::pid(front) == std::process::id() && !is_app_window(front) {
             win::activate_visible(HWND(before as _));
         }
     });
@@ -791,6 +825,9 @@ fn on_app_menu(app: &AppHandle, action: &str, target: &str) -> Reply<()> {
 
 /// Alt+F4 w okienku tylko je chowa, bo przyda się przy następnym otwarciu.
 fn on_window_event(window: &Window, event: &WindowEvent) {
+    if window.label() == github_window::LABEL {
+        return; // zwykłe okno: zamknięte naprawdę znika
+    }
     if let WindowEvent::CloseRequested { api, .. } = event {
         api.prevent_close();
         close(window.app_handle(), window.label());
@@ -808,9 +845,11 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, args, _| started_again(app, &args)))
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec![AUTOSTART])))
+        .plugin(page::revive())
         .invoke_handler(music::fenced(tauri::generate_handler![
             items,
             set_layout,
+            dock_ready,
             icon,
             launch,
             list_apps,
@@ -857,6 +896,8 @@ fn main() {
             github::github_look,
             github::github_open,
             github::github_sign_in,
+            github_window::github_window,
+            github_window::github_place,
             quick::quick_state,
             quick::quick_set,
             quick::quick_fit,
@@ -917,7 +958,8 @@ fn main() {
             app.manage(Cache::default());
             app.manage(Located::default());
             app.manage(PopupTurn::default());
-            let bar = WebviewWindowBuilder::new(app, "bar", WebviewUrl::App("bar.html".into()))
+            app.manage(github_window::Place::default());
+            let bar = page::window(app.handle(), "bar", "bar.html")
                 .title("Półka")
                 .inner_size(400.0, 108.0)
                 .decorations(false)
@@ -952,6 +994,7 @@ fn main() {
         .expect("nie udało się uruchomić Dockyard")
         .run(|app, event| {
             if let RunEvent::Exit = event {
+                github_window::remember(app);
                 if let Some(voice) = app.try_state::<voice::Voice>() {
                     voice.quit();
                 }

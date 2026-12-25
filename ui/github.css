@@ -216,3 +216,21 @@ summary { outline: none; }
 .log .bad { display: block; color: var(--danger); background: var(--danger-soft); }
 .log .warn { color: var(--sun); }
 .log .head { font-weight: 600; }
+
+/* ---- duże okno: zwykłe okno z ramką systemu, więc bez szkła i zaokrągleń, za to z miejscem na całe tytuły ---- */
+.window { padding: 0; }
+.window body { opacity: 1; background: var(--solid); border: 0; border-radius: 0; box-shadow: none; }
+.window nav { width: 256px; padding: 18px 12px; border-radius: 0; border-right: 1px solid var(--line); }
+.window header { padding: 20px 22px 0 28px; }
+.window h1 { font-size: 22px; }
+.window #tools { padding: 14px 28px 12px; }
+.window #trouble { margin: 0 28px 10px; }
+.window #search { max-width: 420px; }
+.window #content { padding: 0 20px 24px; scrollbar-gutter: stable; }
+.window .say > header { padding: 9px 12px; }
+.window .row .body > * { white-space: normal; overflow-wrap: anywhere; }
+.window .row small { margin-top: 1px; }
+.window :is(.code, .numbers, .diff, .log, .message) { font-size: 13px; }
+.window .diff i { width: 54px; }
+.window :is(.say, .readme > .text) { max-width: 1040px; }
+.window .text { font-size: 14px; }

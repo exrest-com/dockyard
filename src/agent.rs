@@ -26,7 +26,7 @@ use std::{
     time::{Duration, Instant},
 };
 use tauri::{
-    async_runtime::spawn_blocking, AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
+    async_runtime::spawn_blocking, AppHandle, Emitter, Manager, WebviewWindow,
 };
 use win::Screen;
 use windows::Win32::Foundation::HWND;
@@ -548,7 +548,7 @@ impl Agent {
         if let Some(window) = self.app.get_webview_window(LABEL) {
             return Ok(window);
         }
-        let window = WebviewWindowBuilder::new(&self.app, LABEL, WebviewUrl::App("assistant.html".into()))
+        let window = crate::page::window(&self.app, LABEL, "assistant.html")
             .title("Asystent")
             .decorations(false)
             .resizable(false)

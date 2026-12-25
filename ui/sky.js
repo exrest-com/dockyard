@@ -1,4 +1,5 @@
 /** Ruchome ikony i nazwy pogody według kodów WMO, których używa Open-Meteo. */
+import { LAZY, pace } from "./pace.js";
 
 // Każda warstwa to osobny obrazek, bo wtedy ruch liczy karta graficzna i ikona może żyć na pasku cały dzień.
 const layer = (name, body) => `<svg class="${name}" viewBox="0 0 24 24">${body}</svg>`;
@@ -63,18 +64,15 @@ export function scene({ kind, force, day }) {
   return parts[kind]();
 }
 
-let pacing = 0;
-/** Porusza ikoną 20 razy na sekundę. Sama rysowałaby się z każdym odświeżeniem ekranu, a na pasku jest cały dzień. */
+let halt = () => {};
+/** Porusza ikoną we wspólnym rytmie paska: krople, błyski i gwiazdy gęsto, a płynące chmury i słońce rzadko. */
 export function slowly(box) {
-  clearInterval(pacing);
+  halt();
   const moves = box.getAnimations({ subtree: true });
   if (!moves.length) return;
   const since = performance.now();
   const starts = moves.map((move) => (move.pause(), move.currentTime));
-  pacing = setInterval(() => {
-    const passed = performance.now() - since;
-    moves.forEach((move, i) => (move.currentTime = starts[i] + passed));
-  }, 50);
+  halt = pace((now) => moves.forEach((move, i) => (move.currentTime = starts[i] + now - since)), box.querySelector(".fall, .flash, .star") ? undefined : LAZY);
 }
 
 /** Prawdziwy minus zamiast łącznika i bez „−0”. */

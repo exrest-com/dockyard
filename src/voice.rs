@@ -90,6 +90,7 @@ const RECALL: usize = 12;
 const RECALL_CHARS: usize = 200;
 const RECALL_AGE: Duration = Duration::from_secs(30 * 60);
 /// Częstszych zmian postępu pobierania i tak nie widać.
+const LOST_PAGE: &str = "Rozmowę przerwał błąd programu. Spróbuj jeszcze raz.";
 const LOAD_EVERY: Duration = Duration::from_millis(150);
 const SAMPLE: &str = "Cześć, tak brzmię.";
 const CONSENT: &str = "Potrzebuję Twojej zgody.";
@@ -703,6 +704,13 @@ impl Mind {
         }
     }
 
+    fn page_lost(&mut self) -> Vec<Act> {
+        match &self.live {
+            Some(live) => self.page(live.number(), Page::Failed(LOST_PAGE.into())),
+            None => vec![],
+        }
+    }
+
     fn owned(&mut self, talk: u32, told: Option<String>) -> Vec<Act> {
         match &mut self.live {
             Some(live) if live.number() == talk => doing(live.owned(self.now, told)),
@@ -1258,6 +1266,8 @@ enum Note {
     /// Koniec zadania, które w tej rozmowie wykonaliśmy sami.
     Owned(u32, Option<String>),
     Page(u32, Page),
+    /// Padła strona, która prowadziła rozmowę na żywo.
+    PageLost,
     /// Wpisane w trakcie rozmowy na żywo.
     Typed(String),
     Quit(Sender<()>),
@@ -1497,6 +1507,7 @@ impl Conductor {
                 self.mind.codex(event)
             }
             Note::Page(talk, page) => self.mind.page(talk, page),
+            Note::PageLost => self.mind.page_lost(),
             // Rozmowa mogła się właśnie skończyć; wtedy to zwykła wiadomość dla asystenta.
             Note::Typed(text) => match self.mind.typed(text.clone()) {
                 Some(acts) => acts,
@@ -1727,6 +1738,11 @@ impl Voice {
     /// To, co mówi strona okna rozmowy na żywo.
     pub fn page(&self, talk: u32, page: Page) {
         let _ = self.inbox.send(Note::Page(talk, page));
+    }
+
+    /// Strona po awarii wczytuje się od nowa i nie pamięta rozmowy, więc sama nie powie, że to koniec.
+    pub fn page_lost(&self) {
+        let _ = self.inbox.send(Note::PageLost);
     }
 
     /// Tekst wpisany w trakcie rozmowy na żywo. Nie czeka.
@@ -2687,6 +2703,16 @@ mod tests {
         }
         assert_eq!((scene.0.live.as_ref().unwrap().number(), scene.0.live_problem.clone()), (2, None));
         assert_eq!(scene.act(|mind| mind.page(2, Page::Offer("o".into()))), [live(Do::Offer("o".into()))]);
+    }
+
+    #[test]
+    fn talk_ends_when_its_page_falls() {
+        let mut scene = Scene::online();
+        assert_eq!(scene.act(|mind| mind.page_lost()), []);
+        scene.connected();
+        scene.act(|mind| mind.page_lost());
+        assert_eq!((scene.phase(), scene.0.status().problem), (Phase::Waiting, Some(LOST_PAGE.into())));
+        assert!(scene.0.live.is_none());
     }
 
     #[test]

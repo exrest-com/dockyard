@@ -4,7 +4,7 @@
 use crate::{
     browsers,
     config::{Item, Store},
-    glass, music, native,
+    github_window, glass, music, native, page,
     shell::{self, Com},
     win::{self, Cover, Screen},
 };
@@ -15,7 +15,7 @@ use std::{
     thread,
     time::Duration,
 };
-use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager};
 use windows::{
     core::{w, BOOL, PWSTR},
     Networking::Connectivity::NetworkInformation,
@@ -164,7 +164,9 @@ fn run(app: AppHandle) {
                     panel.missed += 1;
                 }
             }
-            let _ = app.emit("ping", ());
+            for panel in &panels {
+                let _ = app.emit_to(&panel.label, "ping", ()); // tylko paski, a nie wszystkie okna
+            }
             // Strona padła na dobre. Kończymy, żeby dało się program normalnie uruchomić od nowa.
             if panels.iter().any(|p| p.ready && p.missed > GIVE_UP) {
                 native::release();
@@ -241,8 +243,7 @@ fn drain_messages() {
 
 fn create_panel(app: &AppHandle, index: usize) -> tauri::Result<Panel> {
     let label = format!("panel-{index}");
-    let url = WebviewUrl::App("panel.html".into());
-    let window = WebviewWindowBuilder::new(app, &label, url)
+    let window = page::window(app, &label, "panel.html")
         .title("Pasek")
         .decorations(false)
         .transparent(true)
@@ -285,7 +286,7 @@ impl Tracker {
 
         let front = unsafe { GetAncestor(GetForegroundWindow(), GA_ROOTOWNER) };
         // Własne menu na chwilę zabiera fokus; dla użytkownika aktywne jest wciąż tamto okno.
-        if win::pid(front) != std::process::id() || music::is_player(front) {
+        if win::pid(front) != std::process::id() || crate::is_app_window(front) {
             *bar.last_active.lock().unwrap() = front.0 as isize;
         }
         let active = bar.last_active();
@@ -336,7 +337,7 @@ unsafe extern "system" fn collect(hwnd: HWND, param: LPARAM) -> BOOL {
 /// Te same reguły, według których Windows pokazuje przycisk na pasku zadań.
 fn is_task_window(hwnd: HWND) -> bool {
     unsafe {
-        if !IsWindowVisible(hwnd).as_bool() || (win::pid(hwnd) == std::process::id() && !music::is_player(hwnd)) {
+        if !IsWindowVisible(hwnd).as_bool() || (win::pid(hwnd) == std::process::id() && !crate::is_app_window(hwnd)) {
             return false;
         }
         let style = win::ex_style(hwnd);
@@ -362,6 +363,9 @@ fn identify(hwnd: HWND, pid: u32) -> Option<Item> {
     let own_id = window_app_id(hwnd);
     if music::is_player(hwnd) || own_id.as_deref().is_some_and(browsers::is_music) {
         return Some(music::item());
+    }
+    if github_window::is_it(hwnd) {
+        return Some(github_window::item());
     }
     let (exe, package_id) = process_info(pid);
     [own_id, package_id]

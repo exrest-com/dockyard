@@ -2,8 +2,12 @@ import { orb } from "./agent.js";
 import { ago, count, face, GITHUB, sentence, SIGNS } from "./changes.js";
 import { el, iconFor, invoke, label, listen, reconcile } from "./common.js";
 import { createMeters } from "./meters.js";
+import { pace, rest } from "./pace.js";
 import { follow, NEXT, NOTE, paintCover, position, press, PREVIOUS, TOGGLE } from "./player.js";
 import { degrees, describe, slowly } from "./sky.js";
+
+// Program sprawdza, czy pasek działa; gdy zamilknie, wraca pasek Windows.
+listen("ping", () => invoke("alive"), { target: { kind: "AnyLabel", label } });
 
 const $ = (id) => document.getElementById(id);
 const nodes = new Map();
@@ -63,7 +67,8 @@ function showStatus(next) {
   const sound = volume === null ? "Brak urządzenia audio" : muted ? "Dźwięk wyciszony" : `Głośność ${volume}%`;
   const parts = ["Centrum sterowania", networks[network], sound];
   if (battery !== null) parts.push(`Bateria ${battery}%${charging ? ", ładuje się" : ""}`);
-  $("status").title = parts.join("\n");
+  aboutStatus = parts.join("\n");
+  drawHint();
 
   $("level").textContent = $("music-volume").lastElementChild.textContent = volume === null ? "–" : muted ? 0 : volume;
   $("music-volume").style.setProperty("--at", muted ? 0 : (volume ?? 0) / 100);
@@ -74,6 +79,13 @@ function showStatus(next) {
 const LINGER = 1200; // tyle po ostatnim ruchu widać głośność zamiast zwykłej treści
 let turn = 0; // ruch, który jeszcze nie poszedł
 let turning = false;
+let aboutStatus = "";
+
+/** Dymek wyskakuje przy kursorze, więc podczas kręcenia zasłaniałby głośność. Odtwarzacz załatwia to w stylach. */
+function drawHint() {
+  const box = $("status");
+  box.title = box.classList.contains("turning") ? "" : aboutStatus;
+}
 
 /** W drodze jest najwyżej jedno polecenie, a ruchy z tego czasu idą razem jako następne. */
 async function sendTurn() {
@@ -91,6 +103,12 @@ for (const id of ["music", "status"]) {
   const box = $(id);
   let rest = 0;
   let timer = 0;
+  const settle = () => {
+    clearTimeout(timer);
+    box.classList.remove("turning");
+    drawHint();
+  };
+  box.addEventListener("pointerdown", settle); // kto klika, chce już przycisków, a nie głośności
   box.addEventListener("wheel", (event) => {
     event.preventDefault();
     rest += event.wheelDeltaY / 60; // ząbek myszy to zawsze 120, czyli 2%; gładzik daje drobniejsze ruchy
@@ -100,7 +118,8 @@ for (const id of ["music", "status"]) {
     turn += by;
     box.classList.add("turning");
     clearTimeout(timer);
-    timer = setTimeout(() => box.classList.remove("turning"), LINGER);
+    timer = setTimeout(settle, LINGER);
+    drawHint();
     sendTurn();
   }, { passive: false });
 }
@@ -220,7 +239,7 @@ const calm = matchMedia("(prefers-reduced-motion: reduce)");
 let music = { track: null };
 let visible = false; // program mówi, kiedy pasek jest na ekranie
 let told = false;
-let moving = 0;
+let still = () => {};
 let ticking = 0;
 
 $("music-cover").innerHTML = NOTE;
@@ -256,7 +275,7 @@ function layMusic(room, sky, hidden) {
 
 /** Porusza słupkami i paskiem postępu tylko wtedy, gdy jest co i komu pokazać. */
 function moveMusic() {
-  clearInterval(moving);
+  still();
   clearInterval(ticking);
   const { track } = music;
   if (!track) return;
@@ -266,14 +285,13 @@ function moveMusic() {
   if (!track.playing || !visible || $("music").classList.contains("small")) return;
   ticking = setInterval(line, 1000);
   if (calm.matches) return bars.forEach((bar, i) => (bar.style.transform = `scaleY(${[0.5, 0.9, 0.65][i]})`));
-  // Kilkanaście razy na sekundę, a nie z każdym odświeżeniem ekranu.
-  moving = setInterval(() => {
-    const t = performance.now() / 1000;
+  still = pace((now) => {
+    const t = now / 1000;
     bars.forEach((bar, i) => {
       const wave = Math.sin(t * (5.1 + i * 1.7) + i * 2) + Math.sin(t * (8.3 - i * 1.3) + i);
       bar.style.transform = `scaleY(${(0.58 + wave * 0.2).toFixed(3)})`;
     });
-  }, 60);
+  });
 }
 
 function showMusic(next) {
@@ -482,6 +500,7 @@ new ResizeObserver(layLeft).observe($("weather"));
 await listen("shown", ({ payload }) => {
   visible = payload;
   told = true;
+  rest(!visible);
   moveMusic();
   runMeters();
   if (visible && queue.length && !showing) nextNews();
@@ -507,6 +526,7 @@ function showParts(next) {
 await listen("parts", ({ payload }) => showParts(payload));
 const ready = await invoke("panel_ready");
 if (!told) visible = ready.shown; // zdarzenie, które przyszło w międzyczasie, jest nowsze
+rest(!visible);
 moveMusic();
 groups = ready.groups;
 showParts(ready.parts);

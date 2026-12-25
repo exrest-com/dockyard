@@ -53,6 +53,8 @@ pub struct Config {
     pub github: bool,
     /// Kiedy człowiek ostatnio zaglądał do zmian z GitHuba.
     pub github_seen: String,
+    /// Gdzie ostatnio stało duże okno GitHuba.
+    pub github_frame: Option<crate::win::Frame>,
     /// Miejscowość dla pogody.
     pub place: Option<Place>,
     /// Czy pogoda podpisuje się nazwą miejscowości.
@@ -65,7 +67,7 @@ pub struct Config {
 
 impl Default for Config {
     fn default() -> Self {
-        Self { replace_taskbar: true, always_visible: false, parts: Parts::default(), meters: true, github: true, github_seen: String::new(), place: None, show_place: true, agent: Options::default(), voice: Default::default(), music: Default::default(), items: Vec::new() }
+        Self { replace_taskbar: true, always_visible: false, parts: Parts::default(), meters: true, github: true, github_seen: String::new(), github_frame: None, place: None, show_place: true, agent: Options::default(), voice: Default::default(), music: Default::default(), items: Vec::new() }
     }
 }
 
