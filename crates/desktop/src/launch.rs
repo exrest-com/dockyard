@@ -852,7 +852,7 @@ mod tests {
     #[test]
     fn unusual_files_stay_serious() {
         let _com = crate::link::Com::new(crate::link::Apartment::Single);
-        // Nie obok kodu: projekt może leżeć na Pulpicie, a tam każdy plik jest poważny.
+        // Nie obok kodu: projekt może leżeć w folderze tymczasowym albo pobranych, a tam każdy plik jest poważny.
         let folder = PathBuf::from(std::env::var("LOCALAPPDATA").unwrap()).join(format!("dockyard-wagi-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         let file = |name: &str| {
