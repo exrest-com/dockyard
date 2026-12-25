@@ -1,10 +1,21 @@
 /* Dział „Temperatury” w Centrum Dockyard. */
-.readings { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.readings { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px; }
 .reading { display: grid; gap: 1px; padding: 13px 16px 12px; background: var(--shade); border-radius: 16px; box-shadow: inset 0 0 0 1px var(--line); }
 .reading :is(small, span) { overflow: hidden; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
 .reading b { font: 600 27px/1.25 "Segoe UI Variable Display", "Segoe UI", sans-serif; font-variant-numeric: tabular-nums; }
 
-.title { display: flex; align-items: center; justify-content: space-between; padding: 12px 0 6px; }
+.controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.controls .card.off > span { opacity: 1; } /* podpis mówi tu, co się stanie, więc nie blednie */
+.controls .bad small { color: var(--danger); }
+.controls input:disabled { opacity: .5; }
+
+.title { display: flex; align-items: center; gap: 8px; padding: 10px 0 6px; }
+.title > .quiet { margin-left: auto; }
+.chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.chips .quiet { height: 28px; border-radius: 14px; }
+.chips [aria-pressed="true"] { color: var(--on-accent); background: var(--accent); }
+.heard { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 10px 6px 0; }
+.heard small { font-size: 11.5px; color: var(--muted); }
 .title h2 { padding: 0 6px; }
 
 .curve { padding: 12px 12px 4px 10px; background: var(--shade); border-radius: 16px; box-shadow: inset 0 0 0 1px var(--line); touch-action: none; }
@@ -17,6 +28,9 @@
 .hot { stop-color: var(--danger); }
 .curve .line { stroke: url(#warmth); stroke-width: 3; }
 .curve .area { fill: url(#warmth); stroke: none; opacity: .11; }
+/* Poniżej tej granicy krzywa nie rządzi. */
+.curve .low rect { fill: var(--raised); stroke: none; }
+.curve .low path { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 1 5; }
 .curve .now path { stroke: var(--muted); stroke-width: 1.2; stroke-dasharray: 2 5; }
 .curve .now circle { fill: var(--text); stroke: none; }
 .points g { cursor: grab; outline: none; }
@@ -29,4 +43,4 @@
 .points g:is(:hover, .held, :focus-visible) text { opacity: 1; }
 
 .about { margin: 11px 6px 0; line-height: 1.5; color: var(--muted); }
-.about b { margin-right: 9px; padding: 3px 10px; font-size: 11.5px; font-weight: 600; color: var(--text); background: var(--raised); border-radius: 10px; }
+.none { margin: 14px 0 0; padding: 34px 24px; line-height: 1.5; text-align: center; text-wrap: balance; background: var(--shade); border-radius: 16px; box-shadow: inset 0 0 0 1px var(--line); }
