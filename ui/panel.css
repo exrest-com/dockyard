@@ -88,7 +88,7 @@ body {
 #music:is(:hover, :focus-within):not(.idle, .small) #music-names { margin-right: 94px; }
 #music.idle #music-names { margin-right: 38px; }
 #music:is(:hover, :focus-within):not(.idle, .small) #music-waves { opacity: 0; }
-#music:is(.idle:not(.small, .starting), :is(:hover, :focus-within):not(.small, .idle)) #music-keys { opacity: 1; transform: none; pointer-events: auto; }
+#music:not(.turning):is(.idle:not(.small, .starting), :is(:hover, :focus-within):not(.small, .idle)) #music-keys { opacity: 1; transform: none; pointer-events: auto; }
 /* Sama okładka: reszta znika, zanim zabraknie na nią miejsca. */
 #music.small :is(#music-names, #music-waves, #music-keys, #music-line) { visibility: hidden; opacity: 0; }
 
