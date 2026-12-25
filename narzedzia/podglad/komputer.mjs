@@ -1,5 +1,51 @@
 // Udawany komputer do prób Centrum Dockyard.
+import { look, sleep } from "./podglad.mjs";
 export const all = Object.fromEntries("bar shelf always start search quick calendar preview weather music github meters assistant autostart".split(" ").map((k) => [k, true]));
 const icon = (c) => "data:image/svg+xml," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="${c}"/></svg>`);
 export const answers = (parts) => ({ center_state: parts, current_popup: "center", icon: icon("#4a8fe0"), items: ["Kod", "Notatki", "Poczta", "Muzyka", "Pliki"].map((name) => ({ name, target: name })),
-  weather: { place: { name: "Przykładowo" }, show_place: true, data: { current: { temperature_2m: 3.4, weather_code: 3, is_day: 1 } } }, place_kept: { place: "Przykładowo", show_place: true }, music_state: { place: "aeri", others: false, places: [{ id: "aeri", name: "Aeri" }, { id: "edge", name: "Microsoft Edge" }, { id: "own", name: "Osobne okno" }], track: { title: "Przykładowy utwór", artist: "Ktoś" } }, load_state: { cpu: 9, cpu_heat: null, memory: { used: 1, total: 2 }, disks: [], gpu: { name: "NVIDIA GeForce RTX 5070", heat: 60, fan: 0 } }, curve: [[30, 22], [45, 30], [58, 46], [70, 68], [80, 92], [90, 100]], github_news: { on: true, ready: true, latest: { repo: "firma/panel" } } });
+  weather: { place: { name: "Przykładowo" }, show_place: true, data: { current: { temperature_2m: 3.4, weather_code: 3, is_day: 1 } } }, place_kept: { place: "Przykładowo", show_place: true }, music_state: { place: "aeri", others: false, places: [{ id: "aeri", name: "Aeri" }, { id: "edge", name: "Microsoft Edge" }, { id: "own", name: "Osobne okno" }], track: { title: "Przykładowy utwór", artist: "Ktoś" } }, load_state: { cpu: 9, cpu_heat: null, memory: { used: 1, total: 2 }, disks: [], gpu: { name: "NVIDIA GeForce RTX 5070", heat: 60, fan: 0 } }, github_news: { on: true, ready: true, latest: { repo: "firma/panel" } } });
+
+/* ---- wentylatory ---- */
+
+export const usual = [[30, 20], [50, 30], [60, 46], [70, 68], [80, 92], [88, 100]];
+export const fan = (n, more = {}) => ({ id: `nvidia/0/fan${n}`, name: `Wentylator ${n + 1}`, device: "NVIDIA GeForce RTX 5070", pump: false, min: 30, max: 100, rest: true, speed: 41, rpm: 1200 + n * 60, driven: null, wish: null, curve: usual, sensors: ["nvidia/0/core"], ...more });
+export const fans = (more = {}) => ({ on: false, status: "off", trouble: null, installed: false, outdated: false, support: null, sensors: [{ id: "nvidia/0/core", name: "Karta graficzna", heat: 60 }], fans: [fan(0), fan(1)], ...more });
+
+/** Udaje polecenia fans_*. Ze strony można zmieniać `rig` (stan), `slow` (opóźnienia), `failing` (krzywa się nie zapisze) i `refuse` (odmowa zgody).
+ *  Odpowiedź na pytanie o stan i na zapis krzywej pamięta chwilę, w której zapytano, więc spóźniona jest też nieaktualna. */
+function rigged(rig, usual) {
+  window.rig = rig;
+  const { core } = window.__TAURI__, rest = core.invoke, nap = (ms) => new Promise((r) => setTimeout(r, ms));
+  const drive = (on) => {
+    Object.assign(rig, { on, status: on ? "works" : "off" });
+    for (const fan of rig.fans) Object.assign(fan, on ? { driven: "curve", wish: 45 } : { driven: null, wish: null });
+  };
+  core.invoke = async (name, args) => {
+    if (!name.startsWith("fans_")) return rest(name, args);
+    window.calls.push([name, structuredClone(args)]);
+    const late = window.slow?.[name] ?? 0;
+    if (name === "fans_switch" || name === "fans_remove") {
+      await nap(late);
+      if (window.refuse) throw window.refuse;
+      if (name === "fans_switch") Object.assign(rig, args.on && { installed: true, outdated: false, trouble: null });
+      else rig.installed = false;
+      drive(Boolean(args?.on));
+    }
+    if (name === "fans_rule") {
+      if (window.failing) throw "Nie udało się zapisać ustawień";
+      for (const fan of rig.fans) if (args.fan === null || args.fan === fan.id) Object.assign(fan, { curve: args.points ?? usual }, args.sensors && { sensors: args.sensors });
+    }
+    const answer = structuredClone(rig);
+    if (name === "fans_state" || name === "fans_rule") await nap(late);
+    return answer;
+  };
+}
+
+/** Otwiera Centrum z takimi wentylatorami. Atrapę trzeba założyć przed stroną, stąd drugie wczytanie. */
+export async function centre(rig = fans(), { scheme = "dark", parts = all, more = {}, height = 630 } = {}) {
+  const P = await look("center.html", { ...answers(parts), ...more }, "center", 1096, height, scheme);
+  await P.send("Page.addScriptToEvaluateOnNewDocument", { source: `(${rigged})(${JSON.stringify(rig)}, ${JSON.stringify(usual)})` });
+  P.log.length = 0; // pierwsze wczytanie nie miało wentylatorów
+  await P.send("Page.reload"); await sleep(700);
+  return P;
+}
