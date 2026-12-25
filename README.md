@@ -11,7 +11,7 @@ czego w Windows brakuje:
 - **GitHub w okienku**: kod, pull requesty z różnicami w plikach, zgłoszenia, testy z logami i wydania, bez przeglądarki. Przycisk w rogu otwiera to samo miejsce w dużym oknie.
 - **Centrum Dockyard**: w dziale Wygląd każdą z tych części można włączyć i wyłączyć na podglądzie pulpitu. Temperatury
   pokazują odczyty karty graficznej i krzywą jej wentylatora, która na razie tylko się zapisuje i niczym nie steruje.
-  Ustawienia zbierają resztę: asystenta, autostart, pogodę i muzykę. Nowy dział to jeden wpis w `SECTIONS`
+  Ustawienia zbierają resztę: asystenta, autostart, aktualizacje, pogodę i muzykę. Nowy dział to jeden wpis w `SECTIONS`
   w `ui/center.js`.
 - **Asystent**: rozmowa i sterowanie komputerem głosem albo tekstem, z pytaniem o zgodę przy poważnych krokach.
 
@@ -34,6 +34,21 @@ cargo test --workspace
 
 Testy, które ruszają prawdziwe okna, konta albo mikrofon, są oznaczone `#[ignore]` i trzeba je włączyć osobno.
 
+## Wydawanie i aktualizacje
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File narzedzia\wydaj.ps1 -Wersja 0.2.0 -Sprawdz
+powershell -NoProfile -ExecutionPolicy Bypass -File narzedzia\wydaj.ps1 -Wersja 0.2.0
+```
+
+Pierwsze polecenie tylko mówi, co by się stało. Drugie, z czystego `main` zgodnego z GitHubem, podnosi numer wersji, uruchamia
+testy, buduje program i publikuje wydanie z plikiem `Dockyard.exe`. „Co nowego” powstaje z tytułów commitów od poprzedniego
+wydania, więc warto pisać je zrozumiale.
+
+Działający Dockyard sprawdza wydania krótko po starcie, co 12 godzin i przy otwarciu Centrum. Gdy jest nowsza wersja, w menu
+Centrum pojawia się kropka, a w Ustawieniach przycisk „Zaktualizuj”. Dopiero kliknięcie pobiera plik, porównuje go z sumą
+kontrolną z GitHuba, próbuje uruchomić i podmienia. Program uruchamia się wtedy od nowa, a gdy coś się nie uda, zostaje poprzedni.
+
 ## Co gdzie leży
 
 | Folder | Zawartość |
@@ -46,7 +61,7 @@ Testy, które ruszają prawdziwe okna, konta albo mikrofon, są oznaczone `#[ign
 | `crates/voice` | słuchanie i mówienie na komputerze, bez internetu |
 | `crates/controls` | głośność, jasność, Wi-Fi, Bluetooth, muzyka, obciążenie |
 | `crates/github` | zmiany i wnętrze repozytoriów, tylko do odczytu, przez program `gh` |
-| `narzedzia` | podgląd stron bez uruchamiania programu, podmiana działającego programu, pomiary |
+| `narzedzia` | podgląd stron bez uruchamiania programu, podmiana działającego programu, wydawanie, pomiary |
 | `docs` | plany; najbliższy to [sterowanie wentylatorami](docs/wentylatory.md) |
 
 Zasady pracy, pułapki i to, czego jeszcze nie sprawdzono na żywo, są w [AGENTS.md](AGENTS.md).

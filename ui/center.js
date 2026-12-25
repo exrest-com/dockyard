@@ -140,7 +140,8 @@ function option(name) {
   return input;
 }
 
-/** Trzyma na ekranie to, co odpowiada polecenie `name`. Odpowiedź sprzed ostatniego wyboru już go nie cofnie. */
+/** Trzyma na ekranie to, co odpowiada polecenie `name`. Odpowiedź sprzed ostatniego wyboru już go nie cofnie.
+ *  `tell` podaje stan, który program przysłał sam. */
 function follow(name, show) {
   let turn = 0;
   async function ask() {
@@ -154,9 +155,13 @@ function follow(name, show) {
     let trouble = "";
     await invoke(command, args).catch((reason) => (trouble = String(reason)));
     $("note").textContent = trouble;
-    if (mine === turn) ask();
+    if (mine === turn) await ask();
   }
-  return { ask, change };
+  function tell(data) {
+    turn += 1;
+    show(data);
+  }
+  return { ask, change, tell };
 }
 
 const townState = follow("place_kept", (kept) => {
@@ -179,9 +184,73 @@ naming.addEventListener("change", () => townState.change("show_place", { on: nam
 others.addEventListener("change", () => musicState.change("music_others", { on: others.checked }));
 player.addEventListener("change", () => musicState.change("music_place", { place: player.value }));
 
+/* ---- aktualizacja ---- */
+
+const renew = el("button", "act");
+const about = el("button", "act", { textContent: "Co nowego" });
+const fault = el("small", "fault");
+const notes = el("small", "notes");
+const renewRow = row("Aktualizacja", "", '<path d="M10 3.5v8.7M6.4 8.8l3.6 3.6 3.6-3.6M4 16h12"/>', renew);
+renew.before(about);
+renewRow.append(fault, notes);
+fault.setAttribute("role", "status");
+renewRow.hidden = notes.hidden = true;
+
+let edition = null; // stan z src/update.rs
+let waiting = false; // kliknięte, a odpowiedzi jeszcze nie ma
+let since = 0; // od kiedy przycisk znaczy to, co teraz
+const program = follow("update_state", (now) => {
+  edition = now;
+  renewal();
+});
+
+function renewal() {
+  const { version, available: news, checked, busy, trouble } = edition ?? {};
+  renewRow.hidden = !version;
+  renewRow.classList.toggle("busy", Boolean(busy));
+  renewRow.style.setProperty("--part", busy ? busy.done / (busy.total || 1) : 0);
+  renewRow.querySelector("small").textContent = busy
+    ? busy.done < busy.total ? `Pobieram… ${Math.floor((100 * busy.done) / busy.total)}%` : "Uruchamiam nową wersję…"
+    : news ? `Czeka wersja ${news.version}` : waiting ? "Sprawdzam…" : `Masz ${checked && !trouble ? "najnowszą " : ""}wersję ${version}`;
+  const name = news ? "Zaktualizuj" : "Sprawdź";
+  if (renew.textContent !== name) {
+    renew.textContent = name;
+    since = performance.now();
+  }
+  renew.classList.toggle("main", Boolean(news));
+  renew.disabled = waiting;
+  renew.hidden = Boolean(busy);
+  about.hidden = !news || Boolean(busy);
+  fault.textContent = trouble ?? "";
+  fault.hidden = !trouble || waiting || Boolean(busy);
+  if (!news) notes.hidden = true;
+  about.ariaExpanded = String(!notes.hidden);
+  if (news) {
+    const day = news.when && new Date(news.when).toLocaleDateString("pl", { day: "numeric", month: "long", year: "numeric" });
+    notes.textContent = [day && `Wersja ${news.version}, ${day}`, news.notes.trim() || "Bez opisu zmian."].filter(Boolean).join("\n\n");
+  }
+  const { tab } = [...pages].find(([section]) => section.page === settings)[1];
+  tab.classList.toggle("news", Boolean(news));
+  tab.title = news ? "Czeka nowa wersja" : "";
+}
+
+renew.addEventListener("click", async () => {
+  // „Sprawdź” mogło się przed chwilą zmienić w „Zaktualizuj” pod palcem.
+  if (waiting || performance.now() - since < READ) return;
+  waiting = true;
+  renewal();
+  await program.change(edition.available ? "update_install" : "update_check");
+  waiting = false;
+  renewal();
+});
+about.addEventListener("click", () => {
+  notes.hidden = !notes.hidden;
+  renewal();
+});
+
 function settings() {
   const groups = Object.entries({
-    "Program": [card("assistant"), card("autostart"), leave],
+    "Program": [card("assistant"), card("autostart"), renewRow, leave],
     "Pogoda": [townRow, row("Nazwa miejscowości", "Widoczna w okienku pogody", '<path d="M4 6V4.5h12V6M10 4.5v11M7.5 15.5h5"/>', naming)],
     "Muzyka": [playerRow, row("Inne aplikacje", "Muzyka też z przeglądarek", PARTS.music.icon, others)],
   }).map(([title, rows]) => {
@@ -293,6 +362,7 @@ async function dress() {
   const ask = (name) => invoke(name).catch(() => null);
   ask("backdrop").then((wall) => (stage.style.backgroundImage = wall?.image ? `url("${wall.image}")` : ""));
   townState.ask();
+  program.ask();
   ask("weather").then((weather) => {
     const now = weather?.data?.current;
     $("sky").innerHTML = describe(now?.weather_code ?? 2, now?.is_day ?? 1).icon;
@@ -314,6 +384,7 @@ await listen("parts", ({ payload }) => {
   state = payload;
   show();
 });
+await listen("update", ({ payload }) => program.tell(payload), { target: { kind: "AnyLabel", label } });
 await listen("close", () => {
   open = false;
   shown.stop?.();

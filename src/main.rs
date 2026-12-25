@@ -25,6 +25,7 @@ mod search;
 mod shell;
 mod taskbar;
 mod tray;
+mod update;
 mod usage;
 mod user;
 mod voice;
@@ -867,6 +868,10 @@ fn on_window_event(window: &Window, event: &WindowEvent) {
 }
 
 fn main() {
+    // Stara wersja sprawdza tak nowy plik i czeka na odpowiedź, więc przed wszystkim innym.
+    if let Some(code) = update::introduce() {
+        std::process::exit(code);
+    }
     // Pośrednik dla Claude: bez okien, więc przed wszystkim innym.
     if std::env::args().nth(1).as_deref() == Some("--mcp") {
         std::process::exit(link::run_proxy());
@@ -878,6 +883,7 @@ fn main() {
     if native::run_as_guard() {
         return;
     }
+    update::wait_for_former();
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, args, _| started_again(app, &args)))
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec![AUTOSTART])))
@@ -931,6 +937,9 @@ fn main() {
             tray_click,
             tray_icons,
             load::load_state,
+            update::update_state,
+            update::update_check,
+            update::update_install,
             github::github_news,
             github::github_state,
             github::github_refresh,
@@ -1029,6 +1038,7 @@ fn main() {
             music::start(app.handle());
             github::start(app.handle());
             fans::start(app.handle());
+            update::start(app.handle());
             voice::start(app.handle())?;
             agent::start(app.handle());
             prepare_popups(app.handle().clone());
@@ -1043,6 +1053,7 @@ fn main() {
         .expect("nie udało się uruchomić Dockyard")
         .run(|app, event| {
             if let RunEvent::Exit = event {
+                update::leave(app);
                 github_window::remember(app);
                 if let Some(voice) = app.try_state::<voice::Voice>() {
                     voice.quit();
