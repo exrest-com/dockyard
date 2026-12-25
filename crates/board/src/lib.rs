@@ -1,5 +1,5 @@
 //! Płyta główna i procesor: temperatury, obroty wentylatorów i pompek oraz ich bieżące wypełnienie.
-//! Sam odczyt, przez sterownik PawnIO; niczym tu nie da się sterować.
+//! Wszystko przez sterownik PawnIO. Obroty zmieniają tylko `Board::set` i `Board::release`, na razie na układach Nuvoton.
 //!
 //! Moduły sterownika leżą w `modules` i mają własną licencję.
 
@@ -23,6 +23,11 @@ use windows_registry::LOCAL_MACHINE;
 
 /// Tyle czekamy, aż inny program skończy swój odczyt. Potem pomijamy ten raz.
 const LIMIT: Duration = Duration::from_millis(100);
+const NO_CONTROL: &str = "Obrotów w tym gnieździe nie umiemy zmieniać.";
+const FOREIGN: &str = "Tym gniazdem steruje inny program.";
+const SILENT: &str = "Płyta główna nie odpowiada.";
+const REFUSED: &str = "Płyta główna nie przyjęła zmiany obrotów.";
+const KEPT: &str = "Płyta główna nie wróciła do poprzednich ustawień tego wentylatora.";
 /// Tylu obrotów nie osiągają nawet najszybsze wentylatory serwerowe.
 const FASTEST: f32 = 30_000.0;
 
@@ -104,10 +109,26 @@ pub struct Fan {
     pub name: String,
     /// Na pewno pompka. Fałsz znaczy tylko, że o tym nie wiemy: na większości płyt układ wejść nie jest znany.
     pub pump: bool,
+    /// Czy z opisu płyty wiadomo, co to za gniazdo. Inaczej może to być także pompka.
+    pub known: bool,
     /// Wypełnienie w procentach. Puste także wtedy, gdy układ go nie zdradza.
     pub speed: Option<u8>,
-    /// Zero znaczy, że stoi albo nic tu nie podłączono.
+    /// Zero znaczy, że płyta nie dostaje z tego gniazda sygnału obrotów. Wentylator może tu mimo to być,
+    /// np. na rozdzielaczu.
     pub rpm: Option<u32>,
+    /// Czy umiemy zmieniać obroty tego gniazda.
+    pub can: bool,
+    /// Czy gniazdo jest w trybie ręcznym, czyli trzyma je jakiś program. Puste, gdy nie wiadomo.
+    pub manual: Option<bool>,
+    /// Wypełnienie, o które ktoś ostatnio poprosił układ, w procentach. Puste, gdy nie wiadomo.
+    pub target: Option<u8>,
+}
+
+/// Ustawienia gniazda sprzed zmiany. Trzeba je zapisać, zanim się je ruszy, żeby dało się je oddać także po awarii.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Origin {
+    pub mode: u8,
+    pub command: u8,
 }
 
 /// Otwarty dostęp do płyty i procesora. Upuszczenie zamyka uchwyty sterownika.
@@ -139,6 +160,17 @@ pub(crate) trait Chip: Send {
     fn fans(&self) -> Vec<Input>;
     /// Wartości w kolejności obu spisów. Puste, gdy układ nie odpowiada. Przedtem trzeba zająć `locks::ISA`.
     fn measure(&self) -> Option<Values>;
+
+    // Poniższe trzy też wymagają zajęcia `locks::ISA`. Numer to miejsce w spisie `fans`.
+    fn origin(&self, _fan: usize) -> Result<Origin, String> {
+        Err(NO_CONTROL.into())
+    }
+    fn set(&self, _fan: usize, _speed: u8) -> Result<(), String> {
+        Err(NO_CONTROL.into())
+    }
+    fn release(&self, _fan: usize, _origin: Origin) -> Result<(), String> {
+        Err(NO_CONTROL.into())
+    }
 }
 
 #[derive(Clone)]
@@ -147,11 +179,13 @@ pub(crate) struct Input {
     /// Puste, gdy nie wiadomo, co jest podłączone.
     name: Option<&'static str>,
     pump: bool,
+    /// Czy umiemy zmieniać obroty.
+    can: bool,
 }
 
 impl Input {
     fn new(key: impl Into<String>, name: Option<&'static str>) -> Self {
-        Input { key: key.into(), name, pump: false }
+        Input { key: key.into(), name, pump: false, can: false }
     }
 
     fn named(key: impl Into<String>, name: &'static str) -> Self {
@@ -176,6 +210,8 @@ pub(crate) struct Values {
 pub(crate) struct Spin {
     speed: Option<u8>,
     rpm: Option<u32>,
+    manual: Option<bool>,
+    target: Option<u8>,
 }
 
 /// Od tego, kto zrobił płytę, zależy znaczenie wejść, a czasem i sam układ.
@@ -257,6 +293,34 @@ impl Board {
     /// Zamyka uchwyty sterownika, np. na czas gry z ochroną przed oszustami. Potem trzeba otworzyć wszystko od nowa.
     pub fn close(self) {}
 
+    /// Ustawienia, do których gniazdo ma potem wrócić. Zawsze z automatem płyty: gdy trzyma je ręcznie ktoś inny,
+    /// wracamy do automatu, a jeśli układ nie zdradza, jaki to był automat, kończy się to błędem.
+    pub fn origin(&self, fan: &str) -> Result<Origin, String> {
+        self.control(fan, |chip, number| chip.origin(number))
+    }
+
+    /// Przejmuje gniazdo i ustawia wypełnienie w procentach. Udaje się dopiero, gdy układ to potwierdzi.
+    /// Po błędzie nie wiadomo, ile z tego układ przyjął, więc gniazdo trzeba ustawić jeszcze raz albo oddać.
+    pub fn set(&self, fan: &str, speed: u8) -> Result<(), String> {
+        self.control(fan, |chip, number| chip.set(number, speed))
+    }
+
+    /// Przywraca ustawienia sprzed zmiany i sprawdza, czy układ je przyjął.
+    pub fn release(&self, fan: &str, origin: Origin) -> Result<(), String> {
+        self.control(fan, |chip, number| chip.release(number, origin))
+    }
+
+    fn control<T>(&self, fan: &str, work: impl FnOnce(&dyn Chip, usize) -> Result<T, String>) -> Result<T, String> {
+        let place = |part: &Part| part.inputs.fans.iter().position(|input| input.id == fan);
+        let (part, number) =
+            self.chips.iter().find_map(|part| Some((part, place(part)?))).ok_or("Nie ma takiego gniazda na płycie głównej.")?;
+        if !part.inputs.fans[number].can {
+            return Err(NO_CONTROL.into());
+        }
+        let _held = self.isa.take(LIMIT).ok_or("Z płyty głównej korzysta teraz inny program.")?;
+        work(part.chip.as_ref(), number)
+    }
+
     /// Bieżące wartości. Gdy inny program trzyma magistralę, tym razem są puste, a nie poprzednie.
     pub fn read(&mut self) -> Reading {
         let mut now = Reading::default();
@@ -275,7 +339,7 @@ impl Board {
                     sensor.heat = heat;
                 }
                 for (fan, spin) in inputs.fans.iter_mut().zip(values.fans) {
-                    (fan.speed, fan.rpm) = (spin.speed, spin.rpm);
+                    (fan.speed, fan.rpm, fan.manual, fan.target) = (spin.speed, spin.rpm, spin.manual, spin.target);
                 }
             }
             now.sensors.append(&mut inputs.sensors);
@@ -283,9 +347,10 @@ impl Board {
         }
         drop(held);
         // Układ ma więcej wejść, niż płyta wyprowadza. Bez wypełnienia i bez obrotów to puste miejsce.
+        // Gniazdo, którym da się sterować, widać zawsze: wentylator może nie podawać obrotów.
         let mut keep = |id: &String, alive: bool| self.seen.contains(id) || alive && self.seen.insert(id.clone());
         now.sensors.retain(|sensor| keep(&sensor.id, sensor.heat.is_some()));
-        now.fans.retain(|fan| keep(&fan.id, fan.speed.is_some() || fan.rpm.is_some_and(|rpm| rpm > 0)));
+        now.fans.retain(|fan| keep(&fan.id, fan.can || fan.speed.is_some() || fan.rpm.is_some_and(|rpm| rpm > 0)));
         now
     }
 }
@@ -318,8 +383,12 @@ fn list(chip: &dyn Chip, before: &[Part]) -> Reading {
                 id: format!("{place}/{}", input.key),
                 name: name(&input, "Wentylator", number),
                 pump: input.pump,
+                known: input.name.is_some(),
                 speed: None,
                 rpm: None,
+                can: input.can,
+                manual: None,
+                target: None,
             })
             .collect(),
     }

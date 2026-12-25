@@ -53,27 +53,45 @@ pub struct Desk<'a> {
     pub lookout: &'a mut Lookout,
     /// Tyle odczytów z rzędu karta milczy.
     dead: u32,
+    /// To samo, gdy kartą nikt nie steruje, a słucha jej tylko wentylator obudowy.
+    deaf: u32,
 }
 
 impl<'a> Desk<'a> {
     pub fn new(card: &'a mut dyn Source, engine: &'a mut Engine, lookout: &'a mut Lookout) -> Self {
-        Self { card, engine, lookout, dead: 0 }
+        Self { card, engine, lookout, dead: 0, deaf: 0 }
     }
 
     /// Jeden odczyt i wszystko, co z niego wynika, gotowe do wysłania.
     fn turn(&mut self, ask: &Ask) -> io::Result<Vec<u8>> {
         let now = Instant::now();
         // Karty, której wentylator jeszcze trzymamy, pilnujemy także wtedy, gdy nikt już o nią nie prosi.
-        let mut state = if ask.card || !self.engine.is_clear() {
+        let steers = ask.card || !self.engine.is_clear();
+        let mut state = if steers {
             self.engine.tick(self.card, &ask.rules, now)
         } else {
-            self.card.rest();
             State { version: VERSION, ..State::default() }
+        };
+        // Wentylator obudowy może słuchać karty, którą nikt nie steruje.
+        let ours = |sensor: &String| sensor.starts_with("cpu/") || sensor.starts_with("board/");
+        let guests = if steers {
+            state.sensors.clone()
+        } else if ask.sockets.iter().flat_map(|rule| &rule.sensors).any(|sensor| !ours(sensor)) {
+            let sensors = self.card.read().sensors;
+            self.deaf = if sensors.iter().any(|sensor| sensor.heat.is_some()) { 0 } else { self.deaf + 1 };
+            if self.deaf >= DEAD {
+                self.deaf = 0;
+                self.card.rest(); // sterownik karty mógł się przeładować, więc otwieramy ją od nowa
+            }
+            sensors
+        } else {
+            self.card.rest();
+            Vec::new()
         };
         let silent = !state.sensors.is_empty() && state.sensors.iter().all(|sensor| sensor.heat.is_none());
         self.dead = if silent { self.dead + 1 } else { 0 };
         state.trouble = state.trouble.or_else(|| self.card.trouble());
-        state.machine = self.lookout.look(ask.machine);
+        state.machine = self.lookout.look(ask.machine, &ask.sockets, guests);
         alive();
         let mut line = serde_json::to_vec(&state)?;
         line.push(b'\n');
@@ -88,7 +106,7 @@ fn talk(pipe: &Pipe, stop: &Event, desk: &mut Desk, pace: &Pace) -> io::Result<(
     let mut heard = Instant::now();
     let mut state = desk.turn(&ask)?;
     let mut next = heard + pace.every;
-    while !stop.is_set() && heard.elapsed() < pace.silence && desk.dead < DEAD {
+    while !stop.is_set() && heard.elapsed() < pace.silence && desk.dead < DEAD && !desk.lookout.is_stuck() {
         if Instant::now() >= next {
             state = desk.turn(&ask)?;
             next = Instant::now() + pace.every;
@@ -135,7 +153,7 @@ pub fn silent_for() -> u64 {
 }
 
 /// Sekundy pracy komputera bez czasu uśpienia, żeby sen nie wyglądał jak zawieszenie.
-fn awake() -> u64 {
+pub fn awake() -> u64 {
     let mut time = 0;
     unsafe {
         let _ = QueryUnbiasedInterruptTime(&mut time);
@@ -185,6 +203,7 @@ mod tests {
         manual: Arc<Mutex<Option<u8>>>,
         stop: Arc<Event>,
         helper: thread::JoinHandle<()>,
+        board: machine::tests::Fake,
     }
 
     fn scene(name: &str, broken: bool) -> Scene {
@@ -193,17 +212,18 @@ mod tests {
         let (manual, stop) = (card.manual.clone(), Arc::new(Event::new().unwrap()));
         let listener = Listener::new(&name).unwrap();
         let ending = stop.clone();
+        let board = machine::tests::Fake::with_fans(55);
+        let fake = board.clone();
         let helper = thread::spawn(move || {
-            let watch = || machine::Watch::over(Box::new(|| Ok(Box::new(|| machine::tests::reading(Some(55), Some(58))))));
-            let mut watch = Lookout::over(watch, Duration::from_secs(8));
+            let mut watch = Lookout::over(move || fake.keeper(), Duration::from_secs(8));
             serve(listener, &ending, &mut Desk::new(&mut card, &mut Engine::new(Journal::default()), &mut watch), &QUICK)
         });
-        Scene { name, manual, stop, helper }
+        Scene { name, manual, stop, helper, board }
     }
 
     fn rules() -> Ask {
         let rule = Rule { fan: "fan0".into(), curve: Curve(vec![(40, 30), (80, 90)]), sensors: vec!["core".into()] };
-        Ask { card: true, machine: false, rules: vec![rule] }
+        Ask { card: true, rules: vec![rule], ..Ask::default() }
     }
 
     fn until(mut what: impl FnMut() -> bool) {
@@ -260,7 +280,7 @@ mod tests {
         let mut journal = Journal::default();
         journal.take("fan0").unwrap();
         let listener = Listener::new(&format!("dockyard-fans-spozniona-{}", std::process::id())).unwrap();
-        let (stop, mut engine, mut lookout) = (Event::new().unwrap(), Engine::new(journal), Lookout::new());
+        let (stop, mut engine, mut lookout) = (Event::new().unwrap(), Engine::new(journal), Lookout::over(|| unreachable!(), QUICK.silence));
         let pace = Pace { first: Duration::from_millis(2500), ..QUICK };
         serve(listener, &stop, &mut Desk::new(&mut card, &mut engine, &mut lookout), &pace);
         let took = start.elapsed();
@@ -285,12 +305,27 @@ mod tests {
     }
 
     #[test]
+    fn a_socket_follows_the_card_and_returns_when_the_program_leaves() {
+        let scene = scene("gniazdo", false);
+        let board = scene.board.clone();
+        let mut client = scene.client();
+        let ask = Ask { machine: true, sockets: vec![machine::tests::follow("fan2", "core")], ..Ask::default() };
+        client.ask(&ask).unwrap();
+        until(|| board.manual("fan2") == Some(60));
+        until(|| client.ask(&ask).unwrap().machine.unwrap().fans[2].driven == Some(Driven::Curve));
+        assert_eq!((*scene.manual.lock().unwrap(), board.manual("fan0")), (None, None), "karty i innych gniazd nikt nie rusza");
+        drop(client);
+        scene.ends_clean();
+        assert!(board.now().manual.is_empty());
+    }
+
+    #[test]
     fn the_board_and_the_card_do_not_depend_on_each_other() {
         let scene = scene("plyta", false);
         let mut client = scene.client();
         let only = Ask { machine: true, ..Ask::default() };
         let state = client.ask(&only).unwrap();
-        assert_eq!((state.fans.len(), state.machine.unwrap().sensors[1].heat), (0, Some(58)), "od razu w pierwszej odpowiedzi");
+        assert_eq!((state.fans.len(), state.machine.unwrap().sensors[1].heat), (0, Some(50)), "od razu w pierwszej odpowiedzi");
 
         let both = Ask { machine: true, ..rules() };
         let state = client.ask(&both).unwrap();
@@ -357,7 +392,7 @@ mod tests {
         let listener = Listener::new(&name).unwrap();
         let helper = thread::spawn(move || {
             let mut card = crate::Nvidia::open().unwrap();
-            let (mut engine, mut watch) = (Engine::new(Journal::default()), Lookout::new());
+            let (mut engine, mut watch) = (Engine::new(Journal::default()), Lookout::over(|| unreachable!(), QUICK.silence));
             serve(listener, &Event::new().unwrap(), &mut Desk::new(&mut card, &mut engine, &mut watch), &PACE);
         });
         let mut client = Client::over(pipe::connect(&name).unwrap());

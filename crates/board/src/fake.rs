@@ -5,7 +5,7 @@ use crate::{
     Module,
 };
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     process,
     sync::{
         atomic::{AtomicU32, Ordering},
@@ -36,6 +36,16 @@ pub struct State {
     pub changes: Vec<String>,
     /// Układ przestał odpowiadać.
     pub dead: bool,
+    /// Po tylu zapisach rejestrów przestanie odpowiadać.
+    pub life: Option<usize>,
+    /// Rejestry, które nie przyjmują zapisu.
+    pub deaf: HashSet<u16>,
+    /// Rejestry, do których sterownik odmawia zapisu.
+    pub refused: HashSet<u16>,
+    /// Układ ze stronami przyjmuje zmianę obrotów tylko między prośbą a zakończeniem.
+    pub open_phase: bool,
+    /// Kontroler NCT6687DR, który sam zgłasza stan zmiany.
+    pub engine: Option<Engine>,
     /// Zajęta strona, której nikt nie odda, albo 0xFF.
     pub page: u8,
     selected: Option<u64>,
@@ -48,7 +58,17 @@ pub struct State {
     bank: u8,
 }
 
+#[derive(Clone, Copy)]
+pub struct Engine {
+    /// Czy zgadza się na zmianę.
+    pub agrees: bool,
+    /// Tyle pierwszych zmian odrzuci.
+    pub rejects: u32,
+}
+
 const BASE: u16 = 0xA20;
+const REQUEST: u16 = 0xA01;
+const STATUS: u16 = 0xCF8;
 
 impl Fake {
     pub fn new(slot: u64, id: u16, key: Key, access: Access) -> Fake {
@@ -64,6 +84,11 @@ impl Fake {
             values: HashMap::new(),
             changes: Vec::new(),
             dead: false,
+            life: None,
+            deaf: HashSet::new(),
+            refused: HashSet::new(),
+            open_phase: false,
+            engine: None,
             page: 0xFF,
             selected: None,
             found: false,
@@ -146,14 +171,54 @@ impl State {
                 (4, Access::Paged) => self.page = value,
                 (5, _) => self.pointer = value,
                 (6, Access::Banked) if self.pointer == 0x4E => self.bank = value,
-                (6, _) => {
-                    self.values.insert(self.address(), value);
-                    self.changes.push(format!("rejestr {:#05x} = {value:#04x}", self.address()));
-                }
+                (6, _) => self.store(self.address(), value)?,
                 _ => {}
             }
         }
         Some(())
+    }
+
+    fn store(&mut self, address: u16, value: u8) -> Option<()> {
+        if self.refused.contains(&address) {
+            return None;
+        }
+        self.changes.push(format!("rejestr {address:#05x} = {value:#04x}"));
+        let paged = self.access == Access::Paged;
+        let guarded = paged && matches!(address, 0xA00 | 0xA28..=0xA2F | 0x80F | 0x8E9 | 0x260..=0x265);
+        if paged && address == REQUEST {
+            self.request(value);
+        } else if !self.deaf.contains(&address) && (!guarded || self.open_phase) {
+            self.values.insert(address, value);
+        }
+        if let Some(left) = &mut self.life {
+            *left -= 1;
+            self.dead = *left == 0;
+        }
+        Some(())
+    }
+
+    fn request(&mut self, value: u8) {
+        let finish = value & 0x40 != 0;
+        let Some(engine) = &mut self.engine else {
+            self.open_phase = !finish;
+            self.values.insert(REQUEST, value);
+            return;
+        };
+        if finish {
+            if self.open_phase {
+                let rejected = engine.rejects > 0;
+                engine.rejects -= rejected as u32;
+                self.values.insert(STATUS, if rejected { 0x30 } else { 0x20 });
+            }
+            self.open_phase = false;
+            self.values.insert(REQUEST, 0);
+        } else {
+            self.open_phase = engine.agrees;
+            self.values.insert(REQUEST, value);
+            if engine.agrees {
+                self.values.insert(STATUS, 0x08);
+            }
+        }
     }
 
     fn read(&self, port: u16) -> Option<u8> {

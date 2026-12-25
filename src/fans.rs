@@ -2,17 +2,17 @@
 //! (`crates/fans`), a stąd idą do niej krzywe i sygnał, że program żyje. Domyślnie wyłączone i wtedy usługi nie ma.
 //!
 //! Ta sama usługa czyta płytę główną i procesor. To osobny przełącznik, bo korzysta ze sterownika PawnIO,
-//! którego nie lubią niektóre gry (`games`).
+//! którego nie lubią niektóre gry (`games`). Gniazdami płyty rządzi BIOS, dopóki człowiek nie odda ich nam po jednym.
 
 mod games;
 
 use crate::{config::Store, Reply};
-use fans::{board, Ask, Client, Curve, Driven, Fan, Lost, Nvidia, Reading, Rule, Sensor, Shown, Source, State};
+use fans::{board, Ask, Client, Curve, Driven, Fan, Lost, Nvidia, Reading, Rule, Sensor, Shown, Socket, Source, State, CPU, PUMP};
 use games::Truce;
 use serde::{de::DeserializeOwned, Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet, HashMap},
     io,
     sync::{
         atomic::{AtomicBool, Ordering::SeqCst},
@@ -32,6 +32,8 @@ const WARM_UP: Duration = Duration::from_secs(6);
 const LONGEST_PAUSE: Duration = Duration::from_secs(60);
 /// Tyle po ostatnim pytaniu trzymamy otwartą bibliotekę karty, gdy sterowanie jest wyłączone.
 const PEEK: Duration = Duration::from_secs(10);
+/// Tyle kręci się na całość gniazdo, które człowiek chce rozpoznać po dźwięku.
+const SPIN: Duration = Duration::from_secs(6);
 /// Kopia do prób nie odbiera wentylatorów prawdziwemu programowi.
 const LIVE: bool = !cfg!(debug_assertions);
 
@@ -46,8 +48,12 @@ pub struct Options {
     pub machine: bool,
     /// Czujniki dla wspólnej krzywej; puste znaczy czujnik urządzenia, które wentylator chłodzi.
     pub sensors: Vec<String>,
-    /// Wentylatory z własną krzywą.
+    /// Wentylatory z własną krzywą, także gniazda płyty.
     pub own: BTreeMap<String, Own>,
+    /// Gniazda płyty, którymi sterujemy my, a nie BIOS. Każde z nich ma swój wpis w `own`.
+    pub sockets: BTreeSet<String>,
+    /// Gniazda, w których człowiek ma pompkę, choć z opisu płyty to nie wynika.
+    pub pumps: BTreeSet<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -64,7 +70,14 @@ fn lenient<'de, D: Deserializer<'de>, T: DeserializeOwned>(file: D) -> Result<Op
 
 pub fn options_from_file<'de, D: Deserializer<'de>>(file: D) -> Result<Options, D::Error> {
     let mut options: Options = lenient(file)?.unwrap_or_default();
-    options.own.retain(|_, own| own.curve.is_sound());
+    // Usługa odrzuca całą prośbę z jednym złym wpisem, więc nie może on wyłączyć pozostałych wentylatorów.
+    options.own.retain(|fan, own| own.curve.is_sound() && is_name(fan));
+    for own in options.own.values_mut() {
+        own.sensors.retain(is_name);
+        own.sensors.truncate(MOST_SENSORS);
+    }
+    let own = &options.own;
+    options.sockets.retain(|id| is_socket(id) && own.contains_key(id)); // bez swojej krzywej wraca do BIOS-u
     Ok(options)
 }
 
@@ -86,6 +99,47 @@ fn rule(curve: &Curve, options: &Options, fan: &Fan, sensors: &[Sensor]) -> Opti
         chosen.extend(fan.own.iter().find(known).cloned());
     }
     (!chosen.is_empty()).then(|| Rule { fan: fan.id.clone(), curve: curve.clone(), sensors: chosen })
+}
+
+const MOST_SENSORS: usize = 8;
+
+/// Tyle o nazwie wentylatora i czujnika sprawdza też usługa.
+fn is_name(id: &String) -> bool {
+    !id.is_empty() && id.len() <= 128
+}
+
+/// Gniazda płyty mają własne krzywe, a wspólna dotyczy tylko karty.
+fn is_socket(fan: &str) -> bool {
+    fan.starts_with("board/")
+}
+
+/// Zwykła krzywa gniazda. Procesor bywa chwilami gorący, więc jest spokojniejsza niż dla karty.
+fn usual(pump: bool) -> Curve {
+    Curve(match pump {
+        true => vec![(40, 60), (60, 70), (75, 85), (85, 100)],
+        false => vec![(40, 30), (55, 40), (65, 55), (75, 75), (85, 100)],
+    })
+}
+
+/// Krzywa, przy której pompka na pewno tłoczy.
+fn steady(curve: &Curve) -> Curve {
+    Curve(curve.0.iter().map(|(heat, speed)| (*heat, PUMP.max(*speed))).collect())
+}
+
+/// Krzywe gniazd, które są teraz nasze. `spun` to te, które właśnie rozkręcamy na próbę.
+fn sockets(options: &Options, spun: &[String]) -> Vec<Rule> {
+    let rule = |id: &String| {
+        let own = options.own.get(id);
+        let chosen = own.map(|own| own.sensors.clone()).filter(|sensors| !sensors.is_empty());
+        let curve = match own {
+            _ if spun.contains(id) => Curve(vec![(30, 100), (60, 100)]),
+            own if options.pumps.contains(id) => steady(&own?.curve),
+            own => own?.curve.clone(),
+        };
+        Some(Rule { fan: id.clone(), curve, sensors: chosen.unwrap_or_else(|| vec![CPU.into()]) })
+    };
+    let more = spun.iter().filter(|id| !options.sockets.contains(*id));
+    options.sockets.iter().chain(more).filter_map(rule).collect()
 }
 
 /* ---- stan ---- */
@@ -130,6 +184,8 @@ pub struct Fans {
     blind: AtomicBool,
     /// Karta otwarta tylko do czytania, gdy usługa nie działa, i kiedy ktoś ostatnio na nią patrzył.
     peek: Mutex<Option<(Nvidia, Instant)>>,
+    /// Gniazda rozkręcone na próbę i do kiedy.
+    spun: Mutex<HashMap<String, Instant>>,
 }
 
 /// Wszystko dla działu „Temperatury”.
@@ -157,7 +213,21 @@ struct Mainboard {
     /// Czego brakuje, żeby dało się włączyć.
     missing: Option<String>,
     sensors: Vec<board::Sensor>,
-    fans: Vec<board::Fan>,
+    fans: Vec<Plug>,
+}
+
+/// Gniazdo na płycie.
+#[derive(Serialize)]
+struct Plug {
+    #[serde(flatten)]
+    socket: Socket,
+    /// Czy sterujemy nim my, a nie BIOS.
+    on: bool,
+    curve: Curve,
+    sensors: Vec<String>,
+    spinning: bool,
+    /// Człowiek powiedział, że to pompka.
+    marked: bool,
 }
 
 #[derive(Serialize)]
@@ -188,18 +258,42 @@ fn view(app: &AppHandle) -> View {
         status => status,
     };
     let served = state.as_ref().is_some_and(|state| !state.fans.is_empty());
+    let card = state.as_ref().filter(|state| !state.sensors.is_empty()).map(|state| state.sensors.clone());
+    let spun = fans.spinning();
+    let plug = |mut socket: Socket, known: &[board::Sensor]| {
+        let own = options.own.get(&socket.fan.id);
+        let marked = options.pumps.contains(&socket.fan.id);
+        if marked {
+            (socket.fan.pump, socket.min) = (true, socket.min.max(PUMP));
+        }
+        let curve = own.map_or_else(|| usual(socket.fan.pump), |own| own.curve.clone());
+        let mut sensors = own.map(|own| own.sensors.clone()).unwrap_or_default();
+        if sensors.is_empty() {
+            sensors.extend(known.iter().map(|sensor| sensor.id.clone()).find(|id| id == CPU));
+        }
+        let ours = known.iter().map(|sensor| (&sensor.id, sensor.heat));
+        let guests = card.iter().flatten().map(|sensor| (&sensor.id, sensor.heat));
+        let hottest = ours.chain(guests).filter(|(id, _)| sensors.contains(id)).filter_map(|(_, heat)| heat).max();
+        socket.wish = socket.wish.or(hottest.map(|heat| curve.at(heat))).map(|wish| wish.max(socket.min));
+        let (on, spinning) = (options.sockets.contains(&socket.fan.id), spun.contains(&socket.fan.id));
+        Plug { socket, on, curve, sensors, spinning, marked }
+    };
     let machine = {
         let on = options.machine && !fans.blind.load(SeqCst);
-        let seen = state.as_ref().and_then(|state| state.machine.clone()).filter(|_| on).unwrap_or_default();
+        let mut seen = state.as_ref().and_then(|state| state.machine.clone()).unwrap_or_default();
+        // Kłopot widać także po wyłączeniu i w trakcie gry: gniazda mogły nie wrócić do BIOS-u.
+        let waits = || ((!on || game.is_some()) && fans::holds_sockets()).then(|| "Oddaję gniazda płyty BIOS-owi…".into());
+        let stuck = seen.trouble.take().or_else(waits);
+        let seen = if on { seen } else { Default::default() };
         let known = !seen.sensors.is_empty() || !seen.fans.is_empty();
         Mainboard {
             on,
             status: proven(on, known),
-            trouble: lost.or(seen.trouble).filter(|_| on),
+            trouble: lost.filter(|_| on).or(stuck),
             game: game.filter(|_| on),
             missing: if known { None } else { board::ready().err().map(|missing| missing.to_string()) },
+            fans: seen.fans.into_iter().map(|socket| plug(socket, &seen.sensors)).collect(),
             sensors: seen.sensors,
-            fans: seen.fans,
         }
     };
     // Usługa mogła ruszyć dla samej płyty. Wtedy o karcie nic nie wie.
@@ -280,6 +374,24 @@ impl Fans {
         Ok(reading)
     }
 
+    /// Gniazda, które się jeszcze rozkręcają na próbę.
+    fn spinning(&self) -> Vec<String> {
+        let mut spun = self.spun.lock().unwrap();
+        spun.retain(|_, until| *until > Instant::now());
+        spun.keys().cloned().collect()
+    }
+
+    /// Za ile skończy się najbliższe rozkręcanie na próbę.
+    fn until_still(&self) -> Option<Duration> {
+        self.spinning(); // zapomina te, które już się skończyły
+        self.spun.lock().unwrap().values().min().map(|until| until.saturating_duration_since(Instant::now()))
+    }
+
+    /// Gniazdo, o którym mówi usługa.
+    fn socket(&self, id: &str) -> Option<Socket> {
+        self.board.lock().unwrap().state.as_ref()?.machine.as_ref()?.fans.iter().find(|socket| socket.fan.id == id).cloned()
+    }
+
     /// Zamyka nieoglądaną kartę. Zwraca, czy jest jeszcze otwarta.
     fn forget(&self) -> bool {
         let mut peek = self.peek.lock().unwrap();
@@ -294,7 +406,7 @@ impl Fans {
 
 pub fn start(app: &AppHandle) {
     let (wake, woken) = channel();
-    app.manage(Fans { board: Mutex::default(), wake, asking: false.into(), halted: false.into(), blind: false.into(), peek: Mutex::default() });
+    app.manage(Fans { board: Mutex::default(), wake, asking: false.into(), halted: false.into(), blind: false.into(), peek: Mutex::default(), spun: Mutex::default() });
     let app = app.clone();
     thread::spawn(move || run(&app, &woken));
 }
@@ -322,7 +434,8 @@ fn run(app: &AppHandle, woken: &Receiver<Wake>) {
                 Ok(state) => {
                     *board = Board { status: Status::Works, state: Some(state), game, ..Board::default() };
                     failures = 0;
-                    Some(EVERY)
+                    // Rozkręcone na próbę gniazdo ma wrócić na czas.
+                    Some(fans.until_still().map_or(EVERY, |left| EVERY.min(left)))
                 }
                 Err(lost) => {
                     client = None;
@@ -383,8 +496,9 @@ fn told(lost: &Lost) -> String {
 /// Podtrzymuje rozmowę, a gdy jej nie ma, uruchamia usługę.
 fn keep(app: &AppHandle, client: &mut Option<Client>, card: bool, machine: bool) -> Result<State, Lost> {
     let (curve, options) = app.state::<Store>().peek(|config| (config.curve.clone(), config.fans.clone()));
+    let sockets = if machine { sockets(&options, &app.state::<Fans>().spinning()) } else { Vec::new() };
     let rules = |state: &State| -> Vec<Rule> { state.fans.iter().filter_map(|shown| rule(&curve, &options, &shown.fan, &state.sensors)).collect() };
-    let ask = |known: Option<&State>| Ask { card, machine, rules: known.filter(|_| card).map(rules).unwrap_or_default() };
+    let ask = |known: Option<&State>| Ask { card, machine, rules: known.filter(|_| card).map(rules).unwrap_or_default(), sockets: sockets.clone() };
     let fresh = client.is_none();
     if fresh {
         *client = Some(connect()?);
@@ -471,6 +585,66 @@ fn prepare(fans: &Fans) -> Reply<()> {
     }
 }
 
+/// Oddaje nam jedno gniazdo płyty albo zwraca je BIOS-owi.
+#[tauri::command]
+pub async fn fans_socket(app: AppHandle, fan: String, on: bool) -> Reply<View> {
+    blocking(move || {
+        let fans = app.state::<Fans>();
+        let pump = match fans.socket(&fan).filter(|socket| socket.fan.can) {
+            Some(socket) => socket.fan.pump,
+            None if on => return Err("Tym gniazdem nie da się teraz sterować.".into()),
+            None => false,
+        };
+        fans.spun.lock().unwrap().remove(&fan);
+        app.state::<Store>().update(|config| seize(&mut config.fans, fan, pump, on))?;
+        fans.wake();
+        Ok(view(&app))
+    })
+    .await?
+}
+
+/// Człowiek mówi, że w tym gnieździe jest pompka albo że jej tam nie ma.
+#[tauri::command]
+pub async fn fans_pump(app: AppHandle, fan: String, on: bool) -> Reply<View> {
+    if !is_socket(&fan) || !is_name(&fan) {
+        return Err("Nie ma takiego gniazda.".into());
+    }
+    blocking(move || {
+        app.state::<Store>().update(|config| {
+            let pumps = &mut config.fans.pumps;
+            if on { pumps.insert(fan) } else { pumps.remove(&fan) };
+        })?;
+        app.state::<Fans>().wake();
+        Ok(view(&app))
+    })
+    .await?
+}
+
+fn seize(options: &mut Options, fan: String, pump: bool, on: bool) {
+    if on {
+        let pump = pump || options.pumps.contains(&fan);
+        options.own.entry(fan.clone()).or_insert_with(|| Own { curve: usual(pump), sensors: Vec::new() });
+        options.sockets.insert(fan);
+    } else {
+        options.sockets.remove(&fan);
+    }
+}
+
+/// Rozkręca na chwilę jedno gniazdo, żeby człowiek usłyszał, który to wentylator.
+#[tauri::command]
+pub async fn fans_spin(app: AppHandle, fan: String) -> Reply<View> {
+    blocking(move || {
+        let fans = app.state::<Fans>();
+        if !fans.socket(&fan).is_some_and(|socket| socket.fan.can) {
+            return Err("Tym gniazdem nie da się teraz sterować.".into());
+        }
+        fans.spun.lock().unwrap().insert(fan, Instant::now() + SPIN);
+        fans.wake();
+        Ok(view(&app))
+    })
+    .await?
+}
+
 /// Usuwa usługę z komputera; krzywe zostają w ustawieniach.
 #[tauri::command]
 pub async fn fans_remove(app: AppHandle) -> Reply<View> {
@@ -478,7 +652,10 @@ pub async fn fans_remove(app: AppHandle) -> Reply<View> {
         let fans = app.state::<Fans>();
         fans.blind.store(true, SeqCst);
         fans.halt();
-        app.state::<Store>().update(|config| (config.fans.on, config.fans.machine) = (false, false))?;
+        app.state::<Store>().update(|config| {
+            (config.fans.on, config.fans.machine) = (false, false);
+            config.fans.sockets.clear();
+        })?;
         administer(&fans, fans::remove_elevated)?;
         Ok(view(&app))
     })
@@ -499,18 +676,25 @@ fn administer(fans: &Fans, work: fn() -> Reply<()>) -> Reply<()> {
     done
 }
 
-/// Krzywa i czujniki jednego wentylatora, a bez `fan` wspólne dla wszystkich.
+/// Krzywa i czujniki jednego wentylatora albo gniazda, a bez `fan` wspólne dla całej karty.
 /// Bez `points` wraca zwykła krzywa, a bez `sensors` czujniki zostają te same.
 #[tauri::command]
 pub async fn fans_rule(app: AppHandle, fan: Option<String>, points: Option<Curve>, sensors: Option<Vec<String>>) -> Reply<View> {
-    let chosen = points.unwrap_or_default();
-    if !chosen.is_sound() {
+    if points.as_ref().is_some_and(|points| !points.is_sound()) {
         return Err("Ta krzywa ma punkty w złej kolejności.".into());
     }
-    if sensors.iter().flatten().any(|id| id.is_empty() || id.len() > 128) || sensors.as_ref().is_some_and(|all| all.len() > 8) {
+    if sensors.iter().flatten().any(|id| !is_name(id)) || sensors.as_ref().is_some_and(|all| all.len() > MOST_SENSORS) {
         return Err("Nie ma takiego czujnika.".into());
     }
     blocking(move || {
+        let chosen = points.unwrap_or_else(|| match fan.as_deref().filter(|fan| is_socket(fan)) {
+            // Gniazdo, o którym nic nie wiadomo, może być pompką.
+            Some(fan) => {
+                let marked = app.state::<Store>().peek(|config| config.fans.pumps.contains(fan));
+                usual(marked || app.state::<Fans>().socket(fan).is_none_or(|socket| socket.fan.pump))
+            }
+            None => Curve::default(),
+        });
         app.state::<Store>().update(|config| choose(&mut config.curve, &mut config.fans, fan, chosen, sensors))?;
         app.state::<Fans>().wake();
         Ok(view(&app))
@@ -521,12 +705,13 @@ pub async fn fans_rule(app: AppHandle, fan: Option<String>, points: Option<Curve
 fn choose(common: &mut Curve, options: &mut Options, fan: Option<String>, curve: Curve, sensors: Option<Vec<String>>) {
     match fan {
         Some(fan) => {
-            let before = options.own.get(&fan).map_or(&options.sensors, |own| &own.sensors).clone();
+            let common = if is_socket(&fan) { Vec::new() } else { options.sensors.clone() };
+            let before = options.own.get(&fan).map_or(common, |own| own.sensors.clone());
             options.own.insert(fan, Own { curve, sensors: sensors.unwrap_or(before) });
         }
         None => {
-            // Wspólna krzywa zastępuje własne.
-            options.own.clear();
+            // Wspólna krzywa zastępuje własne, ale tylko na karcie.
+            options.own.retain(|fan, _| is_socket(fan));
             *common = curve;
             options.sensors = sensors.unwrap_or_else(|| options.sensors.clone());
         }
@@ -569,6 +754,34 @@ mod tests {
     }
 
     #[test]
+    fn sockets_are_ours_only_one_by_one_and_keep_their_own_curves() {
+        let (mut common, mut options) = (Curve::default(), Options { sensors: vec!["karta".into()], ..Options::default() });
+        let (pump, case) = ("board/x/fan1".to_owned(), "board/x/fan2".to_owned());
+        assert!(sockets(&options, &[]).is_empty());
+        choose(&mut common, &mut options, Some(case.clone()), flat(50), None);
+        assert!(sockets(&options, &[]).is_empty(), "sama krzywa jeszcze niczego nie przejmuje");
+
+        seize(&mut options, pump.clone(), true, true);
+        seize(&mut options, case.clone(), false, true);
+        choose(&mut common, &mut options, None, flat(60), Some(vec!["procesor".into()]));
+        let rules = sockets(&options, &[]);
+        assert_eq!(rules.iter().map(|rule| (&rule.fan, &rule.curve)).collect::<Vec<_>>(), [(&pump, &usual(true)), (&case, &flat(50))]);
+        assert!(rules.iter().all(|rule| rule.sensors == [CPU]), "krzywa karty niczego tu nie zmienia");
+        assert!(rules.iter().all(|rule| rule.curve.is_sound()) && usual(false).is_sound());
+
+        seize(&mut options, case.clone(), false, false);
+        assert_eq!(sockets(&options, &[]).len(), 1);
+        let spun = sockets(&options, &[pump.clone(), case.clone()]);
+        assert_eq!(spun.iter().map(|rule| (&rule.fan, rule.curve.at(20))).collect::<Vec<_>>(), [(&pump, 100), (&case, 100)]);
+        assert_eq!(options.own[&case].curve, flat(50), "krzywa czeka na następny raz");
+
+        // Pompka wpięta w gniazdo obudowy.
+        seize(&mut options, case.clone(), false, true);
+        options.pumps.insert(case.clone());
+        assert_eq!(sockets(&options, &[])[1].curve, flat(60), "najmniej tyle, choć krzywa mówi 50");
+    }
+
+    #[test]
     fn a_missing_sensor_falls_back_to_the_cooled_device() {
         let options = Options { sensors: vec!["woda".into()], ..Options::default() };
         assert_eq!(rule(&flat(40), &options, &fan("a"), &sensors()).unwrap().sensors, ["karta"]);
@@ -605,6 +818,11 @@ mod tests {
         let good = read(json!([[30, 40], [60, 40]]), json!({ "on": true, "own": { "a": { "curve": [[30, 50], [60, 50]] }, "b": { "curve": [[60, 1], [30, 0]] } } }));
         assert_eq!((good.curve, good.fans.on), (flat(40), true));
         assert_eq!(good.fans.own.into_keys().collect::<Vec<_>>(), ["a"], "zła krzywa znika sama");
+        let sound = json!([[30, 50], [60, 50]]);
+        let odd = json!({ "board/x/fan1": { "curve": sound, "sensors": ["", "cpu/package"] }, "board/x/fan2": { "curve": [[60, 1], [30, 0]] }, "fan0": { "curve": sound } });
+        let fans = read(json!([]), json!({ "own": odd, "sockets": ["board/x/fan1", "board/x/fan2", "board/x/fan3", "fan0"] })).fans;
+        assert_eq!(fans.sockets.iter().collect::<Vec<_>>(), ["board/x/fan1"], "gniazdo bez krzywej wraca do BIOS-u");
+        assert_eq!(sockets(&fans, &[])[0].sensors, [CPU]);
         let bad = read(json!("co?"), json!([1, 2]));
         assert_eq!((bad.curve, bad.fans), (Curve::default(), Options::default()));
         let former = read(json!([[30, 22], [45, 30], [58, 46], [70, 68], [80, 92], [90, 100]]), json!({}));

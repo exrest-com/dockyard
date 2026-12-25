@@ -11,7 +11,8 @@ czego w Windows brakuje:
 - **GitHub w okienku**: kod, pull requesty z różnicami w plikach, zgłoszenia, testy z logami i wydania, bez przeglądarki. Przycisk w rogu otwiera to samo miejsce w dużym oknie.
 - **Centrum Dockyard**: w dziale Wygląd każdą z tych części można włączyć i wyłączyć na podglądzie pulpitu. Temperatury
   pokazują odczyty karty graficznej i pozwalają sterować jej wentylatorami według własnych krzywych (na razie tylko NVIDIA, domyślnie wyłączone).
-  Drugi przełącznik czyta temperatury i obroty z płyty głównej i procesora. Potrzebuje sterownika [PawnIO](https://pawnio.eu).
+  Drugi przełącznik czyta temperatury i obroty z płyty głównej i procesora oraz pozwala przejąć od BIOS-u wybrane gniazda wentylatorów
+  i pompki (układy Nuvoton). Potrzebuje sterownika [PawnIO](https://pawnio.eu).
   Ustawienia zbierają resztę: asystenta, autostart, aktualizacje, pogodę i muzykę. Nowy dział to jeden wpis w `SECTIONS`
   w `ui/center.js`.
 - **Asystent**: rozmowa i sterowanie komputerem głosem albo tekstem, z pytaniem o zgodę przy poważnych krokach.
@@ -62,7 +63,7 @@ kontrolną z GitHuba, próbuje uruchomić i podmienia. Program uruchamia się wt
 | `crates/voice` | słuchanie i mówienie na komputerze, bez internetu |
 | `crates/controls` | głośność, jasność, Wi-Fi, Bluetooth, muzyka, obciążenie |
 | `crates/fans` | wentylatory: krzywe, zabezpieczenia i usługa, która zmienia obroty |
-| `crates/board` | odczyt płyty głównej i procesora przez PawnIO; częściowo na licencji MPL-2.0, moduły w `modules` na LGPL-2.1 |
+| `crates/board` | płyta główna i procesor przez PawnIO: odczyt i obroty gniazd; częściowo na licencji MPL-2.0, moduły w `modules` na LGPL-2.1 |
 | `crates/pipe` | rozmowa dwóch procesów Dockyarda przez nazwany potok |
 | `crates/github` | zmiany i wnętrze repozytoriów, tylko do odczytu, przez program `gh` |
 | `narzedzia` | podgląd stron bez uruchamiania programu, podmiana działającego programu, wydawanie, pomiary |

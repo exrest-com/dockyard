@@ -1,4 +1,4 @@
-/** Dział „Temperatury”: odczyty karty, płyty i procesora, włączanie sterowania i krzywe wentylatorów. Samym sprzętem steruje Rust. */
+/** Dział „Temperatury”: odczyty karty, płyty i procesora, włączanie sterowania i krzywe wentylatorów karty i gniazd płyty. Samym sprzętem steruje Rust. */
 import { el, invoke } from "./common.js";
 
 const EVERY = 2000; // ms między odczytami
@@ -84,8 +84,22 @@ export function createHeat(say) {
   let lost = false; // nie udało się zapytać o wentylatory
   const edits = new Map(); // wentylator → zmiana, której Rust jeszcze nie potwierdził
 
-  const fans = () => (state?.fans ?? []).map((fan) => ({ ...fan, ...edits.get(fan.id) }));
-  const chosen = () => fans().filter(({ id }) => pick === null || id === pick);
+  const fresh = (fan) => ({ ...fan, ...edits.get(fan.id) });
+  const fans = () => (state?.fans ?? []).map(fresh); // wentylatory karty
+  /** Gniazda płyty, którymi umiemy sterować. Są tylko, gdy odczyt płyty działa. */
+  const sockets = () => {
+    const machine = state?.machine;
+    return machine?.on && !machine.game ? machine.fans.filter(({ can }) => can).map(fresh) : [];
+  };
+  // Dopóki usługa go nie wzięła, na próbę też się nie kręci.
+  const spins = ({ spinning, driven }) => spinning && Boolean(driven) && driven !== "other";
+  const plugged = () => sockets().find(({ id }) => id === pick); // wybrane gniazdo; brak, gdy wybrana jest karta
+  const chosen = () => {
+    const socket = plugged();
+    return socket ? [socket] : fans().filter(({ id }) => pick === null || id === pick);
+  };
+  /** Temperatury, których może słuchać wybrany wentylator. Gniazdo płyty słucha także karty. */
+  const sources = () => [...(plugged() ? state.machine.sensors : []), ...(state?.sensors ?? [])];
   const floor = () => Math.max(...chosen().map(least));
   const roof = () => Math.min(...chosen().map(({ max }) => max));
   const curve = () => chosen()[0].curve.map(([at, speed]) => [at, clamp(speed, floor(), roof())]);
@@ -124,7 +138,7 @@ export function createHeat(say) {
 
   async function order(part, command, args, about) {
     const place = document.activeElement;
-    busy = { part, on: Boolean(args?.on), about };
+    busy = { part, on: Boolean(args?.on), fan: args?.fan, about };
     show();
     await send(command, args);
     busy = null;
@@ -149,9 +163,10 @@ export function createHeat(say) {
   function hottest() {
     const [fan] = chosen();
     if (!fan) return { name: "Karta graficzna", heat: gpu?.heat ?? null, about: gpu?.name };
-    const heard = state.sensors.filter(({ id }) => fan.sensors.includes(id));
+    const heard = sources().filter(({ id }) => fan.sensors.includes(id));
     const top = heard.filter(({ heat }) => heat !== null).sort((a, b) => b.heat - a.heat)[0] ?? heard[0];
     const place = (id) => id.slice(0, id.lastIndexOf("/"));
+    if (plugged()) return { name: top?.name ?? "Temperatura", heat: top?.heat ?? null, about: heard.length > 1 ? "najwyższa z wybranych" : "według niej działa krzywa" };
     const about = heard.length > 1 ? "najwyższa z wybranych" : top && place(top.id) === place(fan.id) ? fan.device : "według niej działa krzywa";
     // Wyłączone sterowanie może nie mierzyć. Wtedy tę samą kartę zna też Windows.
     const spare = !state.on && gpu?.name === fan.device ? gpu.heat : null;
@@ -163,11 +178,13 @@ export function createHeat(say) {
     write(warm, name, heat === null ? "–" : `${heat}°C`, heat === null ? "nie podaje temperatury" : about);
 
     const many = some.length > 1;
+    const socket = plugged();
     const quick = [...some].sort((a, b) => (b.rpm ?? b.speed ?? 0) - (a.rpm ?? a.speed ?? 0))[0];
     const [rpm, speed] = quick ? [quick.rpm, quick.speed] : [gpu?.fan ?? null, null];
-    const title = many ? "Wentylatory" : (quick?.name ?? "Wentylator karty");
+    const title = socket ? socket.name : many ? "Wentylatory karty" : quick ? `${quick.name} karty` : "Wentylator karty";
     const more = many ? " · najszybszy" : speed === null ? "" : ` · ${speed}%`;
-    if (rpm === null && speed === null) write(spin, title, "–", "nie podaje obrotów");
+    if (socket && rpm === 0) write(spin, title, speed === null ? "–" : `${speed}%`, "bez sygnału obrotów"); // to nie znaczy, że stoi
+    else if (rpm === null && speed === null) write(spin, title, "–", "nie podaje obrotów");
     else if (!(rpm ?? speed)) write(spin, title, many ? "Stoją" : "Stoi", "0 obrotów na minutę");
     else if (rpm === null) write(spin, title, `${speed}%`, `obrotów${many ? more : ""}`);
     else write(spin, title, rpm.toLocaleString("pl"), `obrotów na minutę${more}`);
@@ -176,11 +193,14 @@ export function createHeat(say) {
     now.toggleAttribute("hidden", !some.length || heat === null);
     if (!some.length) return;
     const at = heat === null ? null : speedAt(curve(), heat);
-    const kept = state.on && !some.some(({ id }) => edits.has(id)); // krzywa jest już ta, według której liczy Rust
+    const runs = socket ? socket.on : state.on;
+    const kept = runs && !some.some(({ id }) => edits.has(id)); // krzywa jest już ta, według której liczy Rust
     const asks = (kept ? some[0].wish : null) ?? at;
     const driven = (kept && ["full", "other"].find((how) => some.some((fan) => fan.driven === how))) || (kept && some[0].driven);
     const rest = driven ? driven === "auto" : rests(some[0]) && at !== null && at < some[0].min;
-    const why = { full: "teraz pełne obroty, dla bezpieczeństwa", other: "teraz steruje inny program" }[driven];
+    const why = socket && spins(socket) ? "teraz rozkręcony na próbę"
+      : socket && !socket.on ? `teraz steruje ${socket.manual === true ? "inny program" : "BIOS"}`
+      : { full: "teraz pełne obroty, dla bezpieczeństwa", other: "teraz steruje inny program" }[driven];
     write(wish, "Według krzywej", asks === null ? "–" : `${asks}%`, why ?? (rest ? "karta decyduje sama" : heat === null ? "" : `obrotów przy ${heat}°C`));
     if (heat === null) return;
     const across = x(clamp(heat, COOL, HOT));
@@ -225,18 +245,22 @@ export function createHeat(say) {
   board.input.before(again, driver);
   const games = el("p", "about", { textContent: "Odczyt płyty i procesora korzysta ze sterownika PawnIO. Niektóre gry z ochroną przed oszustami, np. Battlefield 6, mogą się przez to wyłączać. Na czas znanych gier Dockyard się odłącza, a przełącznik wyłączysz w każdej chwili." });
 
+  // np. MSI Center albo FanControl
+  const isForeign = ({ on, driven, manual }) => driven === "other" || (!on && !driven && manual === true);
+
   function boardStatus({ on, status, trouble, game, missing }) {
     if (busy?.part === board) return busy.about;
-    if (!on) return missing ?? `Temperatury i obroty, sam odczyt${state.installed ? "" : ". Przy włączeniu Windows zapyta o zgodę administratora"}`;
-    if (game) return `Odłączone na czas gry: ${game}`;
+    if (!on) return trouble ?? missing ?? `Temperatury, obroty i sterowanie gniazdami płyty${state.installed ? "" : ". Przy włączeniu Windows zapyta o zgodę administratora"}`;
+    if (game) return trouble ?? `Odłączone na czas gry: ${game}. Gniazdami steruje BIOS`;
     if (trouble) return trouble;
     if (state.outdated) return "Pomocnik jest ze starszej wersji Dockyarda";
-    return status === "works" ? "Działa. To sam odczyt, obrotów płyty nie zmienia" : "Uruchamiam odczyt…";
+    if (status !== "works") return "Uruchamiam odczyt…";
+    const ours = sockets().filter((socket) => socket.on && !isForeign(socket)).map(({ name }) => name);
+    if (!ours.length) return sockets().some(isForeign) ? "Działa. Częścią gniazd steruje inny program" : "Działa. Gniazdami steruje BIOS";
+    return `Działa. Dockyard steruje${ours.length > 2 ? ` ${ours.length} gniazdami` : `: ${ours.join(", ")}`}`;
   }
 
-  /** Gniazdo z zerem obrotów to zwykle puste miejsce, więc trafia do jednej linijki na końcu. Brak odczytu to co innego. */
   const spots = el("div", "spots");
-  const idle = el("p", "about");
   const inside = el("h2", "", { textContent: "Płyta główna i procesor" });
 
   function showBoard() {
@@ -251,10 +275,11 @@ export function createHeat(say) {
     put(board.about, machine ? boardStatus(machine) : lost ? "Nie udało się sprawdzić" : "Sprawdzam…");
     games.hidden = !machine || on;
 
-    const spins = machine?.fans.filter(({ rpm }) => rpm !== 0) ?? [];
+    // Gniazdo, którym umiemy sterować, pokazujemy zawsze: bez sygnału obrotów wentylator też może tam być.
+    const spins = machine?.fans.filter(({ can, rpm }) => can || rpm !== 0) ?? [];
     const list = [
       ...(machine?.sensors ?? []).map(({ name, heat }) => [name, heat === null ? "–" : `${heat}°C`, ""]),
-      ...spins.map(({ name, rpm, speed }) => [name, rpm?.toLocaleString("pl") ?? "–", [rpm !== null && "obr./min", speed !== null && `${speed}%`].filter(Boolean).join(" · ")]),
+      ...spins.map(({ name, rpm, speed }) => [name, rpm === 0 ? "" : (rpm?.toLocaleString("pl") ?? "–"), [rpm === 0 ? "bez sygnału" : rpm !== null && "obr./min", speed !== null && `${speed}%`].filter(Boolean).join(" · ")]),
     ];
     for (const node of [inside, spots]) node.hidden = !list.length;
     if (spots.childElementCount !== list.length) {
@@ -265,16 +290,53 @@ export function createHeat(say) {
       }));
     }
     list.forEach((texts, i) => write(spots.children[i], ...texts));
-    const still = machine?.fans.filter(({ rpm }) => rpm === 0).map(({ name }) => name) ?? [];
-    idle.hidden = !list.length || !still.length;
-    put(idle, `Bez obrotów: ${still.join(", ")}. Zwykle to puste gniazda.`);
+  }
+
+  /* ---- gniazdo płyty ---- */
+
+  const plug = control("Steruje Dockyard", '<circle cx="10" cy="10" r="1.6"/><path d="M10 8.4C9 5.6 10 3 12.2 3.2c2 .3 1.7 3.4-.9 5.6M11.6 10c2.800-1 5.4 0 5.2 2.2-.3 2-3.400 1.7-5.6-.9M10 11.600c1 2.800 0 5.400-2.200 5.200-2-.3-1.7-3.400.9-5.600M8.4 10c-2.800 1-5.400 0-5.200-2.2.3-2 3.400-1.7 5.600.9"/>');
+  plug.box.classList.add("plug");
+  plug.input.addEventListener("change", () => order(plug, "fans_socket", { fan: pick, on: plug.input.checked }, "Przełączam…"));
+  const whirl = el("button", "quiet", { textContent: "Rozkręć na chwilę", title: "Pełne obroty przez 6 sekund, żeby usłyszeć, który to wentylator" });
+  // Bez `disabled`, bo przycisk zgubiłby klawiaturę.
+  whirl.addEventListener("click", () => whirl.ariaDisabled !== "true" && order(plug, "fans_spin", { fan: pick }, null));
+  const pump = el("button", "quiet", { textContent: "To pompka", title: "Pompka nigdy nie zejdzie poniżej 60%" });
+  pump.addEventListener("click", () => pump.ariaDisabled !== "true" && order(plug, "fans_pump", { fan: pick, on: pump.ariaPressed !== "true" }, null));
+  plug.input.before(pump, whirl);
+  const hint = el("p", "about");
+
+  function showPlug() {
+    const socket = plugged();
+    plug.box.hidden = !socket;
+    hint.hidden = !socket;
+    if (!socket) return;
+    const mine = busy?.part === plug && busy.fan === socket.id;
+    const on = mine && busy.about ? busy.on : socket.on;
+    plug.input.checked = on;
+    plug.input.disabled = Boolean(busy);
+    plug.box.classList.toggle("off", !on);
+    const stranger = isForeign({ ...socket, on });
+    put(plug.box.querySelector("b"), stranger ? "Steruje inny program" : on ? "Steruje Dockyard" : "Steruje BIOS");
+    pump.hidden = socket.pump && !socket.marked; // tu wiadomo to z opisu płyty
+    pump.ariaPressed = String(Boolean(socket.marked));
+    pump.ariaDisabled = String(Boolean(busy));
+    whirl.ariaDisabled = String(Boolean(busy || socket.spinning));
+    put(whirl, socket.spinning ? "Rozkręcam…" : "Rozkręć na chwilę");
+    const now = { full: "Teraz pełne obroty, dla bezpieczeństwa", other: "Dockyard się nie wtrąca", curve: "Obroty idą według krzywej niżej" }[socket.driven];
+    const wait = state.machine.trouble ?? "Przejmuję gniazdo…";
+    put(plug.about, (mine && busy.about) || (spins(socket) ? "Pełne obroty przez chwilę. Posłuchaj, który to" : on || socket.spinning ? (now ?? wait) : "Krzywa niżej zadziała po włączeniu"));
+    const least = "Pompka nigdy nie zejdzie poniżej 60%.";
+    const silent = "Płyta nie dostaje stąd sygnału obrotów. Wentylator może tu być, np. na rozdzielaczu, a sterować nim i tak można.";
+    const care = socket.pump ? least : "Jeśli jest tu pompka, zaznacz „To pompka”.";
+    put(hint, `${socket.rpm === 0 ? `${silent} ` : ""}${care}`);
   }
 
   function status() {
     if (busy?.part === card) return busy.about;
     if (!state) return lost ? "Nie udało się sprawdzić karty" : "Sprawdzam kartę…";
     if (sure) return "Kliknij jeszcze raz, żeby usunąć pomocnika";
-    if (state.support) return state.fans.length ? state.support : "Tą kartą nie da się sterować"; // powód jest wtedy niżej
+    // Bez wentylatorów karty i gniazd powód jest niżej.
+    if (state.support) return state.fans.length || sockets().length ? state.support : "Tą kartą nie da się sterować";
     if (state.trouble) return state.trouble;
     if (!state.on) return state.installed ? "Karta steruje sobą sama" : "Karta steruje sobą sama. Przy włączeniu Windows zapyta o zgodę administratora";
     if (state.outdated) return "Pomocnik jest ze starszej wersji Dockyarda";
@@ -298,6 +360,7 @@ export function createHeat(say) {
     put(remove, sure ? "Na pewno?" : "Usuń pomocnika");
     put(card.about, status());
     showBoard();
+    showPlug();
   }
 
   /* ---- wykres ---- */
@@ -369,11 +432,12 @@ export function createHeat(say) {
       if (event.button) return;
       node.setPointerCapture(event.pointerId);
       clearTimeout(later);
+      const held = pick; // gniazdo może zniknąć w trakcie ruchu, np. na czas gry
       const before = curve(); // liczymy od początku ruchu, więc podniesieni sąsiedzi wracają na miejsce
       const frame = svg.getBoundingClientRect();
       const scale = WIDTH / frame.width;
       const drag = ({ clientX, clientY }) => {
-        if (!chosen().length) return;
+        if (pick !== held || !chosen().length) return;
         const at = COOL + (((clientX - frame.left) * scale - LEFT) / (RIGHT - LEFT)) * (HOT - COOL);
         shift(before, at, ((BOTTOM - (clientY - frame.top) * scale) / (BOTTOM - TOP)) * 100);
       };
@@ -400,14 +464,23 @@ export function createHeat(say) {
   }
 
   const ALL = "";
-  const picks = chips("Wentylator", (id) => {
+  const choose = (id) => {
     if (unsaved) save(); // to jeszcze zmiana poprzedniego wentylatora
     pick = id === ALL ? null : id;
     show();
-  });
+  };
+  /** Wiersz wyboru z podpisem, do czego należą te wentylatory. */
+  const group = (name) => {
+    const [row, list] = [el("div", "pick"), chips(name, choose)];
+    row.append(el("small", "", { textContent: name }), list.box);
+    return { ...list, row };
+  };
+  const [ofCard, ofBoard] = [group("Karta graficzna"), group("Płyta główna")];
+  const picks = el("div", "picks");
+  picks.append(ofCard.row, ofBoard.row);
   const ears = chips("Temperatura, której słucha wentylator", (id) => {
     const heard = chosen()[0].sensors;
-    const sensors = state.sensors.map((sensor) => sensor.id).filter((one) => heard.includes(one) !== (one === id));
+    const sensors = sources().map((sensor) => sensor.id).filter((one) => heard.includes(one) !== (one === id));
     if (!sensors.length) return; // jakiejś musi słuchać
     edit({ sensors });
     const some = chosen();
@@ -422,7 +495,7 @@ export function createHeat(say) {
     keep({ fan: pick, points: null, sensors: null });
   });
   const title = el("div", "title");
-  title.append(el("h2", "", { textContent: "Krzywa wentylatora" }), picks.box, reset);
+  title.append(el("h2", "", { textContent: "Krzywa wentylatora" }), reset);
   const heard = el("div", "heard");
   heard.append(el("span", "", { textContent: "Słucha temperatury" }), ears.box, el("small", "", { textContent: "Liczy się najwyższa z zaznaczonych" }));
   const about = el("p", "about", { textContent: "Po wyłączeniu, zamknięciu albo awarii Dockyarda karta wraca do swoich ustawień." });
@@ -431,22 +504,36 @@ export function createHeat(say) {
   /* ---- całość ---- */
 
   function show() {
-    const list = fans();
-    if (list.length && !list.some(({ id }) => id === pick) && (pick !== null || list.length < 2)) {
-      pick = list.length > 1 && list.every((fan) => same(fan.curve, list[0].curve)) ? null : list[0].id;
+    const [list, plugs] = [fans(), sockets()];
+    if (![...list, ...plugs].some(({ id }) => id === pick) && !(pick === null && list.length > 1)) {
+      // Wybrany wentylator zniknął. Niezapisanej zmiany nie wolno przenieść na inny.
+      if (unsaved) {
+        unsaved = false;
+        clearTimeout(later);
+        edits.delete(pick);
+      }
+      if (list.length) pick = list.length > 1 && list.every((fan) => same(fan.curve, list[0].curve)) ? null : list[0].id;
+      else pick = plugs[0]?.id;
     }
-    for (const node of [title, chart, about]) node.hidden = !list.length;
-    none.hidden = !state || list.length > 0;
+    const some = chosen();
+    for (const node of [title, chart, about]) node.hidden = !some.length;
+    none.hidden = !state || some.length > 0;
     put(none, state?.support ?? "Nie znaleziono wentylatora, którym można sterować");
-    heard.hidden = !list.length || state.sensors.length < 2;
-    picks.box.hidden = list.length < 2;
+    heard.hidden = !some.length || sources().length < 2;
+    picks.hidden = list.length + plugs.length < 2;
+    ofCard.row.hidden = !list.length;
+    ofBoard.row.hidden = !plugs.length;
     showControl();
     showReadings();
-    if (!list.length) return;
+    chart.classList.toggle("idle", Boolean(plugged() && !plug.input.checked));
+    put(about, `Po wyłączeniu, zamknięciu albo awarii Dockyarda ${plugged() ? "gniazda płyty wracają do ustawień z BIOS-u" : "karta wraca do swoich ustawień"}.`);
+    if (!some.length) return;
     showCurve();
-    picks.fill([{ id: ALL, name: "Wszystkie" }, ...list.map(({ id, name, device }) => ({ id, name, title: device }))], (id) => id === (pick ?? ALL));
-    const now = chosen()[0].sensors;
-    ears.fill(state.sensors.map(({ id, name }) => ({ id, name })), (id) => now.includes(id));
+    const all = list.length > 1 ? [{ id: ALL, name: "Wszystkie" }] : [];
+    ofCard.fill([...all, ...list.map(({ id, name, device }) => ({ id, name, title: device }))], (id) => id === (pick ?? ALL));
+    ofBoard.fill(plugs.map(({ id, name }) => ({ id, name })), (id) => id === pick);
+    const now = some[0].sensors;
+    ears.fill(sources().map(({ id, name }) => ({ id, name })), (id) => now.includes(id));
     for (const button of ears.box.children) button.ariaDisabled = String(now.length < 2 && button.ariaPressed === "true");
   }
 
@@ -466,7 +553,7 @@ export function createHeat(say) {
 
   show();
   return {
-    nodes: [readings, el("h2", "", { textContent: "Sterowanie i odczyt" }), controls, games, inside, spots, idle, title, chart, heard, none, about],
+    nodes: [readings, el("h2", "", { textContent: "Sterowanie i odczyt" }), controls, games, inside, spots, title, picks, plug.box, hint, chart, heard, none, about],
     /** Mierzy tylko wtedy, gdy ktoś na to patrzy. */
     start() {
       turn += 1;

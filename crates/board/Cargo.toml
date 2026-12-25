@@ -1,7 +1,7 @@
 [package]
 name = "board"
 version = "0.1.0"
-description = "Płyta główna i procesor przez PawnIO: temperatury, obroty i wypełnienie wentylatorów. Sam odczyt"
+description = "Płyta główna i procesor przez PawnIO: temperatury, obroty i wypełnienie wentylatorów, a na części płyt także ich zmiana"
 edition = "2021"
 
 [dependencies]

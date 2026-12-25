@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::{
-    fake::{lock_name, Fake},
+    fake::{lock_name, Engine, Fake},
     slot::{Access, Key},
 };
 use std::{thread, time::Instant};
@@ -148,6 +148,7 @@ fn reads_an_msi_board() {
     fake.set_pair(0x142, 2985);
     fake.set_pair(0x144, 0);
     fake.set_pair(0x150, 640); // wejście bez odczytu wypełnienia
+    fake.set(&[(0xA00, 0b100), (0xA28, 0x40), (0xA2A, 77)]); // trzecie trzyma jakiś program
     let now = msi(&fake, "X670E GAMING PLUS WIFI (MS-7E16)").read();
 
     let sensors: Vec<_> = now.sensors.iter().map(|sensor| (sensor.id.as_str(), sensor.name.as_str(), sensor.heat)).collect();
@@ -159,18 +160,29 @@ fn reads_an_msi_board() {
             ("board/nct6687d/heat2", "Sekcja zasilania", Some(47)),
         ]
     );
-    let fan = |id: &str, name: &str, pump, speed, rpm| Fan { id: id.into(), name: name.into(), pump, speed, rpm: Some(rpm) };
-    assert_eq!(now.fans[0], fan("board/nct6687d/fan0", "Wentylator procesora", false, Some(50), 1210));
-    assert_eq!(now.fans[1], fan("board/nct6687d/fan1", "Pompka", true, Some(100), 2985));
-    assert_eq!(now.fans[2], fan("board/nct6687d/fan2", "Obudowa 1", false, Some(30), 0));
+    let fan = |id: &str, name: &str, pump, speed, rpm, manual, target| Fan {
+        id: id.into(),
+        name: name.into(),
+        pump,
+        known: true,
+        speed,
+        rpm: Some(rpm),
+        can: true,
+        manual: Some(manual),
+        target: Some(target),
+    };
+    assert_eq!(now.fans[0], fan("board/nct6687d/fan0", "Wentylator procesora", false, Some(50), 1210, false, 25));
+    assert_eq!(now.fans[1], fan("board/nct6687d/fan1", "Pompka", true, Some(100), 2985, false, 0));
+    assert_eq!(now.fans[2], fan("board/nct6687d/fan2", "Obudowa 1", false, Some(30), 0, true, 30));
     assert_eq!(now.fans[7].name, "Obudowa 6");
     // Osiem wejść z wypełnieniem i to jedno, na którym coś się kręci.
-    assert_eq!(now.fans[8..], [fan("board/nct6687d/fan8", "Wentylator 9", false, None, 640)]);
+    let ninth = fan("board/nct6687d/fan8", "Wentylator 9", false, None, 640, false, 0);
+    assert_eq!(now.fans[8..], [Fan { known: false, can: false, manual: None, target: None, ..ninth }]);
 
     // Na płycie innego producenta te same wejścia znaczą co innego.
     let other = board(&fake, &Fake::empty(), "ASRock", "X870E Taichi").unwrap().read();
     assert_eq!((other.sensors[0].name.as_str(), other.fans[1].name.as_str()), ("Czujnik 1", "Wentylator 2"));
-    assert!(other.fans.iter().all(|fan| !fan.pump));
+    assert!(other.fans.iter().all(|fan| !fan.pump && !fan.known && !fan.can && fan.manual.is_none() && fan.target.is_none()));
 }
 
 #[test]
@@ -185,6 +197,7 @@ fn reads_the_newer_msi_variant() {
     assert_eq!(names[..5], ["Wentylator procesora", "Pompka", "Wentylator chipsetu", "Złącze EZ-Connect", "Obudowa 1"]);
     assert_eq!((names.len(), names[10]), (11, "Obudowa 7"));
     assert_eq!(now.fans.iter().filter(|fan| fan.pump).count(), 1);
+    assert!(now.fans.iter().all(|fan| fan.can && fan.manual == Some(false)));
     assert_eq!((now.sensors[1].id.as_str(), now.sensors[1].name.as_str()), ("board/nct6687dr/heat4", "Czujnik 5"));
 }
 
@@ -290,9 +303,13 @@ fn opens_measurements_closed_by_the_bios() {
     // Uśpienie komputera zamyka je z powrotem.
     fake.state().config.insert((0, 0x28), 0x5F);
     assert_eq!(board.read().heat("systin"), Some(40));
+    // To samo przed zmianą obrotów.
+    fake.set(&[(0x102, 0x40)]);
+    fake.state().config.insert((0, 0x28), 0x5F);
+    board.origin("board/nct6799d/fan0").unwrap();
     let state = fake.state();
     assert_eq!(state.config[&(0, 0x28)], 0x4F);
-    assert_eq!(state.changes, ["konfiguracja 0x28 = 0x4f"; 2]);
+    assert_eq!(state.changes, ["konfiguracja 0x28 = 0x4f"; 3]);
     assert!(!state.open);
 }
 
@@ -304,8 +321,11 @@ fn changes_nothing_else() {
     for fake in fakes {
         let before = fake.state().values.clone();
         let mut board = alone(&fake);
+        let now = board.read();
         board.read();
-        board.read();
+        for fan in &now.fans {
+            assert_eq!(board.origin(&fan.id).is_ok(), fan.can && fan.manual == Some(false));
+        }
         let state = fake.state();
         assert_eq!(state.changes, [""; 0], "{}", board.chips[0].chip.name());
         assert!(state.values == before && state.page == 0xFF);
@@ -456,6 +476,371 @@ fn takes_over_a_page_left_by_someone() {
     assert_eq!(board.read().heat("heat0"), Some(60));
     let waited = start.elapsed();
     assert!(waited >= Duration::from_millis(400) && waited < Duration::from_secs(3), "{waited:?}");
+}
+
+const OWNER: &str = "X670E GAMING PLUS WIFI (MS-7E16)";
+const NEWER: &str = "MAG X870 TOMAHAWK WIFI (MS-7E51)";
+const PUMP: &str = "board/nct6687d/fan1";
+
+/// Układ NCT6687DR ze zgodnym kontrolerem.
+fn guarded() -> Fake {
+    let fake = paged(0xD592);
+    fake.state().engine = Some(Engine { agrees: true, rejects: 0 });
+    fake
+}
+
+impl Fake {
+    /// Zapisy rejestrów od ostatniego pytania.
+    fn writes(&self) -> Vec<(u16, u8)> {
+        let hex = |text: &str| u16::from_str_radix(text.trim_start_matches("0x"), 16).unwrap();
+        let change = |line: String| {
+            let (register, value) = line.strip_prefix("rejestr ").unwrap().split_once(" = ").unwrap();
+            (hex(register), hex(value) as u8)
+        };
+        std::mem::take(&mut self.state().changes).into_iter().map(change).collect()
+    }
+
+    fn value(&self, address: u16) -> u8 {
+        self.state().values.get(&address).copied().unwrap_or(0)
+    }
+
+    /// Nie zostały ani zajęta strona, ani zaczęta zmiana.
+    fn is_tidy(&self) -> bool {
+        let state = self.state();
+        state.page == 0xFF && !state.open_phase
+    }
+}
+
+#[test]
+fn drives_an_msi_board() {
+    let fake = paged(0xD592);
+    fake.set(&[(0xA00, 0b1000_0001), (0xA29, 90), (0xA28, 11), (0xA2A, 22)]);
+    let mut board = msi(&fake, OWNER);
+    let origin = board.origin(PUMP).unwrap();
+    assert_eq!((origin, fake.writes()), (Origin { mode: 0, command: 90 }, vec![]));
+
+    let start = Instant::now();
+    board.set(PUMP, 50).unwrap();
+    let took = start.elapsed();
+    assert!(took >= Duration::from_millis(100) && took < Duration::from_millis(300), "układ potrzebuje dwóch przerw: {took:?}");
+    assert_eq!(fake.writes(), [(0xA01, 0x80), (0xA00, 0b1000_0011), (0xA29, 128), (0xA01, 0x40)]);
+    let now = board.read();
+    assert_eq!((now.fans[1].manual, now.fans[1].target), (Some(true), Some(50)));
+    assert_eq!((now.fans[2].manual, now.fans[2].target), (Some(false), Some(9)));
+
+    // Ta sama wartość drugi raz nic nie zapisuje, ale zaczęta i porzucona zmiana już tak.
+    board.set(PUMP, 50).unwrap();
+    assert_eq!(fake.writes(), []);
+    fake.set(&[(0xA01, 0x80)]);
+    board.set(PUMP, 50).unwrap();
+    assert_eq!(fake.writes().last(), Some(&(0xA01, 0x40)));
+
+    board.release(PUMP, origin).unwrap();
+    assert_eq!(fake.writes(), [(0xA01, 0x80), (0xA00, 0b1000_0001), (0xA29, 90), (0xA01, 0x40)]);
+    assert_eq!((fake.value(0xA28), fake.value(0xA2A), fake.is_tidy()), (11, 22, true));
+
+    // Ósme gniazdo trzyma ręcznie ktoś inny. Wraca do automatu, nie do cudzej wartości. Więcej niż 100% nie ma.
+    let last = "board/nct6687d/fan7";
+    let origin = board.origin(last).unwrap();
+    assert_eq!(origin, Origin { mode: 0, command: 0 });
+    board.set(last, 200).unwrap();
+    assert_eq!((fake.value(0xA2F), fake.value(0xA00)), (0xFF, 0b1000_0001));
+    board.release(last, origin).unwrap();
+    assert_eq!((fake.value(0xA2F), fake.value(0xA00)), (0, 0b0000_0001));
+}
+
+#[test]
+fn drives_the_newer_msi_variant() {
+    let fake = guarded();
+    fake.set(&[(0x80F, 0b0100_0001), (0xA00, 0b10), (0x265, 70)]);
+    let board = msi(&fake, NEWER);
+    let first = "board/nct6687dr/fan10";
+    let origin = board.origin(first).unwrap();
+    assert_eq!((origin, fake.writes()), (Origin { mode: 0, command: 70 }, vec![]));
+    board.set(first, 40).unwrap();
+    assert_eq!(fake.writes(), [(0xA01, 0x80), (0x80F, 0b1100_0001), (0x265, 102), (0xA01, 0xC0)]);
+    board.set(first, 40).unwrap();
+    assert_eq!(fake.writes(), []);
+    board.release(first, origin).unwrap();
+    assert_eq!(fake.writes(), [(0xA01, 0x80), (0x80F, 0b0100_0001), (0x265, 70), (0xA01, 0xC0)]);
+    // Każde gniazdo ma swój bit i swoje polecenie.
+    for (number, mode, bit, command) in [
+        (0, 0xA00, 0, 0xA28),
+        (1, 0xA00, 1, 0xA29),
+        (2, 0xA00, 2, 0xA2A),
+        (3, 0xA00, 3, 0xA2B),
+        (9, 0x80F, 1, 0x8E9),
+        (11, 0x80F, 6, 0x264),
+        (12, 0x80F, 5, 0x263),
+        (13, 0x80F, 4, 0x262),
+        (14, 0x80F, 3, 0x261),
+        (15, 0x80F, 2, 0x260),
+    ] {
+        let before = fake.value(mode);
+        board.set(&format!("board/nct6687dr/fan{number}"), 100).unwrap();
+        assert_eq!(fake.writes()[1..3], [(mode, before | 1 << bit), (command, 0xFF)], "{number}");
+    }
+    assert!(fake.is_tidy());
+}
+
+#[test]
+fn asks_the_newer_variant_again_when_it_rejects() {
+    let fake = guarded();
+    let board = msi(&fake, NEWER);
+    let fan = "board/nct6687dr/fan0";
+    fake.state().engine = Some(Engine { agrees: true, rejects: 1 });
+    board.set(fan, 60).unwrap();
+    assert_eq!(fake.writes().len(), 8);
+    fake.state().engine = Some(Engine { agrees: true, rejects: 9 });
+    assert_eq!(board.set(fan, 70), Err(REFUSED.into()));
+    assert_eq!(fake.writes().len(), 8);
+    // Nie zgadza się na zmianę: prośba zostaje odwołana, a gniazdo nietknięte.
+    fake.state().engine = Some(Engine { agrees: false, rejects: 0 });
+    let start = Instant::now();
+    assert_eq!(board.set(fan, 80), Err(REFUSED.into()));
+    assert!(start.elapsed() < Duration::from_secs(2));
+    assert_eq!(fake.writes(), [(0xA01, 0x80), (0xA01, 0xC0)]);
+    assert!(fake.is_tidy());
+}
+
+#[test]
+fn drives_chips_with_banks() {
+    let fake = banked(0xD42B);
+    fake.set(&[(0x202, 0x43), (0x209, 77), (0x102, 0x40), (0x109, 33)]);
+    let mut board = alone(&fake);
+    let fan = "board/nct6798d/fan1";
+    let origin = board.origin(fan).unwrap();
+    assert_eq!((origin, fake.writes()), (Origin { mode: 0x43, command: 77 }, vec![]));
+    board.set(fan, 50).unwrap();
+    assert_eq!(fake.writes(), [(0x202, 0), (0x209, 128)]);
+    board.set(fan, 50).unwrap();
+    assert_eq!(fake.writes(), []);
+    let now = board.read();
+    assert_eq!((now.fans[0].manual, now.fans[0].target), (Some(false), Some(13)));
+    assert_eq!((now.fans[1].manual, now.fans[1].target), (Some(true), Some(50)));
+    board.release(fan, origin).unwrap();
+    assert_eq!(fake.writes(), [(0x202, 0x43), (0x209, 77)]);
+
+    for (id, count) in [(0xB470, 3), (0xC333, 3), (0xC562, 5), (0xC803, 6), (0xC913, 6), (0xD451, 7), (0xD802, 7), (0xD806, 7)] {
+        let fake = banked(id);
+        let mut board = alone(&fake);
+        let fans = board.read().fans;
+        assert_eq!(fans.iter().filter(|fan| fan.can).count(), count, "{id:#x}");
+        let last = &fans[count - 1].id;
+        board.set(last, 100).unwrap();
+        let place = [0x100, 0x200, 0x300, 0x800, 0x900, 0xA00, 0xB00][count - 1];
+        assert_eq!(fake.writes(), [(place + 2, 0), (place + 9, 0xFF)]);
+    }
+
+    let small = Fake::new(0, 0xC452, Key::Nuvoton, Access::Banked);
+    small.set(&[(0x80FE, 0x5C), (0x00FE, 0xA3), (0x123, 0x40)]);
+    alone(&small).set("board/nct610xd/fan1", 20).unwrap();
+    assert_eq!(small.writes(), [(0x123, 0), (0x129, 51)]);
+
+    let single = banked(0xD42A);
+    let board = self::board(&single, &Fake::empty(), "ASRock", "X870E Nova WiFi").unwrap();
+    board.set("board/nct5585d/fan1", 20).unwrap();
+    assert_eq!(single.writes(), [(0x202, 0), (0x209, 51)]);
+}
+
+#[test]
+fn repeats_every_percent_exactly() {
+    let fake = banked(0xC562);
+    let mut board = alone(&fake);
+    for percent in 0..=100 {
+        board.set("board/nct6779d/fan0", percent).unwrap();
+        assert_eq!(board.read().fans[0].target, Some(percent));
+    }
+}
+
+#[test]
+fn drives_only_known_inputs() {
+    let fake = paged(0xD592);
+    fake.set_pair(0x150, 640);
+    let board = msi(&fake, OWNER);
+    let origin = Origin { mode: 0, command: 0 };
+    let stranger = self::board(&fake, &Fake::empty(), "ASRock", "X870E Taichi").unwrap();
+    let ite = ite(0, 0x8689);
+    let other = alone(&ite);
+    for (board, fan) in [
+        (&board, "board/nct6687d/fan8"),
+        (&board, "board/nct6687d/fan16"),
+        (&board, "board/nct6687d/fan17"),
+        (&board, "cpu/package"),
+        (&board, ""),
+        (&stranger, "board/nct6687d/fan0"),
+        (&other, "board/it8689e/fan0"),
+    ] {
+        assert!(board.origin(fan).is_err() && board.set(fan, 50).is_err() && board.release(fan, origin).is_err(), "{fan}");
+    }
+    assert!(fake.writes().is_empty() && ite.writes().is_empty());
+}
+
+#[test]
+fn notices_a_change_that_was_not_taken() {
+    let origin = Origin { mode: 0, command: 0 };
+    for (fake, name, mode, command) in [(paged(0xD592), OWNER, 0xA00, 0xA28), (guarded(), NEWER, 0xA00, 0xA28)] {
+        let board = msi(&fake, name);
+        let fan = &format!("board/{}/fan0", board.chips[0].chip.name());
+        for (register, speed) in [(mode, 50), (command, 70)] {
+            fake.state().deaf = [register].into();
+            assert_eq!(board.set(fan, speed), Err(REFUSED.into()));
+        }
+        fake.state().deaf.clear();
+        board.set(fan, 60).unwrap();
+        fake.state().deaf = [mode].into();
+        assert_eq!(board.release(fan, origin), Err(KEPT.into()));
+        assert!(fake.is_tidy());
+    }
+    let fake = banked(0xD42B);
+    fake.set(&[(0x102, 0x40)]);
+    let board = alone(&fake);
+    let fan = "board/nct6798d/fan0";
+    for (register, speed) in [(0x102, 50), (0x109, 70)] {
+        fake.state().deaf = [register].into();
+        assert_eq!(board.set(fan, speed), Err(REFUSED.into()));
+    }
+    assert_eq!(board.release(fan, Origin { mode: 0x40, command: 0 }), Ok(()));
+    fake.state().deaf = [0x102].into();
+    assert_eq!(board.release(fan, Origin { mode: 0x10, command: 0 }), Err(KEPT.into()));
+}
+
+#[test]
+fn takes_back_a_change_that_got_through_halfway() {
+    for (fake, name, before) in [(paged(0xD592), OWNER, 0), (guarded(), NEWER, 0), (banked(0xD42B), "", 0x40)] {
+        let board = msi(&fake, name);
+        let fan = &format!("board/{}/fan0", board.chips[0].chip.name());
+        let (mode, command) = if name.is_empty() { (0x102, 0x109) } else { (0xA00, 0xA28) };
+        fake.set(&[(mode, before)]);
+        fake.state().deaf = [command].into(); // tryb wchodzi, a polecenie nie
+        assert_eq!(board.set(fan, 50), Err(REFUSED.into()));
+        assert_eq!(fake.value(mode), before, "nie zostaje ręczne z przypadkową wartością");
+        assert!(name.is_empty() || fake.is_tidy());
+    }
+}
+
+#[test]
+fn a_socket_comes_back_even_when_sleep_turned_measurements_off() {
+    let fake = paged(0xD592);
+    let board = msi(&fake, OWNER);
+    let origin = board.origin(PUMP).unwrap();
+    board.set(PUMP, 60).unwrap();
+    fake.set(&[(0x180, 0x01)]);
+    board.release(PUMP, origin).unwrap();
+    assert_eq!((fake.value(0xA00), fake.value(0x180)), (0, 0x81));
+
+    let fake = banked(0xD806);
+    fake.set(&[(0x102, 0x40)]);
+    let mut board = alone(&fake);
+    let fan = "board/nct6701d/fan0";
+    let origin = board.origin(fan).unwrap();
+    board.set(fan, 60).unwrap();
+    fake.state().config.insert((0, 0x28), 0x5F);
+    board.release(fan, origin).unwrap();
+    assert_eq!(fake.value(0x102), 0x40);
+    fake.state().config.insert((0, 0x28), 0x5F);
+    assert_eq!(board.read().fans[0].manual, Some(false));
+}
+
+#[test]
+fn clears_a_request_someone_left_hanging() {
+    let fake = guarded();
+    let board = msi(&fake, NEWER);
+    fake.set(&[(0xA01, 0x80)]);
+    let fan = "board/nct6687dr/fan0";
+    assert_eq!(board.set(fan, 60), Err(REFUSED.into()));
+    board.set(fan, 60).unwrap();
+}
+
+#[test]
+fn always_ends_a_change_it_has_started() {
+    // Sterownik odmawia zapisu polecenia. Gniazdo nie może zostać ręczne z tym, co akurat w nim było.
+    for (fake, name, finish) in [(paged(0xD592), OWNER, 0x40), (guarded(), NEWER, 0xC0)] {
+        let board = msi(&fake, name);
+        let fan = &format!("board/{}/fan1", board.chips[0].chip.name());
+        fake.set(&[(0xA00, 0b100)]);
+        fake.state().refused = [0xA29].into();
+        assert_eq!(board.set(fan, 50), Err(REFUSED.into()));
+        assert_eq!(fake.writes(), [(0xA01, 0x80), (0xA00, 0b110), (0xA00, 0b100), (0xA01, finish)]);
+        assert!(fake.is_tidy());
+        fake.state().refused = [0xA00].into();
+        assert_eq!(board.set(fan, 50), Err(REFUSED.into()));
+        assert_eq!(fake.writes(), [(0xA01, 0x80), (0xA01, finish)]);
+        assert!(fake.is_tidy());
+    }
+    let fake = banked(0xD42B);
+    fake.set(&[(0x102, 0x40)]);
+    fake.state().refused = [0x109].into();
+    assert_eq!(alone(&fake).set("board/nct6798d/fan0", 50), Err(REFUSED.into()));
+    assert_eq!(fake.writes(), [(0x102, 0), (0x102, 0x40)]);
+}
+
+#[test]
+fn does_not_believe_a_chip_that_went_silent() {
+    // Milczący układ odpowiada samymi jedynkami, czyli tak, jakby przyjął tryb ręczny i 100%.
+    let origin = Origin { mode: 0, command: 0 };
+    let cases = [
+        (paged(0xD592), OWNER, "board/nct6687d/fan0"),
+        (guarded(), NEWER, "board/nct6687dr/fan0"),
+        (banked(0xD42B), "", "board/nct6798d/fan0"),
+        (banked(0xD806), "", "board/nct6701d/fan0"),
+    ];
+    for (fake, name, fan) in cases {
+        let mut board = msi(&fake, name);
+        for life in 1..=if name.is_empty() { 2 } else { 4 } {
+            fake.state().life = Some(life);
+            assert!(board.set(fan, 100).is_err(), "{fan} {life}");
+            assert_eq!(board.origin(fan), Err(SILENT.into()));
+            assert_eq!(board.set(fan, 100), Err(SILENT.into()));
+            assert_eq!(board.release(fan, origin), Err(SILENT.into()));
+            let silent = board.read();
+            assert!(silent.fans[0].can && silent.fans[0].target.is_none() && silent.fans[0].manual.is_none());
+            // Układ wraca do siebie, jak po zaniku zasilania.
+            let mut state = fake.state();
+            (state.dead, state.life, state.page, state.open_phase) = (false, None, 0xFF, false);
+            state.values.extend([(0xA00, 0), (0xA01, 0), (0xCF8, 0), (0x102, 0x40)]);
+        }
+        board.set(fan, 100).unwrap();
+    }
+}
+
+#[test]
+fn changes_nothing_when_the_bus_is_taken() {
+    let fake = paged(0xD592);
+    let mut board = msi(&fake, OWNER);
+    let name = lock_name();
+    board.isa = Lock::open(&name).unwrap();
+    let theirs = Lock::open(&name).unwrap();
+    let held = theirs.take(LIMIT).unwrap();
+    let origin = Origin { mode: 0, command: 0 };
+    let board = thread::spawn(move || {
+        let start = Instant::now();
+        assert!(board.origin(PUMP).unwrap_err().contains("inny program"));
+        assert!(board.set(PUMP, 50).unwrap_err().contains("inny program"));
+        assert!(board.release(PUMP, origin).unwrap_err().contains("inny program"));
+        assert!(start.elapsed() < LIMIT * 10);
+        board
+    })
+    .join()
+    .unwrap();
+    assert_eq!(fake.writes(), []);
+    drop(held);
+    // Blokadę oddają też po błędzie, więc inny wątek może ją zająć.
+    board.set(PUMP, 50).unwrap();
+    fake.state().deaf = [0xA00].into();
+    assert!(board.release(PUMP, origin).is_err());
+    thread::spawn(move || assert!(theirs.take(LIMIT).is_some())).join().unwrap();
+}
+
+#[test]
+fn takes_over_a_forgotten_page_before_a_change() {
+    let fake = paged(0xD592);
+    let board = msi(&fake, OWNER);
+    fake.state().page = 0x04;
+    let start = Instant::now();
+    board.set(PUMP, 50).unwrap();
+    assert!(start.elapsed() < Duration::from_millis(400), "{:?}", start.elapsed());
+    assert!(fake.is_tidy());
 }
 
 #[test]

@@ -26,6 +26,8 @@ const CONTEST: Duration = Duration::from_secs(60);
 /// Tyle odczytów czekamy, zanim spróbujemy znowu po kłopocie albo po innym programie.
 const LATER: u32 = 10;
 const RETRIES: u32 = 3;
+/// O tyle procent podnosimy dolną granicę wentylatorowi, który stanął.
+const NUDGE: u8 = 15;
 
 #[derive(Default)]
 struct Drive {
@@ -38,6 +40,9 @@ struct Drive {
     alarm: bool,
     /// Steruje inny program. Liczba to spokojne odczyty od tej pory.
     other: Option<u32>,
+    /// Zabrany innemu programowi, bo zrobiło się za gorąco, i obroty, które tamten ustawił.
+    borrowed: bool,
+    theirs: Option<u8>,
     pushes: Vec<Instant>,
     /// Sprzęt potrafi powtórzyć nam ustawione obroty, więc inna wartość znaczy, że ktoś je zmienił.
     echoes: bool,
@@ -47,6 +52,11 @@ struct Drive {
     trouble: String,
     /// Automat nie chce wziąć wentylatora z powrotem, więc go nie oddajemy.
     stuck: bool,
+    /// Kiedyś się kręcił i ile odczytów z rzędu stoi przy naszych obrotach.
+    spun: bool,
+    still: u32,
+    /// Poniżej tylu procent potrafi stanąć.
+    floor: u8,
 }
 
 enum Goal {
@@ -70,6 +80,7 @@ impl Engine {
         let mut trouble = None;
         let fans = reading.fans.iter().map(|fan| {
             let drive = self.drives.entry(fan.id.clone()).or_default();
+            drive.spun |= fan.rpm.is_some_and(|rpm| rpm > 0); // także wtedy, gdy kręci nim automat
             let Some(rule) = rules.iter().find(|rule| rule.fan == fan.id) else {
                 if self.journal.holds(&fan.id) {
                     trouble = drive.let_go(source, &mut self.journal, fan).err().or(trouble.take());
@@ -90,6 +101,11 @@ impl Engine {
         });
         let fans = fans.collect();
         State { version: VERSION, sensors: reading.sensors, fans, trouble, machine: None }
+    }
+
+    /// Wentylatory, które trzymamy.
+    pub fn held(&self) -> Vec<String> {
+        self.journal.taken()
     }
 
     /// Czy nie trzymamy już żadnego wentylatora.
@@ -123,9 +139,14 @@ impl Engine {
 }
 
 fn give_back(source: &mut dyn Source, journal: &mut Journal, drive: &mut Drive, fan: &str) -> Result<(), String> {
-    source.release(fan)?;
+    match drive.theirs.filter(|_| drive.borrowed) {
+        Some(speed) => source.restore(fan, speed).or_else(|_| source.release(fan))?,
+        None => source.release(fan)?,
+    }
     journal.give_back(fan);
     (drive.set, drive.low_since, drive.failures) = (None, None, 0);
+    (drive.borrowed, drive.theirs) = (false, None);
+    drive.still = 0;
     Ok(())
 }
 
@@ -162,35 +183,57 @@ impl Drive {
             (Some(old), Some(new)) if new < old && old - new < COOLER => Some(old),
             (old, new) => new.or(old),
         };
-        if self.alarm || self.lost >= PATIENCE {
+        if self.stands(fan) || self.alarm || self.lost >= PATIENCE {
             return Some(Goal::Speed(fan.max, Driven::Full));
         }
         let wish = rule.curve.at(self.heat?);
         if wish < fan.min && fan.rest && !fan.pump && !self.stuck {
             return Some(Goal::Rest);
         }
-        Some(Goal::Speed(wish.clamp(fan.min, fan.max), Driven::Curve))
+        Some(Goal::Speed(wish.clamp(fan.min.max(self.floor), fan.max), Driven::Curve))
+    }
+
+    /// Czy wentylator, który przy nas się kręcił, stanął. Rozkręcamy go wtedy na całość, a potem nie schodzimy już tak nisko.
+    fn stands(&mut self, fan: &Fan) -> bool {
+        let Some(set) = self.set else { return false };
+        match fan.rpm {
+            Some(0) if self.spun => self.still += 1,
+            Some(rpm) if rpm > 0 => self.still = 0,
+            _ => {}
+        }
+        if self.still == PATIENCE + 1 {
+            self.floor = self.floor.max(set.saturating_add(NUDGE)).min(fan.max);
+        }
+        self.still > PATIENCE
     }
 
     /// Czy wentylator należy teraz do innego programu.
     fn yields(&mut self, source: &mut dyn Source, journal: &mut Journal, fan: &Fan, now: Instant) -> bool {
         self.pushes.retain(|push| now.duration_since(*push) < CONTEST);
+        let manual = fan.hands == Some(Hands::Manual);
+        let theirs = fan.target.map(|target| if fan.pump { target.max(fan.min) } else { target });
         if let Some(set) = self.set {
             let same = fan.target.map(|target| target.abs_diff(set) <= 1);
-            self.echoes |= same == Some(true);
-            if fan.hands == Some(Hands::Auto) || self.echoes && same == Some(false) {
+            self.echoes |= same == Some(true) || source.echoes();
+            // Przy przegrzaniu nie czekamy na pewność, że odczyt powtarza nasze obroty: najwyżej wpiszemy je drugi raz.
+            if fan.hands == Some(Hands::Auto) || (self.echoes || self.alarm) && same == Some(false) {
                 // Tak samo wygląda powrót ze snu, więc najpierw po prostu ustawiamy jeszcze raz.
                 self.set = None;
                 self.pushes.push(now);
+                self.borrowed &= manual;
+                self.theirs = theirs;
             }
-        } else if self.other.is_none() && fan.hands == Some(Hands::Manual) && !journal.holds(&fan.id) {
+        } else if self.other.is_none() && manual && !journal.holds(&fan.id) {
             self.other = Some(0); // ręczny, choć nie nasz
         }
         if self.alarm {
-            self.other = None; // nasz czy cudzy, przegrzać niczego nie może
+            // Nasz czy cudzy, przegrzać niczego nie może. Cudzy po ostygnięciu wraca do tamtego programu.
+            if self.other.take().is_some() {
+                (self.borrowed, self.theirs) = (manual, theirs);
+            }
             return false;
         }
-        if self.other.is_none() && self.pushes.len() > PUSHES {
+        if self.borrowed || self.other.is_none() && self.pushes.len() > PUSHES {
             self.pushes.clear();
             if give_back(source, journal, self, &fan.id).is_err() {
                 return false; // nie dał się oddać, więc dalej za niego odpowiadamy
@@ -270,11 +313,12 @@ mod tests {
         deny_set: bool,
         deny_release: bool,
         pump: bool,
+        rpm: Option<u32>,
     }
 
     impl Card {
         fn new(core: u8) -> Self {
-            Self { core: Some(core), cpu: Some(40), manual: [None; 2], calls: vec![], deny_set: false, deny_release: false, pump: false }
+            Self { core: Some(core), cpu: Some(40), manual: [None; 2], calls: vec![], deny_set: false, deny_release: false, pump: false, rpm: None }
         }
     }
 
@@ -291,7 +335,7 @@ mod tests {
                 rest: true,
                 own: Some("core".into()),
                 speed: self.manual[i],
-                rpm: None,
+                rpm: self.rpm,
                 hands: Some(if self.manual[i].is_some() { Hands::Manual } else { Hands::Auto }),
                 target: self.manual[i],
             };
@@ -382,6 +426,28 @@ mod tests {
     }
 
     #[test]
+    fn a_fan_that_stops_gets_a_push_and_a_higher_floor() {
+        let mut scene = Scene::with(40, &["core"], Curve(vec![(30, 30), (60, 50)]));
+        scene.card.pump = true; // bez oddawania automatowi
+        scene.card.rpm = Some(0);
+        assert_eq!([0; 6].map(|_| scene.at(40)), [Some(37); 6], "nigdy się nie zgłosił, więc nic nie wiadomo");
+        scene.card.rpm = Some(400);
+        scene.tick();
+        scene.card.rpm = Some(0);
+        assert_eq!([0; 3].map(|_| scene.at(40)), [Some(37), Some(37), Some(100)]);
+        scene.card.rpm = Some(900);
+        assert_eq!([0; 2].map(|_| scene.at(40)), [Some(37 + NUDGE); 2], "już nie zwalnia tak bardzo");
+
+        // Automat go zatrzymał, a nasze obroty nie wystarczyły, żeby ruszył.
+        let mut scene = Scene::with(40, &["core"], Curve(vec![(30, 30), (60, 50)]));
+        (scene.card.pump, scene.card.rpm) = (true, Some(700));
+        let rules = std::mem::take(&mut scene.rules);
+        scene.tick();
+        (scene.rules, scene.card.rpm) = (rules, Some(0));
+        assert_eq!([0; 4].map(|_| scene.at(40)), [Some(37), Some(37), Some(37), Some(100)]);
+    }
+
+    #[test]
     fn lost_reading_means_full_speed() {
         let mut scene = Scene::new(55);
         scene.tick();
@@ -458,7 +524,40 @@ mod tests {
         }
         scene.card.core = Some(60);
         assert_eq!(scene.tick().driven, Some(Driven::Other), "chłodniej, więc znowu mu ustępujemy");
-        assert!(scene.engine.is_clear());
+        assert_eq!((scene.engine.is_clear(), scene.card.manual[0]), (true, Some(35)));
+    }
+
+    #[test]
+    fn a_stubborn_program_does_not_keep_a_hot_card_slow() {
+        let mut scene = Scene::new(70);
+        scene.card.manual[0] = Some(35);
+        scene.tick();
+        for _ in 0..PUSHES * 3 {
+            assert_eq!(scene.at(88), Some(100));
+            scene.card.manual[0] = Some(35); // zawsze przed naszym odczytem, więc własnej wartości nie widzimy nigdy
+        }
+    }
+
+    #[test]
+    fn a_borrowed_fan_returns_with_the_speed_of_its_owner() {
+        let borrowed = || {
+            let mut scene = Scene::new(70);
+            scene.card.manual[0] = Some(45); // ustawił raz i więcej nie zagląda
+            scene.tick();
+            assert_eq!((scene.at(88), scene.at(88)), (Some(100), Some(100)));
+            scene
+        };
+        let mut scene = borrowed();
+        assert_eq!((scene.at(60), scene.engine.is_clear()), (Some(45), true));
+        assert_eq!((scene.tick().driven, scene.card.manual[0]), (Some(Driven::Other), Some(45)));
+
+        let mut scene = borrowed();
+        scene.engine.give_back_all(&mut scene.card);
+        assert_eq!((scene.card.manual[0], scene.engine.is_clear()), (Some(45), true), "także gdy kończymy w trakcie");
+
+        let mut scene = borrowed();
+        scene.card.manual[0] = None; // tamten program w międzyczasie się skończył
+        assert_eq!((scene.at(88), scene.at(70), scene.tick().driven), (Some(100), Some(70), Some(Driven::Curve)));
     }
 
     #[test]

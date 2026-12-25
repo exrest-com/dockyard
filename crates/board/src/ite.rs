@@ -180,7 +180,8 @@ impl Chip for Ite {
     fn measure(&self) -> Option<Values> {
         self.ready()?;
         let heats = (0..self.layout.heats).map(|i| self.registers.read(HEAT + i).and_then(degrees)).collect();
-        let fan = |i| Spin { speed: if i < self.layout.pwms { self.speed(i) } else { None }, rpm: self.rpm(i) };
+        let fan =
+            |i| Spin { speed: if i < self.layout.pwms { self.speed(i) } else { None }, rpm: self.rpm(i), ..Spin::default() };
         Some(Values { heats, fans: (0..self.layout.fans).map(fan).collect() })
     }
 }

@@ -18,9 +18,16 @@
 
 .title { display: flex; align-items: center; gap: 8px; padding: 10px 0 6px; }
 .title > .quiet { margin-left: auto; }
+.picks { display: grid; gap: 6px; margin: 0 0 9px 6px; }
+.pick { display: flex; align-items: flex-start; gap: 10px; }
+.pick small { flex: none; width: 96px; font-size: 11.5px; line-height: 28px; color: var(--muted); }
+.plug { margin-bottom: 8px; }
+.plug.off > span { opacity: 1; }
+.plug [aria-disabled="true"] { opacity: .5; }
+.plug + .about { margin: 0 6px 9px; }
 .chips { display: flex; flex-wrap: wrap; gap: 5px; }
 .chips .quiet { height: 28px; border-radius: 14px; }
-.chips [aria-pressed="true"] { color: var(--on-accent); background: var(--accent); }
+.quiet[aria-pressed="true"] { color: var(--on-accent); background: var(--accent); }
 .heard { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 10px 6px 0; }
 .heard small { font-size: 11.5px; color: var(--muted); }
 .title h2 { padding: 0 6px; }
@@ -35,6 +42,9 @@
 .hot { stop-color: var(--danger); }
 .curve .line { stroke: url(#warmth); stroke-width: 3; }
 .curve .area { fill: url(#warmth); stroke: none; opacity: .11; }
+/* Gniazdem rządzi BIOS: krzywą widać i można ją zmieniać, ale jeszcze nie działa. */
+.curve.idle :is(.line, .points circle) { opacity: .5; }
+.curve.idle .area { opacity: .04; }
 /* Poniżej tej granicy krzywa nie rządzi. */
 .curve .low rect { fill: var(--raised); stroke: none; }
 .curve .low path { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 1 5; }

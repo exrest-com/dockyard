@@ -11,8 +11,12 @@
 
 use crate::{
     degrees,
-    slot::{Access, Key, Registers, Slot},
-    speed, turns, Chip, Input, Maker, Spin, Values,
+    slot::{Access, Key, Registers, Slot, PAGE_LIMIT},
+    speed, turns, Chip, Input, Maker, Origin, Spin, Values, FOREIGN, KEPT, NO_CONTROL, REFUSED, SILENT,
+};
+use std::{
+    thread::sleep,
+    time::{Duration, Instant},
 };
 
 const MONITOR: u8 = 0x0B;
@@ -152,6 +156,10 @@ const SPARE_5585: &[(u8, u16)] = &[(CPUTIN, 0x073), (AUXTIN1, 0x493), (AUXTIN3, 
 
 const PWM: [u16; 7] = [0x001, 0x003, 0x011, 0x013, 0x015, 0x017, 0x029];
 const PWM_6797: [u16; 7] = [0x001, 0x003, 0x011, 0x013, 0x015, 0xA09, 0xB09];
+/// Tryb i polecenie kolejnych gniazd w układach z bankami.
+const CONTROLS: [(u16, u16); 7] =
+    [(0x102, 0x109), (0x202, 0x209), (0x302, 0x309), (0x802, 0x809), (0x902, 0x909), (0xA02, 0xA09), (0xB02, 0xB09)];
+const CONTROLS_610: [(u16, u16); 3] = [(0x113, 0x119), (0x123, 0x129), (0x133, 0x139)];
 const COUNTERS: [u16; 7] = [0x4B0, 0x4B2, 0x4B4, 0x4B6, 0x4B8, 0x4BA, 0x4CC];
 
 enum Heats {
@@ -169,10 +177,31 @@ enum Tach {
     Rpm(u16, u16),
 }
 
+/// Jak układ przyjmuje zmianę obrotów.
+#[derive(Clone, Copy, PartialEq)]
+enum Drive {
+    /// Od razu. Każde gniazdo ma własny rejestr trybu, a ręczny to zera w starszej połowie.
+    Direct,
+    /// Między prośbą a zakończeniem, z krótkim czekaniem. Tryb to jeden bit wspólnego rejestru, ręczny to jedynka.
+    Timed,
+    /// Tak samo, ale kontroler sam mówi, kiedy wolno zmieniać i czy przyjął zmianę.
+    Guarded,
+}
+
+/// Rejestry, którymi steruje się jednym gniazdem.
+struct Control {
+    mode: u16,
+    /// Bity trybu, które należą do tego gniazda.
+    mask: u8,
+    command: u16,
+}
+
 struct Fan {
     input: Input,
     tach: Tach,
     pwm: Option<u16>,
+    /// Puste, gdy nie wiadomo, jak sterować tym gniazdem.
+    control: Option<Control>,
 }
 
 struct Layout {
@@ -186,6 +215,7 @@ struct Layout {
     sensors: Vec<(u8, Input)>,
     heats: Heats,
     fans: Vec<Fan>,
+    drive: Drive,
 }
 
 pub struct Nuvoton {
@@ -233,8 +263,10 @@ fn sensors(peci: u8) -> Vec<(u8, Input)> {
     named.into_iter().chain(others.map(|(number, key)| (number, Input::plain(key)))).collect()
 }
 
-fn fans(tachs: impl Iterator<Item = Tach>, pwm: &[u16]) -> Vec<Fan> {
-    tachs.enumerate().map(|(i, tach)| Fan { input: Input::plain(format!("fan{i}")), tach, pwm: pwm.get(i).copied() }).collect()
+fn fans(tachs: impl Iterator<Item = Tach>, pwm: &[u16], controls: &[(u16, u16)]) -> Vec<Fan> {
+    let control = |i| controls.get(i).map(|(mode, command)| Control { mode: *mode, mask: 0xF0, command: *command });
+    let fan = |(i, tach)| Fan { input: Input::plain(format!("fan{i}")), tach, pwm: pwm.get(i).copied(), control: control(i) };
+    tachs.enumerate().map(fan).collect()
 }
 
 /// NCT6775F i NCT6776F podają gotowe obroty i mają cztery czujniki.
@@ -248,7 +280,8 @@ fn old(name: &'static str, peci: u8, count: u16, least: u16) -> Layout {
         locks: false,
         sensors,
         heats: Heats::Routed(0xFF, NCT6775, &[]),
-        fans: fans((0..count).map(|i| Tach::Rpm(0x656 + 2 * i, least)), &PWM[..3]),
+        fans: fans((0..count).map(|i| Tach::Rpm(0x656 + 2 * i, least)), &PWM[..3], &CONTROLS[..3]),
+        drive: Drive::Direct,
     }
 }
 
@@ -260,7 +293,8 @@ fn new(name: &'static str, locks: bool, mask: u8, routes: &'static [Route], coun
         locks,
         sensors: sensors(PECI),
         heats: Heats::Routed(mask, routes, SPARE),
-        fans: fans(COUNTERS[..count].iter().map(|register| Tach::Count(*register)), &pwm),
+        fans: fans(COUNTERS[..count].iter().map(|register| Tach::Count(*register)), &pwm, &CONTROLS),
+        drive: Drive::Direct,
     }
 }
 
@@ -281,7 +315,8 @@ fn nct610x() -> Layout {
         locks: false,
         sensors: (0..).zip(sensors).collect(),
         heats: Heats::Plain(&[0x06B, 0x010, 0x011, 0x012, 0x013, 0x014, 0x015]),
-        fans: fans((0..3).map(|i| Tach::Rpm(0x030 + 2 * i, 164)), &[0x04A, 0x04B, 0x04C]),
+        fans: fans((0..3).map(|i| Tach::Rpm(0x030 + 2 * i, 164)), &[0x04A, 0x04B, 0x04C], &CONTROLS_610),
+        drive: Drive::Direct,
     }
 }
 
@@ -311,8 +346,11 @@ fn paged(name: &'static str, known: bool) -> Layout {
     let cases = ["Obudowa 1", "Obudowa 2", "Obudowa 3", "Obudowa 4", "Obudowa 5", "Obudowa 6"];
     // Ostatnie, siedemnaste wejście jest gdzie indziej i liczy czas obrotu.
     let tachs = (0..16).map(|i| Tach::Rpm(0x140 + 2 * i, 0)).chain([Tach::Count(0x852)]);
-    let mut fans = fans(tachs, &[0x160, 0x161, 0x162, 0x163, 0x164, 0x165, 0x166, 0x167]);
+    let mut fans = fans(tachs, &[0x160, 0x161, 0x162, 0x163, 0x164, 0x165, 0x166, 0x167], &[]);
     if known {
+        for (i, fan) in (0..).zip(&mut fans[..8]) {
+            fan.control = Some(Control { mode: 0xA00, mask: 1 << i, command: 0xA28 + i });
+        }
         fans[0].input.name = Some(CPU_FAN);
         fans[1].input = Input::pump("fan1");
         for (fan, name) in fans[2..].iter_mut().zip(cases) {
@@ -327,37 +365,65 @@ fn paged(name: &'static str, known: bool) -> Layout {
         sensors: (0..7).map(|i| (i, Input::new(format!("heat{i}"), known.then(|| heats[i as usize])))).collect(),
         heats: Heats::Plain(PAGED_HEATS),
         fans,
+        drive: Drive::Timed,
     }
 }
 
 /// Odmiana na płytach MSI z serii 800. Numery wejść zostają takie jak w LibreHardwareMonitor.
 fn nct6687dr() -> Layout {
+    // Obroty, wypełnienie, tryb z numerem bitu i polecenie.
     let fans = [
-        (0, 0x140, 0x160, CPU_FAN),
-        (1, 0x142, 0x161, "Pompka"),
-        (2, 0x144, 0x162, "Wentylator chipsetu"),
-        (3, 0x146, 0x163, "Złącze EZ-Connect"),
-        (10, 0x15E, 0xE05, "Obudowa 1"),
-        (11, 0x15C, 0xE04, "Obudowa 2"),
-        (12, 0x15A, 0xE03, "Obudowa 3"),
-        (13, 0x158, 0xE02, "Obudowa 4"),
-        (14, 0x156, 0xE01, "Obudowa 5"),
-        (15, 0x154, 0xE00, "Obudowa 6"),
-        (9, 0x152, 0xC93, "Obudowa 7"),
+        (0, 0x140, 0x160, (0xA00, 0), 0xA28, CPU_FAN),
+        (1, 0x142, 0x161, (0xA00, 1), 0xA29, "Pompka"),
+        (2, 0x144, 0x162, (0xA00, 2), 0xA2A, "Wentylator chipsetu"),
+        (3, 0x146, 0x163, (0xA00, 3), 0xA2B, "Złącze EZ-Connect"),
+        (10, 0x15E, 0xE05, (0x80F, 7), 0x265, "Obudowa 1"),
+        (11, 0x15C, 0xE04, (0x80F, 6), 0x264, "Obudowa 2"),
+        (12, 0x15A, 0xE03, (0x80F, 5), 0x263, "Obudowa 3"),
+        (13, 0x158, 0xE02, (0x80F, 4), 0x262, "Obudowa 4"),
+        (14, 0x156, 0xE01, (0x80F, 3), 0x261, "Obudowa 5"),
+        (15, 0x154, 0xE00, (0x80F, 2), 0x260, "Obudowa 6"),
+        (9, 0x152, 0xC93, (0x80F, 1), 0x8E9, "Obudowa 7"),
     ];
-    let mut layout = paged("nct6687dr", true);
+    let mut layout = Layout { drive: Drive::Guarded, ..paged("nct6687dr", true) };
     // Dalsze trzy na każdej płycie mierzą co innego.
     for (_, input) in &mut layout.sensors[4..] {
         input.name = None;
     }
     layout.fans = fans
-        .map(|(i, tach, pwm, name)| {
+        .map(|(i, tach, pwm, (mode, bit), command, name)| {
             let input = Input { pump: i == 1, ..Input::named(format!("fan{i}"), name) };
-            Fan { input, tach: Tach::Rpm(tach, 0), pwm: Some(pwm) }
+            let control = Some(Control { mode, mask: 1 << bit, command });
+            Fan { input, tach: Tach::Rpm(tach, 0), pwm: Some(pwm), control }
         })
         .into();
     layout
 }
+
+/// Najwyższy bit mówi, że kontroler NCT668x prowadzi pomiary. LibreHardwareMonitor też go ustawia.
+const MONITORING: u16 = 0x180;
+
+/// Prośba o zmianę obrotów i jej zakończenie, bity rejestru `REQUEST`.
+const REQUEST: u16 = 0xA01;
+const BEGIN: u8 = 0x80;
+const FINISH: u8 = 0x40;
+/// Tyle układ `Timed` potrzebuje po każdym z nich.
+const SETTLE: Duration = Duration::from_millis(50);
+
+/// Stan kontrolera w układzie `Guarded`.
+const STATUS: u16 = 0xCF8;
+const LOCKED: u8 = 1 << 6;
+const OPEN: u8 = 1 << 3;
+const INVALID: u8 = 1 << 4;
+const CHECKED: u8 = 1 << 5;
+/// Po prośbie i po zakończeniu kontroler potrzebuje chwili, zanim jego stan coś znaczy.
+const PAUSE: Duration = Duration::from_millis(10);
+/// Tyle najwyżej czekamy na każdą zmianę jego stanu i tyle razy próbujemy.
+const ENGINE_LIMIT: Duration = Duration::from_secs(1);
+const TRIES: u32 = 2;
+
+/// Tyle razem czekamy na stronę przy zmianie obrotów.
+const SHORT: Duration = Duration::from_millis(100);
 
 impl Nuvoton {
     /// Oddaje gniazdo, gdy siedzi w nim inny układ.
@@ -365,6 +431,7 @@ impl Nuvoton {
         match Self::recognize(&slot, maker) {
             Some((id, layout, base)) => {
                 let chip = Nuvoton { id, registers: Registers::new(slot, base, layout.access), layout };
+                chip.registers.begin(PAGE_LIMIT);
                 if chip.ready().is_some() {
                     Ok(chip)
                 } else {
@@ -401,20 +468,29 @@ impl Nuvoton {
         Some(base)
     }
 
-    /// Czy układ odpowiada i mierzy.
-    fn ready(&self) -> Option<()> {
-        /// Najwyższy bit mówi, że kontroler NCT668x prowadzi pomiary. LibreHardwareMonitor sam go ustawia, my nie.
-        const MONITORING: u16 = 0x180;
-        self.registers.begin();
+    /// Czy układ się przedstawia, a kontroler mierzy.
+    fn signed(&self) -> Option<()> {
         if self.layout.access == Access::Paged {
             return (self.registers.read(MONITORING)? & 0x80 != 0).then_some(());
         }
-        let Some([high, low]) = self.layout.vendor else { return Some(()) };
-        let ours = || {
-            let vendor = u16::from_be_bytes([self.registers.read(high)?, self.registers.read(low)?]);
-            (vendor == VENDOR).then_some(())
+        let Some([high, low]) = self.layout.vendor else {
+            // Bez znaku producenta zamknięte porty widać po trybie z samych jedynek, jakiego nie ma.
+            let mode = self.layout.fans.iter().find_map(|fan| fan.control.as_ref())?.mode;
+            return (self.registers.read(mode)? != 0xFF).then_some(());
         };
-        ours().or_else(|| {
+        let vendor = u16::from_be_bytes([self.registers.read(high)?, self.registers.read(low)?]);
+        (vendor == VENDOR).then_some(())
+    }
+
+    /// To samo, a gdy trzeba, najpierw włącza pomiary albo otwiera ich porty. Potrafią zgasnąć po uśpieniu,
+    /// a wtedy nie dałoby się ani zmienić, ani oddać żadnego gniazda.
+    fn ready(&self) -> Option<()> {
+        self.signed().or_else(|| {
+            // Na płytach, na których niczym nie sterujemy, niczego też nie włączamy.
+            if self.layout.access == Access::Paged && self.layout.fans.iter().any(|fan| fan.control.is_some()) {
+                self.registers.write(MONITORING, self.registers.read(MONITORING)? | 0x80)?;
+                return self.signed();
+            }
             if !self.layout.locks {
                 return None;
             }
@@ -423,7 +499,7 @@ impl Nuvoton {
             let unlocked = slot.unlock(self.id);
             slot.leave(Key::Nuvoton)?;
             unlocked?;
-            ours()
+            self.signed()
         })
     }
 
@@ -470,7 +546,152 @@ impl Nuvoton {
                 _ => None,
             },
         });
-        Spin { speed: fan.pwm.and_then(|pwm| self.registers.read(pwm)).map(|value| speed(value, 0xFF)), rpm }
+        let percent = |register| self.registers.read(register).map(|value| speed(value, 0xFF));
+        let held = fan.control.as_ref().and_then(|control| Some((control, self.mode(control)?)));
+        Spin {
+            speed: fan.pwm.and_then(percent),
+            rpm,
+            manual: held.map(|(control, mode)| self.is_manual(control, mode)),
+            target: held.and_then(|(control, _)| percent(control.command)),
+        }
+    }
+
+    /// Cały rejestr trybu, z bitami innych gniazd. Układy z bankami nie mają trybu z samych jedynek,
+    /// więc to znak, że nikt nie odpowiada.
+    fn mode(&self, control: &Control) -> Option<u8> {
+        self.registers.read(control.mode).filter(|mode| self.layout.drive != Drive::Direct || *mode != 0xFF)
+    }
+
+    /// Czy gniazdem kieruje program, a nie sam układ.
+    fn is_manual(&self, control: &Control, mode: u8) -> bool {
+        (mode & control.mask != 0) != (self.layout.drive == Drive::Direct)
+    }
+
+    /// Ta część rejestru trybu, która należy do gniazda.
+    fn own(&self, control: &Control, mode: u8) -> u8 {
+        match self.layout.drive {
+            Drive::Direct => mode,
+            Drive::Timed | Drive::Guarded => mode & control.mask,
+        }
+    }
+
+    /// Obecne ustawienia gniazda, z całym rejestrem trybu. Na końcu upewnia się, że układ nie zamilkł w trakcie:
+    /// wtedy wszystko czyta się jako same jedynki, czyli jako tryb ręczny i 100%.
+    fn state(&self, fan: usize) -> Result<(&Control, Origin), String> {
+        let fan = &self.layout.fans[fan];
+        let control = fan.control.as_ref().ok_or(NO_CONTROL)?;
+        let read = || {
+            self.ready()?;
+            let now = Origin { mode: self.mode(control)?, command: self.registers.read(control.command)? };
+            self.signed()?;
+            match fan.tach {
+                Tach::Rpm(register, _) if self.registers.pair(register)? == 0xFFFF => None,
+                _ => Some(now),
+            }
+        };
+        Ok((control, read().ok_or(SILENT)?))
+    }
+
+    /// Czy nikt nie zostawił zaczętej zmiany. Bez zakończenia układ mógł jej jeszcze nie wziąć pod uwagę.
+    fn is_settled(&self) -> bool {
+        self.layout.drive == Drive::Direct || self.registers.read(REQUEST).is_some_and(|request| request & BEGIN == 0)
+    }
+
+    /// Wpisuje tryb i polecenie tak, jak chce tego układ. `now` to rejestr trybu sprzed zmiany, a `mode` nowa część gniazda.
+    fn apply(&self, control: &Control, now: u8, mode: u8, command: u8) -> Option<()> {
+        match self.layout.drive {
+            Drive::Direct => self.swap(control, now, mode, command),
+            Drive::Timed => {
+                let done = self.registers.write(REQUEST, BEGIN).and_then(|()| {
+                    sleep(SETTLE);
+                    self.swap(control, now, mode, command)
+                });
+                // Zakończenie idzie zawsze, także gdy coś się po drodze nie udało.
+                let finished = self.registers.write(REQUEST, FINISH);
+                sleep(SETTLE);
+                done.and(finished)
+            }
+            Drive::Guarded => {
+                for _ in 0..TRIES {
+                    self.open()?;
+                    // Czekanie mogło trwać, a rejestr trybu jest wspólny dla kilku gniazd.
+                    let done = self.registers.read(control.mode).and_then(|now| self.swap(control, now, mode, command));
+                    let accepted = self.close();
+                    done?;
+                    if accepted.is_some() {
+                        return Some(());
+                    }
+                }
+                None
+            }
+        }
+    }
+
+    fn swap(&self, control: &Control, now: u8, mode: u8, command: u8) -> Option<()> {
+        let next = now & !self.own(control, 0xFF) | mode;
+        let done = self.registers.write(control.mode, next).and_then(|()| self.registers.write(control.command, command));
+        if done.is_none() && self.is_manual(control, next) {
+            // Ręczne gniazdo z przypadkowym poleceniem mogłoby stanąć.
+            self.registers.write(control.mode, now);
+        }
+        done
+    }
+
+    /// Prosi kontroler o wstrzymanie się na czas zmiany i czeka, aż się zgodzi.
+    fn open(&self) -> Option<()> {
+        let is_open = |status: u8| status & LOCKED == 0 && status & OPEN != 0;
+        if is_open(self.registers.read(STATUS)?) {
+            return Some(());
+        }
+        let free = self.wait(|| Some(self.registers.read(STATUS)? & OPEN == 0 && self.registers.read(REQUEST)? & BEGIN == 0));
+        if free.is_none() {
+            // Wisi czyjaś niedokończona prośba. Bez odwołania nikt już niczego by nie zmienił ani nie oddał.
+            self.registers.write(REQUEST, FINISH);
+            return None;
+        }
+        let opened = self.request(BEGIN).and_then(|()| {
+            sleep(PAUSE);
+            self.wait(|| self.registers.read(STATUS).map(is_open))
+        });
+        if opened.is_none() {
+            self.request(FINISH);
+        }
+        opened
+    }
+
+    /// Kończy zmianę. Pusty wynik, gdy kontroler jej nie przyjął.
+    fn close(&self) -> Option<()> {
+        // Sam już skończył, więc zmiana mogła trafić za późno.
+        if self.registers.read(STATUS).is_some_and(|status| status & OPEN == 0) {
+            return None;
+        }
+        self.request(FINISH)?;
+        sleep(PAUSE);
+        let mut status = 0;
+        self.wait(|| {
+            status = self.registers.read(STATUS)?;
+            Some(status & CHECKED != 0)
+        })?;
+        (status & INVALID == 0).then_some(())
+    }
+
+    /// Dostawia jeden bit prośby. Gdy nie da się odczytać poprzednich, wystarczy on sam.
+    fn request(&self, bit: u8) -> Option<()> {
+        self.registers.write(REQUEST, self.registers.read(REQUEST).unwrap_or(0) | bit)
+    }
+
+    fn wait(&self, mut done: impl FnMut() -> Option<bool>) -> Option<()> {
+        let start = Instant::now();
+        loop {
+            self.registers.begin(SHORT);
+            if done()? {
+                return Some(());
+            }
+            if start.elapsed() >= ENGINE_LIMIT {
+                return None;
+            }
+            sleep(Duration::from_millis(1));
+        }
     }
 }
 
@@ -484,11 +705,50 @@ impl Chip for Nuvoton {
     }
 
     fn fans(&self) -> Vec<Input> {
-        self.layout.fans.iter().map(|fan| fan.input.clone()).collect()
+        self.layout.fans.iter().map(|fan| Input { can: fan.control.is_some(), ..fan.input.clone() }).collect()
     }
 
     fn measure(&self) -> Option<Values> {
+        self.registers.begin(PAGE_LIMIT);
         self.ready()?;
         Some(Values { heats: self.heats(), fans: self.layout.fans.iter().map(|fan| self.spin(fan)).collect() })
+    }
+
+    fn origin(&self, fan: usize) -> Result<Origin, String> {
+        self.registers.begin(SHORT);
+        let (control, now) = self.state(fan)?;
+        match self.is_manual(control, now.mode) {
+            false => Ok(Origin { mode: self.own(control, now.mode), ..now }),
+            true if self.layout.drive == Drive::Direct => Err(FOREIGN.into()),
+            true => Ok(Origin { mode: 0, ..now }), // tryb to jeden bit, więc zgaszony znaczy automat
+        }
+    }
+
+    fn set(&self, fan: usize, speed: u8) -> Result<(), String> {
+        self.registers.begin(SHORT);
+        let (control, now) = self.state(fan)?;
+        let command = ((speed.min(100) as u32 * 0xFF + 50) / 100) as u8;
+        let there = |now: Origin| self.is_manual(control, now.mode) && now.command == command;
+        if there(now) && self.is_settled() {
+            return Ok(());
+        }
+        let manual = if self.layout.drive == Drive::Direct { 0 } else { control.mask };
+        self.apply(control, now.mode, manual, command).ok_or(REFUSED)?;
+        let after = self.state(fan)?.1;
+        if there(after) {
+            return Ok(());
+        }
+        // Połowa zmiany jest gorsza niż żadna: gniazdo mogło zostać ręczne z przypadkowym poleceniem.
+        let _ = self.apply(control, after.mode, self.own(control, now.mode), now.command);
+        Err(REFUSED.into())
+    }
+
+    fn release(&self, fan: usize, origin: Origin) -> Result<(), String> {
+        self.registers.begin(SHORT);
+        let (control, now) = self.state(fan)?;
+        let mode = self.own(control, origin.mode);
+        self.apply(control, now.mode, mode, origin.command).ok_or(KEPT)?;
+        // Samego polecenia nie sprawdzamy: układ, który znów kieruje wentylatorem, może je zmienić.
+        (self.own(control, self.state(fan)?.1.mode) == mode).then_some(()).ok_or(KEPT.into())
     }
 }

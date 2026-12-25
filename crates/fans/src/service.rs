@@ -8,7 +8,7 @@ use crate::{
     engine::Engine,
     journal::Journal,
     lazy::Lazy,
-    machine::Lookout,
+    machine::{Keeper, Lookout},
     server::{self, Desk, PACE, PIPE},
     Nvidia,
 };
@@ -67,7 +67,7 @@ impl Fault {
             22 => "Poprzedni pomocnik nie chce się zatrzymać. Spróbuj po ponownym uruchomieniu komputera.",
             23 => "Nie udało się skopiować pomocnika do Program Files. Mógł go zatrzymać program antywirusowy.",
             24 => "Windows nie pozwolił założyć albo usunąć pomocnika.",
-            25 => "Karta nie odpowiada i nie przejęła jeszcze wentylatorów, więc pomocnik musi zostać. Uruchom komputer ponownie i spróbuj jeszcze raz.",
+            25 => "Karta albo płyta główna nie odpowiada i nie przejęła jeszcze wentylatorów, więc pomocnik musi zostać. Uruchom komputer ponownie i spróbuj jeszcze raz.",
             _ => "Pomocnik nie dokończył pracy.",
         }
     }
@@ -174,6 +174,11 @@ fn plain(error: Error) -> io::Error {
 /* ---- z prawami administratora ---- */
 
 /// Pytamy Windows, a nie zmienną środowiskową: tę mógłby zmienić każdy program człowieka.
+/// Czy usługa nie oddała jeszcze wszystkich gniazd płyty. Widać to także wtedy, gdy nikt z nią nie rozmawia.
+pub fn holds_sockets() -> bool {
+    folder().is_ok_and(|folder| folder.join(crate::machine::SOCKETS).exists())
+}
+
 fn folder() -> Win<PathBuf> {
     unsafe {
         let path = SHGetKnownFolderPath(&FOLDERID_ProgramFiles, KF_FLAG_DEFAULT, None)?;
@@ -288,6 +293,16 @@ fn return_fans() -> Result<(), Fault> {
             Err(_) => thread::sleep(Duration::from_millis(500)), // sterownik karty może właśnie wstawać
         }
     }
+    let mut keeper = Keeper::new(&folder().map_err(|_| Fault::Folder)?);
+    while !keeper.is_clear() && board::ready().is_ok() {
+        if start.elapsed() > Duration::from_secs(20) {
+            return Err(Fault::Held);
+        }
+        keeper.retire();
+        if !keeper.is_clear() {
+            thread::sleep(Duration::from_millis(500));
+        }
+    }
     Ok(())
 }
 
@@ -348,11 +363,11 @@ extern "system" fn main(_: u32, _: *mut PWSTR) {
 
 /// Zwraca, czy nie zostawiamy za sobą żadnego wentylatora.
 fn work() -> bool {
-    let (Ok(stop), Ok(journal)) = (Event::new(), journal()) else { return true };
+    let (Ok(stop), Ok(journal), Ok(folder)) = (Event::new(), journal(), folder()) else { return true };
     let stop = STOP.get_or_init(|| stop);
     server::alive();
     thread::spawn(watch_over);
-    let (mut engine, mut card, mut watch) = (Engine::new(journal), Lazy::new(Nvidia::open), Lookout::new());
+    let (mut engine, mut card, mut watch) = (Engine::new(journal), Lazy::new(Nvidia::open), Lookout::new(folder));
     // Najpierw porządek po poprzedniej usłudze, dopiero potem to, w czym ktoś mógłby przeszkodzić.
     // Sterownik karty może dopiero wstawać. Wtedy próbujemy dalej w trakcie rozmowy i na końcu.
     engine.give_back_all(&mut card);
@@ -361,7 +376,10 @@ fn work() -> bool {
         report(SERVICE_RUNNING);
         server::serve(listener, stop, &mut Desk::new(&mut card, &mut engine, &mut watch), &PACE);
     }
-    engine.is_clear() || !Nvidia::is_present()
+    server::alive();
+    // Bez sterownika i tak nikt by już nie oddał ani wentylatora, ani gniazda.
+    let returned = watch.close() || board::ready().is_err();
+    returned && (engine.is_clear() || !Nvidia::is_present())
 }
 
 /// Koniec bez pożegnania: zwykłe wyjście mogłoby utknąć na sterowniku karty.

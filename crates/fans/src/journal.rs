@@ -5,7 +5,9 @@ use std::{
     collections::BTreeSet,
     fs,
     io::{self, ErrorKind, Write},
-    path::PathBuf,
+    path::{Path, PathBuf},
+    thread,
+    time::Duration,
 };
 
 #[derive(Default)]
@@ -17,8 +19,9 @@ pub struct Journal {
 
 impl Journal {
     pub fn open(file: PathBuf) -> Self {
-        let text = fs::read_to_string(&file).unwrap_or_default();
-        Self { file: Some(file), taken: text.lines().filter(|line| !line.is_empty()).map(str::to_owned).collect() }
+        let text = fetch(&file);
+        let text = String::from_utf8_lossy(&text);
+        Self { taken: text.lines().filter(|line| !line.is_empty()).map(str::to_owned).collect(), file: Some(file) }
     }
 
     pub fn taken(&self) -> Vec<String> {
@@ -52,24 +55,56 @@ impl Journal {
 
     fn save(&self) -> io::Result<()> {
         let Some(path) = &self.file else { return Ok(()) };
-        if self.taken.is_empty() {
-            return match fs::remove_file(path) {
-                Err(e) if e.kind() != ErrorKind::NotFound => Err(e),
-                _ => Ok(()),
-            };
-        }
-        let fresh = path.with_extension("nowe");
-        let mut file = fs::File::create(&fresh)?;
-        file.write_all(self.taken().join("\n").as_bytes())?;
-        file.sync_all()?;
-        drop(file);
-        fs::rename(fresh, path)
+        store(path, (!self.taken.is_empty()).then(|| self.taken().join("\n").into_bytes()))
     }
+}
+
+/// Antywirus potrafi na chwilę zablokować plik, a brak treści znaczyłby, że niczego nie trzymamy.
+pub(crate) fn fetch(path: &Path) -> Vec<u8> {
+    for _ in 0..20 {
+        match fs::read(path) {
+            Ok(text) => return text,
+            Err(e) if e.kind() == ErrorKind::NotFound => break,
+            Err(_) => thread::sleep(Duration::from_millis(100)),
+        }
+    }
+    Vec::new()
+}
+
+/// Podmienia plik w całości, więc awaria w połowie zapisu niczego nie psuje. Bez treści go usuwa.
+pub(crate) fn store(path: &Path, text: Option<Vec<u8>>) -> io::Result<()> {
+    let Some(text) = text else {
+        return match fs::remove_file(path) {
+            Err(e) if e.kind() != ErrorKind::NotFound => Err(e),
+            _ => Ok(()),
+        };
+    };
+    let fresh = path.with_extension("nowe");
+    let mut file = fs::File::create(&fresh)?;
+    file.write_all(&text)?;
+    file.sync_all()?;
+    drop(file);
+    fs::rename(fresh, path)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn waits_for_a_file_someone_is_checking() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let path = std::env::temp_dir().join(format!("dockyard-fans-{}-zajety.txt", std::process::id()));
+        fs::write(&path, "a/0").unwrap();
+        let busy = fs::OpenOptions::new().read(true).share_mode(0).open(&path).unwrap();
+        let later = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(250));
+            drop(busy);
+        });
+        assert_eq!(Journal::open(path.clone()).taken(), ["a/0"]);
+        later.join().unwrap();
+        fs::remove_file(path).unwrap();
+    }
 
     #[test]
     fn remembers_through_a_crash() {
