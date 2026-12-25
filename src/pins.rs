@@ -18,8 +18,24 @@ use windows::{
 pub struct Pin {
     #[serde(flatten)]
     item: Item,
-    /// Małymi literami adresy grup, które ta pozycja zastępuje.
+    /// Małymi literami adresy grup, które ta pozycja zastępuje. `\*\` w adresie to dowolny folder z numerem wersji.
+    /// Te adresy czyta też `stands` w ui/common.js.
     also: Vec<String>,
+}
+
+impl Pin {
+    fn stands_for(&self, group: &str) -> bool {
+        self.item.target.to_lowercase() == group || self.also.iter().any(|address| fits(address, group))
+    }
+}
+
+/// Discord i inne programy same się aktualizują do folderu obok, na przykład `app-1.0.9`, a skrót prowadzi piętro wyżej.
+const ANY_VERSION: &str = r"\*\";
+
+fn fits(address: &str, group: &str) -> bool {
+    let Some((folder, file)) = address.split_once(ANY_VERSION) else { return address == group };
+    let between = || group.strip_prefix(folder)?.strip_prefix('\\')?.strip_suffix(file)?.strip_suffix('\\');
+    between().is_some_and(|name| !name.contains('\\') && name.as_bytes().windows(3).any(|w| w[0].is_ascii_digit() && w[1] == b'.' && w[2].is_ascii_digit()))
 }
 
 /// Już ustalone: adres pozycji → adresy grup.
@@ -58,7 +74,7 @@ pub fn publish(app: &AppHandle, config: Config) {
 /// Pozycja, pod którą stoi ta grupa okien.
 pub fn standing_for(app: &AppHandle, group: &str) -> Option<Item> {
     let wanted = group.to_lowercase();
-    list(app).into_iter().find(|pin| pin.item.target.to_lowercase() == wanted || pin.also.contains(&wanted)).map(|pin| pin.item)
+    list(app).into_iter().find(|pin| pin.stands_for(&wanted)).map(|pin| pin.item)
 }
 
 /// Program, do którego prowadzi skrót albo wpis z menu Start: jego plik i identyfikator. Skrót z argumentami otwiera
@@ -69,14 +85,40 @@ fn groups_of(target: &str) -> Vec<String> {
     }
     let read = || unsafe {
         let item: IShellItem2 = SHCreateItemFromParsingName(&HSTRING::from(target), None).ok()?;
-        let aimed = item.GetString(&PKEY_Link_Arguments).ok().map(take).is_some_and(|arguments| !arguments.trim().is_empty());
-        let path = item.GetString(&PKEY_Link_TargetParsingPath).ok().map(take).filter(|_| !aimed);
+        let arguments = item.GetString(&PKEY_Link_Arguments).ok().map(take).unwrap_or_default();
+        let path = item.GetString(&PKEY_Link_TargetParsingPath).ok().map(take).and_then(|path| program(&path, &arguments));
         let id = item.GetString(&PKEY_AppUserModel_ID).ok().map(take).filter(|id| !id.is_empty());
         Some([path, id.map(|id| format!("{APPS_FOLDER}\\{id}"))])
     };
     let own = target.to_lowercase();
-    let found = read().into_iter().flatten().flatten().map(|group| group.to_lowercase());
-    found.filter(|group| !group.is_empty() && *group != own).collect()
+    let mut found: Vec<String> = read().into_iter().flatten().flatten().map(|group| group.to_lowercase()).collect();
+    let versions = [&own].into_iter().chain(&found).find_map(|path| in_versions(path));
+    found.extend(versions);
+    found.retain(|group| !group.is_empty() && *group != own);
+    found
+}
+
+/// Ten sam plik programu, ale w folderze z numerem wersji.
+fn in_versions(path: &str) -> Option<String> {
+    let (folder, file) = path.rsplit_once('\\')?;
+    (file.ends_with(".exe") && !path.starts_with("shell:")).then(|| format!("{folder}{ANY_VERSION}{file}"))
+}
+
+/// Plik programu, który otwiera skrót, albo nic, gdy argumenty wybierają w nim coś konkretnego. Nie wybierają niczego:
+/// ślad po miejscu skrótu (Brave) i nazwa programu dla Squirrela, który go uruchamia (Discord).
+fn program(path: &str, arguments: &str) -> Option<String> {
+    let mut path = path.to_owned();
+    let mut words = arguments.split('"').enumerate().flat_map(|(i, part)| if i % 2 == 1 { vec![part] } else { part.split_whitespace().collect() });
+    while let Some(word) = words.next() {
+        let word = word.to_lowercase();
+        if word == "--processstart" {
+            let (folder, file) = (path.rsplit_once('\\')?.0, words.next()?.rsplit('\\').next()?);
+            path = format!("{folder}\\{file}");
+        } else if !word.starts_with("--source-shortcut-location=") {
+            return None;
+        }
+    }
+    Some(path)
 }
 
 fn take(raw: PWSTR) -> String {
@@ -90,6 +132,46 @@ fn take(raw: PWSTR) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn harmless_arguments_do_not_hide_the_program() {
+        let discord = Some(r"C:\Apps\Discord\Discord.exe".to_owned());
+        assert_eq!(program(r"C:\b\brave.exe", "--source-shortcut-location=desktop").as_deref(), Some(r"C:\b\brave.exe"));
+        assert_eq!(program(r"C:\Apps\Discord\Discord.exe", "--processStart Discord.exe"), discord);
+        assert_eq!(program(r"C:\Apps\Discord\Update.exe", r#"--processStart "Discord.exe""#), discord);
+        assert_eq!(program(r"C:\b\brave.exe", "  ").as_deref(), Some(r"C:\b\brave.exe"));
+        // Te otwierają coś konkretnego: folder, profil, stronę zapisaną jako program.
+        for aimed in [r"C:\Zdjęcia", "--profile-directory=Praca", "--source-shortcut-location=desktop --app-id=abc", "--processStart", r#"--processStart a.exe --process-start-args "--x""#] {
+            assert_eq!(program(r"C:\b\brave.exe", aimed), None, "{aimed}");
+        }
+    }
+
+    #[test]
+    fn shortcut_stands_for_every_version_of_its_program() {
+        let address = in_versions(r"c:\apps\discord\discord.exe").unwrap();
+        for right in [r"c:\apps\discord\app-1.0.9\discord.exe", r"c:\apps\discord\phoenix-2.0.102209\discord.exe"] {
+            assert!(fits(&address, right), "{right}");
+        }
+        for wrong in [r"c:\apps\discord\old\discord.exe", r"c:\apps\discord\app-1.0.9\update.exe", r"c:\apps\discord\app-1.0.9\x\discord.exe", r"c:\apps\discordptb\app-1.0.9\discord.exe"] {
+            assert!(!fits(&address, wrong), "{wrong}");
+        }
+        assert_eq!((in_versions(r"shell:appsfolder\a.exe"), in_versions(r"c:\a.lnk")), (None, None));
+    }
+
+    /// Które skróty stoją za otwartymi teraz programami. Tylko czyta, ale zależy od tego, co jest otwarte.
+    #[test]
+    #[ignore]
+    fn open_programs_have_their_shortcuts() {
+        let _com = Com::new();
+        let home = std::env::var("USERPROFILE").unwrap();
+        let files = [format!("{home}\\Desktop"), "C:\\Users\\Public\\Desktop".into()].into_iter().flat_map(|folder| std::fs::read_dir(folder).into_iter().flatten().flatten());
+        let apps = crate::shell::list_apps().unwrap().into_iter().map(|app| app.target);
+        let pins: Vec<Pin> = files.map(|file| file.path().to_string_lossy().into_owned()).chain(apps).map(|target| Pin { also: groups_of(&target), item: Item { name: String::new(), target } }).collect();
+        for group in crate::taskbar::open_programs() {
+            let standing: Vec<_> = pins.iter().filter(|pin| pin.stands_for(&group.to_lowercase())).map(|pin| pin.item.target.rsplit('\\').next().unwrap()).collect();
+            println!("{group} <- {standing:?}");
+        }
+    }
 
     /// Na skrótach z tego komputera, więc tylko na żądanie.
     #[test]

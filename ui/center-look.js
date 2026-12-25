@@ -1,6 +1,6 @@
 /** Dział „Wygląd”: podgląd rysowany według stylu, układanie paska myszą i klawiaturą, wybór stylu i kilka suwaków.
  *  Ten sam podgląd stoi nad innymi działami; tam klika się w niego, żeby coś włączyć albo wyłączyć. */
-import { el, iconFor, invoke, onLook } from "./common.js";
+import { el, iconFor, invoke, onLook, stands } from "./common.js";
 
 const AREAS = ["left", "center", "right"];
 const EDGES = { weather: [64, 360], music: [150, 480], github: [150, 480] }; // tyle pozwala src/style.rs
@@ -296,14 +296,13 @@ export function createStyles({ stage, on, say }) {
     if (key === stocked) return;
     stocked = key;
     const { items, groups } = content;
-    const covers = (item, group) => [item.target.toLowerCase(), ...(item.also ?? [])].includes(group.target.toLowerCase());
     const pinned = items.slice(0, 9);
     const icons = pinned.map((item) => {
       const icon = iconFor(item);
-      icon.classList.toggle("runs", together && groups.some((group) => covers(item, group)));
+      icon.classList.toggle("runs", together && groups.some((group) => stands(item, group)));
       return icon;
     });
-    const running = (together ? groups.filter((group) => !items.some((item) => covers(item, group))) : groups).slice(0, together ? 4 : 3);
+    const running = (together ? groups.filter((group) => !items.some((item) => stands(item, group))) : groups).slice(0, together ? 4 : 3);
     const apps = pieces.get("apps");
     if (together) for (const name of ["--x", "--w"]) apps.style.removeProperty(name);
     apps.replaceChildren(...(running.length ? running.map(iconFor) : together ? [] : [el("i"), el("i"), el("i")]));

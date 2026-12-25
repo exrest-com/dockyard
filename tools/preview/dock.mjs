@@ -186,6 +186,17 @@ for (const scheme of ["dark", "light"]) {
   await P.run(`fire("dock", { mode: "open", over: false })`);
 }
 
+// A program that updates itself runs from a folder with its version in the name, one level below its shortcut.
+{
+  const chat = { name: "Chat", target: "C:\\Desktop\\Chat.lnk", also: ["c:\\apps\\chat\\chat.exe", "c:\\apps\\chat\\*\\chat.exe"] };
+  const open = (target) => ({ target, name: target, windows: [{ id: 9, title: "x" }], active: false });
+  const P = await look("bar.html", { items: [chat], groups: [], look: dockedLook }, "bar", 1100, 200, "dark");
+  logs.push(P.log);
+  const icons = (target) => P.run(`fire("groups", ${JSON.stringify([open(target)])}); return [...document.querySelectorAll(".app")].map((n) => n.dataset.kind + (n.classList.contains("running") ? "+" : "")).join(" ")`);
+  for (const right of ["C:\\Apps\\Chat\\Chat.exe", "C:\\Apps\\Chat\\app-1.2.3\\Chat.exe"]) check((await icons(right)) === "pin+", `one icon for the shortcut and ${right}`, await icons(right));
+  for (const wrong of ["C:\\Apps\\Chat\\old\\Chat.exe", "C:\\Apps\\Chat\\app-1.2.3\\Update.exe", "C:\\Apps\\Chat\\app-1.2.3\\x\\Chat.exe"]) check((await icons(wrong)) === "pin run+", `another program: ${wrong}`, await icons(wrong));
+}
+
 // 3. Forty programs fit on the screen, in one row, without going below 24 px.
 {
   const many = Array.from({ length: 40 }, (_, i) => ({ name: `Program ${i}`, target: `C:\\p${i}.exe`, also: [] }));

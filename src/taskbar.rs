@@ -490,6 +490,12 @@ pub fn task_windows() -> Vec<HWND> {
     handles
 }
 
+/// Adresy otwartych teraz programów, do sprawdzania na żywo.
+#[cfg(test)]
+pub fn open_programs() -> std::collections::BTreeSet<String> {
+    task_windows().into_iter().filter_map(|hwnd| identify(hwnd, win::pid(hwnd))).map(|app| app.target).collect()
+}
+
 /// Okno grupy leżące najwyżej na ekranie, czyli ostatnio używane.
 pub fn front_most(group: &Group) -> HWND {
     let ids: Vec<isize> = group.windows.iter().map(|w| w.id).collect();

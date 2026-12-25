@@ -1,4 +1,4 @@
-import { el, forgetIcon, iconFor, invoke, label as windowName, listen, onFiles, onLook, onShift } from "./common.js";
+import { el, forgetIcon, iconFor, invoke, label as windowName, listen, onFiles, onLook, onShift, stands } from "./common.js";
 
 const root = document.documentElement;
 const shelf = document.getElementById("shelf");
@@ -35,12 +35,6 @@ const pinNodes = () => [...list.querySelectorAll('.app[data-kind="pin"]')];
 const runNodes = () => [...list.querySelectorAll('.app[data-kind="run"]')];
 
 /* ---- programy uruchomione i przypięte ---- */
-
-/** Czy przypięty skrót stoi za tym programem (ta sama ścieżka albo jeden z jego innych celów). */
-function stands(item, group) {
-  const target = group.target.toLowerCase();
-  return item.target.toLowerCase() === target || (item.also ?? []).includes(target);
-}
 
 const runningOf = (item) => groups.find((group) => stands(item, group)) ?? null;
 const looseGroups = () => groups.filter((group) => !items.some((item) => stands(item, group)));

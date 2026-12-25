@@ -105,7 +105,7 @@ With the bar at the top (`Taskbar::raised`):
   on its own when the program ends, also after a crash. Checked on 25 December 2026.
 - The hidden Windows taskbar keeps its 48 pixels at the bottom. The dock stands there, on every monitor that has a Windows taskbar, and asks only for what is missing.
   With the shelf turned off these 48 pixels stay empty, because Windows gives no way to take them back without changing its settings.
-- The dock shows shortcuts and running programs together. `src/pins.rs` finds out which program a shortcut leads to.
+- The dock shows shortcuts and running programs together. `src/pins.rs` finds out which program a shortcut leads to. It ignores arguments that choose nothing in the program and accepts a program that runs from a folder with its version in the name, as Discord does.
 - Pop-ups hang below the bar (`bar_line` in `src/main.rs`) and open next to their button, wherever the style puts it.
 
 ## Keeping it light

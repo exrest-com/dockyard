@@ -7,6 +7,18 @@ export const { listen } = window.__TAURI__.event;
 /** Które to okno: „bar”, „panel-0”, „start”… */
 export const { label } = window.__TAURI_INTERNALS__.metadata.currentWindow;
 
+/** Czy skrót z półki stoi za tym otwartym programem. `\*\` w adresie to dowolny folder z numerem wersji (src/pins.rs). */
+export function stands(item, group) {
+  const target = group.target.toLowerCase();
+  return [item.target.toLowerCase(), ...(item.also ?? [])].some((address) => {
+    const [folder, file] = address.split("\\*\\");
+    if (!file) return address === target;
+    if (!target.startsWith(`${folder}\\`) || !target.endsWith(`\\${file}`)) return false;
+    const between = target.slice(folder.length + 1, -file.length - 1);
+    return !between.includes("\\") && /\d\.\d/.test(between);
+  });
+}
+
 /** Tylko zdarzenia tego okna; bez tego każde okno słyszałoby pliki upuszczane na inne. */
 const here = { target: { kind: "AnyLabel", label } };
 
