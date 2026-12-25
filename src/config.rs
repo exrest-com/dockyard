@@ -1,7 +1,7 @@
 //! Lista przypiętych aplikacji i ustawienia, trzymane w jednym pliku JSON.
 
 use crate::{agent::Options, weather::Place};
-use serde::{Deserialize, Serialize};
+use serde::{de::DeserializeOwned, Deserialize, Deserializer, Serialize};
 use std::{
     fs,
     io::{ErrorKind, Write},
@@ -18,7 +18,7 @@ pub struct Item {
     pub target: String,
 }
 
-/// Części programu, które można wyłączyć w centrum. Nowy program ma włączone wszystko.
+/// Części programu, które można wyłączyć w centrum. Nowy program ma włączone prawie wszystko.
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Parts {
@@ -31,11 +31,19 @@ pub struct Parts {
     pub weather: bool,
     pub music: bool,
     pub assistant: bool,
+    /// Siatka programów na całym ekranie, w stylach, które ją mają.
+    pub launchpad: bool,
+    /// Klawisz Win otwiera nasze menu, a nie windowsowe.
+    pub winkey: bool,
+    /// Foldery otwierają się w naszym oknie Pliki.
+    pub files: bool,
+    /// Win+E też.
+    pub fileskey: bool,
 }
 
 impl Default for Parts {
     fn default() -> Self {
-        Self { shelf: true, start: true, search: true, quick: true, calendar: true, preview: true, weather: true, music: true, assistant: true }
+        Self { shelf: true, start: true, search: true, quick: true, calendar: true, preview: true, weather: true, music: true, assistant: true, launchpad: true, winkey: true, files: true, fileskey: false }
     }
 }
 
@@ -70,12 +78,26 @@ pub struct Config {
     /// Układ i wygląd paska.
     #[serde(deserialize_with = "crate::style::choice_from_file")]
     pub look: crate::style::Choice,
+    /// Układ programów w Launchpadzie.
+    #[serde(deserialize_with = "crate::launchpad::slots_from_file")]
+    pub launchpad: Vec<crate::launchpad::Slot>,
+    /// Jak wyglądają listy w oknie Pliki i gdzie to okno ostatnio stało.
+    #[serde(deserialize_with = "crate::files::options_from_file")]
+    pub files: crate::files::Options,
+    pub files_frame: Option<crate::win::Frame>,
     pub items: Vec<Item>,
+    /// Ikony Pliki i Launchpad trafiły już na półkę. Raz: usunięte mają nie wracać.
+    pub own_tiles: bool,
+}
+
+/// Czyta pole, które może być zepsute. Bez tego jeden zły wpis zabrałby ze sobą wszystkie inne ustawienia.
+pub fn lenient<'de, D: Deserializer<'de>, T: DeserializeOwned>(from: D) -> Result<Option<T>, D::Error> {
+    Ok(serde_json::from_value(serde_json::Value::deserialize(from)?).ok())
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Self { replace_taskbar: true, always_visible: false, parts: Parts::default(), meters: true, github: true, github_seen: String::new(), github_frame: None, place: None, show_place: true, agent: Options::default(), voice: Default::default(), music: Default::default(), curve: Default::default(), fans: Default::default(), look: Default::default(), items: Vec::new() }
+        Self { replace_taskbar: true, always_visible: false, parts: Parts::default(), meters: true, github: true, github_seen: String::new(), github_frame: None, place: None, show_place: true, agent: Options::default(), voice: Default::default(), music: Default::default(), curve: Default::default(), fans: Default::default(), look: Default::default(), launchpad: Vec::new(), files: Default::default(), files_frame: None, items: Vec::new(), own_tiles: false }
     }
 }
 
@@ -258,6 +280,7 @@ mod tests {
         let config = Store::open(dir).get();
         assert!(config.always_visible && config.replace_taskbar && !config.music.others);
         assert!(config.parts.shelf && config.parts.start && config.parts.assistant); // nic samo nie zniknęło
+        assert!(config.parts.winkey && config.parts.files && !config.parts.fileskey);
         assert_eq!((config.items.len(), config.music.last), (1, None));
     }
 

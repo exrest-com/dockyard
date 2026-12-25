@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="pl">
+<meta charset="utf-8">
+<title>Launchpad</title>
+<link rel="stylesheet" href="theme.css">
+<link rel="stylesheet" href="launchpad.css">
+<body>
+  <label id="field">
+    <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.8" cy="8.8" r="5.3"/><path d="m12.8 12.8 4 4"/></svg>
+    <input id="search" type="text" role="combobox" placeholder="Szukaj" aria-label="Szukaj programów" aria-controls="grid" aria-expanded="true" aria-autocomplete="list" autocomplete="off" spellcheck="false">
+  </label>
+  <main><div id="grid" class="slots" role="listbox" aria-label="Programy"></div></main>
+  <p id="note" role="status"></p>
+  <nav id="dots" aria-label="Strony"></nav>
+  <div id="folder" role="dialog" aria-label="Folder" hidden>
+    <input id="title" type="text" aria-label="Nazwa folderu" maxlength="60" autocomplete="off" spellcheck="false">
+    <div id="panel"><div id="inside" class="slots" role="listbox" aria-label="Programy w folderze"></div></div>
+  </div>
+  <script type="module" src="launchpad.js"></script>
+</body>
+</html>

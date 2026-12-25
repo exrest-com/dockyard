@@ -10,15 +10,19 @@ mod dock;
 mod drop;
 mod edge;
 mod fans;
+mod files;
 mod github;
 mod github_window;
 mod glass;
 mod island;
+mod keys;
+mod launchpad;
 mod live;
 mod music;
 mod load;
 mod look;
 mod native;
+mod own;
 mod page;
 mod pins;
 mod power;
@@ -29,6 +33,8 @@ mod shell;
 mod style;
 mod taskbar;
 mod tray;
+#[cfg(test)]
+mod trial;
 mod update;
 mod usage;
 mod user;
@@ -91,11 +97,12 @@ pub enum Popup {
     Tray,
     Github,
     Center,
+    Launchpad,
 }
 
 impl Popup {
-    const ALL: [Popup; 10] = [
-        Popup::Start, Popup::Search, Popup::Weather, Popup::Calendar, Popup::Quick, Popup::Music, Popup::Tray, Popup::Github, Popup::Center, Popup::Picker,
+    const ALL: [Popup; 11] = [
+        Popup::Start, Popup::Search, Popup::Launchpad, Popup::Weather, Popup::Calendar, Popup::Quick, Popup::Music, Popup::Tray, Popup::Github, Popup::Center, Popup::Picker,
     ];
     /// Przezroczysty zapas wokół okienka na cień i zaokrąglone rogi, taki sam jak w popup.css.
     const ROOM: (f64, f64) = (8.0, 10.0);
@@ -115,6 +122,8 @@ impl Popup {
             Popup::Tray => ("tray", "Ukryte ikony", (384.0, 440.0)),
             Popup::Github => ("github", "GitHub", (1000.0, 700.0)),
             Popup::Center => ("center", "Dockyard", (1080.0, 610.0)),
+            // Zajmuje cały ekran, a ile dokładnie, mówi `launchpad::area`.
+            Popup::Launchpad => ("launchpad", "Launchpad", (0.0, 0.0)),
         }
     }
 
@@ -129,7 +138,7 @@ impl Popup {
             Popup::Music => Piece::Music,
             Popup::Tray => Piece::Tray,
             Popup::Github => Piece::Github,
-            Popup::Picker | Popup::Center => return None,
+            Popup::Picker | Popup::Center | Popup::Launchpad => return None,
         })
     }
 
@@ -263,7 +272,7 @@ fn report(app: &AppHandle, message: String) {
 
 /// Nasze okna, które zachowują się jak okna zwykłych programów: mają ikonę na pasku i nie chowają się same.
 pub fn is_app_window(hwnd: HWND) -> bool {
-    music::is_player(hwnd) || github_window::is_it(hwnd)
+    music::is_player(hwnd) || own::behind(hwnd).is_some()
 }
 
 #[tauri::command]
@@ -294,10 +303,8 @@ async fn icon(app: AppHandle, target: String) -> Reply<String> {
     }
     let key = target.clone();
     let kept = app.state::<Store>().icon_file(&target);
-    let png = spawn_blocking(move || match kept.as_ref().and_then(|file| fs::read(file).ok()) {
+    let png = spawn_blocking(move || match kept.as_ref().and_then(|file| fs::read(file).ok()).or_else(|| own_icon(&target)) {
         Some(png) => Ok(png),
-        None if target == music::TARGET => Ok(music::icon()),
-        None if target == github_window::TARGET => Ok(github_window::icon()),
         None => shell::icon_png(&target, ICON_SIZE).inspect(|png| {
             if let Some(file) = kept {
                 let _ = fs::write(file, png);
@@ -312,18 +319,45 @@ async fn icon(app: AppHandle, target: String) -> Reply<String> {
     Ok(uri)
 }
 
+/// Obrazek tego, co jest częścią programu, a nie plikiem na dysku.
+fn own_icon(target: &str) -> Option<Vec<u8>> {
+    match target {
+        music::TARGET => Some(music::icon()),
+        launchpad::TARGET => Some(launchpad::icon()),
+        _ => own::named(target).map(|own| own.icon()),
+    }
+}
+
+/// Duża ikona do Launchpada. Zapamiętuje ją strona.
 #[tauri::command]
-async fn launch(app: AppHandle, target: String) -> Reply<()> {
-    if target == music::TARGET {
-        return spawn_blocking(move || music::open_chosen(&app)).await.map_err(|e| e.to_string())?;
+async fn big_icon(target: String) -> Reply<String> {
+    const SIZE: i32 = 128;
+    let read = move || own_icon(&target).map_or_else(|| shell::icon_png(&target, SIZE), Ok);
+    let png = spawn_blocking(read).await.map_err(|e| e.to_string())?.map_err(|e| e.message())?;
+    Ok(shell::data_uri(&png))
+}
+
+#[tauri::command]
+async fn launch(window: WebviewWindow, target: String) -> Reply<()> {
+    let screen = window.hwnd().ok().and_then(|h| win::screen_of(HWND(h.0)));
+    if dock::is_shelf(window.label()) && target != launchpad::TARGET {
+        hide_popup(window.app_handle()); // dok jest nad Launchpadem, a program ma się otworzyć na wierzchu
     }
-    if target == github_window::TARGET {
-        return spawn_blocking(move || github_window::open(&app, None)).await.map_err(|e| e.to_string())?;
-    }
-    spawn_blocking(move || shell::launch(&target))
-        .await
-        .map_err(|e| e.to_string())?
-        .map_err(|e| e.message())
+    launch_on(window.app_handle(), target, screen).await
+}
+
+/// `screen` to monitor, na którym kliknięto.
+async fn launch_on(app: &AppHandle, target: String, screen: Option<Screen>) -> Reply<()> {
+    let app = app.clone();
+    let open = move || match target.as_str() {
+        music::TARGET => music::open_chosen(&app),
+        launchpad::TARGET => show_popup(&app, Popup::Launchpad, screen, None).map_err(|e| e.to_string()),
+        "dockyard:github" => github_window::open(&app, None),
+        "dockyard:files" => files::open(&app, None, None),
+        _ if files::take(&app, &target)? => Ok(()),
+        _ => shell::launch(&target).map_err(|e| e.message()),
+    };
+    spawn_blocking(open).await.map_err(|e| e.to_string())?
 }
 
 /// Aplikacja z menu Start i to, jak długo jej ostatnio używano.
@@ -335,14 +369,18 @@ struct App {
 }
 
 #[tauri::command]
-async fn list_apps() -> Reply<Vec<App>> {
+async fn list_apps(window: WebviewWindow) -> Reply<Vec<App>> {
+    let mut own = vec![files::WINDOW.item()];
+    if window.label() == "picker" && launchpad::is_on(window.app_handle()) {
+        own.push(launchpad::item()); // z samego Launchpada i ze Startu nie ma po co go otwierać
+    }
     let list = || {
         let used = usage::seconds_by_app();
         let known = |item: &Item| {
             let id = item.target.rsplit_once(shell::APPS_FOLDER).map_or("", |(_, id)| id);
             used.get(&id.trim_start_matches('\\').to_lowercase()).copied().unwrap_or(0)
         };
-        let apps = shell::list_apps()?.into_iter();
+        let apps = shell::list_apps()?.into_iter().chain(own);
         Ok(apps.map(|item| App { used: known(&item), item }).collect())
     };
     spawn_blocking(list).await.map_err(|e| e.to_string())?.map_err(|e: windows::core::Error| e.message())
@@ -376,7 +414,8 @@ async fn add_paths(
     let store = app.state::<Store>();
     let mut present = Vec::new();
     for (offset, path) in paths.iter().enumerate() {
-        let added = store.add_path(path, index.map(|i| i + offset))?;
+        let place = index.map(|i| store.peek(|config| pins::place(config, i + offset)));
+        let added = store.add_path(path, place)?;
         // Kopia skrótu dostaje obrazek oryginału, który UI pokazuje już w trakcie przeciągania.
         let source = path.to_string_lossy().into_owned();
         if let (Ok(uri), Some(file)) = (icon(app.clone(), source).await, store.icon_file(&added.target)) {
@@ -393,8 +432,7 @@ async fn add_paths(
 
 #[tauri::command]
 fn reorder(app: AppHandle, targets: Vec<String>) -> Reply<()> {
-    let place = |i: &Item| targets.iter().position(|t| *t == i.target).unwrap_or(usize::MAX);
-    let config = app.state::<Store>().update(|c| c.items.sort_by_key(place))?;
+    let config = app.state::<Store>().update(|c| pins::arrange(c, &targets))?;
     publish(&app, config);
     Ok(())
 }
@@ -455,7 +493,8 @@ const LOADED: Duration = Duration::from_secs(8);
 fn prepare_popups(app: AppHandle) {
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(1500));
-        for popup in Popup::ALL {
+        // Launchpad jest tylko w niektórych stylach; w pozostałych nie ma po co zajmować pamięci.
+        for popup in Popup::ALL.into_iter().filter(|popup| *popup != Popup::Launchpad || launchpad::is_on(&app)) {
             let _turn = app.state::<PopupTurn>();
             let _turn = _turn.0.lock().unwrap();
             if let Err(e) = popup.window(&app) {
@@ -516,6 +555,13 @@ fn show_popup(app: &AppHandle, popup: Popup, screen: Option<Screen>, over: Optio
     }
 
     let window = popup.window(app)?;
+    if popup == Popup::Launchpad {
+        let screen = screen.or_else(win::primary_screen).ok_or(tauri::Error::WindowNotFound)?;
+        for _ in 0..2 {
+            win::place(HWND(window.hwnd()?.0), &launchpad::area(app, &screen)); // na monitorze o innej skali Windows sam zmienia rozmiar
+        }
+        return reveal_popup(app, popup, &window);
+    }
     let (screen, line) = if popup == Popup::Picker {
         let (shelf, screen) = dock::bar_rect(app).ok_or(tauri::Error::WindowNotFound)?;
         (screen, Line::Above(shelf.top))
@@ -524,13 +570,18 @@ fn show_popup(app: &AppHandle, popup: Popup, screen: Option<Screen>, over: Optio
         let line = bar_line(app, &screen);
         (screen, line)
     };
-    let (label, title, size) = popup.shape();
+    let (_, title, size) = popup.shape();
     let spot = popup.piece().and_then(|piece| app.state::<Store>().peek(|config| config.look.style().holds(piece)));
     place_popup(&window, &screen, size, side_of(popup, spot, over), line)?;
     window.set_title(title)?;
-    *dock.popup.lock().unwrap() = Some(popup);
-    page::sleep(&window, false);
-    app.emit_to(label, "open", popup)?;
+    reveal_popup(app, popup, &window)
+}
+
+/// Okienko stoi już na swoim miejscu, więc można je pokazać.
+fn reveal_popup(app: &AppHandle, popup: Popup, window: &WebviewWindow) -> tauri::Result<()> {
+    *app.state::<Dock>().popup.lock().unwrap() = Some(popup);
+    page::sleep(window, false);
+    app.emit_to(window.label(), "open", popup)?;
     window.show()?;
     win::activate(HWND(window.hwnd()?.0));
     window.set_focus()
@@ -603,10 +654,11 @@ fn started_again(app: &AppHandle, args: &[String]) {
 /// Wybór w Starcie: okienko znika od razu, nie czekając na uruchomienie programu.
 #[tauri::command]
 async fn open_from_popup(window: WebviewWindow, target: String) {
-    let app = window.app_handle().clone();
-    hide_popup(&app);
-    if let Err(message) = launch(app.clone(), target).await {
-        report(&app, message);
+    let app = window.app_handle();
+    let screen = window.hwnd().ok().and_then(|h| win::screen_of(HWND(h.0)));
+    hide_popup(app);
+    if let Err(message) = launch_on(app, target, screen).await {
+        report(app, message);
     }
 }
 
@@ -818,7 +870,7 @@ async fn app_menu(window: WebviewWindow, target: Option<String>, item: Option<St
     let target = &group.target;
     let pinned = item.map_or_else(|| pins::standing_for(app, target), |id| app.state::<Store>().get().items.into_iter().find(|i| i.target == id));
     let build = || {
-        let open = if [music::TARGET, github_window::TARGET].contains(&target.as_str()) { "Pokaż okno" } else { "Nowe okno" };
+        let open = if target == music::TARGET || own::named(target).is_some() { "Pokaż okno" } else { "Nowe okno" };
         let mut menu = MenuBuilder::new(app).text(format!("open:{target}"), open);
         match &pinned {
             Some(item) if dock::is_shelf(window.label()) => menu = menu.text(format!("remove:{}", item.target), "Usuń z półki"),
@@ -889,8 +941,10 @@ fn main_menu(app: &AppHandle, target: Option<String>) -> tauri::Result<Menu<Wry>
 
 /// Zamyka program; pasek Windows wraca razem z nim.
 #[tauri::command]
-fn quit(app: AppHandle) {
+fn quit(app: AppHandle) -> Reply<()> {
+    files::finished()?;
     app.exit(0);
+    Ok(())
 }
 
 fn on_menu(app: &AppHandle, event: MenuEvent) {
@@ -904,10 +958,7 @@ fn on_menu(app: &AppHandle, event: MenuEvent) {
             Ok(())
         }
         "bar" => center::set(app, Part::Bar, !center::is_on(app, Part::Bar)),
-        "quit" => {
-            app.exit(0);
-            Ok(())
-        }
+        "quit" => quit(app.clone()),
         id => match id.split_once(':') {
             Some((action, target)) => on_app_menu(app, action, target),
             None => Ok(()),
@@ -927,7 +978,7 @@ fn on_app_menu(app: &AppHandle, action: &str, target: &str) -> Reply<()> {
         ("open", _) => {
             let (app, target) = (app.clone(), target.to_owned());
             tauri::async_runtime::spawn(async move {
-                if let Err(message) = launch(app.clone(), target).await {
+                if let Err(message) = launch_on(&app, target, None).await {
                     report(&app, message);
                 }
             });
@@ -936,7 +987,15 @@ fn on_app_menu(app: &AppHandle, action: &str, target: &str) -> Reply<()> {
             let item = serde_json::from_str(target).map_err(|e| e.to_string())?;
             toggle_app(app.clone(), item)?;
         }
-        ("reveal", _) => shell::reveal(target)?,
+        ("reveal", _) => {
+            let (app, path) = (app.clone(), target.to_owned());
+            // Okno powstaje poza wątkiem okien, bo inaczej czekałoby samo na siebie.
+            std::thread::spawn(move || {
+                if let Err(message) = files::reveal(&app, &path) {
+                    report(&app, message);
+                }
+            });
+        }
         ("pin", Some(group)) => {
             let item = Item { name: group.name, target: group.target };
             publish(app, store.update(|c| c.items.push(item))?);
@@ -951,7 +1010,7 @@ fn on_app_menu(app: &AppHandle, action: &str, target: &str) -> Reply<()> {
 
 /// Alt+F4 w okienku tylko je chowa, bo przyda się przy następnym otwarciu.
 fn on_window_event(window: &Window, event: &WindowEvent) {
-    if window.label() == github_window::LABEL {
+    if own::labeled(window.label()).is_some() {
         return; // zwykłe okno: zamknięte naprawdę znika
     }
     if let WindowEvent::CloseRequested { api, .. } = event {
@@ -998,6 +1057,7 @@ fn main() {
             set_layout,
             dock_ready,
             icon,
+            big_icon,
             launch,
             list_apps,
             user::user,
@@ -1061,6 +1121,30 @@ fn main() {
             github_window::github_place,
             github_window::github_button,
             github_window::github_maximized,
+            launchpad::launchpad_state,
+            launchpad::launchpad_save,
+            files::files_start,
+            files::files_options,
+            files::files_places,
+            files::files_list,
+            files::files_info,
+            files::files_text,
+            files::files_image,
+            files::files_find,
+            files::files_watch,
+            files::files_act,
+            files::files_copy,
+            files::files_clipboard,
+            files::files_drag,
+            files::files_run,
+            files::files_with,
+            files::files_properties,
+            files::files_reveal,
+            files::files_share,
+            files::files_pin,
+            files::files_pinned,
+            files::files_button,
+            files::files_maximized,
             quick::quick_state,
             quick::quick_set,
             quick::quick_fit,
@@ -1126,6 +1210,8 @@ fn main() {
             app.manage(PopupTurn::default());
             app.manage(Finder::default());
             app.manage(github_window::Place::default());
+            app.manage(files::Files::default());
+            own::put_on_shelf(app.handle());
             dock::start(app.handle())?;
             drop::start(app.handle().clone());
             taskbar::start(app.handle().clone());
@@ -1138,6 +1224,7 @@ fn main() {
             update::start(app.handle());
             voice::start(app.handle())?;
             agent::start(app.handle());
+            keys::settle(app.handle());
             prepare_popups(app.handle().clone());
             // Bez paska i półki nic by nie pokazało, że program ruszył.
             let seen = [Part::Bar, Part::Shelf].into_iter().any(|part| center::is_on(app.handle(), part));
@@ -1151,7 +1238,7 @@ fn main() {
         .run(|app, event| {
             if let RunEvent::Exit = event {
                 update::leave(app);
-                github_window::remember(app);
+                own::ALL.iter().for_each(|own| own.remember(app));
                 if let Some(voice) = app.try_state::<voice::Voice>() {
                     voice.quit();
                 }

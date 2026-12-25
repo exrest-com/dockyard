@@ -32,8 +32,9 @@ export async function onFiles(handlers) {
 /** Okienka wyjeżdżają od strony paska, także gdy stoi u góry. */
 const away = (px) => `${document.documentElement.dataset.edge === "top" ? -px : px}px`;
 
-/** Okienko właśnie się otwiera: `handler("start" | "search" | …)`. Strona żyje dalej po zamknięciu. */
-export async function onOpen(handler) {
+/** Okienko właśnie się otwiera: `handler("start" | "search" | …)`. Strona żyje dalej po zamknięciu.
+ *  `from` i `to` to ruch przy wejściu i zejściu; bez nich okienko wyjeżdża od strony paska. */
+export async function onOpen(handler, { from = () => `translateY(${away(14)}) scale(.98)`, to = () => `translateY(${away(8)})` } = {}) {
   // Przeglądarka nie wie, że okno schowano, i animowałaby je dalej, więc usypiamy ruch sami.
   const sleep = (on) => document.documentElement.classList.toggle("asleep", on);
   sleep(true);
@@ -52,13 +53,13 @@ export async function onOpen(handler) {
     });
     handler(popup);
     document.body.animate(
-      [{ opacity: 0, transform: `translateY(${away(14)}) scale(.98)` }, { opacity: 1, transform: "none" }],
+      [{ opacity: 0, transform: from() }, { opacity: 1, transform: "none" }],
       { duration: 190, easing: "cubic-bezier(.2, .8, .2, 1)", fill: "both" },
     );
   };
   // Znika przed schowaniem okna. Inaczej następne otwarcie zaczęłoby od mignięcia starą treścią.
   await listen("close", () => {
-    document.body.animate([{ opacity: 0, transform: `translateY(${away(8)})` }], { duration: 90, fill: "forwards" });
+    document.body.animate([{ opacity: 0, transform: to() }], { duration: 90, fill: "forwards" });
     sleep(true);
   }, here);
   await listen("open", ({ payload }) => open(payload), here);

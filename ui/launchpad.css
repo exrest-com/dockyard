@@ -1,0 +1,122 @@
+/* Napisy leżą wprost na przyciemnionej tapecie, więc w obu motywach są białe. Wymiary siatki liczy launchpad.js. */
+:root {
+  color-scheme: dark;
+  --text: #fff;
+  --muted: rgb(255 255 255 / 74%);
+  --veil: rgb(12 11 20 / 48%);
+  --plate: rgb(255 255 255 / 20%); /* folder i zaznaczenie */
+}
+/* Puste tło na html zatrzymuje tło body, które inaczej nie znikałoby razem ze stroną. */
+html { background: linear-gradient(transparent, transparent); }
+body {
+  position: relative;
+  opacity: 0;
+  touch-action: none;
+  background: linear-gradient(var(--veil), var(--veil)), var(--wall, none) 0 0 / var(--wall-size, cover) no-repeat, #23242b;
+  text-shadow: 0 1px 3px rgb(0 0 0 / 50%);
+}
+[hidden] { display: none !important; }
+
+#field {
+  position: absolute;
+  z-index: 2;
+  top: calc(var(--top) + 40px);
+  left: 50%;
+  translate: -50% 0;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 280px;
+  height: 36px;
+  padding: 0 13px;
+  border-radius: var(--radius);
+  background: rgb(255 255 255 / 14%);
+  transition: background .2s;
+}
+#field:hover, #field:focus-within { background: rgb(255 255 255 / 19%); }
+#field svg { flex: none; width: 17px; fill: none; stroke: var(--muted); stroke-width: 1.6; stroke-linecap: round; }
+input { min-width: 0; padding: 0; border: 0; outline: 0; background: none; color: inherit; font: inherit; text-shadow: inherit; user-select: text; }
+#search { flex: 1; font-size: 14px; }
+#search::placeholder { color: var(--muted); }
+
+/* ---- siatka ---- */
+
+main { position: absolute; inset: 0; overflow: hidden; transition: opacity .2s; }
+.behind main { opacity: .15; }
+#grid { position: absolute; inset: 0; transition: transform .5s var(--ease); }
+#grid.held { transition: none; }
+
+/* Klikalne są ikona i nazwa, a nie całe pole: kliknięcie obok zamyka. */
+.slot {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: grid;
+  justify-items: center;
+  gap: 9px;
+  width: var(--slot);
+  pointer-events: none;
+}
+.slot > * { pointer-events: auto; }
+.slots.slide .slot { transition: transform .32s var(--ease); }
+.slot .name { max-width: 100%; padding: 0 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--font); line-height: 1.3; }
+.slot .icon { position: relative; transition: transform .28s var(--ease); }
+.slot:hover .icon { transform: translateY(-5px) scale(1.1); }
+.slot:active .icon { transform: scale(.95); transition-duration: .1s; }
+.icon img { filter: drop-shadow(0 5px 8px rgb(0 0 0 / 28%)); }
+.icon.letter { background: var(--plate); font-size: calc(var(--icon) * .42); }
+
+/* Zaznaczenie z klawiatury: jasna płytka pod ikoną i nazwą. */
+.slot::before { content: ""; position: absolute; inset: calc(var(--icon) * -.1) 0 -7px; border-radius: calc(var(--radius) * 1.3); background: var(--plate); opacity: 0; }
+.slot.current::before { opacity: 1; }
+
+.icon.group {
+  --mini: calc(var(--icon) * .24);
+  grid-template-columns: repeat(3, var(--mini));
+  gap: calc(var(--icon) * .06);
+  place-content: start center;
+  padding-top: calc(var(--icon) * .08);
+  border-radius: 24%;
+  background: var(--plate);
+}
+.icon.group .icon { --icon: var(--mini); transform: none; }
+.icon.group img { filter: none; }
+
+/* Cel upuszczenia: pod ikoną rośnie płytka przyszłego folderu. */
+.slot .icon::before { content: ""; position: absolute; z-index: -1; inset: 0; border-radius: 24%; background: var(--plate); opacity: 0; transition: inset .2s var(--ease), opacity .2s; }
+.slot.onto > .icon { z-index: 0; transform: none; }
+.slot.onto > .icon::before { inset: -11%; opacity: 1; }
+
+.slot.lifted { opacity: 0; }
+#ghost { position: absolute; z-index: 5; top: 0; left: 0; pointer-events: none; }
+#ghost .icon { transform: scale(1.12); }
+#ghost.near .icon { transform: scale(.72); } /* spod mniejszej widać, na co spadnie */
+
+/* ---- strony ---- */
+
+#dots { position: absolute; z-index: 1; bottom: calc(var(--bottom) + 20px); left: 50%; translate: -50% 0; display: flex; transition: opacity .2s; }
+.behind #dots { opacity: 0; pointer-events: none; }
+#dots button { display: grid; place-items: center; width: 20px; height: 28px; border-radius: var(--radius-small); outline: 0; }
+#dots button::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: rgb(255 255 255 / 38%); transition: background .2s, scale .2s; }
+#dots button:hover::before { background: rgb(255 255 255 / 70%); }
+#dots [aria-current]::before { background: #fff !important; }
+#dots button:focus-visible { background: var(--plate); }
+
+#note { position: absolute; top: 45%; left: 0; right: 0; margin: 0; text-align: center; font-size: 17px; color: var(--muted); pointer-events: none; }
+#note.low { top: auto; bottom: calc(var(--bottom) + 54px); font-size: 14px; color: var(--text); }
+
+/* ---- folder ---- */
+
+#folder { position: absolute; z-index: 3; inset: calc(var(--top) + 80px) 0 calc(var(--bottom) + 8px); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; }
+#title { width: min(70%, 520px); padding: 5px 14px; border-radius: var(--radius); text-align: center; font-size: 25px; font-weight: 600; transition: background .2s; }
+#title:hover { background: rgb(255 255 255 / 10%); }
+#title:focus { background: rgb(255 255 255 / 16%); }
+/* Ta sama tapeta, tylko jaśniejsza: panel zasłania siatkę bez rozmywania jej na żywo. */
+#panel {
+  position: relative;
+  overflow: hidden auto;
+  border-radius: calc(var(--radius-large) * 1.3);
+  background: linear-gradient(rgb(255 255 255 / 11%), rgb(255 255 255 / 11%)), linear-gradient(var(--veil), var(--veil)), var(--wall, none) var(--at-x) var(--at-y) / var(--wall-size, cover) no-repeat, #23242b;
+  box-shadow: 0 24px 60px rgb(0 0 0 / 30%);
+}
+#inside { position: relative; }

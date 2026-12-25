@@ -157,14 +157,19 @@ pub fn reveal(path: &str) -> std::result::Result<(), String> {
 }
 
 pub fn icon_png(target: &str, size: i32) -> Result<Vec<u8>> {
-    image_png(target, size, SIIGBF_ICONONLY)
+    image_png(target, size, SIIGBF_ICONONLY, 8)
 }
 
 pub fn thumbnail_png(path: &str) -> Result<Vec<u8>> {
-    image_png(path, 640, SIIGBF_THUMBNAILONLY)
+    image_png(path, 640, SIIGBF_THUMBNAILONLY, 8)
 }
 
-fn image_png(target: &str, size: i32, kind: SIIGBF) -> Result<Vec<u8>> {
+/// Miniatura pliku na liście. Większość plików jej nie ma, więc pytamy raz: czekanie zajęłoby kolejkę innym.
+pub fn preview_png(path: &str, size: i32) -> Result<Vec<u8>> {
+    image_png(path, size, SIIGBF_THUMBNAILONLY, 0)
+}
+
+fn image_png(target: &str, size: i32, kind: SIIGBF, patience: u64) -> Result<Vec<u8>> {
     let _com = Com::new();
     unsafe {
         let factory: IShellItemImageFactory =
@@ -173,7 +178,7 @@ fn image_png(target: &str, size: i32, kind: SIIGBF) -> Result<Vec<u8>> {
         let mut tries = 0;
         let bitmap = loop {
             match factory.GetImage(SIZE { cx: size, cy: size }, kind) {
-                Err(_) if tries < 8 => {
+                Err(_) if tries < patience => {
                     tries += 1;
                     thread::sleep(Duration::from_millis(60 * tries));
                 }
@@ -184,8 +189,30 @@ fn image_png(target: &str, size: i32, kind: SIIGBF) -> Result<Vec<u8>> {
         let _ = DeleteObject(bitmap.into());
         let (width, height, mut bgra) = pixels?;
         to_straight_rgba(&mut bgra);
-        encode_png(width, height, &bgra).ok_or_else(|| Error::from(E_FAIL))
+        let small = if kind == SIIGBF_ICONONLY && width == height { without_frame(width, &bgra) } else { None };
+        let png = match small {
+            Some((side, rgba)) => encode_png(side, side, &rgba),
+            None => encode_png(width, height, &bgra),
+        };
+        png.ok_or_else(|| Error::from(E_FAIL))
     }
+}
+
+/// Gdy program nie ma dużej ikony, Windows rysuje małą na środku pustego kwadratu z cienką ramką. Zostawiamy sam środek.
+fn without_frame(side: u32, rgba: &[u8]) -> Option<(u32, Vec<u8>)> {
+    const SMALL: u32 = 48;
+    let gap = side.checked_sub(SMALL)? / 2;
+    let line = side / 40 + 2;
+    let at = |x: u32, y: u32| ((y * side + x) * 4) as usize;
+    let around = |depth: u32, from: u32| (from..side - from).flat_map(move |i| [(i, depth), (i, side - 1 - depth), (depth, i), (side - 1 - depth, i)]);
+    let framed = around(0, side / 4).all(|(x, y)| (1..=128).contains(&rgba[at(x, y) + 3]));
+    if line >= gap || !framed || !(line..gap).all(|depth| around(depth, depth).all(|(x, y)| rgba[at(x, y) + 3] == 0)) {
+        return None;
+    }
+    let kept = (SMALL * 4 / 3).min(side - 2 * line);
+    let from = (side - kept) / 2;
+    let rows = (from..from + kept).flat_map(|y| &rgba[at(from, y)..at(from + kept, y)]);
+    Some((kept, rows.copied().collect()))
 }
 
 /// Ikona naszego okna z obrazka wbudowanego w program.
@@ -303,6 +330,9 @@ fn encode_png(width: u32, height: u32, rgba: &[u8]) -> Option<Vec<u8>> {
     let mut encoder = png::Encoder::new(&mut out, width, height);
     encoder.set_color(png::ColorType::Rgba);
     encoder.set_depth(png::BitDepth::Eight);
+    if width * height > 512 * 512 {
+        encoder.set_compression(png::Compression::Fast); // duży podgląd ma się pokazać od razu, a nie być mały
+    }
     let mut writer = encoder.write_header().ok()?;
     writer.write_image_data(rgba).ok()?;
     writer.finish().ok()?;
@@ -327,6 +357,28 @@ mod tests {
         let mut legacy = [10, 20, 30, 0];
         to_straight_rgba(&mut legacy);
         assert_eq!(legacy, [30, 20, 10, 255]);
+    }
+
+    #[test]
+    fn small_icon_loses_the_frame_windows_draws_around_it() {
+        for (side, kept) in [(64, 58), (96, 64), (128, 64), (256, 64)] {
+            let gap = (side - 48) / 2;
+            let draw = |icon: u32, frame: u8| -> Vec<u8> {
+                let alpha = |x: u32, y: u32| match [x, y].iter().map(|&at| at.min(side - 1 - at)).min() {
+                    Some(0) => frame,
+                    Some(depth) if depth >= icon => 255,
+                    _ => 0,
+                };
+                (0..side * side).flat_map(|i| [9, 9, 9, alpha(i % side, i / side)]).collect()
+            };
+            let (now, rgba) = without_frame(side, &draw(gap, 40)).unwrap();
+            assert_eq!((now, rgba.len() as u32), (kept, kept * kept * 4));
+            assert_eq!(rgba.chunks_exact(4).filter(|pixel| pixel[3] == 255).count(), 48 * 48);
+            assert_eq!(without_frame(side, &draw(gap, 0)), None); // mała, ale taka ma być
+            assert_eq!(without_frame(side, &draw(gap, 255)), None); // własna ramka programu
+            assert_eq!(without_frame(side, &draw(1, 40)), None); // zwykła ikona z cieniem na brzegu
+        }
+        assert_eq!(without_frame(32, &[40; 32 * 32 * 4]), None);
     }
 
     #[test]

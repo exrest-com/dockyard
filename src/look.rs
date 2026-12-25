@@ -3,8 +3,8 @@
 use crate::{
     agent::Agent,
     config::{Config, Store},
-    shell,
-    style::{Choice, Edge, Shelf, State, Style},
+    files, keys, launchpad, pins, shell,
+    style::{Choice, Edge, Files, Shelf, State, Style},
     taskbar::Taskbar,
     Reply,
 };
@@ -24,6 +24,10 @@ use tauri::{async_runtime::spawn_blocking, AppHandle, Emitter, Manager};
 pub struct Look {
     style: Style,
     docked: bool,
+    /// Czy programy otwiera Launchpad.
+    launchpad: bool,
+    /// Wygląd okna Pliki.
+    explorer: Files,
     /// Numer zmiany układu, przy której pasek i dok zjeżdżają z ekranu i wracają w nowym miejscu; 0 to zmiana od razu.
     shift: u32,
 }
@@ -43,7 +47,7 @@ pub fn look(app: AppHandle) -> Look {
         if !config.replace_taskbar {
             style.bar.edge = Edge::Bottom; // okienka otwierają się wtedy nad paskiem Windows
         }
-        Look { style, docked: docked(config), shift: 0 }
+        Look { docked: docked(config), launchpad: launchpad::shown(config), explorer: style.explorer(), style, shift: 0 }
     })
 }
 
@@ -54,6 +58,8 @@ pub fn announce(app: &AppHandle) {
 
 fn tell(app: &AppHandle, shift: u32) {
     let _ = app.emit("look", Look { shift, ..look(app.clone()) });
+    let _ = app.emit("items", pins::list(app)); // ikona Launchpada jest na półce tylko w stylu, który go ma
+    keys::settle(app);
     follow_bar(app, if shift > 0 { LEAVE + Duration::from_millis(80) } else { Duration::from_millis(350) });
 }
 
@@ -140,7 +146,11 @@ pub async fn styles_folder(app: AppHandle) -> Reply<()> {
     let folder = shelf(&app).0;
     let open = move || {
         std::fs::create_dir_all(&folder).map_err(|e| format!("Nie udało się utworzyć folderu: {e}"))?;
-        shell::launch(&folder.to_string_lossy()).map_err(|e| e.message())
+        let folder = folder.to_string_lossy();
+        if files::take(&app, &folder)? {
+            return Ok(());
+        }
+        shell::launch(&folder).map_err(|e| e.message())
     };
     spawn_blocking(open).await.map_err(|e| e.to_string())?
 }

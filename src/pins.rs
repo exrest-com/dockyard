@@ -1,7 +1,7 @@
 //! Pozycje na półce i to, które otwarte programy każda z nich oznacza. Skrót z pulpitu i okno tego samego programu
 //! mają różne adresy, a w doku mają być jedną ikoną.
 
-use crate::{config::{Config, Item, Store}, shell::{Com, APPS_FOLDER}};
+use crate::{config::{Config, Item, Store}, launchpad, shell::{Com, APPS_FOLDER}};
 use serde::Serialize;
 use std::{collections::HashMap, ffi::c_void, sync::Mutex, thread};
 use tauri::{AppHandle, Emitter, Manager};
@@ -42,9 +42,33 @@ fn fits(address: &str, group: &str) -> bool {
 #[derive(Default)]
 pub struct Pins(Mutex<HashMap<String, Vec<String>>>);
 
+/// Czy pozycję teraz widać. Launchpad jest tylko w niektórych stylach, ale jego miejsce na półce czeka.
+fn is_seen(config: &Config, item: &Item) -> bool {
+    item.target != launchpad::TARGET || launchpad::shown(config)
+}
+
+pub fn targets(app: &AppHandle) -> Vec<String> {
+    app.state::<Store>().peek(|config| config.items.iter().filter(|item| is_seen(config, item)).map(|item| item.target.clone()).collect())
+}
+
+/// Które miejsce na całej liście odpowiada `index` wśród widocznych pozycji.
+pub fn place(config: &Config, index: usize) -> usize {
+    let mut seen = config.items.iter().enumerate().filter(|(_, item)| is_seen(config, item));
+    seen.nth(index).map_or(config.items.len(), |(place, _)| place)
+}
+
+/// Ustawia pozycje w kolejności `targets`, a niewymienione za nimi. Te, których nie widać, zostają na swoich miejscach.
+pub fn arrange(config: &mut Config, targets: &[String]) {
+    let seen: Vec<bool> = config.items.iter().map(|item| is_seen(config, item)).collect();
+    let mut wanted: Vec<Item> = config.items.iter().cloned().zip(seen.clone()).filter_map(|(item, seen)| seen.then_some(item)).collect();
+    wanted.sort_by_key(|item| targets.iter().position(|target| *target == item.target).unwrap_or(targets.len()));
+    let places = config.items.iter_mut().zip(seen).filter_map(|(item, seen)| seen.then_some(item));
+    places.zip(wanted).for_each(|(place, item)| *place = item);
+}
+
 /// Lista na półkę. Czego jeszcze nie wiadomo, ustala się w tle i dociera następnym zdarzeniem.
 pub fn list(app: &AppHandle) -> Vec<Pin> {
-    let items = app.state::<Store>().peek(|config| config.items.clone());
+    let items = app.state::<Store>().peek(|config| config.items.iter().filter(|item| is_seen(config, item)).cloned().collect::<Vec<_>>());
     let pins = app.state::<Pins>();
     let mut known = pins.0.lock().unwrap();
     let new: Vec<String> = items.iter().map(|item| item.target.clone()).filter(|target| !known.contains_key(target)).collect();
@@ -80,8 +104,9 @@ pub fn standing_for(app: &AppHandle, group: &str) -> Option<Item> {
 /// Program, do którego prowadzi skrót albo wpis z menu Start: jego plik i identyfikator. Skrót z argumentami otwiera
 /// coś konkretnego, na przykład folder w Eksploratorze, więc sam plik programu to za mało, żeby stał za każdym jego oknem.
 fn groups_of(target: &str) -> Vec<String> {
-    if target.starts_with(r"\\") {
-        return Vec::new(); // dysk sieciowy, który nie odpowiada, zatrzymałby resztę
+    // Dysk sieciowy, który nie odpowiada, zatrzymałby resztę, a nasze własne okna nie są plikami.
+    if target.starts_with(r"\\") || target.starts_with("dockyard:") {
+        return Vec::new();
     }
     let read = || unsafe {
         let item: IShellItem2 = SHCreateItemFromParsingName(&HSTRING::from(target), None).ok()?;
@@ -132,6 +157,22 @@ fn take(raw: PWSTR) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn items(targets: &[&str]) -> Vec<Item> {
+        targets.iter().map(|target| Item { name: String::new(), target: target.to_string() }).collect()
+    }
+
+    #[test]
+    fn hidden_launchpad_keeps_its_place_on_the_shelf() {
+        let mut config = Config { items: items(&["a", launchpad::TARGET, "b", "c"]), ..Config::default() };
+        assert_eq!([0, 1, 2, 3].map(|index| place(&config, index)), [0, 2, 3, 4]);
+        let mut order = |targets: &[&str]| {
+            arrange(&mut config, &targets.iter().map(|target| target.to_string()).collect::<Vec<_>>());
+            config.items.iter().map(|item| item.target.clone()).collect::<Vec<_>>()
+        };
+        assert_eq!(order(&["c", "a", "b"]), ["c", launchpad::TARGET, "a", "b"]);
+        assert_eq!(order(&["b"]), ["b", launchpad::TARGET, "c", "a"]); // asystent podaje czasem tylko jedną nazwę
+    }
 
     #[test]
     fn harmless_arguments_do_not_hide_the_program() {

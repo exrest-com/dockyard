@@ -27,4 +27,4 @@ export async function look(file, answers, label, w, h, scheme = "dark") {
   return { log, send, async run(e) { const { result } = await send("Runtime.evaluate", { expression: `(async()=>{${e}})()`, awaitPromise: true, returnByValue: true }); if (result.exceptionDetails) throw new Error(JSON.stringify(result.exceptionDetails.exception)); return result.result.value; },
     async shot(name, clip) { const { result } = await send("Page.captureScreenshot", { format: "png", ...(clip && { clip: { ...clip, scale: clip.scale ?? 1 } }) }); fs.writeFileSync(path.join(OUT, `${name}.png`), Buffer.from(result.data, "base64")); } };
 }
-export function end() { edge.kill(); server.close(); setTimeout(() => process.exit(0), 200); }
+export function end() { edge.kill(); server.close(); setTimeout(() => process.exit(process.exitCode ?? 0), 200); }

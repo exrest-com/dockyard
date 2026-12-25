@@ -1,0 +1,218 @@
+//! Operacje na plikach wykonywane przez Windows (`IFileOperation`) i to, co z nich wyszło.
+
+use crate::{com, path, watch, Reply};
+use std::{cell::RefCell, collections::HashSet, ffi::c_void, rc::Rc};
+use windows::{
+    core::{implement, Ref, Result, HRESULT, PCWSTR},
+    Win32::{
+        Foundation::{
+            ERROR_ACCESS_DENIED, ERROR_ALREADY_EXISTS, ERROR_CANCELLED, ERROR_DISK_FULL, ERROR_FILENAME_EXCED_RANGE,
+            ERROR_FILE_EXISTS, ERROR_FILE_NOT_FOUND, ERROR_HANDLE_DISK_FULL, ERROR_LOCK_VIOLATION, ERROR_NOT_READY,
+            ERROR_PATH_NOT_FOUND, ERROR_SHARING_VIOLATION, ERROR_WRITE_PROTECT, E_ABORT, HWND,
+        },
+        System::Com::{CoCreateInstance, CLSCTX_ALL},
+        UI::Shell::*,
+    },
+};
+
+pub struct Ops {
+    pub owner: isize,
+    /// Bez okien Windows; tylko w testach, bo wtedy na każde pytanie pada „tak”.
+    pub quiet: bool,
+}
+
+/// Wpis z listy zleconych, który naprawdę powstał albo zmienił miejsce.
+#[derive(Clone, Debug)]
+pub struct Landed {
+    pub from: String,
+    /// Nowe miejsce; dla usuniętego jego plik w Koszu.
+    pub to: Option<String>,
+}
+
+#[derive(Default, Debug)]
+pub struct Outcome {
+    pub landed: Vec<Landed>,
+    /// Człowiek coś pominął albo przerwał.
+    pub stopped: bool,
+    pub failed: Option<HRESULT>,
+    /// Czego nie usunęliśmy, bo zniknęłoby na stałe.
+    pub refused: Option<String>,
+    /// Coś się zmieniło w środku wpisu, który w całości nigdzie nie trafił.
+    pub halfway: bool,
+}
+
+impl Outcome {
+    /// Zdanie o błędzie, ale tylko wtedy, gdy nic się nie udało i nie przerwał tego człowiek.
+    pub fn check(self) -> Reply<Self> {
+        match self.failed {
+            Some(code) if self.landed.is_empty() && !self.stopped => Err(words(code)),
+            _ => Ok(self),
+        }
+    }
+}
+
+impl Ops {
+    /// `paths`: ścieżki zleconych wpisów. Windows melduje też każdy plik w środku folderów, a te nas nie obchodzą.
+    pub fn perform(&self, flags: FILEOPERATION_FLAGS, paths: &[String], order: impl FnOnce(&IFileOperation) -> Result<()>) -> Reply<Outcome> {
+        let seen = Rc::new(RefCell::new(Outcome::default()));
+        let recycling = flags.contains(FOFX_RECYCLEONDELETE);
+        let wanted = paths.iter().map(|path| path.to_lowercase()).collect();
+        let sink: IFileOperationProgressSink = Sink { seen: seen.clone(), wanted, landed: RefCell::default(), recycling }.into();
+        let _away = watch::step_away(paths);
+        let run = || unsafe {
+            let operation: IFileOperation = CoCreateInstance(&FileOperation, None, CLSCTX_ALL)?;
+            // Strona „page.html” ciągnie za sobą folder „page_files”. Ruszamy tylko to, co człowiek zaznaczył.
+            let flags = flags | FOF_NO_CONNECTED_ELEMENTS;
+            operation.SetOperationFlags(if self.quiet { flags | FOF_NO_UI } else { flags })?;
+            if self.owner != 0 {
+                let _ = operation.SetOwnerWindow(HWND(self.owner as *mut c_void)); // okno mogło się już zamknąć
+            }
+            let ticket = operation.Advise(&sink)?;
+            order(&operation)?;
+            let result = operation.PerformOperations();
+            let stopped = operation.GetAnyOperationsAborted().is_ok_and(|stopped| stopped.as_bool());
+            let _ = operation.Unadvise(ticket);
+            Ok::<_, windows::core::Error>((result, stopped))
+        };
+        let (result, stopped) = run().map_err(|e| words(e.code()))?;
+        let mut outcome = seen.take();
+        outcome.stopped |= stopped && outcome.refused.is_none();
+        if let Err(e) = result {
+            if cancelled(e.code()) {
+                outcome.stopped |= outcome.refused.is_none();
+            } else {
+                outcome.failed.get_or_insert(e.code());
+            }
+        }
+        Ok(outcome)
+    }
+}
+
+#[implement(IFileOperationProgressSink)]
+struct Sink {
+    seen: Rc<RefCell<Outcome>>,
+    /// Zlecone wpisy i te z nich, które już trafiły na miejsce, małymi literami.
+    wanted: HashSet<String>,
+    landed: RefCell<HashSet<String>>,
+    recycling: bool,
+}
+
+fn place(item: Ref<IShellItem>) -> Option<String> {
+    // Długą ścieżkę powłoka oddaje z przedrostkiem `\\\\?\\`.
+    path::normal(&com::shown(item.as_ref()?, SIGDN_FILESYSPATH)?)
+}
+
+impl Sink {
+    fn note(&self, item: Ref<IShellItem>, code: HRESULT, new: Ref<IShellItem>) {
+        let Ok(mut seen) = self.seen.try_borrow_mut() else { return };
+        if cancelled(code) || [COPYENGINE_S_USER_IGNORED, COPYENGINE_S_NOT_HANDLED].contains(&code) {
+            seen.stopped = true;
+        } else if code.is_err() {
+            seen.failed.get_or_insert(code);
+        } else if let Some(from) = place(item) {
+            let (key, mut landed) = (from.to_lowercase(), self.landed.borrow_mut());
+            if self.wanted.contains(&key) {
+                landed.insert(key);
+                seen.landed.push(Landed { from, to: place(new) });
+            } else {
+                seen.halfway |= !path::under(&key, &landed);
+            }
+        }
+    }
+}
+
+impl IFileOperationProgressSink_Impl for Sink_Impl {
+    fn PostRenameItem(&self, _: u32, item: Ref<IShellItem>, _: &PCWSTR, code: HRESULT, new: Ref<IShellItem>) -> Result<()> {
+        self.note(item, code, new);
+        Ok(())
+    }
+
+    fn PostMoveItem(&self, _: u32, item: Ref<IShellItem>, _: Ref<IShellItem>, _: &PCWSTR, code: HRESULT, new: Ref<IShellItem>) -> Result<()> {
+        self.note(item, code, new);
+        Ok(())
+    }
+
+    fn PostCopyItem(&self, _: u32, item: Ref<IShellItem>, _: Ref<IShellItem>, _: &PCWSTR, code: HRESULT, new: Ref<IShellItem>) -> Result<()> {
+        self.note(item, code, new);
+        Ok(())
+    }
+
+    /// Ostatnia chwila przed usunięciem. Bez tej flagi plik nie trafi do Kosza, tylko zniknie, więc przerywamy.
+    fn PreDeleteItem(&self, flags: u32, item: Ref<IShellItem>) -> Result<()> {
+        if self.recycling && flags & TSF_DELETE_RECYCLE_IF_POSSIBLE.0 as u32 == 0 {
+            if let Ok(mut seen) = self.seen.try_borrow_mut() {
+                seen.refused = Some(place(item).unwrap_or_default());
+            }
+            return Err(E_ABORT.into());
+        }
+        Ok(())
+    }
+
+    fn PostDeleteItem(&self, _: u32, item: Ref<IShellItem>, code: HRESULT, new: Ref<IShellItem>) -> Result<()> {
+        self.note(item, code, new);
+        Ok(())
+    }
+
+    fn PostNewItem(&self, _: u32, _: Ref<IShellItem>, _: &PCWSTR, _: &PCWSTR, _: u32, code: HRESULT, new: Ref<IShellItem>) -> Result<()> {
+        if let Ok(mut seen) = self.seen.try_borrow_mut() {
+            match place(new) {
+                Some(to) if code.is_ok() => seen.landed.push(Landed { from: String::new(), to: Some(to) }),
+                _ if cancelled(code) => seen.stopped = true,
+                _ => drop(seen.failed.get_or_insert(code)),
+            }
+        }
+        Ok(())
+    }
+
+    fn StartOperations(&self) -> Result<()> { Ok(()) }
+    fn FinishOperations(&self, _: HRESULT) -> Result<()> { Ok(()) }
+    fn PreRenameItem(&self, _: u32, _: Ref<IShellItem>, _: &PCWSTR) -> Result<()> { Ok(()) }
+    fn PreMoveItem(&self, _: u32, _: Ref<IShellItem>, _: Ref<IShellItem>, _: &PCWSTR) -> Result<()> { Ok(()) }
+    fn PreCopyItem(&self, _: u32, _: Ref<IShellItem>, _: Ref<IShellItem>, _: &PCWSTR) -> Result<()> { Ok(()) }
+    fn PreNewItem(&self, _: u32, _: Ref<IShellItem>, _: &PCWSTR) -> Result<()> { Ok(()) }
+    fn UpdateProgress(&self, _: u32, _: u32) -> Result<()> { Ok(()) }
+    fn ResetTimer(&self) -> Result<()> { Ok(()) }
+    fn PauseTimer(&self) -> Result<()> { Ok(()) }
+    fn ResumeTimer(&self) -> Result<()> { Ok(()) }
+}
+
+pub fn cancelled(code: HRESULT) -> bool {
+    [ERROR_CANCELLED.to_hresult(), COPYENGINE_E_USER_CANCELLED, COPYENGINE_E_CANCELLED, E_ABORT].contains(&code)
+}
+
+/// Błąd Windows jako zdanie dla człowieka.
+pub fn words(code: HRESULT) -> String {
+    let is = |codes: &[HRESULT]| codes.contains(&code);
+    let win = |error: windows::Win32::Foundation::WIN32_ERROR| error.to_hresult();
+    if is(&[win(ERROR_ACCESS_DENIED), COPYENGINE_E_ACCESS_DENIED_SRC, COPYENGINE_E_ACCESS_DENIED_DEST, COPYENGINE_E_ACCESSDENIED_READONLY, COPYENGINE_E_REQUIRES_ELEVATION]) {
+        "Windows nie pozwala na to bez zgody administratora."
+    } else if is(&[win(ERROR_SHARING_VIOLATION), win(ERROR_LOCK_VIOLATION), COPYENGINE_E_SHARING_VIOLATION_SRC, COPYENGINE_E_SHARING_VIOLATION_DEST]) {
+        "Coś z tego jest otwarte w innym programie. Zamknij je i spróbuj ponownie."
+    } else if is(&[win(ERROR_DISK_FULL), win(ERROR_HANDLE_DISK_FULL), COPYENGINE_E_DISK_FULL, COPYENGINE_E_DISK_FULL_CLEAN, COPYENGINE_E_REMOVABLE_FULL]) {
+        "Na dysku brakuje miejsca."
+    } else if is(&[win(ERROR_FILE_NOT_FOUND), win(ERROR_PATH_NOT_FOUND), COPYENGINE_E_PATH_NOT_FOUND_SRC, COPYENGINE_E_PATH_NOT_FOUND_DEST]) {
+        "Tego pliku albo folderu już nie ma."
+    } else if is(&[win(ERROR_FILENAME_EXCED_RANGE), COPYENGINE_E_PATH_TOO_DEEP_SRC, COPYENGINE_E_PATH_TOO_DEEP_DEST, COPYENGINE_E_NEWFILE_NAME_TOO_LONG, COPYENGINE_E_NEWFOLDER_NAME_TOO_LONG, COPYENGINE_E_RECYCLE_PATH_TOO_LONG]) {
+        "Ścieżka jest za długa dla Windows. Skróć nazwy folderów i spróbuj ponownie."
+    } else if is(&[win(ERROR_ALREADY_EXISTS), win(ERROR_FILE_EXISTS), COPYENGINE_E_ALREADY_EXISTS_NORMAL, COPYENGINE_E_ALREADY_EXISTS_FOLDER, COPYENGINE_E_ALREADY_EXISTS_READONLY, COPYENGINE_E_ALREADY_EXISTS_SYSTEM]) {
+        "Ta nazwa jest już zajęta."
+    } else if is(&[win(ERROR_WRITE_PROTECT)]) {
+        "Ten dysk jest tylko do odczytu."
+    } else if is(&[win(ERROR_NOT_READY), COPYENGINE_E_NET_DISCONNECT_SRC, COPYENGINE_E_NET_DISCONNECT_DEST]) {
+        "Ten dysk nie odpowiada."
+    } else if is(&[COPYENGINE_E_FILE_TOO_LARGE]) {
+        "Ten dysk nie przyjmie tak dużego pliku."
+    } else if is(&[com::OTHER]) {
+        "Windows myli tę nazwę z innym plikiem, więc oba zostają na miejscu."
+    } else if is(&[COPYENGINE_E_DEST_SUBTREE, COPYENGINE_E_DEST_SAME_TREE]) {
+        "Folder nie może trafić sam do siebie."
+    } else {
+        "Windows nie dokończył tej operacji."
+    }
+    .to_owned()
+}
+
+/// Nazwa w polskim cudzysłowie, do zdań.
+pub fn quoted(path: &str) -> String {
+    format!("„{}”", path::last(path))
+}

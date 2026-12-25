@@ -1,7 +1,7 @@
 //! Centrum Dockyard: jedno miejsce, w którym włącza się i wyłącza każdą część programu.
 //! Tych samych przełączników używają okno centrum, menu paska i asystent.
 
-use crate::{agent, config::{Config, Store}, github, look, Reply};
+use crate::{agent, config::{Config, Store}, github, keys, look, Reply};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use std::{path::Path, sync::Mutex};
@@ -23,6 +23,14 @@ pub enum Part {
     Search,
     Quick,
     Calendar,
+    /// Siatka programów na całym ekranie. Pokazuje się tylko w stylach, które ją mają.
+    Launchpad,
+    /// Klawisz Win otwiera nasz Start albo Launchpad.
+    Winkey,
+    /// Foldery otwierają się w oknie Pliki, a nie w Eksploratorze Windows.
+    Files,
+    /// Win+E otwiera Pliki.
+    Fileskey,
     /// Miniatury okien po najechaniu na program.
     Preview,
     Weather,
@@ -34,9 +42,9 @@ pub enum Part {
 }
 
 impl Part {
-    pub const ALL: [Part; 14] = {
+    pub const ALL: [Part; 18] = {
         use Part::*;
-        [Bar, Shelf, Always, Start, Search, Quick, Calendar, Preview, Weather, Music, Github, Meters, Assistant, Autostart]
+        [Bar, Shelf, Always, Start, Search, Quick, Calendar, Launchpad, Winkey, Files, Fileskey, Preview, Weather, Music, Github, Meters, Assistant, Autostart]
     };
 
     /// Miejsce w ustawieniach. Autostart pamięta sam Windows.
@@ -50,6 +58,10 @@ impl Part {
             Part::Search => &mut parts.search,
             Part::Quick => &mut parts.quick,
             Part::Calendar => &mut parts.calendar,
+            Part::Launchpad => &mut parts.launchpad,
+            Part::Winkey => &mut parts.winkey,
+            Part::Files => &mut parts.files,
+            Part::Fileskey => &mut parts.fileskey,
             Part::Preview => &mut parts.preview,
             Part::Weather => &mut parts.weather,
             Part::Music => &mut parts.music,
@@ -107,8 +119,8 @@ pub fn set(app: &AppHandle, part: Part, on: bool) -> Reply<()> {
         Part::Github => github::switched(app),
         Part::Assistant => agent::switched(app, on)?,
         // Od tych dwóch zależy, gdzie stoją otwarte programy i z której strony otwierają się okienka.
-        Part::Bar | Part::Shelf => look::announce(app),
-        _ => {}
+        Part::Bar | Part::Shelf | Part::Launchpad => look::announce(app),
+        _ => keys::settle(app),
     }
     app.emit("parts", state(app)).map_err(|e| e.to_string())
 }

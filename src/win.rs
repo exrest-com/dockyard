@@ -21,10 +21,10 @@ use windows::{
             },
             Shell::{DefSubclassProc, SetWindowSubclass},
             WindowsAndMessaging::{
-                EnumWindows, GetAncestor, GetClassNameW, GetForegroundWindow, GetWindowLongPtrW, GetWindowPlacement, GetWindowRect,
+                EnumWindows, GetAncestor, GetClassNameW, GetForegroundWindow, GetWindow, GetWindowLongPtrW, GetWindowPlacement, GetWindowRect,
                 GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, IsZoomed,
                 SetForegroundWindow, SetWindowLongPtrW, SetWindowPlacement, SetWindowPos, ShowWindowAsync,
-                GA_ROOTOWNER, GWL_EXSTYLE, GWL_STYLE, HWND_TOPMOST, SWP_ASYNCWINDOWPOS,
+                GA_ROOTOWNER, GW_HWNDPREV, GWL_EXSTYLE, GWL_STYLE, HWND_TOPMOST, SWP_ASYNCWINDOWPOS,
                 SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, WM_NCACTIVATE, SW_HIDE, WindowFromPoint, SW_RESTORE,
                 SW_SHOWMAXIMIZED, SW_SHOWMINIMIZED, SW_SHOWNOACTIVATE, WINDOWPLACEMENT, WPF_RESTORETOMAXIMIZED, WS_CAPTION, WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
                 WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
@@ -196,6 +196,16 @@ pub fn raise(hwnd: HWND) {
     let _ = unsafe { SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, flags) };
 }
 
+/// Czy nad tym oknem leży nasze własne, które zajmuje cały monitor. Menu i okienka są mniejsze, więc się nie liczą.
+pub fn is_under_own(hwnd: HWND, monitor: &RECT) -> bool {
+    let above = |hwnd: &HWND| unsafe { GetWindow(*hwnd, GW_HWNDPREV) }.ok().filter(|hwnd| !hwnd.is_invalid());
+    let covers = |hwnd: HWND| {
+        pid(hwnd) == std::process::id() && unsafe { IsWindowVisible(hwnd) }.as_bool() && rect(hwnd).is_some_and(|rect| encloses(&rect, monitor))
+    };
+    // Kolejność okien może się zmienić w trakcie, więc liczba kroków ma granicę.
+    std::iter::successors(above(&hwnd), above).take(500).any(covers)
+}
+
 /// Kwadratowe okno ze środkiem w tym punkcie, nad wszystkimi innymi i bez zabierania fokusu.
 pub fn show_at(hwnd: HWND, (x, y): (i32, i32), side: i32) {
     let flags = SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_ASYNCWINDOWPOS;
@@ -284,6 +294,9 @@ pub fn set_frame(hwnd: HWND, frame: &Frame) {
 /// Windows pozwala zmieniać okno pierwszoplanowe tylko procesowi, który ostatnio dostał wejście.
 /// Kliknięcie trafia do procesu WebView2, więc puste zdarzenie myszy przenosi to prawo na nas.
 pub fn claim_foreground() {
+    if cfg!(test) {
+        return; // próby nie zabierają człowiekowi klawiatury
+    }
     let nudge = INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0::default() };
     unsafe { SendInput(&[nudge], size_of::<INPUT>() as i32) };
 }
@@ -354,17 +367,25 @@ pub fn cover(area: &RECT, monitor: &RECT) -> Cover {
     scan.result
 }
 
+/// Czy to okno zajmuje cały monitor, jak gra albo film.
+pub fn is_full(hwnd: HWND) -> bool {
+    let (Some(rect), Some(screen)) = (app_window_rect(hwnd), screen_of(hwnd)) else { return false };
+    encloses(&rect, &screen.monitor) && !is_maximized(hwnd)
+}
+
+/// Zmaksymalizowane okno z ramką to nie pełny ekran, nawet gdy sięga krawędzi monitora.
+fn is_maximized(hwnd: HWND) -> bool {
+    unsafe { GetWindowLongPtrW(hwnd, GWL_STYLE) as u32 & WS_CAPTION.0 == WS_CAPTION.0 && IsZoomed(hwnd).as_bool() }
+}
+
 unsafe extern "system" fn visit(hwnd: HWND, param: LPARAM) -> BOOL {
     let scan = &mut *(param.0 as *mut Scan);
     let Some(rect) = app_window_rect(hwnd) else { return TRUE };
-    // Zmaksymalizowane okno z ramką to nie pełny ekran, nawet gdy sięga krawędzi monitora.
-    let caption = GetWindowLongPtrW(hwnd, GWL_STYLE) as u32 & WS_CAPTION.0 == WS_CAPTION.0;
-    let maximized = caption && IsZoomed(hwnd).as_bool();
     // Okna „zawsze na wierzchu” to zwykle nakładki, nie powód do chowania się.
     let style = ex_style(hwnd);
     let topmost = style & WS_EX_TOPMOST.0 != 0;
     let overlay = topmost && style & WS_EX_LAYERED.0 != 0 && GetForegroundWindow() != hwnd;
-    let fullscreen = encloses(&rect, scan.monitor) && !maximized && !overlay;
+    let fullscreen = encloses(&rect, scan.monitor) && !is_maximized(hwnd) && !overlay;
     if fullscreen || (!topmost && overlaps(&rect, scan.area)) {
         scan.result = if fullscreen { Cover::Fullscreen } else { Cover::Window };
         return BOOL(0);
@@ -399,8 +420,28 @@ mod tests {
     use std::cell::RefCell;
     use windows::{
         core::w,
-        Win32::UI::WindowsAndMessaging::{CreateWindowExW, DefWindowProcW, DestroyWindow, RegisterClassW, SendMessageW, WINDOW_EX_STYLE, WM_NCPAINT, WNDCLASSW},
+        Win32::UI::WindowsAndMessaging::{CreateWindowExW, DefWindowProcW, DestroyWindow, RegisterClassW, SendMessageW, ShowWindow, WINDOW_EX_STYLE, WM_NCPAINT, WNDCLASSW, WS_POPUP},
     };
+
+    /// Okna stoją poza ekranem i nie biorą fokusu.
+    #[test]
+    fn finds_our_own_full_screen_window_above() {
+        let make = |side| unsafe {
+            CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, w!("Static"), None, WS_POPUP, -9000, -9000, side, side, None, None, None, None).unwrap()
+        };
+        let show = |hwnd| unsafe { _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE) };
+        let monitor = RECT { left: -9000, top: -9000, right: -8900, bottom: -8900 };
+        let (dock, small, full) = (make(50), make(50), make(100)); // nowe okno staje nad starszymi
+        show(dock);
+        show(small);
+        assert!(!is_under_own(dock, &monitor)); // duże jest jeszcze schowane
+        show(full);
+        assert!(is_under_own(dock, &monitor));
+        assert!(!is_under_own(full, &monitor));
+        for hwnd in [dock, small, full] {
+            unsafe { DestroyWindow(hwnd) }.unwrap();
+        }
+    }
 
     #[test]
     fn window_moves_only_as_far_as_it_must() {

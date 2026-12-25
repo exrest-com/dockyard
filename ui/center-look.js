@@ -650,6 +650,8 @@ export function createStyles({ stage, on, say }) {
       choice("Pasek", [["bottom", "Na dole"], ["top", "U góry"]], ({ bar: { edge } }) => edge, (edge) => ({ ...onBar({ edge }), dock: { ...style.dock, apps: style.dock.apps && edge === "top" } })),
       choice("Szkło paska", [["islands", "Wyspy"], ["strip", "Jeden pas"]], ({ bar: { look } }) => look, (look) => onBar({ look })),
       choice("Otwarte programy", [[false, "Na pasku"], [true, "Na półce"]], ({ dock: { apps } }) => apps, (apps) => onDock({ apps }), () => style.bar.edge === "top" && on("shelf")),
+      choice("Menu programów", [["menu", "Start"], ["launchpad", "Launchpad"]], ({ launcher }) => launcher, (launcher) => ({ ...style, launcher }), () => on("bar") && on("launchpad")),
+      choice("Okno Pliki", [["tiles", "Kafelki"], ["columns", "Kolumny"]], ({ files }) => files, (files) => ({ ...style, files }), () => on("files")),
       slide("Ikony na półce", [24, 64, 1], px, ({ dock: { icon } }) => icon, (icon) => onDock({ icon }), () => on("shelf")),
       slide("Powiększenie", [1, 2, 0.05], (zoom) => `${zoom.toLocaleString("pl")}×`, ({ dock: { zoom } }) => zoom, (zoom) => onDock({ zoom }), () => on("shelf")),
     ]),

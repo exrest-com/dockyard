@@ -13,6 +13,8 @@
   },
   "widths": { "weather": null, "music": null, "github": null },
   "dock": { "apps": false, "icon": 32, "zoom": 1.2 },
+  "launcher": "menu",
+  "files": "tiles",
   "glass": null,
   "corners": 12,
   "colors": { "dark": {}, "light": {} }

@@ -7,7 +7,10 @@ The interface and the code comments are in Polish. The names of the interface pa
 ## What it does
 
 - **Bar and shelf**: open programs with window previews, and shortcuts dragged straight from the desktop.
-- **Pop-ups**: Start, search, calendar, hidden icons.
+- **Pop-ups**: Start, search, calendar, hidden icons. The Windows key opens our Start, or Launchpad where the style has it.
+- **Launchpad**: every program on the whole screen, in pages and folders. It belongs to styles like macOS; the dock stays above it.
+- **Files** (Pliki): our own file window, with tiles in the Dockyard style and columns in the macOS style. Windows itself copies, moves and asks about conflicts,
+  and deleting always means the Recycle Bin. Windows Explorer stays, and other programs still open it.
 - **Control center**: network, volume, microphone and brightness. The mouse wheel over the network and sound icons changes
   the volume without opening anything, and over the music widget it turns down only the player.
 - **Widgets**: weather, music, changes from GitHub, system load and temperatures.
@@ -70,6 +73,7 @@ from GitHub, tries to run it and swaps it in. The program restarts, and if anyth
 | `crates/chat`, `crates/codex` | conversation through Claude Code and through Codex |
 | `crates/voice` | listening and speaking on the computer, without the internet |
 | `crates/controls` | volume, brightness, Wi-Fi, Bluetooth, music, system load |
+| `crates/files` | files and folders for the Files window: lists, search, copying, moving and undo through Windows, clipboard, dragging |
 | `crates/fans` | fans: curves, safeguards and the service that changes speeds |
 | `crates/board` | motherboard and processor through PawnIO: readings and header speeds; partly MPL-2.0, with LGPL-2.1 modules in `modules` |
 | `crates/pipe` | a named pipe between two Dockyard processes |
@@ -107,6 +111,19 @@ With the bar at the top (`Taskbar::raised`):
   With the shelf turned off these 48 pixels stay empty, because Windows gives no way to take them back without changing its settings.
 - The dock shows shortcuts and running programs together. `src/pins.rs` finds out which program a shortcut leads to. It ignores arguments that choose nothing in the program and accepts a program that runs from a folder with its version in the name, as Discord does.
 - Pop-ups hang below the bar (`bar_line` in `src/main.rs`) and open next to their button, wherever the style puts it.
+
+## Files, Launchpad and the Windows key
+
+- `src/own.rs` holds what our two ordinary windows, Files and GitHub, have in common: the icon on the bar, the remembered place, the buttons of the title bar drawn by the page.
+- `src/files.rs` joins `ui/files.html` with `crates/files`. The crate knows the disk and nothing about windows. A folder opened from the shelf, Start or search goes through `files::take`;
+  with the switch off it opens in Windows Explorer.
+- Everything that changes the disk goes through `IFileOperation`, so questions, progress and the administrator prompt are those of Windows. Deleting is refused when a file would not fit in the Recycle Bin or the drive has none, because Windows would erase it for good.
+- A page may not know where a dropped file lies. It sends the dropped files back with `postMessageWithAdditionalObjects`, and `catch_drops` in `src/files.rs` reads their paths. The message has to be a string: for anything else the window library reports an error, and the browser stops asking the other listeners.
+- Dragging files out blocks the window thread until the mouse button is released. Events for pages wait that long and then arrive in order.
+- Launchpad is one of the pop-ups (`Popup::Launchpad`), only as large as the screen. `src/dock.rs` keeps the dock above it. Its page is loaded in advance only when the style has it.
+- Windows gives nobody the Windows key through ordinary shortcuts, so `src/keys.rs` listens to the keyboard with a low-level hook. The hook exists only while one of its switches is on, looks at the Windows key
+  and at what is pressed together with it, and stores nothing. Shortcuts such as Win+D pass through untouched, and so does the key itself in a full-screen game or over a window running as administrator.
+- The icons of Files and Launchpad are put on the shelf once (`own_tiles` in the settings). Removed, they do not come back, but the list of applications has them.
 
 ## Keeping it light
 

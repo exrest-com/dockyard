@@ -34,6 +34,25 @@ pub enum Look {
     Strip,
 }
 
+/// Co otwiera klawisz Win i przycisk programów.
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Launcher {
+    Menu,
+    /// Siatka programów na całym ekranie.
+    Launchpad,
+}
+
+/// Wygląd okna Pliki.
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Files {
+    /// Wyspy ze szkła i kafelki.
+    Tiles,
+    /// Panel boczny i kolumny, jak w macOS.
+    Columns,
+}
+
 /// Element paska. Czy go widać, mówią przełączniki w centrum, a styl tylko, gdzie stoi.
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -132,6 +151,9 @@ pub struct Style {
     pub bar: Bar,
     pub widths: Widths,
     pub dock: Dock,
+    /// Bez wartości w pliku ustala je `tidy`.
+    pub launcher: Option<Launcher>,
+    pub files: Option<Files>,
     /// Jak mocno szkło przykrywa tapetę, w procentach.
     pub glass: Option<f64>,
     pub corners: f64,
@@ -149,6 +171,8 @@ impl Default for Style {
             bar: Bar::default(),
             widths: Widths::default(),
             dock: Dock::default(),
+            launcher: None,
+            files: None,
             glass: None,
             corners: 12.0,
             colors: Colors::default(),
@@ -240,6 +264,9 @@ impl Style {
 
         self.dock.apps &= self.bar.edge == Edge::Top;
         self.dock.icon = within(self.dock.icon, 24.0, 64.0);
+        // Plik bez tych pól jest sprzed ich czasów. Dok z otwartymi programami to układ w rodzaju macOS.
+        self.launcher.get_or_insert(if self.dock.apps { Launcher::Launchpad } else { Launcher::Menu });
+        self.files.get_or_insert(if self.dock.apps { Files::Columns } else { Files::Tiles });
         self.dock.zoom = (self.dock.zoom.clamp(1.0, 2.0) * 100.0).round() / 100.0;
         self.glass = self.glass.map(|glass| within(glass, 0.0, 100.0));
         self.corners = within(self.corners, 0.0, 20.0);
@@ -248,6 +275,14 @@ impl Style {
             theme.tint = theme.tint.as_deref().and_then(color);
         }
         self
+    }
+
+    pub fn launchpad(&self) -> bool {
+        self.launcher == Some(Launcher::Launchpad)
+    }
+
+    pub fn explorer(&self) -> Files {
+        self.files.unwrap_or(Files::Tiles)
     }
 
     /// Czy to ten sam wygląd; podpis się nie liczy.
@@ -470,7 +505,7 @@ mod tests {
             assert_eq!(&raw, built_in(id).unwrap(), "{id}");
         }
         let dockyard = built_in("dockyard").unwrap();
-        assert!(dockyard.looks_like(&Style { bar: dockyard.bar.clone(), ..Style::default() }));
+        assert!(dockyard.looks_like(&Style { bar: dockyard.bar.clone(), ..Style::default().tidy() }));
         assert_eq!(pieces(&Style::default().tidy()), pieces(dockyard).into_iter().filter(|p| *p != Piece::Desktop).collect::<Vec<_>>());
     }
 
@@ -556,6 +591,19 @@ mod tests {
         let choice = Choice::new("macos", built_in("macos").unwrap().clone());
         assert!(choice.style.is_none() && choice.style().bar.edge == Edge::Top);
         assert_eq!(Choice { base: "nie ma".into(), style: None }.style().name, "Dockyard");
+    }
+
+    /// Styl zapisany, zanim powstały te pola, ma się zachowywać jak ten, z którego go zrobiono.
+    #[test]
+    fn older_style_gets_launchpad_only_with_a_dock() {
+        let read = |text: &str| serde_json::from_str::<Style>(text).unwrap().tidy();
+        let dock = read(r#"{ "bar": { "edge": "top" }, "dock": { "apps": true } }"#);
+        assert!(dock.launchpad() && dock.explorer() == Files::Columns);
+        for plain in [r#"{}"#, r#"{ "bar": { "edge": "bottom" }, "dock": { "apps": true } }"#] {
+            assert!(!read(plain).launchpad() && read(plain).explorer() == Files::Tiles);
+        }
+        let own = read(r#"{ "bar": { "edge": "top" }, "dock": { "apps": true }, "launcher": "menu", "files": "tiles" }"#);
+        assert!(!own.launchpad() && own.explorer() == Files::Tiles);
     }
 
     #[test]

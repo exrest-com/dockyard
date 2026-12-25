@@ -1,6 +1,6 @@
 // A fake computer for trying out Dockyard Center.
 import { look, sleep, style } from "./preview.mjs";
-export const all = Object.fromEntries("bar shelf always start search quick calendar preview weather music github meters assistant autostart".split(" ").map((k) => [k, true]));
+export const all = Object.fromEntries("bar shelf always start search quick calendar launchpad winkey files preview weather music github meters assistant autostart".split(" ").map((k) => [k, true]).concat([["fileskey", false]]));
 const icon = (c) => "data:image/svg+xml," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="${c}"/></svg>`);
 export const answers = (parts) => ({ center_state: parts, current_popup: "center", icon: icon("#4a8fe0"), items: ["Kod", "Notatki", "Poczta", "Muzyka", "Pliki"].map((name) => ({ name, target: name, also: name === "Kod" ? ["code.exe"] : [] })),
   groups: [["code.exe", "Kod", true], ["Pliki", "Pliki", false], ["edge.exe", "Edge", false], ["term.exe", "Terminal", false]].map(([target, name, active], i) => ({ target, name, active, windows: [{ id: i + 1, title: name }] })),
@@ -93,6 +93,8 @@ function styled(rig) {
     if (widths.weather !== null) widths.weather = within(widths.weather, 64, 360);
     for (const name of ["music", "github"]) if (widths[name] !== null) widths[name] = widths[name] < 96 ? 42 : within(widths[name], 150, 480);
     dock.apps = dock.apps && bar.edge === "top";
+    style.launcher ??= dock.apps ? "launchpad" : "menu";
+    style.files ??= dock.apps ? "columns" : "tiles";
     return style;
   };
   const bare = ({ name, author, about, ...rest }) => JSON.stringify(rest);

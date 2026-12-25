@@ -43,6 +43,8 @@ Do not name the file `dockyard.json` or `macos.json`, because those names belong
   },
   "widths": { "weather": null, "music": 220, "github": 260 },
   "dock": { "apps": true, "icon": 44, "zoom": 1.5 },
+  "launcher": "launchpad",
+  "files": "columns",
   "glass": 58,
   "corners": 14,
   "colors": {
@@ -66,6 +68,8 @@ Do not name the file `dockyard.json` or `macos.json`, because those names belong
 | `dock.apps` | `true`, `false` | whether running programs stand in the dock. Works only with the bar at the top |
 | `dock.icon` | 24 to 64 | size of the icons on the shelf or in the dock |
 | `dock.zoom` | 1 to 2 | how much an icon grows under the mouse |
+| `launcher` | `menu`, `launchpad` | what the Windows key opens: the Start menu, or Launchpad with every program on the whole screen. Left out, it is `launchpad` when `dock.apps` is on |
+| `files` | `tiles`, `columns` | how the Pliki (files) window looks: islands with tiles, or a sidebar with columns. Left out, it is `columns` when `dock.apps` is on |
 | `glass` | 0 to 100, or `null` | how strongly the glass covers the wallpaper; `null` means the usual strength |
 | `corners` | 0 to 20 | how round the corners are |
 | `colors.dark`, `colors.light` | see below | colours for the dark and the light Windows theme |

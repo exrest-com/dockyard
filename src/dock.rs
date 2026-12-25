@@ -157,6 +157,12 @@ pub fn bar_rect(app: &AppHandle) -> Option<(RECT, Screen)> {
     Some((Layout::new(&screen, size, app.state::<Taskbar>().raised()).bar, screen))
 }
 
+/// Ile pikseli CSS od dołu ekranu zajmuje dok. Zwykła półka tu się nie liczy, bo chowa się przed Launchpadem.
+pub fn height(app: &AppHandle) -> f64 {
+    let size = app.state::<Dock>().size.lock().unwrap().get(FIRST).copied();
+    size.filter(|_| app.state::<Taskbar>().raised()).map_or(0.0, |(_, height)| height + 2.0 * GAP)
+}
+
 /// Okno półki na jednym monitorze.
 struct Shelf {
     label: String,
@@ -306,6 +312,10 @@ fn run(app: AppHandle, first: Shelf) {
             let px = |v: f64| (v * screen.scale).round() as i32;
             let layout = Layout::new(&screen, size, raised);
             win::place(shelf.hwnd, &layout.window);
+            // Dok zostaje nad Launchpadem, choć ten po każdym kliknięciu wychodzi na wierzch.
+            if raised && popup == Some(Popup::Launchpad) && shelf.view.mode == Mode::Open && win::is_under_own(shelf.hwnd, &screen.monitor) {
+                win::raise(shelf.hwnd);
+            }
             let grown = if raised { px(growth) } else { 0 };
             let reach = RECT { left: layout.bar.left - grown, top: layout.bar.top - grown, right: layout.bar.right + grown, ..layout.bar };
             dock.bars.lock().unwrap().insert(shelf.hwnd.0 as isize, reach);
@@ -370,7 +380,7 @@ fn run(app: AppHandle, first: Shelf) {
                 Mode::Hidden
             } else if raised {
                 Mode::Open // dok ma własne miejsce, więc niczego nie zasłania
-            } else if matches!(popup, Some(Popup::Start | Popup::Search | Popup::Center)) {
+            } else if matches!(popup, Some(Popup::Start | Popup::Search | Popup::Center | Popup::Launchpad)) {
                 Mode::Handle // półka zniknęłaby pod tym oknem; w Starcie są te same skróty
             } else if shelf.cover == Cover::Free || hovered || always_visible {
                 Mode::Open

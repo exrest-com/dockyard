@@ -1,0 +1,40 @@
+//! Pliki i foldery dla okna „Pliki”. Wszystko, co zmienia dysk, robi za nas Windows (`IFileOperation`), więc pytania
+//! o zamianę pliku, postęp i brak uprawnień wyglądają tak, jak człowiek je zna. Nic nie znika na stałe: usunięcie to
+//! zawsze Kosz, a gdy dysk go nie ma, odmawiamy.
+//!
+//! Skrzynka nic nie wie o oknach programu. Uchwyt okna (HWND) przychodzi jako `isize` i służy tylko do tego, żeby
+//! okienka Windows stanęły nad właściwym oknem.
+
+mod act;
+mod bin;
+mod clip;
+mod com;
+mod drag;
+mod find;
+mod info;
+mod list;
+mod ops;
+mod path;
+mod places;
+mod shell;
+#[cfg(test)]
+mod temp;
+mod watch;
+
+pub use act::{Act, Acts, Done};
+pub use clip::{clipboard, copy, Clip};
+pub use drag::{drag, Effect};
+pub use find::find;
+pub use info::{info, text, Info, Text};
+pub use list::{list, Crumb, Entry, Listing};
+pub use places::{places, Drive, DriveKind, Place, Places};
+pub use shell::{follow, folder_of, open_with, properties};
+pub use watch::Watch;
+
+/// Miejsca, które nie są folderami na dysku.
+pub const RECENT: &str = "recent:";
+pub const BIN: &str = "bin:";
+pub const COMPUTER: &str = "computer:";
+
+/// Zdanie po polsku dla człowieka, bez kodów błędów.
+pub type Reply<T> = Result<T, String>;

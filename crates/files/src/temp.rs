@@ -1,0 +1,42 @@
+//! Świeży folder na prawdziwe pliki w testach. Znika razem z testem.
+
+use crate::path;
+use std::{fs, sync::atomic::{AtomicU32, Ordering::Relaxed}};
+
+pub struct Temp(pub String);
+
+impl Temp {
+    pub fn new(name: &str) -> Self {
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        let here = std::env::temp_dir().join(format!("dockyard-pliki-{}-{}-{name}", std::process::id(), NEXT.fetch_add(1, Relaxed)));
+        fs::create_dir_all(&here).unwrap();
+        Temp(path::normal(here.to_str().unwrap()).unwrap())
+    }
+
+    pub fn at(&self, name: &str) -> String {
+        path::normal(&path::join(&self.0, name)).unwrap()
+    }
+
+    pub fn file(&self, name: &str, text: &str) -> String {
+        let at = self.at(name);
+        fs::create_dir_all(path::raw(&path::parent(&at).unwrap())).unwrap();
+        fs::write(path::raw(&at), text).unwrap();
+        at
+    }
+
+    pub fn folder(&self, name: &str) -> String {
+        let at = self.at(name);
+        fs::create_dir_all(path::raw(&at)).unwrap();
+        at
+    }
+}
+
+impl Drop for Temp {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(path::raw(&self.0));
+    }
+}
+
+pub fn read(path: &str) -> String {
+    fs::read_to_string(path::raw(path)).unwrap_or_else(|e| panic!("{path}: {e}"))
+}

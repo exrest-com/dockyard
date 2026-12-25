@@ -13,6 +13,8 @@
   },
   "widths": { "weather": null, "music": 220, "github": 260 },
   "dock": { "apps": true, "icon": 44, "zoom": 1.5 },
+  "launcher": "launchpad",
+  "files": "columns",
   "glass": 58,
   "corners": 14,
   "colors": { "dark": { "accent": "#3b9bff" }, "light": { "accent": "#0a6fdc" } }

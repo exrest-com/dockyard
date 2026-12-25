@@ -273,8 +273,10 @@ pub async fn update_install(app: AppHandle) -> Reply<()> {
 fn install(app: &AppHandle, found: &Found) -> Reply<()> {
     let state = app.state::<Update>();
     let _files = state.files.lock().unwrap();
+    crate::files::finished()?;
     let place = Place::ours()?;
     let result = prepare(app, &place, found).and_then(|()| {
+        crate::files::finished()?; // pobieranie trwa, a człowiek w tym czasie pracuje
         let old = place.swap(&digits(&github::now()))?;
         // Nową wersję uruchamia stary plik, gdy my już skończymy.
         let sent = match state.leaving.load(SeqCst) {

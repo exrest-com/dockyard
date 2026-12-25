@@ -1,0 +1,181 @@
+/** Szczegóły zaznaczonego: panel z boku, podgląd za kolumnami, scena galerii i duży podgląd pod spacją. */
+import { source } from "./code.js";
+import { el, invoke } from "./common.js";
+import { copy, open, share, trash } from "./files-acts.js";
+import { facts, icon, MEDIA, paint, PHOTOS } from "./files-art.js";
+import { choose, entriesOf, isDrives, listing, state } from "./files-state.js";
+import { BIN, bytes, COMPUTER, ending, length, nameOf, RECENT, things, when } from "./files-words.js";
+
+/** Drugi wiersz: rodzaj i rozmiar. */
+const about = (entry) => [entry.kind, !entry.folder && bytes(entry.size)].filter(Boolean).join(", ");
+
+function table(rows) {
+  const list = el("dl", "");
+  for (const [name, value] of rows) {
+    if (value) list.append(el("dt", "", { textContent: name }), el("dd", "", { textContent: value, title: value }));
+  }
+  return list;
+}
+
+function rowsOf(entry, info, side) {
+  return [
+    side && ["Rozmiar", !entry.folder && bytes(entry.size)],
+    ["Zawartość", info?.items != null && things(info.items)],
+    ["Wymiary", info?.dimensions && info.dimensions.join(" × ")],
+    ["Długość", info?.duration && length(info.duration)],
+    [side ? "Dodano" : "Utworzono", when(info?.created)],
+    ["Zmieniono", when(entry.changed) !== when(info?.created) && when(entry.changed)],
+    [state.path === BIN ? "Było w" : "Miejsce", entry.place],
+    ["Prowadzi do", info?.target],
+  ].filter(Boolean);
+}
+
+function button(name, shape, text, action, className = "") {
+  const node = el("button", className, { title: name, ariaLabel: name, innerHTML: shape ? icon(shape) : "" });
+  if (text) node.append(text);
+  node.addEventListener("click", action);
+  return node;
+}
+
+/** Trzy miejsca, ta sama treść. `kind`: "side" (panel Dockyard), "see" (za kolumnami), "stage" (nad galerią). */
+export function createInfo(kind) {
+  const node = el("aside", kind, { ariaLabel: "Szczegóły" });
+  const picture = el("div", "picture");
+  const [title, line, rows, tools] = [el("h3", ""), el("p", ""), el("div", "rows"), el("div", "tools")];
+  node.append(picture, title, line, rows, tools);
+  let key = null;
+  let entries = [];
+  let stops = [];
+  const large = { side: 340, see: 640, stage: 900 }[kind];
+  const small = kind === "side" ? 72 : 96;
+  if (kind === "side") {
+    tools.append(button("Otwórz", "", "Otwórz", () => open(entries), "main"), button("Udostępnij", "share", "", () => share(entries)), button("Do kosza", "bin", "", () => trash(entries)));
+  } else if (kind === "see") {
+    tools.append(button("Udostępnij", "share", "Udostępnij", () => share(entries)), button("Kopiuj", "copy", "Kopiuj", () => copy(entries)), button("Do kosza", "bin", "Do kosza", () => trash(entries)));
+  }
+
+  /** Nic nie jest zaznaczone, więc mówimy o samym folderze. */
+  function here() {
+    const place = listing();
+    if (state.path === BIN || state.path === RECENT) picture.innerHTML = icon(state.path === BIN ? "bin" : "recent");
+    else paint(picture, { path: state.path, folder: true }, { large, small }, state.path === COMPUTER);
+    title.textContent = place?.name ?? nameOf(state.path);
+    line.textContent = place ? things(entriesOf().length) : "";
+    rows.replaceChildren(table([["Wolne miejsce", bytes(place?.free)], ["Cały dysk", bytes(place?.total)]]));
+  }
+
+  function many() {
+    picture.replaceChildren(el("b", "pile", { textContent: entries.length }));
+    title.textContent = things(entries.length);
+    const [files, folders] = [entries.filter((entry) => !entry.folder), entries.filter((entry) => entry.folder)];
+    line.textContent = bytes(files.reduce((sum, { size }) => sum + (size ?? 0), 0));
+    rows.replaceChildren(table(folders.length && files.length ? [["Foldery", String(folders.length)], ["Pliki", String(files.length)]] : []));
+  }
+
+  function one(entry) {
+    stops.push(paint(picture, entry, { large, small }, isDrives()));
+    title.textContent = entry.name;
+    line.textContent = kind === "side" ? entry.kind : about(entry);
+    const write = (info) => rows.replaceChildren(table(rowsOf(entry, info, kind === "side")));
+    write(null);
+    stops.push(facts(entry, (info) => info && write(info)));
+  }
+
+  return {
+    node,
+    show(next) {
+      const place = listing();
+      const now = JSON.stringify([next, next.length ? "" : [state.path, place?.name, entriesOf().length, place?.free]]);
+      if (now === key) return;
+      key = now;
+      entries = next;
+      for (const stop of stops.splice(0)) stop();
+      if (kind !== "side") node.classList.toggle("none", !entries.length);
+      tools.hidden = !entries.length || state.path === BIN || isDrives();
+      if (entries.length > 1) many();
+      else if (entries.length) one(entries[0]);
+      else if (kind === "side") here();
+      title.title = title.textContent;
+    },
+    close: () => stops.splice(0).forEach((stop) => stop()),
+  };
+}
+
+/* ---- podgląd pod spacją ---- */
+
+const box = document.getElementById("peek");
+let turn = 0;
+let from = null; // dokąd wraca klawiatura
+let stop = () => {};
+export const isPeeking = () => !box.hidden;
+
+export function closePeek() {
+  if (box.hidden) return;
+  turn++;
+  stop();
+  box.hidden = true;
+  box.replaceChildren();
+  from?.focus({ preventScroll: true });
+}
+
+/** Pokazuje plik, na którym stoi klawiatura. Woła się też po strzałce, gdy podgląd jest otwarty. */
+export async function peek() {
+  const entry = entriesOf().find(({ path }) => path === state.cursor) ?? entriesOf().find(({ path }) => state.selected.has(path));
+  if (!entry) return closePeek();
+  const mine = ++turn;
+  stop();
+  stop = () => {};
+  if (box.hidden) from = document.activeElement;
+  const card = el("div", "leaf glass", { role: "dialog", ariaModal: "true", ariaLabel: `Podgląd: ${entry.name}`, tabIndex: -1 });
+  const [head, body] = [el("header", ""), el("div", "body")];
+  const words = el("span", "words");
+  const small = el("small", "", { textContent: about(entry) });
+  words.append(el("b", "", { textContent: entry.name }), small);
+  head.append(button("Zamknij podgląd", "close", "", closePeek, "round"), words);
+  if (state.path !== BIN) head.append(button("Otwórz", "", "Otwórz", () => (closePeek(), open([entry])), "main"));
+  card.append(head, body);
+  box.replaceChildren(card);
+  box.hidden = false;
+  card.focus({ preventScroll: true });
+
+  const plain = () => {
+    body.className = "body plain";
+    const art = el("div", "picture");
+    const rows = el("div", "rows");
+    body.replaceChildren(art, rows);
+    const stops = [paint(art, entry, { large: 256, small: 96 }), facts(entry, (info) => rows.replaceChildren(table(rowsOf(entry, info, true))))];
+    stop = () => stops.forEach((each) => each());
+  };
+  const late = () => mine !== turn;
+  const image = async () => {
+    const uri = await invoke("files_image", { path: entry.path, size: 1600, kind: "thumb" }).catch(() => null);
+    if (late()) return true;
+    if (uri) body.replaceChildren(el("img", "", { src: uri, alt: entry.name, draggable: false }));
+    return Boolean(uri);
+  };
+  const text = async () => {
+    const found = await invoke("files_text", { path: entry.path }).catch(() => null);
+    if (late()) return true;
+    if (!found) return false;
+    body.className = "body text";
+    body.replaceChildren(found.text ? source(found.text, entry.name) : el("p", "quiet", { textContent: "Ten plik jest pusty." }));
+    if (found.cut) body.append(el("p", "quiet", { textContent: "To tylko początek. Resztę pokaże program, w którym otwiera się ten plik." }));
+    return true;
+  };
+  if (entry.folder) return plain();
+  facts(entry, (info) => {
+    if (!late() && info) small.textContent = [about(entry), info.dimensions?.join(" × "), info.duration && length(info.duration)].filter(Boolean).join(", ");
+  });
+  const seen = PHOTOS.has(ending(entry)) || MEDIA.has(ending(entry));
+  for (const way of seen ? [image] : [text, image]) if (await way()) return;
+  if (!late()) plain();
+}
+
+box.addEventListener("click", (event) => event.target === box && closePeek());
+
+/** Podgląd zawsze dotyczy zaznaczonego, więc bez wyboru zaczyna od pierwszego pliku. */
+export function togglePeek() {
+  if (isPeeking()) return closePeek();
+  if (!state.cursor && !state.selected.size && entriesOf().length) choose([entriesOf()[0].path]);
+  peek();
+}

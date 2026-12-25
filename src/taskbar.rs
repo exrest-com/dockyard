@@ -5,7 +5,7 @@ use crate::{
     browsers,
     config::{Item, Store},
     edge::{self, Strip},
-    github_window, glass, music, native, page,
+    glass, music, native, own, page,
     shell::{self, Com},
     style::Edge,
     win::{self, Cover, Screen},
@@ -206,7 +206,7 @@ fn run(app: AppHandle) {
             for panel in &mut panels {
                 if bar.alive.lock().unwrap().remove(&panel.label) {
                     (panel.ready, panel.missed) = (true, 0);
-                } else {
+                } else if !crate::files::is_dragging() {
                     panel.missed += 1;
                 }
             }
@@ -435,8 +435,8 @@ fn identify(hwnd: HWND, pid: u32) -> Option<Item> {
     if music::is_player(hwnd) || own_id.as_deref().is_some_and(browsers::is_music) {
         return Some(music::item());
     }
-    if github_window::is_it(hwnd) {
-        return Some(github_window::item());
+    if let Some(own) = own::behind(hwnd) {
+        return Some(own.item());
     }
     let (exe, package_id) = process_info(pid);
     [own_id, package_id]

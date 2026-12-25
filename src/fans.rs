@@ -7,11 +7,10 @@
 mod games;
 mod rivals;
 
-use crate::{config::Store, Reply};
+use crate::{config::{lenient, Store}, Reply};
 use fans::{board, Ask, Client, Curve, Driven, Fan, Lost, Nvidia, Reading, Rule, Sensor, Shown, Socket, Source, State, CPU, PUMP};
 use games::Truce;
-use serde::{de::DeserializeOwned, Deserialize, Deserializer, Serialize};
-use serde_json::Value;
+use serde::{Deserialize, Deserializer, Serialize};
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
     io,
@@ -62,11 +61,6 @@ pub struct Own {
     pub curve: Curve,
     #[serde(default)]
     pub sensors: Vec<String>,
-}
-
-/// Popsuty wpis wraca do zwykłego, zamiast pociągnąć za sobą wszystkie ustawienia.
-fn lenient<'de, D: Deserializer<'de>, T: DeserializeOwned>(file: D) -> Result<Option<T>, D::Error> {
-    Ok(serde_json::from_value(Value::deserialize(file)?).ok())
 }
 
 pub fn options_from_file<'de, D: Deserializer<'de>>(file: D) -> Result<Options, D::Error> {
@@ -729,7 +723,7 @@ fn choose(common: &mut Curve, options: &mut Options, fan: Option<String>, curve:
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
+    use serde_json::{json, Value};
 
     fn fan(id: &str) -> Fan {
         Fan {

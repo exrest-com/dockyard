@@ -30,7 +30,8 @@ const TRIES: usize = 4;
 const WITHIN: Duration = Duration::from_secs(60);
 
 pub fn window<'a>(app: &'a AppHandle, label: &str, file: &str) -> WebviewWindowBuilder<'a, Wry, AppHandle> {
-    WebviewWindowBuilder::new(app, label, WebviewUrl::App(file.into())).additional_browser_args(SETTINGS)
+    let page = WebviewWindowBuilder::new(app, label, WebviewUrl::App(file.into())).additional_browser_args(SETTINGS);
+    page.browser_accelerator_keys(false) // F5, Ctrl+F i Ctrl+P należą do przeglądarki, a to jest program
 }
 
 /// Schowana strona nie rysuje i oddaje pamięć, z której nie korzysta. Samo schowanie okna by tego nie zrobiło.

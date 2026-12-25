@@ -1,0 +1,275 @@
+//! Nasze duże okna, które zachowują się jak okna zwykłych programów: mają ikonę na pasku, nie chowają się same i pamiętają,
+//! gdzie stały. Belkę tytułu i jej przyciski rysuje strona.
+
+use crate::{
+    config::{Config, Item, Store},
+    files, github_window, hide_popup, launchpad, page, shell,
+    win::{self, Frame, Screen},
+    Reply,
+};
+use serde::Deserialize;
+use std::{
+    sync::{
+        atomic::{AtomicIsize, Ordering::SeqCst},
+        Mutex,
+    },
+    thread,
+};
+use tauri::{
+    webview::{Color, PageLoadEvent},
+    AppHandle, Manager, Theme, WebviewWindow, WebviewWindowBuilder, WindowEvent, Wry,
+};
+use windows::Win32::Foundation::HWND;
+
+pub struct Own {
+    /// Etykieta okna; jego strona to `page`.
+    pub label: &'static str,
+    page: &'static str,
+    /// Tak okno nazywa się na pasku i na półce.
+    pub target: &'static str,
+    pub name: &'static str,
+    icon: &'static [u8],
+    size: (f64, f64),
+    least: (f64, f64),
+    /// Gdzie w ustawieniach jest jego ostatnie miejsce.
+    frame: fn(&mut Config) -> &mut Option<Frame>,
+    /// Okno (HWND) albo zero.
+    window: AtomicIsize,
+    /// Drugie szybkie kliknięcie nie może otworzyć drugiego okna.
+    turn: Mutex<()>,
+}
+
+/// Wszystkie takie okna programu.
+pub static ALL: [&Own; 2] = [&github_window::WINDOW, &files::WINDOW];
+
+/// Okno, które na pasku i na półce nazywa się `target`.
+pub fn named(target: &str) -> Option<&'static Own> {
+    ALL.into_iter().find(|own| own.target == target)
+}
+
+/// Nasze okno o tym uchwycie.
+pub fn behind(hwnd: HWND) -> Option<&'static Own> {
+    ALL.into_iter().find(|own| own.is_it(hwnd))
+}
+
+pub fn labeled(label: &str) -> Option<&'static Own> {
+    ALL.into_iter().find(|own| own.label == label)
+}
+
+/// Raz, po pierwszym uruchomieniu wersji, która je ma, stawia ikony Pliki i Launchpad na początku półki.
+pub fn put_on_shelf(app: &AppHandle) {
+    let store = app.state::<Store>();
+    if store.peek(|config| config.own_tiles) {
+        return;
+    }
+    let _ = store.update(place_tiles).inspect_err(|e| eprintln!("półka: {e}"));
+}
+
+fn place_tiles(config: &mut Config) {
+    let new = [files::WINDOW.item(), launchpad::item()].into_iter().filter(|new| config.items.iter().all(|item| item.target != new.target));
+    config.items = new.collect::<Vec<_>>().into_iter().chain(std::mem::take(&mut config.items)).collect();
+    config.own_tiles = true;
+}
+
+impl Own {
+    #[allow(clippy::too_many_arguments)] // wołane tylko przy opisie okna, gdzie każda wartość jest podpisana
+    pub const fn new(
+        label: &'static str,
+        page: &'static str,
+        target: &'static str,
+        name: &'static str,
+        icon: &'static [u8],
+        size: (f64, f64),
+        least: (f64, f64),
+        frame: fn(&mut Config) -> &mut Option<Frame>,
+    ) -> Self {
+        Self { label, page, target, name, icon, size, least, frame, window: AtomicIsize::new(0), turn: Mutex::new(()) }
+    }
+
+    pub fn exists(&self) -> bool {
+        self.window.load(SeqCst) != 0
+    }
+
+    /// Próba buduje okno sama, poza ekranem (`src/trial.rs`).
+    #[cfg(test)]
+    pub fn adopt(&self, hwnd: HWND) {
+        self.window.store(hwnd.0 as isize, SeqCst);
+    }
+
+    pub fn hwnd(&self) -> HWND {
+        HWND(self.window.load(SeqCst) as _)
+    }
+
+    fn is_it(&self, hwnd: HWND) -> bool {
+        !hwnd.is_invalid() && hwnd == self.hwnd()
+    }
+
+    /// Jak okno przedstawia się na pasku.
+    pub fn item(&self) -> Item {
+        Item { name: self.name.into(), target: self.target.into() }
+    }
+
+    pub fn icon(&self) -> Vec<u8> {
+        self.icon.to_vec()
+    }
+
+    /// Otwiera okno albo wyciąga na wierzch to, które już jest. `before` dowiaduje się, czy już było: pod tą samą blokadą,
+    /// więc nic nie zmieni się po drodze. `made` dostaje świeżo zbudowane okno.
+    pub fn open(
+        &'static self,
+        app: &AppHandle,
+        before: impl FnOnce(bool),
+        shape: impl FnOnce(WebviewWindowBuilder<'_, Wry, AppHandle>) -> WebviewWindowBuilder<'_, Wry, AppHandle>,
+        made: impl FnOnce(&WebviewWindow),
+    ) -> Reply<()> {
+        let _turn = self.turn.lock().unwrap();
+        let screen = win::screen_of(win::front());
+        let window = app.get_webview_window(self.label);
+        before(window.is_some());
+        hide_popup(app);
+        if let Some(window) = window {
+            win::activate(HWND(window.hwnd().map_err(|e| e.to_string())?.0));
+            return Ok(());
+        }
+        let window = self.build(app, screen, shape).map_err(|e| format!("Nie udało się otworzyć okna {}: {e}", self.name))?;
+        made(&window);
+        Ok(())
+    }
+
+    fn build(
+        &'static self,
+        app: &AppHandle,
+        screen: Option<Screen>,
+        shape: impl FnOnce(WebviewWindowBuilder<'_, Wry, AppHandle>) -> WebviewWindowBuilder<'_, Wry, AppHandle>,
+    ) -> tauri::Result<WebviewWindow> {
+        // Strona rysuje się chwilę po oknie; bez tego przy powiększaniu widać by było biały brzeg.
+        let light = app.get_webview_window("github").and_then(|popup| popup.theme().ok()) == Some(Theme::Light);
+        let back = if light { Color(244, 244, 245, 255) } else { Color(28, 28, 30, 255) };
+        let frame = self.kept(app).or(screen.map(|screen| self.middle(&screen)));
+        let mut builder = shape(page::window(app, self.label, self.page))
+            .title(self.name)
+            .inner_size(self.size.0, self.size.1)
+            .min_inner_size(self.least.0, self.least.1)
+            .background_color(back)
+            .decorations(false)
+            .visible(false)
+            .on_document_title_changed(|window, title| {
+                let _ = window.set_title(&title);
+            })
+            .on_page_load(|window, page| {
+                if page.event() == PageLoadEvent::Finished {
+                    let _ = self.show(&window).inspect_err(|e| eprintln!("okno {}: {e}", self.name));
+                }
+            });
+        if let Some(icon) = shell::window_icon(self.icon) {
+            builder = builder.icon(icon)?;
+        }
+        let window = builder.build()?;
+        let hwnd = HWND(window.hwnd()?.0);
+        if let Some(frame) = frame {
+            win::set_frame(hwnd, &frame);
+        }
+        self.window.store(hwnd.0 as isize, SeqCst);
+        let app = app.clone();
+        window.on_window_event(move |event| match event {
+            WindowEvent::CloseRequested { .. } => self.remember(&app),
+            WindowEvent::Destroyed => self.window.store(0, SeqCst),
+            _ => {}
+        });
+        Ok(window)
+    }
+
+    fn kept(&self, app: &AppHandle) -> Option<Frame> {
+        *(self.frame)(&mut app.state::<Store>().get())
+    }
+
+    /// Pierwszy raz okno staje na środku ekranu, na którym człowiek kliknął.
+    fn middle(&self, screen: &Screen) -> Frame {
+        let work = screen.work;
+        let fit = |size: f64, room: i32| ((size * screen.scale).round() as i32).min(room * 94 / 100);
+        let (width, height) = (fit(self.size.0, work.right - work.left), fit(self.size.1, work.bottom - work.top));
+        let (left, top) = ((work.left + work.right - width) / 2, (work.top + work.bottom - height) / 2);
+        Frame { left, top, right: left + width, bottom: top + height, maximized: false }
+    }
+
+    fn show(&self, window: &WebviewWindow) -> tauri::Result<()> {
+        if window.is_visible()? {
+            return Ok(()); // strona wczytała się ponownie
+        }
+        if self.kept(window.app_handle()).is_some_and(|frame| frame.maximized) {
+            window.maximize()?;
+        }
+        window.show()?;
+        let hwnd = window.hwnd()?.0 as isize;
+        thread::spawn(move || win::activate(HWND(hwnd as _)));
+        Ok(())
+    }
+
+    /// Następnym razem okno otworzy się tam, gdzie je zamknięto.
+    pub fn remember(&self, app: &AppHandle) {
+        if !self.exists() {
+            return;
+        }
+        let Some(frame) = win::frame(self.hwnd()) else { return };
+        if self.kept(app) != Some(frame) {
+            let _ = app.state::<Store>().update(|config| *(self.frame)(config) = Some(frame)).inspect_err(|e| eprintln!("okno {}: {e}", self.name));
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Button {
+    Minimize,
+    Maximize,
+    Close,
+    /// Człowiek złapał za belkę w miejscu, którego przeglądarka sama za belkę nie uważa.
+    Move,
+}
+
+/// Przyciski, które w zwykłej belce ma Windows. Drugie powiększenie przywraca poprzedni rozmiar.
+pub fn press(window: &WebviewWindow, button: Button) -> Reply<()> {
+    match button {
+        Button::Minimize => window.minimize(),
+        Button::Maximize if window.is_maximized().unwrap_or(false) => window.unmaximize(),
+        Button::Maximize => window.maximize(),
+        Button::Close => window.close(),
+        Button::Move => window.start_dragging(),
+    }
+    .map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows::Win32::Foundation::RECT;
+
+    #[test]
+    fn first_window_fits_in_the_middle_of_the_screen() {
+        let screen = |right, bottom, scale| Screen { monitor: RECT { left: 0, top: 0, right, bottom }, work: RECT { left: 0, top: 0, right, bottom: bottom - 48 }, scale };
+        let frame = github_window::WINDOW.middle(&screen(2560, 1440, 1.0));
+        assert_eq!((frame.left, frame.top, frame.right, frame.bottom), (640, 266, 1920, 1126));
+        let frame = github_window::WINDOW.middle(&screen(1366, 768, 1.25));
+        assert_eq!((frame.right - frame.left, frame.bottom - frame.top), (1284, 676));
+        assert!(frame.left > 0 && frame.top > 0);
+    }
+
+    #[test]
+    fn own_tiles_come_first_and_only_once() {
+        let mut config = Config { items: vec![Item { name: "Gra".into(), target: "gra".into() }], ..Config::default() };
+        place_tiles(&mut config);
+        let targets = |config: &Config| config.items.iter().map(|item| item.target.clone()).collect::<Vec<_>>();
+        assert_eq!(targets(&config), ["dockyard:files", launchpad::TARGET, "gra"]);
+        place_tiles(&mut config);
+        assert_eq!(config.items.len(), 3);
+    }
+
+    #[test]
+    fn every_window_has_an_icon_and_its_own_names() {
+        for (index, own) in ALL.into_iter().enumerate() {
+            assert!(shell::window_icon(own.icon).is_some_and(|icon| icon.width() == 256), "{}", own.name);
+            assert!(ALL[..index].iter().all(|other| other.label != own.label && other.target != own.target));
+            assert_eq!(named(own.target).map(|own| own.label), Some(own.label));
+        }
+    }
+}

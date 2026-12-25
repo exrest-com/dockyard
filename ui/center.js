@@ -20,6 +20,10 @@ const PARTS = {
   search: { name: "Szukajka", on: "Szukanie od Dockyard", off: "Szukanie z Windows", needs: "bar", icon: '<circle cx="8.8" cy="8.8" r="5.3"/><path d="m12.8 12.8 4 4"/>' },
   quick: { name: "Centrum sterowania", on: "Dźwięk, mikrofon, sieć", off: "Panel z Windows", needs: "bar", icon: '<path d="M3.5 6.5h7M15 6.5h1.5M3.5 13.5H5M9.5 13.5h7"/><circle cx="12.7" cy="6.5" r="2.2"/><circle cx="7.2" cy="13.5" r="2.2"/>' },
   calendar: { name: "Kalendarz", on: "Miesiąc pod zegarem", off: "Kalendarz z Windows", needs: "bar", icon: '<rect x="3.2" y="4.5" width="13.6" height="12" rx="2.2"/><path d="M3.2 8.5h13.6M7 3v3M13 3v3"/>' },
+  launchpad: { name: "Launchpad", on: "Siatka programów w stylu macOS", off: "Wyłączony", needs: "bar", icon: '<g class="dots"><rect x="3.4" y="3.4" width="3.4" height="3.4" rx="1"/><rect x="8.3" y="3.4" width="3.4" height="3.4" rx="1"/><rect x="13.2" y="3.4" width="3.4" height="3.4" rx="1"/><rect x="3.4" y="8.3" width="3.4" height="3.4" rx="1"/><rect x="8.3" y="8.3" width="3.4" height="3.4" rx="1"/><rect x="13.2" y="8.3" width="3.4" height="3.4" rx="1"/><rect x="3.4" y="13.2" width="3.4" height="3.4" rx="1"/><rect x="8.3" y="13.2" width="3.4" height="3.4" rx="1"/><rect x="13.2" y="13.2" width="3.4" height="3.4" rx="1"/></g>' },
+  winkey: { name: "Klawisz Windows", on: "Otwiera menu od Dockyard", off: "Otwiera menu z Windows", needs: "bar", icon: '<rect x="3" y="3" width="14" height="14" rx="3.2"/><path d="M7 7h2.4v2.4H7zM10.9 7h2.4v2.4h-2.4zM7 10.9h2.4v2.4H7zM10.9 10.9h2.4v2.4h-2.4z"/>' },
+  files: { name: "Pliki", on: "Foldery w oknie Dockyard", off: "Foldery w Eksploratorze", icon: '<path d="M3 6.2c0-1 .8-1.7 1.7-1.7h3l1.7 2h5.9c1 0 1.7.8 1.7 1.7v5.6c0 1-.8 1.7-1.7 1.7H4.7c-1 0-1.7-.8-1.7-1.7Z"/><path d="M3 9.3h14"/>' },
+  fileskey: { name: "Klawisze Win+E", on: "Otwierają Pliki", off: "Otwierają Eksplorator", needs: "files", icon: '<rect x="2.5" y="5" width="15" height="10" rx="2.2"/><path d="M5.5 8h.1M8.5 8h.1M11.5 8h.1M14.5 8h.1M7 12h6"/>' },
   preview: { name: "Podgląd okien", on: "Miniatury przy pasku", off: "Bez miniatur", needs: "bar", icon: '<rect x="2.8" y="4.5" width="6.6" height="7" rx="1.5"/><rect x="10.8" y="4.5" width="6.6" height="7" rx="1.5"/><path d="M7 15.5h6"/>' },
   weather: { name: "Pogoda", on: "Widoczna na pasku", off: "Schowana", needs: "bar", icon: '<path d="M6 15.5h8a3.3 3.3 0 0 0 .4-6.5 4.7 4.7 0 0 0-9-.8A3.7 3.7 0 0 0 6 15.5Z"/>' },
   music: { name: "Muzyka", on: "Utwór i sterowanie", off: "Schowana", needs: "bar", icon: '<path d="M7.6 14.4V5.6l7-1.6v8.6"/><circle cx="5.7" cy="14.4" r="1.9"/><circle cx="12.7" cy="12.6" r="1.9"/>' },
@@ -95,7 +99,7 @@ let asked = 0;
 const leave = row("Zamknij Dockyard", "Wraca pasek Windows", '<path d="m6 6 8 8M14 6l-8 8"/>');
 leave.addEventListener("click", () => {
   if (!asked) return ask(true);
-  if (performance.now() - asked > READ) invoke("quit");
+  if (performance.now() - asked > READ) invoke("quit").catch((reason) => ($("note").textContent = String(reason)));
 });
 leave.addEventListener("blur", () => ask(false));
 leave.addEventListener("pointerleave", () => ask(false));
@@ -124,7 +128,7 @@ function group(title, nodes, look = "cards") {
 }
 
 function overlays() {
-  const nodes = [group("Pasek i półka", ["bar", "preview", "shelf", "always"].map(card)), group("Okienka", ["start", "search", "quick", "calendar"].map(card))];
+  const nodes = [group("Pasek i półka", ["bar", "preview", "shelf", "always"].map(card)), group("Okienka", ["start", "search", "quick", "calendar", "launchpad", "winkey"].map(card)), group("Pliki i foldery", ["files", "fileskey"].map(card))];
   add = extra("shelf", "Dodaj aplikację do półki", '<path d="M10 4v12M4 10h12"/>', () => invoke("open_popup", { name: "picker" }));
   return nodes;
 }
@@ -337,7 +341,7 @@ function tell() {
   const part = PARTS[hot];
   if (part) {
     const useless = part.needs && !state[part.needs];
-    $("caption").textContent = useless ? `${part.name}: najpierw włącz ${part.needs === "bar" ? "pasek" : "półkę"}` : `${part.name}: ${lower(state[hot] ? part.on : part.off)}`;
+    $("caption").textContent = useless ? `${part.name}: najpierw włącz ${{ bar: "pasek", shelf: "półkę", files: "Pliki" }[part.needs]}` : `${part.name}: ${lower(state[hot] ? part.on : part.off)}`;
   } else if (state.bar === false && state.shelf === false) {
     $("caption").textContent = "Pasek i półka są wyłączone. Centrum wróci, gdy uruchomisz Dockyard jeszcze raz.";
   } else {

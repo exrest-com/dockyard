@@ -1,0 +1,206 @@
+/* Okno „Pliki”: rama w dwóch wyglądach. Widoki są w files-views.css, a to, co leży nad nimi, w files-over.css. */
+[hidden] { display: none !important; }
+body.glass { position: relative; display: grid; border: 0; box-shadow: none; }
+.i { flex: none; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; overflow: visible; }
+h1, h2, h3, p { margin: 0; font-weight: 400; }
+b, h1, h3 { font-weight: 600; }
+small { font-size: 12px; color: var(--muted); }
+input[type="text"] { min-width: 0; margin: 0; padding: 0; font: inherit; color: inherit; background: none; border: 0; outline: none; user-select: text; cursor: text; }
+input::placeholder { color: var(--muted); }
+:is(.words, .name, .crumb, h1, h3, #status) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wait { animation: wait 1.1s ease-in-out .15s infinite alternate; }
+@keyframes wait { to { opacity: .45; } }
+
+header { grid-area: head; display: flex; align-items: center; min-width: 0; }
+.round { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 10px; outline: none; transition: background .14s, color .14s, opacity .14s; }
+.round:hover { background: var(--raised); }
+:is(.round, .place, .crumb, .main, .tools button, .heads button, #toast button):focus-visible { box-shadow: 0 0 0 2px var(--focus); }
+.round:disabled { background: none; opacity: .4; }
+:is(.round, .place):active .i { scale: .88; }
+.i { transition: scale .18s var(--ease); }
+
+/* Okno nie ma belki z Windows, więc chwyta się je za nagłówek; dwuklik je powiększa. */
+header, #grip { app-region: drag; }
+header :is(button, input, #path, #find) { app-region: no-drag; }
+
+/* Każda ikona rusza się zgodnie z tym, co przedstawia. */
+.i > [class], .i g { transform-box: fill-box; transform-origin: center; }
+button:is(:hover, :focus-visible):not(:disabled) > .i > [class] { animation: .6s var(--ease); }
+/* Ta sama waga co wyżej: silniejszy skrót `animation` skasowałby nazwy. */
+button:is(:hover, :focus-visible):not(:disabled) > .i {
+  > .left { animation-name: left; } > .right { animation-name: right; } > .rise { animation-name: rise; } > .sink { animation-name: sink; }
+  > .hop { animation-name: hop; } > .grow { animation-name: grow; } > .tilt { animation-name: tilt; } > .turn { animation-name: turn; } > .blink { animation-name: blink; }
+  > .hand { animation-name: turn360; transform-origin: 0 100%; } > .lid { animation-name: lid; transform-origin: 100% 100%; }
+  > .nw { animation-name: nw; } > .ne { animation-name: ne; } > .sw { animation-name: sw; } > .se { animation-name: se; }
+}
+@keyframes left { 40% { transform: translateX(-3px); } }
+@keyframes right { 40% { transform: translateX(3px); } }
+@keyframes rise { 40% { transform: translateY(-3px); } }
+@keyframes sink { 40% { transform: translateY(3px); } }
+@keyframes hop { 35% { transform: translateY(-2px) scale(1.04); } }
+@keyframes grow { 40% { transform: scale(.68); } }
+@keyframes tilt { 30% { transform: rotate(-12deg); } 65% { transform: rotate(8deg); } }
+@keyframes turn { to { transform: rotate(90deg); } }
+@keyframes turn360 { to { transform: rotate(360deg); } }
+@keyframes blink { 25%, 75% { opacity: 0; } 50% { opacity: 1; } }
+@keyframes lid { 40% { transform: rotate(14deg) translateY(-1px); } }
+@keyframes nw { 40% { transform: translate(-1.5px, -1.5px); } }
+@keyframes ne { 40% { transform: translate(1.5px, -1.5px); } }
+@keyframes sw { 40% { transform: translate(-1.5px, 1.5px); } }
+@keyframes se { 40% { transform: translate(1.5px, 1.5px); } }
+
+/* ---- ścieżka ---- */
+#path { position: relative; display: flex; align-items: center; min-width: 0; }
+/* Windows dorysowałby paskom przewijania strzałki. */
+* { scrollbar-width: auto; scrollbar-color: auto; }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb { border: 3px solid transparent; border-radius: 5px; background: var(--edge) content-box; }
+::-webkit-scrollbar-thumb:hover { background-color: var(--muted); }
+::-webkit-scrollbar-corner { background: none; }
+
+#crumbs { flex: 1; display: flex; align-items: center; min-width: 0; overflow: hidden; }
+#crumbs .i { opacity: .45; }
+.crumb { flex: none; max-width: 240px; color: var(--muted); outline: none; transition: background .14s, color .14s; }
+.crumb:hover { color: var(--text); background: var(--raised); }
+.crumb:last-child { max-width: none; }
+#crumbs:has(.more) .crumb:last-child { flex: 0 1 auto; min-width: 0; }
+.more { flex: none; display: grid; place-items: center; }
+.more .i { opacity: 1 !important; }
+#address { flex: 1; }
+
+/* ---- szukanie ---- */
+#find { display: flex; align-items: center; color: var(--muted); }
+#find:focus-within { color: var(--text); }
+#find button { flex: none; display: grid; place-items: center; outline: none; }
+#search { flex: 1; }
+#notice { flex: none; padding: 6px 14px; color: var(--muted); }
+
+/* ---- panel boczny ---- */
+#places { grid-area: side; display: flex; flex-direction: column; min-height: 0; overflow: hidden auto; }
+#places h2 { flex: none; color: var(--muted); }
+#places .fill { flex: 1; }
+.place { position: relative; flex: none; display: flex; flex-wrap: wrap; align-items: center; text-align: left; outline: none; transition: background .14s, color .14s; }
+.place .words { flex: 1; }
+
+#middle { grid-area: main; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+main { flex: 1; min-height: 0; }
+footer { grid-area: foot; }
+
+/* Cel przeciągania. */
+:is(.place, .crumb).over { color: var(--text); background: color-mix(in srgb, var(--accent) 34%, transparent) !important; }
+
+.main { height: 38px; padding: 0 18px; font-weight: 600; color: var(--on-primary); background: var(--primary); border-radius: 11px; outline: none; transition: opacity .14s; }
+.main:hover { opacity: .88; }
+.main:active { scale: .98; }
+
+/* ==== Dockyard: osobne wyspy ze szkła ==== */
+[data-explorer="tiles"] {
+  body { grid-template: "head head" 44px "side main" minmax(0, 1fr) / 206px minmax(0, 1fr); gap: 10px; padding: 10px; }
+  &.aside body { grid-template: "head head head" 44px "side main info" minmax(0, 1fr) / 206px minmax(0, 1fr) 250px; }
+  .isl, aside { background: var(--raised); border-radius: var(--radius); box-shadow: inset 0 1px 0 var(--shine); }
+  :is(#title, #share, #grip, footer) { display: none; }
+
+  header { gap: 8px; }
+  header .isl { height: 44px; }
+  :is(#nav, #show, #frame, #views) { display: flex; align-items: center; gap: 2px; }
+  :is(#nav, #show, #frame) { flex: none; padding: 0 6px; }
+  #views [aria-checked="true"] { color: var(--accent); background: var(--raised); }
+  #path { flex: 1; padding: 0 14px; }
+  #crumbs > .i { width: 13px; height: 13px; }
+  #crumbs > .i:first-child { width: 18px; height: 18px; margin-right: 4px; }
+  .crumb { padding: 4px 8px; border-radius: 8px; }
+  .crumb[aria-current] { font-weight: 600; color: var(--text); }
+  #find { flex: 0 1 220px; min-width: 120px; gap: 8px; padding: 0 12px 0 14px; }
+  #find:focus-within { box-shadow: inset 0 0 0 2px var(--focus); }
+
+  #places { gap: 2px; padding: 10px 8px; }
+  #places h2 { padding: 6px 10px 4px; font-size: 12px; font-weight: 600; }
+  .place + h2 { margin-top: 10px; }
+  .place { column-gap: 11px; min-height: 36px; padding: 0 10px; border-radius: 10px; color: var(--muted); }
+  .place:hover { color: var(--text); background: color-mix(in srgb, var(--raised) 60%, transparent); }
+  .place:has(.meter) { padding-block: 7px 9px; color: var(--text); }
+  .place .meter { flex: 0 0 calc(100% - 29px); margin: 7px 0 0 29px; }
+  .place[aria-current="true"] { color: var(--text); font-weight: 600; background: var(--raised); }
+  .place[aria-current="true"] > .i { color: var(--accent); }
+  .place::before { content: ""; position: absolute; left: 0; top: 50%; width: 3px; height: 16px; margin-top: -8px; border-radius: 2px; background: var(--accent); scale: 1 0; transition: scale .25s var(--ease); }
+  .place[aria-current="true"]::before { scale: 1; }
+  #notice { padding: 6px 14px 8px; }
+}
+.meter { display: block; height: 5px; border-radius: 3px; background: var(--raised); overflow: hidden; }
+.meter i { display: block; height: 100%; border-radius: 3px; background: var(--accent); }
+
+@media (max-width: 899px) {
+  [data-explorer="tiles"] body { grid-template-columns: 176px minmax(0, 1fr); }
+  [data-explorer="tiles"] #find { flex-basis: 150px; }
+}
+
+/* ==== macOS: panel z boku, jedna tafla, ścieżka na dole ==== */
+[data-explorer="columns"] {
+  --pane: rgb(16 16 19 / 52%);
+  --soft: rgb(255 255 255 / 14%);
+  body { grid-template: "side head" 52px "side main" minmax(0, 1fr) "side foot" 30px / 204px minmax(0, 1fr); }
+  :is(#up) { display: none; }
+
+  :is(header, #middle, footer) { background: var(--pane); }
+  header { gap: 6px; padding: 0 14px 0 10px; border-bottom: 1px solid var(--line); }
+  #nav { display: flex; }
+  .round { border-radius: 50%; }
+  #title { flex: 1; margin-left: 4px; font-size: 15px; }
+  #show { display: flex; align-items: center; gap: 4px; }
+  #views { display: flex; margin-right: 6px; padding: 3px; border-radius: 9px; background: rgb(255 255 255 / 7%); }
+  #views .round { width: 34px; height: 24px; color: var(--muted); border-radius: 7px; }
+  #views .round .i { width: 16px; height: 16px; }
+  #views .round:hover { color: var(--text); background: none; }
+  #views [aria-checked="true"] { color: var(--text); background: rgb(255 255 255 / 17%) !important; }
+  /* Samo szkło powiększające, które po kliknięciu rozwija pole. */
+  #find { order: 1; flex: none; height: 32px; color: var(--text); border-radius: 16px; transition: background .2s; }
+  #find button { width: 32px; height: 32px; border-radius: 50%; }
+  #seek:hover { background: var(--raised); }
+  #search { flex: none; width: 0; transition: width .28s var(--ease); }
+  #find:is(:focus-within, .on) { background: rgb(255 255 255 / 9%); }
+  #find:is(:focus-within, .on) #search { width: 150px; }
+  #find:focus-within { box-shadow: 0 0 0 2px var(--focus); }
+
+  /* Przyciski okna: szare kółka po lewej. Znaki widać zawsze, bo bez kolorów nic innego ich nie rozróżnia. */
+  #grip { position: absolute; left: 0; top: 0; width: 204px; height: 52px; }
+  #frame { position: absolute; left: 16px; top: 15px; z-index: 1; display: flex; gap: 1px; }
+  #frame .round { width: 22px; height: 22px; background: none; }
+  #frame .round::before { content: ""; grid-area: 1 / 1; width: 15px; height: 15px; border-radius: 50%; background: rgb(255 255 255 / 22%); transition: background .14s; }
+  #frame .round:hover::before { background: rgb(255 255 255 / 38%); }
+  #frame .i { grid-area: 1 / 1; z-index: 1; width: 10px; height: 10px; stroke-width: 2.6; opacity: .85; }
+
+  #places { gap: 1px; padding: 52px 10px 12px; background: rgb(255 255 255 / 5%); }
+  #places h2 { padding: 10px 8px 4px; font-size: 11.5px; font-weight: 600; }
+  .place { column-gap: 9px; height: 30px; padding: 0 8px; border-radius: 8px; }
+  .place > .i { color: var(--accent); }
+  .place:hover { background: rgb(255 255 255 / 7%); }
+  .place[aria-current="true"] { background: var(--soft); }
+
+  footer { display: flex; align-items: center; gap: 14px; padding: 0 14px; font-size: 12px; color: var(--muted); border-top: 1px solid var(--line); }
+  #path { flex: 1; height: 100%; }
+  #crumbs { gap: 3px; }
+  #crumbs > .i { width: 11px; height: 11px; opacity: .5; }
+  #crumbs > .i:first-child { width: 14px; height: 14px; }
+  .crumb { padding: 2px 4px; border-radius: 6px; }
+  #status { flex: none; }
+}
+@media (prefers-color-scheme: light) {
+  [data-explorer="columns"] {
+    --pane: rgb(255 255 255 / 58%);
+    --soft: rgb(0 0 0 / 10%);
+    #places { background: rgb(0 0 0 / 3%); }
+    .place:hover { background: rgb(0 0 0 / 5%); }
+    #views { background: rgb(0 0 0 / 6%); }
+    #views [aria-checked="true"] { background: #fff !important; box-shadow: 0 1px 3px rgb(0 0 0 / 16%); }
+    #find:is(:focus-within, .on) { background: rgb(0 0 0 / 6%); }
+    #frame .round::before { background: rgb(0 0 0 / 15%); }
+    #frame .round:hover::before { background: rgb(0 0 0 / 26%); }
+  }
+}
+@media (max-width: 899px) {
+  [data-explorer="columns"] {
+    body { grid-template-columns: 172px minmax(0, 1fr); }
+    #grip { width: 172px; }
+    #find:is(:focus-within, .on) #search { width: 120px; }
+  }
+}

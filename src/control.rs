@@ -250,12 +250,13 @@ impl Toolbox for Tools {
                             style: switch the look of the bar to `what`, e.g. Dockyard (bar at the bottom) or macOS (thin bar at the top and a dock), or the user's own by name; \
                             on/off: switch a part in `what`: bar (the whole custom taskbar; off brings the Windows one back), \
                             shelf, always (keep the shelf over windows), start, search, quick (Centrum sterowania: sound, microphone, Wi-Fi, \
-                            brightness), calendar (off: the Windows version opens instead), preview (window thumbnails), weather, music, github, meters \
+                            brightness), calendar (off: the Windows version opens instead), launchpad (full-screen grid of apps in the macOS style), \
+                            winkey (the Windows key opens our menu), files (folders open in our own Pliki window), fileskey (Win+E opens it too), preview (window thumbnails), weather, music, github, meters \
                             (widgets on the bar), autostart"
                     },
                     "what": {
                         "type": "string",
-                        "description": "App name or full path; popup: start, search, weather, calendar, github, center (all switches), assistant; a music command; a town; or a part to switch"
+                        "description": "App name or full path; popup: start, search, launchpad, weather, calendar, github, center (all switches), assistant; a music command; a town; or a part to switch"
                     },
                     "query": {
                         "type": "string",

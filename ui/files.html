@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="pl">
+<meta charset="utf-8">
+<title>Pliki</title>
+<link rel="stylesheet" href="theme.css">
+<link rel="stylesheet" href="files.css">
+<link rel="stylesheet" href="files-views.css">
+<link rel="stylesheet" href="files-over.css">
+<body class="glass">
+  <div id="grip"></div>
+  <header>
+    <div id="nav" class="isl">
+      <button id="back" class="round" title="Wstecz (Alt+strzałka w lewo)" aria-label="Wstecz"></button>
+      <button id="next" class="round" title="Dalej (Alt+strzałka w prawo)" aria-label="Dalej"></button>
+      <button id="up" class="round" title="Wyżej (Alt+strzałka w górę)" aria-label="Wyżej"></button>
+    </div>
+    <h1 id="title"></h1>
+    <div id="path" class="isl" title="Kliknij puste miejsce, żeby wpisać ścieżkę">
+      <nav id="crumbs" aria-label="Ścieżka"></nav>
+      <input id="address" type="text" aria-label="Ścieżka folderu" autocomplete="off" spellcheck="false" hidden>
+    </div>
+    <div id="find" class="isl">
+      <button id="seek" tabindex="-1" title="Szukaj (Ctrl+F)" aria-label="Szukaj"></button>
+      <input id="search" type="text" aria-label="Szukaj w tym folderze" autocomplete="off" spellcheck="false">
+      <button id="clear" title="Wyczyść" aria-label="Wyczyść szukanie" hidden></button>
+    </div>
+    <div id="show" class="isl">
+      <div id="views" role="radiogroup" aria-label="Widok"></div>
+      <button id="sort" class="round" title="Widok i sortowanie" aria-label="Widok i sortowanie" aria-haspopup="menu"></button>
+      <button id="share" class="round" title="Udostępnij" aria-label="Udostępnij"></button>
+    </div>
+    <div id="frame" class="isl">
+      <button class="round" data-button="minimize" title="Minimalizuj" aria-label="Minimalizuj"></button>
+      <button class="round" data-button="maximize"></button>
+      <button class="round" data-button="close" title="Zamknij" aria-label="Zamknij"></button>
+    </div>
+  </header>
+  <nav id="places" class="isl" aria-label="Miejsca i dyski"></nav>
+  <div id="middle">
+    <p id="notice" role="status" hidden></p>
+    <main id="main"></main>
+  </div>
+  <footer><p id="status"></p></footer>
+  <div id="peek" hidden></div>
+  <div id="toast" role="status" hidden></div>
+  <script type="module" src="files.js"></script>
+</body>
+</html>

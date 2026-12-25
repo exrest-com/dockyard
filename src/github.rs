@@ -121,7 +121,7 @@ fn on(app: &AppHandle) -> bool {
 }
 
 fn is_open(app: &AppHandle) -> bool {
-    github_window::exists() || popup_open(app)
+    github_window::WINDOW.exists() || popup_open(app)
 }
 
 fn popup_open(app: &AppHandle) -> bool {
@@ -156,8 +156,8 @@ fn check(app: &AppHandle, watch: &mut Option<Watch>) {
     if popup_open(app) {
         let _ = app.emit_to(LABEL, "github", &view);
     }
-    if github_window::exists() {
-        let _ = app.emit_to(github_window::LABEL, "github", &view);
+    if github_window::WINDOW.exists() {
+        let _ = app.emit_to(github_window::WINDOW.label, "github", &view);
     }
 }
 

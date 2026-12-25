@@ -884,6 +884,7 @@ dependencies = [
  "controls",
  "desktop",
  "fans",
+ "files",
  "github",
  "link",
  "png 0.17.16",
@@ -897,6 +898,7 @@ dependencies = [
  "voice",
  "webview2-com",
  "windows 0.61.3",
+ "windows-collections 0.2.0",
  "windows-core 0.61.2",
  "windows-core 0.62.2",
  "windows-registry",
@@ -1080,6 +1082,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3b0a5cff589680ff103df1735af675a35ebc6c8cf4e380414febcd1d08c7e26a"
 dependencies = [
  "memoffset",
+]
+
+[[package]]
+name = "files"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "windows 0.61.3",
+ "windows-core 0.61.2",
 ]
 
 [[package]]
