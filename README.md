@@ -46,6 +46,10 @@ Testy, które ruszają prawdziwe okna, konta albo mikrofon, są oznaczone `#[ign
 | `crates/voice` | słuchanie i mówienie na komputerze, bez internetu |
 | `crates/controls` | głośność, jasność, Wi-Fi, Bluetooth, muzyka, obciążenie |
 | `crates/github` | zmiany i wnętrze repozytoriów, tylko do odczytu, przez program `gh` |
+| `narzedzia` | podgląd stron bez uruchamiania programu, podmiana działającego programu, pomiary |
+| `docs` | plany; najbliższy to [sterowanie wentylatorami](docs/wentylatory.md) |
+
+Zasady pracy, pułapki i to, czego jeszcze nie sprawdzono na żywo, są w [AGENTS.md](AGENTS.md).
 
 ## Żeby zostało lekkie
 
