@@ -1,7 +1,7 @@
 //! Płyta główna i procesor: temperatury, obroty wentylatorów i pompek oraz ich bieżące wypełnienie.
 //! Sam odczyt, przez sterownik PawnIO; niczym tu nie da się sterować.
 //!
-//! Moduły sterownika (`LpcIO.bin`, `AMDFamily17.bin`, `IntelMSR.bin`) podaje się z zewnątrz, bo mają własną licencję.
+//! Moduły sterownika leżą w `modules` i mają własną licencję.
 
 mod cpu;
 #[cfg(test)]
@@ -16,7 +16,7 @@ use cpu::Cpu;
 use ite::Ite;
 use locks::Lock;
 use nuvoton::Nuvoton;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use slot::Slot;
 use std::{collections::HashSet, fmt, time::Duration};
 use windows_registry::LOCAL_MACHINE;
@@ -27,7 +27,7 @@ const LIMIT: Duration = Duration::from_millis(100);
 const FASTEST: f32 = 30_000.0;
 
 /// Dlaczego nie ma odczytu.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Trouble {
     /// Sterownik PawnIO nie jest zainstalowany albo nie działa.
     NoDriver,
@@ -59,6 +59,11 @@ impl fmt::Display for Trouble {
 
 impl std::error::Error for Trouble {}
 
+/// Czy jest sterownik, z którym umiemy rozmawiać. Pyta tylko Windows, więc nie przeszkadza grom.
+pub fn ready() -> Result<(), Trouble> {
+    pawnio::installed()
+}
+
 /// Treść plików z modułami. Procesorowy ładuje się tylko ten, który pasuje.
 #[derive(Clone, Copy)]
 pub struct Modules<'a> {
@@ -67,15 +72,24 @@ pub struct Modules<'a> {
     pub intel_msr: &'a [u8],
 }
 
+impl Modules<'static> {
+    /// Te, które przyszły razem z programem.
+    pub const OURS: Self = Self {
+        lpc_io: include_bytes!("../modules/LpcIO.bin"),
+        amd_family_17: include_bytes!("../modules/AMDFamily17.bin"),
+        intel_msr: include_bytes!("../modules/IntelMSR.bin"),
+    };
+}
+
 /// Czujniki i wentylatory, zawsze w tej samej kolejności. Wejście, które raz się odezwało, zostaje na liście
 /// także wtedy, gdy zniknie jego odczyt; ma wtedy puste wartości.
-#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Reading {
     pub sensors: Vec<Sensor>,
     pub fans: Vec<Fan>,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Sensor {
     /// Stałe między uruchomieniami, np. `cpu/package` albo `board/nct6687d/heat0`.
     pub id: String,
@@ -83,7 +97,7 @@ pub struct Sensor {
     pub heat: Option<u8>,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Fan {
     /// Stałe między uruchomieniami, np. `board/nct6687d/fan0`.
     pub id: String,

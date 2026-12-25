@@ -1,6 +1,6 @@
 //! Strona programu: pyta usługę i podtrzymuje jej pracę.
 
-use crate::{server::PIPE, Ask, Rule, State, VERSION};
+use crate::{server::PIPE, Ask, State, VERSION};
 use pipe::Pipe;
 use std::{
     io::{self, ErrorKind},
@@ -43,9 +43,9 @@ impl Client {
         &self.pipe
     }
 
-    /// Podaje usłudze krzywe i dostaje to, co teraz robi.
-    pub fn ask(&mut self, rules: &[Rule]) -> Result<State, Lost> {
-        let mut line = serde_json::to_vec(&Ask { rules: rules.to_vec() }).map_err(io::Error::from)?;
+    /// Mówi usłudze, co ma robić, i dostaje to, co teraz robi.
+    pub fn ask(&mut self, ask: &Ask) -> Result<State, Lost> {
+        let mut line = serde_json::to_vec(ask).map_err(io::Error::from)?;
         line.push(b'\n');
         self.pipe.write_within(&line, PATIENCE)?;
         let start = Instant::now();

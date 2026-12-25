@@ -5,18 +5,22 @@
 //! razem z nim, a wentylatory wracają wtedy do ustawień fabrycznych.
 //!
 //! `engine` decyduje, `nvidia` rozmawia z kartą, `server` i `client` to dwa końce potoku, a `service`
-//! zakłada i usuwa usługę.
+//! zakłada i usuwa usługę. `machine` czyta płytę główną i procesor, niczym nie sterując.
 
 mod client;
 mod curve;
 mod engine;
 mod journal;
+mod lazy;
+mod machine;
 mod nvidia;
 mod server;
 mod service;
 
+pub use board;
 pub use client::{Client, Lost};
 pub use curve::Curve;
+pub use machine::Machine;
 pub use nvidia::Nvidia;
 pub use service::{helper, install_elevated, is_installed, remove_elevated, start};
 
@@ -24,7 +28,7 @@ use serde::{Deserialize, Serialize};
 
 /// Wersja usługi. Podnieś ją przy każdej zmianie tego, co robi albo mówi: zainstalowana usługa nie zmienia się
 /// razem z programem i dopiero inny numer każe człowiekowi ją odświeżyć.
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Sensor {
@@ -78,6 +82,12 @@ pub trait Source {
     fn set(&mut self, fan: &str, speed: u8) -> Result<(), String>;
     /// Oddaje wentylator automatowi i upewnia się, że ten go wziął.
     fn release(&mut self, fan: &str) -> Result<(), String>;
+    /// Nikt tego urządzenia teraz nie potrzebuje, więc można je zamknąć. Następny odczyt otworzy je znowu.
+    fn rest(&mut self) {}
+    /// Czemu nie ma odczytu.
+    fn trouble(&self) -> Option<String> {
+        None
+    }
 }
 
 /// Czego chce człowiek od jednego wentylatora.
@@ -117,11 +127,18 @@ pub struct State {
     pub sensors: Vec<Sensor>,
     pub fans: Vec<Shown>,
     pub trouble: Option<String>,
+    /// Płyta główna i procesor; puste, gdy nikt o nie nie prosi.
+    pub machine: Option<Machine>,
 }
 
-/// Pytanie do usługi. Zawsze niesie wszystkie krzywe, więc zgubiona wiadomość niczego nie psuje.
+/// Pytanie do usługi. Zawsze niesie wszystko, więc zgubiona wiadomość niczego nie psuje.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)] // program z innej wersji też ma dostać odpowiedź, bo jest w niej numer
 pub struct Ask {
+    /// Czy sterować kartą graficzną.
+    pub card: bool,
+    /// Czy czytać płytę główną i procesor. Bez tego sterownik PawnIO jest zamknięty.
+    pub machine: bool,
     pub rules: Vec<Rule>,
 }
 
@@ -129,7 +146,8 @@ impl Ask {
     /// Usługa ma prawa systemu, więc nie wierzy w nic, co przyszło potokiem.
     fn is_sound(&self) -> bool {
         let short = |text: &String| !text.is_empty() && text.len() <= 128;
-        self.rules.len() <= 32
+        (self.card || self.rules.is_empty())
+            && self.rules.len() <= 32
             && self.rules.iter().all(|rule| {
                 rule.curve.is_sound() && short(&rule.fan) && (1..=8).contains(&rule.sensors.len()) && rule.sensors.iter().all(short)
             })

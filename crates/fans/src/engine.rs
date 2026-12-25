@@ -72,7 +72,7 @@ impl Engine {
             let drive = self.drives.entry(fan.id.clone()).or_default();
             let Some(rule) = rules.iter().find(|rule| rule.fan == fan.id) else {
                 if self.journal.holds(&fan.id) {
-                    trouble = give_back(source, &mut self.journal, drive, &fan.id).err().or(trouble.take());
+                    trouble = drive.let_go(source, &mut self.journal, fan).err().or(trouble.take());
                 }
                 return Shown { fan: fan.clone(), driven: None, wish: None };
             };
@@ -89,7 +89,7 @@ impl Engine {
             Shown { fan: fan.clone(), driven, wish }
         });
         let fans = fans.collect();
-        State { version: VERSION, sensors: reading.sensors, fans, trouble }
+        State { version: VERSION, sensors: reading.sensors, fans, trouble, machine: None }
     }
 
     /// Czy nie trzymamy już żadnego wentylatora.
@@ -130,6 +130,21 @@ fn give_back(source: &mut dyn Source, journal: &mut Journal, drive: &mut Drive, 
 }
 
 impl Drive {
+    /// Nikt już tym wentylatorem nie steruje, a krzywej do pilnowania nie ma. Gdy automat nie chce go wziąć,
+    /// chłodzi na całość, dopóki się nie uda.
+    fn let_go(&mut self, source: &mut dyn Source, journal: &mut Journal, fan: &Fan) -> Result<(), String> {
+        if self.pause > 0 {
+            self.pause -= 1;
+            return Err(self.trouble.clone());
+        }
+        let Err(message) = give_back(source, journal, self, &fan.id) else { return Ok(()) };
+        self.failures += 1;
+        if self.failures >= RETRIES && source.set(&fan.id, fan.max).is_ok() {
+            (self.set, self.pause, self.trouble) = (Some(fan.max), LATER, message.clone());
+        }
+        Err(message)
+    }
+
     /// Czego chce krzywa i czy nie trzeba jej przebić.
     fn aim(&mut self, fan: &Fan, rule: &Rule, reading: &Reading) -> Option<Goal> {
         let find = |id: &String| reading.sensors.iter().find(|sensor| sensor.id == *id);
@@ -501,6 +516,27 @@ mod tests {
         scene.engine.give_back_all(&mut scene.card);
         assert_eq!(scene.card.manual[0], Some(100), "na koniec lepiej za głośno niż za gorąco");
         assert_eq!(scene.engine.journal.taken(), ["fan0"], "następnym razem spróbujemy znowu");
+    }
+
+    #[test]
+    fn a_fan_nobody_steers_cools_fully_until_the_card_takes_it() {
+        let mut scene = Scene::new(55);
+        scene.tick();
+        assert_eq!(scene.card.manual[0], Some(40));
+        (scene.card.deny_release, scene.rules) = (true, Vec::new());
+        let mut told = Vec::new();
+        for _ in 0..40 {
+            scene.now += Duration::from_millis(1500);
+            told.push(scene.engine.tick(&mut scene.card, &scene.rules, scene.now).trouble);
+        }
+        assert_eq!(scene.card.manual[0], Some(100), "bez krzywej i bez automatu nie wolno mu zostać na 40%");
+        assert!(told.iter().all(|trouble| trouble.as_deref() == Some("nie wraca")), "i cały czas to widać");
+        assert!(scene.card.calls.len() < 20, "nie męczymy karty co chwilę: {:?}", scene.card.calls);
+        scene.card.deny_release = false;
+        for _ in 0..=LATER {
+            scene.tick();
+        }
+        assert_eq!((scene.card.manual[0], scene.engine.is_clear()), (None, true));
     }
 
     #[test]

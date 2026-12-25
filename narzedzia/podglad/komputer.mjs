@@ -9,11 +9,18 @@ export const answers = (parts) => ({ center_state: parts, current_popup: "center
 
 export const usual = [[30, 20], [50, 30], [60, 46], [70, 68], [80, 92], [88, 100]];
 export const fan = (n, more = {}) => ({ id: `nvidia/0/fan${n}`, name: `Wentylator ${n + 1}`, device: "NVIDIA GeForce RTX 5070", pump: false, min: 30, max: 100, rest: true, speed: 41, rpm: 1200 + n * 60, driven: null, wish: null, curve: usual, sensors: ["nvidia/0/core"], ...more });
-export const fans = (more = {}) => ({ on: false, status: "off", trouble: null, installed: false, outdated: false, support: null, sensors: [{ id: "nvidia/0/core", name: "Karta graficzna", heat: 60 }], fans: [fan(0), fan(1)], ...more });
+export const fans = (more = {}) => ({ on: false, status: "off", trouble: null, installed: false, outdated: false, support: null, sensors: [{ id: "nvidia/0/core", name: "Karta graficzna", heat: 60 }], fans: [fan(0), fan(1)], machine: machine(), ...more });
+
+/** Płyta główna i procesor; `seen` to odczyt z płyty właściciela. */
+export const machine = (more = {}) => ({ on: false, status: "off", trouble: null, game: null, missing: null, sensors: [], fans: [], ...more });
+export const seen = {
+  sensors: [["cpu/package", "Procesor", 55], ["board/nct6687d/heat0", "Procesor według płyty", 55], ["board/nct6687d/heat1", "Płyta główna", 50], ["board/nct6687d/heat2", "Sekcja zasilania", 49], ["board/nct6687d/heat3", "Chipset", 58], ["board/nct6687d/heat4", "Gniazdo procesora", 41], ["board/nct6687d/heat5", "Gniazdo PCIe", 55]].map(([id, name, heat]) => ({ id, name, heat })),
+  fans: [["Wentylator procesora", 35, 842], ["Pompka", 40, 0], ["Obudowa 1", 35, 732], ["Obudowa 2", 40, 0], ["Obudowa 5", 35, 648]].map(([name, speed, rpm], i) => ({ id: `board/nct6687d/fan${i}`, name, pump: name === "Pompka", speed, rpm })),
+};
 
 /** Udaje polecenia fans_*. Ze strony można zmieniać `rig` (stan), `slow` (opóźnienia), `failing` (krzywa się nie zapisze) i `refuse` (odmowa zgody).
  *  Odpowiedź na pytanie o stan i na zapis krzywej pamięta chwilę, w której zapytano, więc spóźniona jest też nieaktualna. */
-function rigged(rig, usual) {
+function rigged(rig, usual, seen) {
   window.rig = rig;
   const { core } = window.__TAURI__, rest = core.invoke, nap = (ms) => new Promise((r) => setTimeout(r, ms));
   const drive = (on) => {
@@ -24,6 +31,12 @@ function rigged(rig, usual) {
     if (!name.startsWith("fans_")) return rest(name, args);
     window.calls.push([name, structuredClone(args)]);
     const late = window.slow?.[name] ?? 0;
+    if (name === "fans_machine") {
+      await nap(late);
+      if (window.refuse) throw window.refuse;
+      if (args.on) Object.assign(rig, { installed: true, outdated: false });
+      Object.assign(rig.machine, args.on ? { on: true, status: "works", ...seen } : { on: false, status: "off", sensors: [], fans: [] });
+    }
     if (name === "fans_switch" || name === "fans_remove") {
       await nap(late);
       if (window.refuse) throw window.refuse;
@@ -44,7 +57,7 @@ function rigged(rig, usual) {
 /** Otwiera Centrum z takimi wentylatorami. Atrapę trzeba założyć przed stroną, stąd drugie wczytanie. */
 export async function centre(rig = fans(), { scheme = "dark", parts = all, more = {}, height = 630 } = {}) {
   const P = await look("center.html", { ...answers(parts), ...more }, "center", 1096, height, scheme);
-  await P.send("Page.addScriptToEvaluateOnNewDocument", { source: `(${rigged})(${JSON.stringify(rig)}, ${JSON.stringify(usual)})` });
+  await P.send("Page.addScriptToEvaluateOnNewDocument", { source: `(${rigged})(${JSON.stringify(rig)}, ${JSON.stringify(usual)}, ${JSON.stringify(seen)})` });
   P.log.length = 0; // pierwsze wczytanie nie miało wentylatorów
   await P.send("Page.reload"); await sleep(700);
   return P;

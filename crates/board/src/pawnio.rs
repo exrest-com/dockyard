@@ -16,7 +16,13 @@ use windows::{
         Storage::FileSystem::{
             CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_READ_DATA, FILE_SHARE_READ, FILE_SHARE_WRITE, FILE_WRITE_DATA, OPEN_EXISTING,
         },
-        System::IO::DeviceIoControl,
+        System::{
+            Services::{
+                CloseServiceHandle, OpenSCManagerW, OpenServiceW, QueryServiceStatus, SC_MANAGER_CONNECT, SERVICE_QUERY_STATUS, SERVICE_RUNNING,
+                SERVICE_STATUS,
+            },
+            IO::DeviceIoControl,
+        },
     },
 };
 use windows_registry::LOCAL_MACHINE;
@@ -40,6 +46,24 @@ pub fn version() -> Option<String> {
 /// Czy sterownik jest, wpuszcza nas i nie jest za stary.
 pub(crate) fn check() -> Result<(), Trouble> {
     judge(device().map(drop), version())
+}
+
+/// To samo według Windows, bez otwierania sterownika. Uprawnień więc nie sprawdza.
+pub(crate) fn installed() -> Result<(), Trouble> {
+    judge(if runs() { Ok(()) } else { Err(Trouble::NoDriver) }, version())
+}
+
+fn runs() -> bool {
+    let mut now = SERVICE_STATUS::default();
+    unsafe {
+        let Ok(manager) = OpenSCManagerW(None, None, SC_MANAGER_CONNECT) else { return false };
+        if let Ok(driver) = OpenServiceW(manager, w!("PawnIO"), SERVICE_QUERY_STATUS) {
+            let _ = QueryServiceStatus(driver, &mut now);
+            let _ = CloseServiceHandle(driver);
+        }
+        let _ = CloseServiceHandle(manager);
+    }
+    now.dwCurrentState == SERVICE_RUNNING
 }
 
 /// Za stary sterownik ma pierwszeństwo przed brakiem uprawnień, bo te i tak by nie pomogły.

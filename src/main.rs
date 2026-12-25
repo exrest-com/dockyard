@@ -926,6 +926,7 @@ fn main() {
             center::center_set,
             fans::fans_state,
             fans::fans_switch,
+            fans::fans_machine,
             fans::fans_rule,
             fans::fans_remove,
             place_kept,

@@ -1,6 +1,6 @@
 //! Strona usługi: jeden klient, jeden wątek. Bez klienta wentylatory należą do automatu.
 
-use crate::{engine::Engine, Ask, Rule, Source};
+use crate::{engine::Engine, machine::Lookout, Ask, Source, State, VERSION};
 use pipe::{Event, Listener, Pipe};
 use std::{
     io::{self, ErrorKind},
@@ -25,30 +25,73 @@ pub struct Pace {
 pub const PACE: Pace = Pace { every: Duration::from_millis(1500), first: Duration::from_secs(12), silence: Duration::from_secs(15) };
 /// Tyle odczytów z rzędu bez żadnej temperatury znaczy, że sterownik karty zniknął, np. przy aktualizacji.
 const DEAD: u32 = 8;
+/// Co tyle próbujemy oddać wentylator po poprzedniej usłudze, gdy nikt się nie odzywa.
+const AGAIN: Duration = Duration::from_secs(1);
 
 /// Obsługuje jednego klienta od początku do końca. Zawsze kończy oddaniem wentylatorów.
-pub fn serve(mut listener: Listener, stop: &Event, source: &mut dyn Source, engine: &mut Engine, pace: &Pace) {
-    if let Ok(pipe) = listener.accept_within(stop, pace.first) {
-        let _ = talk(&pipe, stop, source, engine, pace);
+pub fn serve(mut listener: Listener, stop: &Event, desk: &mut Desk, pace: &Pace) {
+    let start = Instant::now();
+    loop {
+        let left = pace.first.saturating_sub(start.elapsed());
+        let patience = if desk.engine.is_clear() { left } else { left.min(AGAIN) };
+        match listener.accept_within(stop, patience) {
+            Ok(pipe) => {
+                let _ = talk(&pipe, stop, desk, pace);
+                break;
+            }
+            Err(e) if e.kind() == ErrorKind::TimedOut && patience < left => desk.engine.give_back_all(desk.card),
+            Err(_) => break,
+        }
     }
-    engine.give_back_all(source);
+    desk.engine.give_back_all(desk.card);
 }
 
-fn talk(pipe: &Pipe, stop: &Event, source: &mut dyn Source, engine: &mut Engine, pace: &Pace) -> io::Result<()> {
-    let mut rules: Vec<Rule> = Vec::new();
+/// Wszystko, czym usługa się zajmuje.
+pub struct Desk<'a> {
+    pub card: &'a mut dyn Source,
+    pub engine: &'a mut Engine,
+    pub lookout: &'a mut Lookout,
+    /// Tyle odczytów z rzędu karta milczy.
+    dead: u32,
+}
+
+impl<'a> Desk<'a> {
+    pub fn new(card: &'a mut dyn Source, engine: &'a mut Engine, lookout: &'a mut Lookout) -> Self {
+        Self { card, engine, lookout, dead: 0 }
+    }
+
+    /// Jeden odczyt i wszystko, co z niego wynika, gotowe do wysłania.
+    fn turn(&mut self, ask: &Ask) -> io::Result<Vec<u8>> {
+        let now = Instant::now();
+        // Karty, której wentylator jeszcze trzymamy, pilnujemy także wtedy, gdy nikt już o nią nie prosi.
+        let mut state = if ask.card || !self.engine.is_clear() {
+            self.engine.tick(self.card, &ask.rules, now)
+        } else {
+            self.card.rest();
+            State { version: VERSION, ..State::default() }
+        };
+        let silent = !state.sensors.is_empty() && state.sensors.iter().all(|sensor| sensor.heat.is_none());
+        self.dead = if silent { self.dead + 1 } else { 0 };
+        state.trouble = state.trouble.or_else(|| self.card.trouble());
+        state.machine = self.lookout.look(ask.machine);
+        alive();
+        let mut line = serde_json::to_vec(&state)?;
+        line.push(b'\n');
+        Ok(line)
+    }
+}
+
+fn talk(pipe: &Pipe, stop: &Event, desk: &mut Desk, pace: &Pace) -> io::Result<()> {
+    let mut ask = Ask::default();
     let mut waiting = Vec::new();
     let mut buffer = [0; 4096];
-    let (mut heard, mut next, mut dead) = (Instant::now(), Instant::now(), 0);
-    let mut state = Vec::new();
-    while !stop.is_set() && heard.elapsed() < pace.silence && dead < DEAD {
-        let now = Instant::now();
-        if now >= next {
-            let fresh = engine.tick(source, &rules, now);
-            dead = if fresh.sensors.iter().any(|sensor| sensor.heat.is_some()) { 0 } else { dead + 1 };
-            state = serde_json::to_vec(&fresh)?;
-            state.push(b'\n');
-            next = now + pace.every;
-            alive();
+    let mut heard = Instant::now();
+    let mut state = desk.turn(&ask)?;
+    let mut next = heard + pace.every;
+    while !stop.is_set() && heard.elapsed() < pace.silence && desk.dead < DEAD {
+        if Instant::now() >= next {
+            state = desk.turn(&ask)?;
+            next = Instant::now() + pace.every;
         }
         let count = match pipe.read_within(&mut buffer, Some(stop), next.saturating_duration_since(Instant::now())) {
             Ok(0) => return Ok(()),
@@ -59,12 +102,15 @@ fn talk(pipe: &Pipe, stop: &Event, source: &mut dyn Source, engine: &mut Engine,
         waiting.extend_from_slice(&buffer[..count]);
         while let Some(end) = waiting.iter().position(|byte| *byte == b'\n') {
             let line: Vec<u8> = waiting.drain(..=end).collect();
-            let ask: Ask = serde_json::from_slice(&line)?;
-            if !ask.is_sound() {
+            let fresh: Ask = serde_json::from_slice(&line)?;
+            if !fresh.is_sound() {
                 return Err(ErrorKind::InvalidData.into());
             }
-            if ask.rules != rules {
-                (rules, next) = (ask.rules, Instant::now()); // nowa krzywa działa od razu
+            if fresh != ask {
+                // Zmiana działa od razu, a odpowiedź już o niej wie.
+                ask = fresh;
+                state = desk.turn(&ask)?;
+                next = Instant::now() + pace.every;
             }
             heard = Instant::now();
             pipe.write_within(&state, Duration::from_secs(2))?;
@@ -100,7 +146,7 @@ fn awake() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{client::Client, journal::Journal, Curve, Driven, Fan, Hands, Reading, Sensor, State};
+    use crate::{client::Client, journal::Journal, machine, Curve, Driven, Fan, Hands, Reading, Rule, Sensor, State};
     use std::{sync::Arc, sync::Mutex, thread};
 
     #[derive(Default)]
@@ -147,12 +193,17 @@ mod tests {
         let (manual, stop) = (card.manual.clone(), Arc::new(Event::new().unwrap()));
         let listener = Listener::new(&name).unwrap();
         let ending = stop.clone();
-        let helper = thread::spawn(move || serve(listener, &ending, &mut card, &mut Engine::new(Journal::default()), &QUICK));
+        let helper = thread::spawn(move || {
+            let watch = || machine::Watch::over(Box::new(|| Ok(Box::new(|| machine::tests::reading(Some(55), Some(58))))));
+            let mut watch = Lookout::over(watch, Duration::from_secs(8));
+            serve(listener, &ending, &mut Desk::new(&mut card, &mut Engine::new(Journal::default()), &mut watch), &QUICK)
+        });
         Scene { name, manual, stop, helper }
     }
 
-    fn rules() -> Vec<Rule> {
-        vec![Rule { fan: "fan0".into(), curve: Curve(vec![(40, 30), (80, 90)]), sensors: vec!["core".into()] }]
+    fn rules() -> Ask {
+        let rule = Rule { fan: "fan0".into(), curve: Curve(vec![(40, 30), (80, 90)]), sensors: vec!["core".into()] };
+        Ask { card: true, machine: false, rules: vec![rule] }
     }
 
     fn until(mut what: impl FnMut() -> bool) {
@@ -184,6 +235,41 @@ mod tests {
         }
     }
 
+    /// Po awarii sterownik karty wstaje chwilę później niż usługa, a programu nikt nie włączył.
+    #[test]
+    fn keeps_trying_to_return_a_fan_while_nobody_calls() {
+        struct Late(Instant, Card);
+        impl Source for Late {
+            fn read(&mut self) -> Reading {
+                if self.0.elapsed() < Duration::from_millis(1200) { Reading::default() } else { self.1.read() }
+            }
+            fn set(&mut self, fan: &str, speed: u8) -> Result<(), String> {
+                self.1.set(fan, speed)
+            }
+            fn release(&mut self, fan: &str) -> Result<(), String> {
+                if self.0.elapsed() < Duration::from_millis(1200) { Err("wstaje".into()) } else { self.1.release(fan) }
+            }
+        }
+        let start = Instant::now();
+        let mut card = Late(start, Card { manual: Arc::new(Mutex::new(Some(30))), broken: false });
+        let manual = card.1.manual.clone();
+        let freed = thread::spawn(move || {
+            until(|| manual.lock().unwrap().is_none());
+            start.elapsed()
+        });
+        let mut journal = Journal::default();
+        journal.take("fan0").unwrap();
+        let listener = Listener::new(&format!("dockyard-fans-spozniona-{}", std::process::id())).unwrap();
+        let (stop, mut engine, mut lookout) = (Event::new().unwrap(), Engine::new(journal), Lookout::new());
+        let pace = Pace { first: Duration::from_millis(2500), ..QUICK };
+        serve(listener, &stop, &mut Desk::new(&mut card, &mut engine, &mut lookout), &pace);
+        let took = start.elapsed();
+        assert!(engine.is_clear());
+        // Windows czeka w pełnych milisekundach, więc może skończyć odrobinę wcześniej.
+        assert!(took + Duration::from_millis(20) >= pace.first, "{took:?}");
+        assert!(freed.join().unwrap() < Duration::from_secs(3), "nie dopiero na końcu");
+    }
+
     #[test]
     fn drives_while_someone_asks_and_returns_the_fan_when_they_leave() {
         let scene = scene("zwykle", false);
@@ -194,6 +280,28 @@ mod tests {
         client.ask(&rules()).unwrap();
         thread::sleep(QUICK.silence / 2);
         assert_eq!(client.ask(&rules()).unwrap().version, crate::VERSION, "pytania podtrzymują pracę");
+        drop(client);
+        scene.ends_clean();
+    }
+
+    #[test]
+    fn the_board_and_the_card_do_not_depend_on_each_other() {
+        let scene = scene("plyta", false);
+        let mut client = scene.client();
+        let only = Ask { machine: true, ..Ask::default() };
+        let state = client.ask(&only).unwrap();
+        assert_eq!((state.fans.len(), state.machine.unwrap().sensors[1].heat), (0, Some(58)), "od razu w pierwszej odpowiedzi");
+
+        let both = Ask { machine: true, ..rules() };
+        let state = client.ask(&both).unwrap();
+        assert_eq!((state.fans[0].driven, state.machine.is_some(), *scene.manual.lock().unwrap()), (Some(Driven::Curve), true, Some(60)));
+
+        let state = client.ask(&rules()).unwrap();
+        assert_eq!((state.fans[0].driven, state.machine), (Some(Driven::Curve), None), "gra zabiera tylko płytę");
+
+        let state = client.ask(&only).unwrap();
+        assert_eq!((*scene.manual.lock().unwrap(), state.machine.is_some()), (None, true), "wyłączona karta wraca do automatu od razu");
+        until(|| client.ask(&only).unwrap().fans.is_empty());
         drop(client);
         scene.ends_clean();
     }
@@ -221,8 +329,9 @@ mod tests {
     #[test]
     fn nonsense_ends_the_talk() {
         let long = "x".repeat(LONGEST + 5000);
-        let wild = r#"{"rules":[{"fan":"fan0","curve":[[50,90],[60,10]],"sensors":["core"]}]}"#;
-        for (name, text) in [("smieci", "co?\n"), ("dlugie", long.as_str()), ("krzywa", &format!("{wild}\n"))] {
+        let wild = r#"{"card":true,"machine":false,"rules":[{"fan":"fan0","curve":[[50,90],[60,10]],"sensors":["core"]}]}"#;
+        let stray = wild.replace("true", "false").replace("90", "5");
+        for (name, text) in [("smieci", "co?\n"), ("dlugie", long.as_str()), ("krzywa", &format!("{wild}\n")), ("bez-karty", &format!("{stray}\n"))] {
             let scene = scene(name, false);
             let mut client = scene.client();
             scene.drives(&mut client);
@@ -248,10 +357,11 @@ mod tests {
         let listener = Listener::new(&name).unwrap();
         let helper = thread::spawn(move || {
             let mut card = crate::Nvidia::open().unwrap();
-            serve(listener, &Event::new().unwrap(), &mut card, &mut Engine::new(Journal::default()), &PACE);
+            let (mut engine, mut watch) = (Engine::new(Journal::default()), Lookout::new());
+            serve(listener, &Event::new().unwrap(), &mut Desk::new(&mut card, &mut engine, &mut watch), &PACE);
         });
         let mut client = Client::over(pipe::connect(&name).unwrap());
-        let state = client.ask(&[]).unwrap();
+        let state = client.ask(&Ask { card: true, ..Ask::default() }).unwrap();
         println!("{state:#?}");
         assert!(state.fans.iter().all(|fan| fan.driven.is_none()));
         drop(client);

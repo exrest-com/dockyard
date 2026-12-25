@@ -1,8 +1,14 @@
 //! Wentylatory w Centrum: krzywe i przełącznik. Samo sterowanie robi usługa z uprawnieniami administratora
 //! (`crates/fans`), a stąd idą do niej krzywe i sygnał, że program żyje. Domyślnie wyłączone i wtedy usługi nie ma.
+//!
+//! Ta sama usługa czyta płytę główną i procesor. To osobny przełącznik, bo korzysta ze sterownika PawnIO,
+//! którego nie lubią niektóre gry (`games`).
+
+mod games;
 
 use crate::{config::Store, Reply};
-use fans::{Client, Curve, Driven, Fan, Lost, Nvidia, Reading, Rule, Sensor, Shown, Source, State};
+use fans::{board, Ask, Client, Curve, Driven, Fan, Lost, Nvidia, Reading, Rule, Sensor, Shown, Source, State};
+use games::Truce;
 use serde::{de::DeserializeOwned, Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 use std::{
@@ -16,6 +22,7 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
+use controls::program::running;
 use tauri::{async_runtime::spawn_blocking, AppHandle, Manager};
 
 /// Co tyle odzywamy się do usługi. Po 15 sekundach ciszy oddałaby wentylatory.
@@ -33,7 +40,10 @@ const LIVE: bool = !cfg!(debug_assertions);
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Options {
+    /// Sterowanie kartą graficzną.
     pub on: bool,
+    /// Odczyt płyty głównej i procesora.
+    pub machine: bool,
     /// Czujniki dla wspólnej krzywej; puste znaczy czujnik urządzenia, które wentylator chłodzi.
     pub sensors: Vec<String>,
     /// Wentylatory z własną krzywą.
@@ -97,6 +107,8 @@ struct Board {
     outdated: bool,
     /// Ostatnia odpowiedź usługi.
     state: Option<State>,
+    /// Gra, na czas której nie czytamy płyty.
+    game: Option<&'static str>,
 }
 
 /// Co budzi wątek.
@@ -114,6 +126,8 @@ pub struct Fans {
     asking: AtomicBool,
     /// Człowiek wyłączył sterowanie. Działa także wtedy, gdy ustawień nie udało się zapisać.
     halted: AtomicBool,
+    /// To samo dla odczytu płyty.
+    blind: AtomicBool,
     /// Karta otwarta tylko do czytania, gdy usługa nie działa, i kiedy ktoś ostatnio na nią patrzył.
     peek: Mutex<Option<(Nvidia, Instant)>>,
 }
@@ -130,6 +144,20 @@ pub struct View {
     support: Option<String>,
     sensors: Vec<Sensor>,
     fans: Vec<Seen>,
+    machine: Mainboard,
+}
+
+/// Płyta główna i procesor.
+#[derive(Serialize)]
+struct Mainboard {
+    on: bool,
+    status: Status,
+    trouble: Option<String>,
+    game: Option<&'static str>,
+    /// Czego brakuje, żeby dało się włączyć.
+    missing: Option<String>,
+    sensors: Vec<board::Sensor>,
+    fans: Vec<board::Fan>,
 }
 
 #[derive(Serialize)]
@@ -145,12 +173,37 @@ struct Seen {
 fn view(app: &AppHandle) -> View {
     let fans = app.state::<Fans>();
     let (curve, options) = app.state::<Store>().peek(|config| (config.curve.clone(), config.fans.clone()));
-    let (status, trouble, outdated, state) = {
+    let (status, lost, outdated, state, game) = {
         let board = fans.board.lock().unwrap();
-        (board.status, board.trouble.clone(), board.outdated, board.state.clone())
+        (board.status, board.trouble.clone(), board.outdated, board.state.clone(), board.game)
     };
-    let waiting = fans.asking.load(SeqCst);
-    let (state, support) = match state {
+    let status = if fans.asking.load(SeqCst) { Status::Starting } else { status };
+    let on = options.on && !fans.halted.load(SeqCst);
+    // Kłopot z samą kartą widać także po wyłączeniu: mogła nie wziąć z powrotem swojego wentylatora.
+    let trouble = lost.clone().filter(|_| on).or_else(|| state.as_ref()?.trouble.clone());
+    // „Działa” dopiero wtedy, gdy usługa coś o tej części powiedziała.
+    let proven = |on: bool, known: bool| match status {
+        _ if !on => Status::Off,
+        Status::Works if !known => Status::Starting,
+        status => status,
+    };
+    let served = state.as_ref().is_some_and(|state| !state.fans.is_empty());
+    let machine = {
+        let on = options.machine && !fans.blind.load(SeqCst);
+        let seen = state.as_ref().and_then(|state| state.machine.clone()).filter(|_| on).unwrap_or_default();
+        let known = !seen.sensors.is_empty() || !seen.fans.is_empty();
+        Mainboard {
+            on,
+            status: proven(on, known),
+            trouble: lost.or(seen.trouble).filter(|_| on),
+            game: game.filter(|_| on),
+            missing: if known { None } else { board::ready().err().map(|missing| missing.to_string()) },
+            sensors: seen.sensors,
+            fans: seen.fans,
+        }
+    };
+    // Usługa mogła ruszyć dla samej płyty. Wtedy o karcie nic nie wie.
+    let (state, support) = match state.filter(|state| !state.fans.is_empty()) {
         Some(state) => (state, None),
         None => match fans.look() {
             Ok(reading) => (unattended(reading), None),
@@ -165,15 +218,24 @@ fn view(app: &AppHandle) -> View {
         Seen { fan: shown.fan, driven: shown.driven, wish, curve, sensors }
     };
     View {
-        on: options.on && !fans.halted.load(SeqCst),
-        status: if waiting { Status::Starting } else { status },
-        trouble: trouble.or(state.trouble.clone()),
+        on,
+        status: proven(on, served),
+        trouble,
         installed: fans::is_installed(),
         outdated,
         support,
         fans: state.fans.clone().into_iter().map(seen).collect(),
         sensors: state.sensors,
+        machine,
     }
+}
+
+/// Temperatura procesora dla liczników na pasku.
+pub fn cpu_heat(app: &AppHandle) -> Option<u8> {
+    let fans = app.try_state::<Fans>()?;
+    let board = fans.board.lock().unwrap();
+    let machine = board.state.as_ref()?.machine.as_ref()?;
+    machine.sensors.iter().find(|sensor| sensor.id == "cpu/package")?.heat
 }
 
 /// Odczyt, za którym nie stoi usługa, więc nikt niczym nie steruje.
@@ -190,6 +252,16 @@ impl Fans {
     /// Najpierw oddaje wentylatory, a dopiero potem cokolwiek zapisuje.
     fn halt(&self) {
         self.halted.store(true, SeqCst);
+        self.wake();
+    }
+
+    /// Coś zostało włączone.
+    fn begin(&self) {
+        let mut board = self.board.lock().unwrap();
+        if board.status != Status::Works {
+            board.status = Status::Starting;
+        }
+        drop(board);
         self.wake();
     }
 
@@ -222,7 +294,7 @@ impl Fans {
 
 pub fn start(app: &AppHandle) {
     let (wake, woken) = channel();
-    app.manage(Fans { board: Mutex::default(), wake, asking: false.into(), halted: false.into(), peek: Mutex::default() });
+    app.manage(Fans { board: Mutex::default(), wake, asking: false.into(), halted: false.into(), blind: false.into(), peek: Mutex::default() });
     let app = app.clone();
     thread::spawn(move || run(&app, &woken));
 }
@@ -231,18 +303,24 @@ fn run(app: &AppHandle, woken: &Receiver<Wake>) {
     let fans = app.state::<Fans>();
     let mut client = None;
     let mut failures = 0;
+    let mut truce = Truce::default();
     loop {
-        let on = LIVE && !fans.halted.load(SeqCst) && app.state::<Store>().peek(|config| config.fans.on);
+        let (card, machine) = app.state::<Store>().peek(|config| (config.fans.on, config.fans.machine));
         // W trakcie instalacji usługa musi być wolna.
-        let pause = if on && !fans.asking.load(SeqCst) {
+        let free = LIVE && !fans.asking.load(SeqCst);
+        let card = free && card && !fans.halted.load(SeqCst);
+        let machine = free && machine && !fans.blind.load(SeqCst);
+        let game = if machine { truce.with(&running(), Instant::now()) } else { None };
+        fans.board.lock().unwrap().game = game;
+        let pause = if card || machine && game.is_none() {
             if client.is_none() && failures == 0 {
                 fans.board.lock().unwrap().status = Status::Starting;
             }
-            let answer = keep(app, &mut client);
+            let answer = keep(app, &mut client, card, machine && game.is_none());
             let mut board = fans.board.lock().unwrap();
             match answer {
                 Ok(state) => {
-                    *board = Board { status: Status::Works, state: Some(state), ..Board::default() };
+                    *board = Board { status: Status::Works, state: Some(state), game, ..Board::default() };
                     failures = 0;
                     Some(EVERY)
                 }
@@ -253,15 +331,15 @@ fn run(app: &AppHandle, woken: &Receiver<Wake>) {
                     // Pierwsze potknięcie, np. po uśpieniu komputera, naprawia się samo.
                     let status = if failures < 3 && !outdated { Status::Starting } else { Status::Trouble };
                     let trouble = (status == Status::Trouble).then(|| told(&lost));
-                    *board = Board { status, trouble, outdated, state: None };
+                    *board = Board { status, trouble, outdated, state: None, game };
                     (!outdated).then(|| LONGEST_PAUSE.min(Duration::from_secs(1 << failures.min(6))))
                 }
             }
         } else {
             client = None; // rozłączona usługa oddaje wentylatory i się kończy
             failures = 0;
-            *fans.board.lock().unwrap() = Board::default();
-            None
+            *fans.board.lock().unwrap() = Board { game, ..Board::default() };
+            game.map(|_| EVERY) // pilnujemy, kiedy gra się skończy
         };
         match rest(woken, pause, || fans.forget()) {
             Ok(true) => failures = 0,
@@ -297,28 +375,27 @@ fn rest(woken: &Receiver<Wake>, pause: Option<Duration>, forget: impl Fn() -> bo
 fn told(lost: &Lost) -> String {
     match lost {
         Lost::Outdated => "Po aktualizacji Dockyarda trzeba odświeżyć pomocnika.".into(),
-        Lost::Broken(_) if !fans::is_installed() => "Pomocnika nie ma już w systemie. Wyłącz sterowanie i włącz je jeszcze raz.".into(),
-        Lost::Broken(_) => "Pomocnik nie odpowiada, więc karta steruje sobą sama. Dockyard spróbuje znowu.".into(),
+        Lost::Broken(_) if !fans::is_installed() => "Pomocnika nie ma już w systemie. Wyłącz przełącznik i włącz go jeszcze raz.".into(),
+        Lost::Broken(_) => "Pomocnik nie odpowiada. Dockyard spróbuje znowu.".into(),
     }
 }
 
 /// Podtrzymuje rozmowę, a gdy jej nie ma, uruchamia usługę.
-fn keep(app: &AppHandle, client: &mut Option<Client>) -> Result<State, Lost> {
+fn keep(app: &AppHandle, client: &mut Option<Client>, card: bool, machine: bool) -> Result<State, Lost> {
     let (curve, options) = app.state::<Store>().peek(|config| (config.curve.clone(), config.fans.clone()));
     let rules = |state: &State| -> Vec<Rule> { state.fans.iter().filter_map(|shown| rule(&curve, &options, &shown.fan, &state.sensors)).collect() };
+    let ask = |known: Option<&State>| Ask { card, machine, rules: known.filter(|_| card).map(rules).unwrap_or_default() };
     let fresh = client.is_none();
     if fresh {
         *client = Some(connect()?);
     }
     let client = client.as_mut().expect("przed chwilą połączony");
     let before = app.state::<Fans>().board.lock().unwrap().state.clone();
-    match before.filter(|_| !fresh) {
-        Some(state) => client.ask(&rules(&state)),
-        // Najpierw trzeba się dowiedzieć, jakie są wentylatory.
-        None => {
-            let state = client.ask(&[])?;
-            client.ask(&rules(&state))
-        }
+    let before = before.filter(|state| !fresh && !state.fans.is_empty());
+    let state = client.ask(&ask(before.as_ref()))?;
+    match card && before.is_none() && !state.fans.is_empty() {
+        true => client.ask(&ask(Some(&state))), // dopiero teraz wiadomo, jakie są wentylatory
+        false => Ok(state),
     }
 }
 
@@ -355,17 +432,43 @@ pub async fn fans_switch(app: AppHandle, on: bool) -> Reply<View> {
             app.state::<Store>().update(|config| config.fans.on = false)?;
             return Ok(view(&app));
         }
-        let outdated = fans.board.lock().unwrap().outdated;
-        if outdated || !fans::is_installed() {
-            administer(&fans, fans::install_elevated)?;
-        }
+        prepare(&fans)?;
         app.state::<Store>().update(|config| config.fans.on = true)?;
         fans.halted.store(false, SeqCst);
-        fans.board.lock().unwrap().status = Status::Starting;
-        fans.wake();
+        fans.begin();
         Ok(view(&app))
     })
     .await?
+}
+
+/// Odczyt płyty głównej i procesora.
+#[tauri::command]
+pub async fn fans_machine(app: AppHandle, on: bool) -> Reply<View> {
+    blocking(move || {
+        let fans = app.state::<Fans>();
+        if !on {
+            fans.blind.store(true, SeqCst);
+            fans.wake();
+            app.state::<Store>().update(|config| config.fans.machine = false)?;
+            return Ok(view(&app));
+        }
+        board::ready().map_err(|missing| missing.to_string())?;
+        prepare(&fans)?;
+        app.state::<Store>().update(|config| config.fans.machine = true)?;
+        fans.blind.store(false, SeqCst);
+        fans.begin();
+        Ok(view(&app))
+    })
+    .await?
+}
+
+/// Zakłada pomocnika, gdy go nie ma albo jest ze starszej wersji. Pyta wtedy o zgodę administratora.
+fn prepare(fans: &Fans) -> Reply<()> {
+    let outdated = fans.board.lock().unwrap().outdated;
+    match outdated || !fans::is_installed() {
+        true => administer(fans, fans::install_elevated),
+        false => Ok(()),
+    }
 }
 
 /// Usuwa usługę z komputera; krzywe zostają w ustawieniach.
@@ -373,8 +476,9 @@ pub async fn fans_switch(app: AppHandle, on: bool) -> Reply<View> {
 pub async fn fans_remove(app: AppHandle) -> Reply<View> {
     blocking(move || {
         let fans = app.state::<Fans>();
+        fans.blind.store(true, SeqCst);
         fans.halt();
-        app.state::<Store>().update(|config| config.fans.on = false)?;
+        app.state::<Store>().update(|config| (config.fans.on, config.fans.machine) = (false, false))?;
         administer(&fans, fans::remove_elevated)?;
         Ok(view(&app))
     })

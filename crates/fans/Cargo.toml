@@ -5,6 +5,7 @@ description = "Sterowanie wentylatorami: krzywe, zabezpieczenia i usługa z upra
 edition = "2021"
 
 [dependencies]
+board = { path = "../board" }
 pipe = { path = "../pipe" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

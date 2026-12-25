@@ -1,5 +1,5 @@
 // Dział „Temperatury”: włączanie sterowania, stany, krzywe kilku wentylatorów, czujniki i spóźnione odpowiedzi. Zrzuty t-*.png.
-import { sleep, end } from "./podglad.mjs"; import { centre, fan, fans, usual } from "./komputer.mjs";
+import { sleep, end } from "./podglad.mjs"; import { centre, fan, fans, machine, seen, usual } from "./komputer.mjs";
 const ok = (name, good, extra = "") => console.log(good ? "ok  " : "ŹLE ", name, good ? "" : JSON.stringify(extra));
 const is = (name, got, want) => ok(name, JSON.stringify(got) === JSON.stringify(want), got);
 const logs = [];
@@ -31,7 +31,6 @@ const ASK = "Karta steruje sobą sama. Przy włączeniu Windows zapyta o zgodę 
   let s = await P.see();
   is("na początku wyłączone i mówi o zgodzie", [s.on, s.locked, s.says, s.buttons], [false, false, ASK, []]);
   is("jednakowe krzywe: wybrane wszystkie", s.picks, ["*Wszystkie", "Wentylator 1", "Wentylator 2"]);
-  is("druga karta jest zablokowana", await P.run(`const c = document.querySelectorAll(".controls .card")[1]; return [c.querySelector("input").disabled, c.querySelector("small").textContent]`), [true, "W przygotowaniu. Niektóre gry mogą tego nie lubić"]);
   await P.run(`window.slow = { fans_switch: 2600 }; `); await P.flip(); await sleep(150); s = await P.see();
   is("czeka na zgodę", [s.on, s.locked, s.says], [true, true, "Czekam na zgodę administratora w oknie Windows…"]); await P.shot("t-czeka");
   await P.drag(3, 0, -30); is("krzywą da się zmienić także w trakcie czekania", (await P.sent("fans_rule")).length, 1);
@@ -89,6 +88,30 @@ const ASK = "Karta steruje sobą sama. Przy włączeniu Windows zapyta o zgodę 
   await P.run(`window.slow = {}`); let held; await P.drag(1, 0, 25, async () => { held = (await P.see()).points; await sleep(2300); is("odświeżanie w trakcie przeciągania nie rusza krzywej", (await P.see()).points, held); }); is("i jest jeden zapis", (await P.sent("fans_rule")).at(-1).points, held);
   await P.run(`document.querySelectorAll(".points g")[0].focus()`); await P.send("Input.dispatchKeyEvent", { type: "keyDown", key: "ArrowUp", code: "ArrowUp" }); await P.click("Wentylator 2"); await sleep(80); is("zmiana wentylatora dopisuje poprzedni", [(await P.sent("fans_rule")).at(-1).fan, (await P.sent("fans_rule")).at(-1).points[0]], ["nvidia/0/fan0", [30, 31]]);
   await P.run(`window.failing = true`); const kept = (await P.see()).points; await P.drag(1, 0, -30); s = await P.see(); is("nieudany zapis wraca i mówi o tym", [s.points, s.note], [kept, "Nie udało się zapisać ustawień"]);
+}
+{ // płyta główna i procesor
+  const P = await heat();
+  const look = () => P.run(`const $ = (s) => document.querySelector(s), shown = (n) => n && n.offsetHeight > 0, card = document.querySelectorAll(".controls .card")[1], input = card.querySelector("input"), about = [...document.querySelectorAll("#page .about")].filter(shown).map((n) => n.textContent);
+    return { on: input.checked, locked: input.disabled, says: card.querySelector("small").textContent, buttons: [...card.querySelectorAll("button")].filter(shown).map((n) => n.textContent), warns: about.some((t) => t.includes("Battlefield 6")), idle: about.find((t) => t.startsWith("Bez obrotów")) ?? "",
+      spots: shown($(".spots")) ? [...document.querySelectorAll(".spot")].map((n) => [...n.children].map((c) => c.textContent).filter(Boolean).join(" ")) : [], wide: [...document.querySelectorAll("#page :is(.spot span, .card small)")].filter((n) => n.scrollWidth > n.clientWidth + 1).map((n) => n.textContent) }`);
+  const turn = async (more, rest = {}) => { await P.set({ ...rest, machine: machine(more) }); return look(); };
+  const flip = () => P.run(`document.querySelectorAll(".controls input")[1].click()`);
+  let s = await look(); is("wyłączone, ale do włączenia, z ostrzeżeniem o grach", [s.on, s.locked, s.says, s.buttons, s.warns, s.spots], [false, false, "Temperatury i obroty, sam odczyt. Przy włączeniu Windows zapyta o zgodę administratora", [], true, []]); await P.shot("t-plyta-wylaczona");
+  await P.run(`window.slow = { fans_machine: 300 }`); await flip(); await sleep(80); s = await look(); is("czeka na zgodę, a karta czeka razem z nim", [s.on, s.locked, s.says, (await P.see()).locked, (await P.see()).on], [true, true, "Czekam na zgodę administratora w oknie Windows…", true, false]);
+  await sleep(350); s = await look(); is("działa i pokazuje odczyty", [s.on, s.locked, s.says, s.warns, s.spots.length, s.spots[0], s.spots[7], s.idle], [true, false, "Działa. To sam odczyt, obrotów płyty nie zmienia", false, 10, "Procesor 55°C", "Wentylator procesora 842 obr./min · 35%", "Bez obrotów: Pompka, Obudowa 2. Zwykle to puste gniazda."]); is("nic nie wystaje", s.wide, []); await P.shot("t-plyta-dziala");
+  is("karta zostaje wyłączona, a pomocnika nie da się teraz usunąć", [(await P.see()).on, (await P.see()).buttons, (await P.sent("fans_machine")), (await P.sent("fans_switch")).length], [false, [], [{ on: true }], 0]);
+  await flip(); await sleep(80); is("wyłączanie", (await look()).says, "Zamykam odczyt…"); await sleep(350); s = await look(); is("wyłączone, pomocnik zostaje", [s.on, s.says, s.spots, (await P.see()).buttons], [false, "Temperatury i obroty, sam odczyt", [], ["Usuń pomocnika"]]);
+  await P.run(`window.refuse = "Bez zgody administratora Dockyard nie może tego zrobić."`); await flip(); await sleep(400); is("odmowa cofa przełącznik", [(await look()).on, (await P.see()).note], [false, "Bez zgody administratora Dockyard nie może tego zrobić."]); await P.run(`window.refuse = null`);
+  s = await turn({ missing: "Nie ma sterownika PawnIO." }); is("bez sterownika nie da się włączyć i wiadomo, skąd go wziąć", [s.locked, s.says, s.buttons], [true, "Nie ma sterownika PawnIO.", ["Pobierz PawnIO"]]); await P.shot("t-plyta-brak");
+  await P.click("Pobierz PawnIO"); is("przycisk otwiera stronę sterownika", await P.sent("github_open"), [{ url: "https://pawnio.eu/" }]);
+  s = await turn({ on: true, status: "off", game: "Battlefield 6" }); is("gra", [s.on, s.locked, s.says, s.spots], [true, false, "Odłączone na czas gry: Battlefield 6", []]); await P.shot("t-plyta-gra");
+  s = await turn({ on: true, status: "works", trouble: "Inny program właśnie czyta z płyty głównej." }); is("kłopot", [s.locked, s.says], [false, "Inny program właśnie czyta z płyty głównej."]);
+  s = await turn({ on: true, status: "trouble", missing: "Nie ma sterownika PawnIO.", trouble: "Nie ma sterownika PawnIO." }); is("sterownik zniknął: wyłączyć da się zawsze", [s.locked, s.buttons], [false, ["Pobierz PawnIO"]]);
+  s = await turn({ on: true, status: "trouble" }, { outdated: true, installed: true }); is("starsza wersja przy samej płycie", [s.says, s.buttons, (await P.see()).buttons], ["Pomocnik jest ze starszej wersji Dockyarda", ["Odśwież"], []]);
+  await turn({ on: true, status: "works", ...seen }, { ...works(), on: false, status: "off", trouble: "Karta nie chce wrócić do własnego sterowania." }); is("kłopot z kartą widać także po jej wyłączeniu", (await P.see()).says, "Karta nie chce wrócić do własnego sterowania."); await P.set({ trouble: null });
+  s = await turn({ on: true, status: "trouble" }, { ...works(), outdated: true, support: "Ta karta nie pozwala programom sterować wentylatorem." }); is("nieaktualny pomocnik i karta, której nie da się sterować", [s.buttons, (await P.see()).buttons], [["Odśwież"], []]); await P.set({ support: null });
+  s = await turn({ on: true, status: "works", ...seen, fans: seen.fans.map((fan) => ({ ...fan, rpm: null, speed: null })) }); is("chwilowy brak odczytu to nie puste gniazda", [s.spots.length, s.spots[7], s.idle], [12, "Wentylator procesora –", ""]);
+  s = await turn({ on: true, status: "works", ...seen, sensors: [{ id: "cpu/package", name: "Procesor", heat: null }], fans: [] }, { ...works(), outdated: false }); is("sam procesor bez odczytu, obok działa karta", [s.spots, s.idle, (await P.see()).says], [["Procesor –"], "", "Działa według krzywej"]);
 }
 { // jeden wentylator i pompka, jasny motyw
   const P = await heat({ ...fans(works()), fans: [fan(0, { driven: "curve", wish: 60, pump: true, min: 60 })] }, { scheme: "light" });

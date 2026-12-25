@@ -1,4 +1,4 @@
-/** Dział „Temperatury”: odczyty, włączanie sterowania i krzywe wentylatorów. Samym sprzętem steruje Rust. */
+/** Dział „Temperatury”: odczyty karty, płyty i procesora, włączanie sterowania i krzywe wentylatorów. Samym sprzętem steruje Rust. */
 import { el, invoke } from "./common.js";
 
 const EVERY = 2000; // ms między odczytami
@@ -80,7 +80,7 @@ export function createHeat(say) {
   let state = null; // ostatnia odpowiedź o wentylatorach
   let gpu = null; // karta według Windows, także taka, którą nie umiemy sterować
   let pick; // wybrany wentylator; null to wszystkie
-  let busy = null; // polecenie, na które czekamy: `{ on, about }`
+  let busy = null; // polecenie, na które czekamy: `{ part, on, about }`; `part` to karta z przełącznikiem
   let lost = false; // nie udało się zapytać o wentylatory
   const edits = new Map(); // wentylator → zmiana, której Rust jeszcze nie potwierdził
 
@@ -122,15 +122,15 @@ export function createHeat(say) {
     return !trouble;
   }
 
-  async function order(command, args, about) {
+  async function order(part, command, args, about) {
     const place = document.activeElement;
-    busy = { on: Boolean(args?.on), about };
+    busy = { part, on: Boolean(args?.on), about };
     show();
     await send(command, args);
     busy = null;
     show();
     // Zablokowany albo schowany przycisk gubi klawiaturę.
-    if (card.box.contains(place) && document.activeElement === document.body) card.input.focus();
+    if (part.box.contains(place) && document.activeElement === document.body) part.input.focus();
   }
 
   /* ---- odczyty ---- */
@@ -193,12 +193,10 @@ export function createHeat(say) {
 
   const card = control("Karta graficzna", '<rect x="2.5" y="5" width="15" height="9.5" rx="2"/><circle cx="7" cy="9.75" r="2.2"/><circle cx="13" cy="9.75" r="2.2"/><path d="M5.5 14.5v2M9 14.5v2"/>');
   const board = control("Płyta główna i procesor", '<rect x="5" y="5" width="10" height="10" rx="2"/><rect x="8" y="8" width="4" height="4" rx=".8"/><path d="M8 5V2.8M12 5V2.8M8 17.2V15M12 17.2V15M5 8H2.8M5 12H2.8M17.2 8H15M17.2 12H15"/>');
-  board.box.classList.add("off");
-  board.about.textContent = "W przygotowaniu. Niektóre gry mogą tego nie lubić";
   const controls = el("div", "controls");
   controls.append(card.box, board.box);
 
-  const flip = (on) => order("fans_switch", { on }, !on ? "Oddaję wentylatory karcie…" : state.installed && !state.outdated ? "Włączam…" : "Czekam na zgodę administratora w oknie Windows…");
+  const flip = (on) => order(card, "fans_switch", { on }, !on ? "Oddaję wentylatory karcie…" : state.installed && !state.outdated ? "Włączam…" : "Czekam na zgodę administratora w oknie Windows…");
   card.input.addEventListener("change", () => flip(card.input.checked));
   const renew = el("button", "quiet", { textContent: "Odśwież", hidden: true });
   renew.addEventListener("click", () => flip(true));
@@ -208,18 +206,72 @@ export function createHeat(say) {
     sure = on ? performance.now() : 0;
     showControl();
   };
-  const remove = el("button", "quiet", { hidden: true, title: "Odinstalowuje z Windows część Dockyarda, która steruje wentylatorami" });
+  const remove = el("button", "quiet", { hidden: true, title: "Odinstalowuje z Windows część Dockyarda, która czyta temperatury i steruje wentylatorami" });
   remove.addEventListener("click", () => {
     if (!sure) return doubt(true);
     if (performance.now() - sure < READ) return;
     sure = 0;
-    order("fans_remove", undefined, "Usuwam pomocnika. Windows zapyta o zgodę administratora…");
+    order(card, "fans_remove", undefined, "Usuwam pomocnika. Windows zapyta o zgodę administratora…");
   });
   for (const away of ["blur", "pointerleave"]) remove.addEventListener(away, () => sure && doubt(false));
   card.input.before(renew, remove);
 
+  const watch = (on) => order(board, "fans_machine", { on }, !on ? "Zamykam odczyt…" : state.installed && !state.outdated ? "Włączam…" : "Czekam na zgodę administratora w oknie Windows…");
+  board.input.addEventListener("change", () => watch(board.input.checked));
+  const again = el("button", "quiet", { textContent: "Odśwież", hidden: true });
+  again.addEventListener("click", () => watch(true));
+  const driver = el("button", "quiet", { textContent: "Pobierz PawnIO", title: "Otwiera pawnio.eu w przeglądarce", hidden: true });
+  driver.addEventListener("click", () => invoke("github_open", { url: "https://pawnio.eu/" }).catch((reason) => say(String(reason))));
+  board.input.before(again, driver);
+  const games = el("p", "about", { textContent: "Odczyt płyty i procesora korzysta ze sterownika PawnIO. Niektóre gry z ochroną przed oszustami, np. Battlefield 6, mogą się przez to wyłączać. Na czas znanych gier Dockyard się odłącza, a przełącznik wyłączysz w każdej chwili." });
+
+  function boardStatus({ on, status, trouble, game, missing }) {
+    if (busy?.part === board) return busy.about;
+    if (!on) return missing ?? `Temperatury i obroty, sam odczyt${state.installed ? "" : ". Przy włączeniu Windows zapyta o zgodę administratora"}`;
+    if (game) return `Odłączone na czas gry: ${game}`;
+    if (trouble) return trouble;
+    if (state.outdated) return "Pomocnik jest ze starszej wersji Dockyarda";
+    return status === "works" ? "Działa. To sam odczyt, obrotów płyty nie zmienia" : "Uruchamiam odczyt…";
+  }
+
+  /** Gniazdo z zerem obrotów to zwykle puste miejsce, więc trafia do jednej linijki na końcu. Brak odczytu to co innego. */
+  const spots = el("div", "spots");
+  const idle = el("p", "about");
+  const inside = el("h2", "", { textContent: "Płyta główna i procesor" });
+
+  function showBoard() {
+    const machine = state?.machine;
+    const on = busy?.part === board ? busy.on : Boolean(machine?.on);
+    board.input.checked = on;
+    board.input.disabled = Boolean(busy || !machine || (machine.missing && !on));
+    board.box.classList.toggle("off", !on);
+    board.box.classList.toggle("bad", Boolean(!busy && machine?.on && !machine.game && machine.trouble));
+    again.hidden = Boolean(busy || !state?.outdated || !on || !renew.hidden); // jeden wystarczy dla obu
+    driver.hidden = Boolean(busy || !machine?.missing);
+    put(board.about, machine ? boardStatus(machine) : lost ? "Nie udało się sprawdzić" : "Sprawdzam…");
+    games.hidden = !machine || on;
+
+    const spins = machine?.fans.filter(({ rpm }) => rpm !== 0) ?? [];
+    const list = [
+      ...(machine?.sensors ?? []).map(({ name, heat }) => [name, heat === null ? "–" : `${heat}°C`, ""]),
+      ...spins.map(({ name, rpm, speed }) => [name, rpm?.toLocaleString("pl") ?? "–", [rpm !== null && "obr./min", speed !== null && `${speed}%`].filter(Boolean).join(" · ")]),
+    ];
+    for (const node of [inside, spots]) node.hidden = !list.length;
+    if (spots.childElementCount !== list.length) {
+      spots.replaceChildren(...list.map(() => {
+        const box = el("div", "spot");
+        box.append(el("span"), el("b"), el("small"));
+        return box;
+      }));
+    }
+    list.forEach((texts, i) => write(spots.children[i], ...texts));
+    const still = machine?.fans.filter(({ rpm }) => rpm === 0).map(({ name }) => name) ?? [];
+    idle.hidden = !list.length || !still.length;
+    put(idle, `Bez obrotów: ${still.join(", ")}. Zwykle to puste gniazda.`);
+  }
+
   function status() {
-    if (busy) return busy.about;
+    if (busy?.part === card) return busy.about;
     if (!state) return lost ? "Nie udało się sprawdzić karty" : "Sprawdzam kartę…";
     if (sure) return "Kliknij jeszcze raz, żeby usunąć pomocnika";
     if (state.support) return state.fans.length ? state.support : "Tą kartą nie da się sterować"; // powód jest wtedy niżej
@@ -236,15 +288,16 @@ export function createHeat(say) {
   }
 
   function showControl() {
-    const on = busy ? busy.on : Boolean(state?.on);
+    const on = busy?.part === card ? busy.on : Boolean(state?.on);
     card.input.checked = on;
     card.input.disabled = Boolean(busy || !state || (state.support && !on)); // wyłączyć da się zawsze
     card.box.classList.toggle("off", !on);
     card.box.classList.toggle("bad", Boolean(!busy && state?.trouble && !state.support));
     renew.hidden = Boolean(busy || !state?.outdated || !on || state.support);
-    remove.hidden = Boolean(busy || !state?.installed || on);
+    remove.hidden = Boolean(busy || !state?.installed || on || state.machine?.on);
     put(remove, sure ? "Na pewno?" : "Usuń pomocnika");
     put(card.about, status());
+    showBoard();
   }
 
   /* ---- wykres ---- */
@@ -413,7 +466,7 @@ export function createHeat(say) {
 
   show();
   return {
-    nodes: [readings, el("h2", "", { textContent: "Sterowanie" }), controls, title, chart, heard, none, about],
+    nodes: [readings, el("h2", "", { textContent: "Sterowanie i odczyt" }), controls, games, inside, spots, idle, title, chart, heard, none, about],
     /** Mierzy tylko wtedy, gdy ktoś na to patrzy. */
     start() {
       turn += 1;

@@ -7,7 +7,9 @@
 use crate::{
     engine::Engine,
     journal::Journal,
-    server::{self, PACE, PIPE},
+    lazy::Lazy,
+    machine::Lookout,
+    server::{self, Desk, PACE, PIPE},
     Nvidia,
 };
 use pipe::{Event, Listener};
@@ -35,8 +37,8 @@ use windows::{
 };
 
 const NAME: PCWSTR = w!("DockyardFans");
-const TITLE: PCWSTR = w!("Dockyard: wentylatory");
-const ABOUT: PCWSTR = w!("Ustawia obroty wentylatorów według krzywych z Dockyarda. Działa tylko razem z nim.");
+const TITLE: PCWSTR = w!("Dockyard: temperatury i wentylatory");
+const ABOUT: PCWSTR = w!("Czyta temperatury i ustawia obroty wentylatorów dla Dockyarda. Działa tylko razem z nim.");
 const FILE: &str = "DockyardFans.exe";
 const RUN: &str = "--fans";
 const INSTALL: &str = "--fans-install";
@@ -123,7 +125,7 @@ fn elevated(argument: &str) -> Result<(), String> {
         let started = ShellExecuteExW(&mut job);
         CoUninitialize();
         started.map_err(|e| match e.code() == ERROR_CANCELLED.to_hresult() {
-            true => "Bez zgody administratora Dockyard nie może sterować wentylatorami.".to_owned(),
+            true => "Bez zgody administratora Dockyard nie może tego zrobić.".to_owned(),
             false => format!("Nie udało się zapytać o zgodę administratora: {}", e.message()),
         })?;
         let process = Process(job.hProcess);
@@ -350,18 +352,16 @@ fn work() -> bool {
     let stop = STOP.get_or_init(|| stop);
     server::alive();
     thread::spawn(watch_over);
-    let mut engine = Engine::new(journal);
-    let Ok(mut card) = Nvidia::open() else {
-        return engine.is_clear() || !Nvidia::is_present(); // sterownik karty może właśnie wstawać
-    };
+    let (mut engine, mut card, mut watch) = (Engine::new(journal), Lazy::new(Nvidia::open), Lookout::new());
     // Najpierw porządek po poprzedniej usłudze, dopiero potem to, w czym ktoś mógłby przeszkodzić.
+    // Sterownik karty może dopiero wstawać. Wtedy próbujemy dalej w trakcie rozmowy i na końcu.
     engine.give_back_all(&mut card);
     server::alive();
     if let Ok(listener) = Listener::system(PIPE) {
         report(SERVICE_RUNNING);
-        server::serve(listener, stop, &mut card, &mut engine, &PACE);
+        server::serve(listener, stop, &mut Desk::new(&mut card, &mut engine, &mut watch), &PACE);
     }
-    engine.is_clear()
+    engine.is_clear() || !Nvidia::is_present()
 }
 
 /// Koniec bez pożegnania: zwykłe wyjście mogłoby utknąć na sterowniku karty.

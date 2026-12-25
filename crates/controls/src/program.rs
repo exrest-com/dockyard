@@ -69,17 +69,30 @@ fn read(pid: u32) -> Option<Program> {
 
 fn parents() -> HashMap<u32, u32> {
     let mut parents = HashMap::new();
+    each(|entry| {
+        parents.insert(entry.th32ProcessID, entry.th32ParentProcessID);
+    });
+    parents
+}
+
+/// Pliki działających programów, bez folderów. Jedno pytanie do Windows, więc trwa ok. milisekundy.
+pub fn running() -> Vec<String> {
+    let mut names = Vec::new();
+    each(|entry| names.push(crate::text(&entry.szExeFile)));
+    names
+}
+
+fn each(mut look: impl FnMut(&PROCESSENTRY32W)) {
     unsafe {
-        let Ok(list) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else { return parents };
+        let Ok(list) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else { return };
         let mut entry = PROCESSENTRY32W { dwSize: size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
         let mut more = Process32FirstW(list, &mut entry);
         while more.is_ok() {
-            parents.insert(entry.th32ProcessID, entry.th32ParentProcessID);
+            look(&entry);
             more = Process32NextW(list, &mut entry);
         }
         let _ = CloseHandle(list);
     }
-    parents
 }
 
 #[cfg(test)]
@@ -92,6 +105,8 @@ mod tests {
         assert!(own.exe.to_lowercase().ends_with(".exe"));
         assert_eq!(own.app_id, None);
         assert!(parents().contains_key(&std::process::id()));
+        let file = own.exe.rsplit('\\').next().unwrap();
+        assert!(running().iter().any(|name| name.eq_ignore_ascii_case(file)));
     }
 
     #[test]

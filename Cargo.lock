@@ -1051,6 +1051,7 @@ dependencies = [
 name = "fans"
 version = "0.1.0"
 dependencies = [
+ "board",
  "pipe",
  "serde",
  "serde_json",
