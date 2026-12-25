@@ -259,14 +259,22 @@ mod tests {
             let (held, again) = (work(), strip.hold(hwnd, system_bar(), want));
             strip.verify(&held);
             let misses = strip.misses;
+            // Zmiana wysokości w Wyglądzie: ten sam pasek prosi o inne miejsce.
+            let more = match side {
+                Side::Top => RECT { bottom: want.bottom + 1, ..want },
+                Side::Bottom => RECT { top: want.top - 1, ..want },
+            };
+            lead();
+            strip.hold(hwnd, system_bar(), more);
+            let grown = work();
             strip.free();
             let after = work();
             let _ = unsafe { DestroyWindow(hwnd) };
-            let expected = match side {
-                Side::Top => RECT { top: before.top + 1, ..before },
-                Side::Bottom => RECT { bottom: before.bottom - 1, ..before },
+            let less = |by: i32| match side {
+                Side::Top => RECT { top: before.top + by, ..before },
+                Side::Bottom => RECT { bottom: before.bottom - by, ..before },
             };
-            seen.push(((held, again, misses, after), (expected, got, 0, before)));
+            seen.push(((held, again, misses, grown, after), (less(1), got, 0, less(2), before)));
         }
         stop.send(()).unwrap();
         tray.join().unwrap();
