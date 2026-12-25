@@ -124,7 +124,7 @@ try {
     $env:CARGO_TARGET_DIR = $cel
     if (Test-Path -LiteralPath $kopia) { Remove-Item -LiteralPath $kopia -Recurse -Force -ErrorAction SilentlyContinue }
   }
-  'Zeby miec nowy numer takze w projekcie, pobierz main: git pull --ff-only'
+  'Zeby miec nowy numer takze w projekcie, pobierz main: git pull --rebase'
   "gotowe: https://github.com/$repo/releases/tag/$etykieta"
 } finally {
   [Console]::OutputEncoding = $kodowanie
