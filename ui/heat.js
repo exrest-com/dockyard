@@ -3,7 +3,7 @@ import { el, invoke } from "./common.js";
 
 const EVERY = 2000; // ms między odczytami
 const GAP = 3; // tyle stopni zostaje między punktami, żeby dało się każdy złapać
-const [COOL, HOT] = [20, 100]; // zakres stopni, ten sam w src/curve.rs
+const [COOL, HOT] = [20, 100]; // zakres stopni, ten sam w crates/fans/src/curve.rs
 
 /* ---- wykres ---- */
 
