@@ -13,14 +13,14 @@
 
 <table>
   <tr>
-    <td align="center" width="33%"><img src="docs/grafika/pasek.svg" width="48" height="48" alt=""><br><b>Pasek i półka</b><br><sub>Programy, podgląd okien i skróty</sub></td>
-    <td align="center" width="33%"><img src="docs/grafika/widgety.svg" width="48" height="48" alt=""><br><b>Widgety</b><br><sub>Pogoda, muzyka i obciążenie komputera</sub></td>
-    <td align="center" width="33%"><img src="docs/grafika/github.svg" width="48" height="48" alt=""><br><b>GitHub</b><br><sub>Kod, zmiany i testy bez przeglądarki</sub></td>
+    <td align="center" width="400"><br><img src="docs/grafika/pasek.svg" width="48" height="48" alt=""><br><b>Pasek i półka</b><br><sub>Programy, podgląd okien i skróty</sub><br><br></td>
+    <td align="center" width="400"><br><img src="docs/grafika/widgety.svg" width="48" height="48" alt=""><br><b>Widgety</b><br><sub>Pogoda, muzyka i obciążenie komputera</sub><br><br></td>
+    <td align="center" width="400"><br><img src="docs/grafika/github.svg" width="48" height="48" alt=""><br><b>GitHub</b><br><sub>Kod, zmiany i testy bez przeglądarki</sub><br><br></td>
   </tr>
   <tr>
-    <td align="center" width="33%"><img src="docs/grafika/wentylatory.svg" width="48" height="48" alt=""><br><b>Wentylatory</b><br><sub>Własne krzywe dla karty NVIDIA i płyty głównej</sub></td>
-    <td align="center" width="33%"><img src="docs/grafika/asystent.svg" width="48" height="48" alt=""><br><b>Asystent</b><br><sub>Steruje komputerem głosem albo tekstem</sub></td>
-    <td align="center" width="33%"><img src="docs/grafika/centrum.svg" width="48" height="48" alt=""><br><b>Centrum</b><br><sub>Włączasz tylko to, czego używasz</sub></td>
+    <td align="center" width="400"><br><img src="docs/grafika/wentylatory.svg" width="48" height="48" alt=""><br><b>Wentylatory</b><br><sub>Własne krzywe dla karty NVIDIA i płyty głównej</sub><br><br></td>
+    <td align="center" width="400"><br><img src="docs/grafika/asystent.svg" width="48" height="48" alt=""><br><b>Asystent</b><br><sub>Steruje komputerem głosem albo tekstem</sub><br><br></td>
+    <td align="center" width="400"><br><img src="docs/grafika/centrum.svg" width="48" height="48" alt=""><br><b>Centrum</b><br><sub>Włączasz tylko to, czego używasz</sub><br><br></td>
   </tr>
 </table>
 
