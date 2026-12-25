@@ -54,6 +54,8 @@ ol { margin: 0; padding: 0; list-style: none; font-variant-numeric: tabular-nums
 #days .wet { font-size: 12px; text-align: right; color: var(--muted); }
 #days .low { text-align: right; color: var(--muted); }
 #days .high { text-align: right; }
+#credit { display: block; margin: 5px auto -5px; padding: 1px 8px; font-size: 11px; color: var(--muted); opacity: .8; border-radius: var(--radius-small); }
+#credit:is(:hover, :focus-visible) { opacity: 1; text-decoration: underline; outline: none; }
 /* Pasek dnia na tle zakresu temperatur z całego tygodnia. */
 .range { height: 4px; border-radius: 2px; background: var(--line); }
 .range i { display: block; height: 100%; border-radius: 2px; background: var(--accent); margin-left: var(--from); width: max(4px, var(--span)); }

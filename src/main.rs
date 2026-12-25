@@ -100,7 +100,7 @@ impl Popup {
             Popup::Picker => ("picker", "Dodaj aplikację", (380.0, 480.0)),
             Popup::Start => ("start", "Start", (780.0, 660.0)),
             Popup::Search => ("search", "Szukaj", (660.0, 620.0)),
-            Popup::Weather => ("weather", "Pogoda", (360.0, 441.0)),
+            Popup::Weather => ("weather", "Pogoda", (360.0, 464.0)),
             Popup::Calendar => ("calendar", "Kalendarz", (340.0, 384.0)),
             // Najwyższe, na ile pozwalamy; do treści przycina je `quick::quick_fit`.
             Popup::Quick => ("quick", "Centrum sterowania", (360.0, 760.0)),

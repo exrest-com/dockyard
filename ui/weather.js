@@ -127,6 +127,7 @@ $("here").addEventListener("click", async () => {
   }
 });
 $("allow").addEventListener("click", () => invoke("open_from_popup", { target: "ms-settings:privacy-location" }));
+$("credit").addEventListener("click", () => invoke("open_from_popup", { target: "https://open-meteo.com/" }));
 $("place").addEventListener("click", openFinder);
 $("show-place").addEventListener("change", async ({ target }) => {
   try {
