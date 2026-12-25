@@ -4,10 +4,15 @@ use serde::Serialize;
 use serde_json::{json, Value};
 use std::{
     env,
-    io::{Read, Write},
+    fs::File,
+    io::{self, Read, Write},
     os::windows::process::CommandExt,
     path::PathBuf,
     process::{Child, Command, Stdio},
+    sync::{
+        atomic::{AtomicU64, Ordering::Relaxed},
+        Arc,
+    },
     thread,
     time::{Duration, Instant},
 };
@@ -44,6 +49,16 @@ pub trait Ask: Send + Sync {
     fn read(&self, path: &str, accept: &str) -> Result<Option<Vec<u8>>, Trouble>;
     /// Odczyt logu. Są w nim kolory terminala, których `gh` bez wyraźnej zgody nie odda.
     fn log(&self, path: &str) -> Result<Option<Vec<u8>>, Trouble>;
+}
+
+/// Granice pobierania pliku.
+#[derive(Clone, Copy, Debug)]
+pub struct Bounds {
+    pub size: u64,
+    /// Tyle może nie przyjść ani jeden bajt.
+    pub silence: Duration,
+    /// Tyle może trwać całość.
+    pub whole: Duration,
 }
 
 /// Czy `gh` się udało, co odpowiedziało i na co narzekało.
@@ -111,6 +126,81 @@ impl Gh {
         }
         Ok((status.success(), answer, String::from_utf8_lossy(&complaint).into_owned()))
     }
+
+    /// Plik spod adresu REST prosto na dysk. `seen` co chwilę dostaje liczbę pobranych bajtów i mówi, czy
+    /// pobierać dalej. Po błędzie w pliku zostaje to, co zdążyło przyjść.
+    pub fn save(&self, path: &str, to: File, bounds: Bounds, seen: &mut dyn FnMut(u64) -> bool) -> Result<u64, Trouble> {
+        let other = |e: io::Error| Trouble::Other(format!("Nie udało się uruchomić gh: {e}"));
+        let mut child = self
+            .command()
+            .args(["api", "--hostname", "github.com", "--method", "GET", "--header", "Accept: application/octet-stream", path])
+            .env("GH_PROMPT_DISABLED", "1")
+            .creation_flags(CREATE_NO_WINDOW.0)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(other)?;
+        let complaint = drain(child.stderr.take());
+        let (source, done) = (child.stdout.take(), Arc::new(AtomicU64::new(0)));
+        let count = done.clone();
+        let poured = thread::spawn(move || source.map_or(Ok(()), |source| pour(source, to, bounds.size, &count)));
+
+        let since = Instant::now();
+        let (mut moved, mut before) = (since, 0);
+        let ended = loop {
+            let now = done.load(Relaxed);
+            if now != before {
+                (moved, before) = (Instant::now(), now);
+            }
+            if !seen(now) {
+                break Err(Trouble::Other("Pobieranie przerwane.".into()));
+            }
+            if moved.elapsed() > bounds.silence || since.elapsed() > bounds.whole {
+                break Err(Trouble::Offline);
+            }
+            match child.try_wait() {
+                Ok(None) => thread::sleep(Duration::from_millis(50)),
+                Ok(Some(status)) => break Ok(status.success()),
+                Err(e) => break Err(other(e)),
+            }
+        };
+        if ended.is_err() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        let poured = poured.join().unwrap_or_else(|_| Err(Trouble::Other("Błąd zapisu.".into())));
+        let complaint = complaint.join().unwrap_or_default();
+        // Gdy plik się nie zapisuje, `gh` też kończy z błędem, ale powód znamy tylko my.
+        let fine = ended.and_then(|fine| poured.map(|()| fine))?;
+        received(fine, Vec::new(), &String::from_utf8_lossy(&complaint))?.ok_or_else(Trouble::gone)?;
+        Ok(done.load(Relaxed))
+    }
+}
+
+/// Po przekroczeniu rozmiaru zamyka rurę, więc `gh` samo kończy.
+fn pour(mut source: impl Read, mut to: impl Write, size: u64, done: &AtomicU64) -> Result<(), Trouble> {
+    let mut chunk = vec![0; 64 * 1024];
+    loop {
+        let read = match source.read(&mut chunk) {
+            Ok(0) => return to.flush().map_err(unsaved),
+            Ok(read) => read,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(_) => return Err(Trouble::Offline),
+        };
+        if done.load(Relaxed) + read as u64 > size {
+            return Err(Trouble::Other("Plik na GitHubie jest większy, niż powinien.".into()));
+        }
+        to.write_all(&chunk[..read]).map_err(unsaved)?;
+        done.fetch_add(read as u64, Relaxed);
+    }
+}
+
+fn unsaved(e: io::Error) -> Trouble {
+    Trouble::Other(match e.kind() {
+        io::ErrorKind::StorageFull => "Za mało miejsca na dysku.".into(),
+        _ => format!("Nie udało się zapisać pliku: {e}"),
+    })
 }
 
 impl Ask for Gh {
@@ -179,7 +269,7 @@ fn trouble(answer: &Value, complaint: &str) -> Trouble {
     if has(&["gh auth login", "HTTP 401", "Bad credentials", "authentication"]) {
         return Trouble::SignedOut;
     }
-    if has(&["error connecting", "dial tcp", "no such host", "timeout", "connection", "HTTP 50"]) {
+    if has(&["error connecting", "dial tcp", "no such host", "timeout", "connection", "unexpected EOF", "HTTP 50"]) {
         return Trouble::Offline;
     }
     let told = answer["errors"][0]["message"].as_str().or(answer["message"].as_str());
@@ -246,6 +336,16 @@ mod tests {
             Ok((false, vec![], "gh: Not Found (HTTP 404)".into()))
         });
         assert_eq!((missing, asked.borrow().len()), (Ok(None), 1));
+    }
+
+    #[test]
+    fn file_longer_than_promised_is_cut_off() {
+        let (mut to, done) = (Vec::new(), AtomicU64::new(0));
+        assert_eq!(pour(&[7; 200_000][..], &mut to, 200_000, &done), Ok(()));
+        assert_eq!((to.len(), done.into_inner()), (200_000, 200_000));
+        let (mut to, done) = (Vec::new(), AtomicU64::new(0));
+        assert!(pour(io::repeat(7), &mut to, 100_000, &done).is_err());
+        assert!(to.len() <= 100_000);
     }
 
     #[test]
