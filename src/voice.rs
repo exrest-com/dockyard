@@ -1654,7 +1654,9 @@ impl Conductor {
         if *shown != status {
             *shown = status.clone();
             drop(shown);
-            let _ = self.app.emit("agent", tagged("voice", &status));
+            let event = tagged("voice", &status);
+            let _ = self.app.emit("agent", &event);
+            crate::island::hear(&self.app, &event);
         }
     }
 
@@ -1733,6 +1735,19 @@ impl Voice {
 
     pub fn status(&self) -> Status {
         lock(&self.status).clone()
+    }
+
+    pub fn is_loading(&self) -> bool {
+        lock(&self.load).is_some()
+    }
+
+    /// Czy coś może się zaraz zacząć: czekamy na hasło albo już słuchamy.
+    pub fn is_on(&self) -> bool {
+        lock(&self.status).phase != Phase::Off
+    }
+
+    pub fn is_talking(&self) -> bool {
+        matches!(lock(&self.status).phase, Phase::Connecting | Phase::Listening | Phase::Thinking | Phase::Speaking)
     }
 
     /// To, co mówi strona okna rozmowy na żywo.

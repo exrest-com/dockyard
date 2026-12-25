@@ -136,6 +136,12 @@ if (!process.env.ONLY) {
   await put("dockyard", { bar: shuffled }, false); await put("dockyard", { bar: crowd }, false); await put("dockyard", {}, false);
   ok("moving keeps the same elements", await page.run(`const now = [...document.querySelectorAll("[data-piece], #apps .tile, #weather-icon > *, #music-cover img")]; return now.length === kept.length && now.every((n) => kept.includes(n))`));
   ok("moving does not restart the weather icon", await page.run(`const now = document.querySelector("#weather-icon").getAnimations({ subtree: true }); return now.length === moves.length && now.every((m) => moves.includes(m))`));
+  // A piece put away for a moment gets fresh animations. Left alone they redraw the bar with every refresh of the screen, all day long.
+  await page.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
+  await page.run(`const piece = document.querySelector("#weather"); piece.style.display = "none"; piece.offsetWidth; piece.style.display = ""; piece.offsetWidth;`); await sleep(400);
+  const sky = `[...document.querySelector("#weather-icon").getAnimations({ subtree: true })]`;
+  const at = await page.run(`return ${sky}.map((m) => m.currentTime)`); await sleep(600);
+  ok("the weather icon moves, but only in the slow rhythm", await page.run(`const before = ${JSON.stringify(at)}, now = ${sky}; return now.length > 0 && now.every((m) => m.playState === "paused") && now.some((m, i) => m.currentTime !== before[i])`), JSON.stringify(await page.run(`const now = ${sky}; return now.map((m, i) => [m.animationName, m.playState, ${JSON.stringify(at)}[i], m.currentTime])`)));
   ok("back to today's order", (await page.run(measure)).order === "weather music github start+search+assistant+|+apps meters tray+status+clock+desktop");
   await put("macos", {}, true); await page.send("Emulation.setDeviceMetricsOverride", { width: 1920, height: 32, screenWidth: 1920, screenHeight: 1440, deviceScaleFactor: 1, mobile: false }); await sleep(150);
   await check("switched to macos while running", page, ({ order }) => !order.includes("apps"));

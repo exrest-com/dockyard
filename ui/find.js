@@ -42,6 +42,7 @@ function extras(query) {
         target: "assistant",
         drawing: spark,
         fixed: true,
+        opens: "assistant",
         run: () => invoke("ask_assistant", { text: query }),
       }] : []),
       {

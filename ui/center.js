@@ -2,7 +2,7 @@
 import { orb } from "./agent.js";
 import { GITHUB } from "./changes.js";
 import { createStyles } from "./center-look.js";
-import { el, invoke, label, listen, onOpen } from "./common.js";
+import { el, invoke, label, listen, onOpen, warms } from "./common.js";
 import { createHeat } from "./heat.js";
 import { NOTE, paintCover } from "./player.js";
 import { degrees, describe } from "./sky.js";
@@ -130,11 +130,13 @@ function group(title, nodes, look = "cards") {
 function overlays() {
   const nodes = [group("Pasek i półka", ["bar", "preview", "shelf", "always"].map(card)), group("Okienka", ["start", "search", "quick", "calendar", "launchpad", "winkey"].map(card)), group("Pliki i foldery", ["files", "fileskey"].map(card))];
   add = extra("shelf", "Dodaj aplikację do półki", '<path d="M10 4v12M4 10h12"/>', () => invoke("open_popup", { name: "picker" }));
+  warms(add, "picker");
   return nodes;
 }
 
 const town = el("button", "quiet", { textContent: "Zmień" });
 town.addEventListener("click", () => invoke("place_settings"));
+warms(town, "weather");
 const naming = option("Pokazuj nazwę miejscowości");
 const others = option("Pokazuj muzykę z innych aplikacji");
 const player = el("select", "", { ariaLabel: "Gdzie otwierać YouTube Music" });
@@ -271,6 +273,7 @@ function widgets() {
 function program() {
   const nodes = [group("Działanie", [card("assistant"), card("autostart"), renewRow, leave])];
   tune = extra("assistant", "Ustawienia asystenta", PARTS.quick.icon, () => invoke("assistant_settings"));
+  warms(tune, "assistant");
   return nodes;
 }
 
@@ -302,6 +305,7 @@ function visit(section) {
   ask(false);
   point("");
   if (open) section.start?.();
+  invoke("leave_note", { note: { section: SECTIONS.indexOf(section) } }); // nieużywane centrum znika z pamięci, a ma wrócić w to samo miejsce
 }
 
 /* ---- podgląd pulpitu ---- */
@@ -409,7 +413,7 @@ async function refresh() {
   state = await invoke("center_state");
   show();
 }
-visit(SECTIONS[0]);
+visit(SECTIONS[(await invoke("left_note"))?.section] ?? SECTIONS[0]);
 await refresh();
 onOpen(() => {
   open = true;

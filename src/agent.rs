@@ -5,7 +5,7 @@ use crate::{
     control::Tools,
     bar_line, place_popup,
     voice::{Status, Voice, Work},
-    win, Reply, Side, Store,
+    island, spare, win, Popup, PopupTurn, Reply, Side, Store,
 };
 use agent_api::{Host, Output};
 use chat::{account::{self, Account}, Chat, Event, Setup};
@@ -160,7 +160,8 @@ impl Agent {
     }
 
     fn emit(&self, event: Value) {
-        let _ = self.app.emit("agent", event);
+        let _ = self.app.emit("agent", &event);
+        island::hear(&self.app, &event);
     }
 
     /// Wołane pod blokadą rozmowy, żeby głos dowiadywał się o wszystkim po kolei; samo nie czeka.
@@ -550,6 +551,7 @@ impl Agent {
         }
         let window = crate::page::window(&self.app, LABEL, "assistant.html")
             .title("Asystent")
+            .inner_size(SIZE.0 + 2.0 * Popup::ROOM.0, SIZE.1 + 2.0 * Popup::ROOM.1)
             .decorations(false)
             .resizable(false)
             .skip_taskbar(true)
@@ -557,6 +559,7 @@ impl Agent {
             .transparent(true)
             .shadow(false)
             .visible(false)
+            .focused(false) // powstaje po najechaniu na przycisk, a człowiek może właśnie pisać w innym naszym oknie
             .build()?;
         win::make_bare(&window)?;
         Ok(window)
@@ -565,13 +568,17 @@ impl Agent {
     /// Okno zostaje otwarte, gdy asystent pracuje w innych programach. Pytanie o zgodę pokazujemy
     /// bez `focus`, żeby nie przejąć tego, co człowiek właśnie pisze gdzie indziej.
     pub fn show(self: &Arc<Self>, screen: Option<Screen>, focus: bool) -> tauri::Result<()> {
+        let turn = self.app.state::<PopupTurn>();
+        let _turn = turn.0.lock().unwrap();
         let window = self.window()?;
         self.hwnd.store(window.hwnd()?.0 as isize, Relaxed);
         if !self.shown.swap(true, Relaxed) {
             let screen = screen.or_else(win::primary_screen).ok_or(tauri::Error::WindowNotFound)?;
             place_popup(&window, &screen, SIZE, Side::Right, bar_line(&self.app, &screen))?;
+            crate::page::sleep(&window, false);
             self.app.emit_to(LABEL, "open", LABEL)?;
             self.emit(json!({ "kind": "window", "shown": true }));
+            island::rouse(&self.app, &[crate::live::WINDOW]); // stąd zaczyna się rozmowa głosem
             win::raise(HWND(window.hwnd()?.0));
             // Wyłączony otwiera okno tylko po to, żeby zapytać o zgodę dla innej aplikacji.
             if awake(&self.app).is_ok() {
@@ -605,10 +612,22 @@ impl Agent {
         let agent = self.clone();
         thread::spawn(move || {
             thread::sleep(crate::FADE);
-            if let (false, Ok(window)) = (agent.shown.load(Relaxed), agent.window()) {
+            let turn = agent.app.state::<PopupTurn>();
+            let _turn = turn.0.lock().unwrap();
+            if let Some(window) = agent.app.get_webview_window(LABEL).filter(|_| !agent.is_shown()) {
                 let _ = window.hide();
+                crate::page::sleep(&window, true);
+                spare::unused(&agent.app, LABEL);
             }
         });
+    }
+
+    pub fn is_busy(&self) -> bool {
+        self.talk().busy
+    }
+
+    pub fn is_signing_in(&self) -> bool {
+        self.login.lock().unwrap().is_some()
     }
 
     pub fn is_shown(&self) -> bool {
@@ -904,6 +923,7 @@ pub fn switched(app: &AppHandle, on: bool) -> Reply<()> {
 pub async fn assistant_settings(app: AppHandle) -> Reply<()> {
     awake(&app)?;
     crate::hide_popup(&app);
+    spare::note(&app, LABEL, json!({ "settings": true })); // dla strony, która dopiero się wczyta
     agent(&app).show(None, true).and_then(|_| app.emit_to(LABEL, "settings", ())).map_err(|e| e.to_string())
 }
 

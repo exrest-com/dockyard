@@ -30,6 +30,7 @@ mod preview;
 mod quick;
 mod search;
 mod shell;
+mod spare;
 mod style;
 mod taskbar;
 mod tray;
@@ -157,12 +158,21 @@ impl Popup {
     }
 
     fn window(self, app: &AppHandle) -> tauri::Result<WebviewWindow> {
-        let (label, title, _) = self.shape();
+        let (label, title, size) = self.shape();
         if let Some(window) = app.get_webview_window(label) {
             return Ok(window);
         }
+        // Od razu taki, jaki będzie po otwarciu, żeby strona miała już gotowy obraz.
+        let (width, height) = match self {
+            Popup::Launchpad => win::primary_screen().map_or((1.0, 1.0), |screen| {
+                let RECT { left, top, right, bottom } = launchpad::area(app, &screen);
+                (f64::from(right - left) / screen.scale, f64::from(bottom - top) / screen.scale)
+            }),
+            _ => (size.0 + 2.0 * Self::ROOM.0, size.1 + 2.0 * Self::ROOM.1),
+        };
         let window = page::window(app, label, &format!("{label}.html"))
             .title(title)
+            .inner_size(width, height)
             .decorations(false)
             .resizable(false)
             .skip_taskbar(true)
@@ -170,16 +180,19 @@ impl Popup {
             .transparent(true)
             .shadow(false)
             .visible(false)
+            .focused(false) // powstaje po najechaniu na przycisk, a człowiek może właśnie pisać w innym naszym oknie
             .build()?;
         win::make_bare(&window)?;
         Ok(window)
     }
 }
 
-/// Ukryte, przezroczyste okno zawsze na wierzchu, które nigdy nie zabiera fokusu.
-pub fn overlay(app: &AppHandle, label: &str, title: &str, click_through: bool) -> tauri::Result<WebviewWindow> {
+/// Ukryte, przezroczyste okno zawsze na wierzchu, które nigdy nie zabiera fokusu. Zostaje na stałe, a obraz każdego
+/// okna waży tyle, ile ono samo, więc to, które przed pokazaniem i tak dostaje rozmiar, ma do tego czasu być małe.
+pub fn overlay(app: &AppHandle, label: &str, title: &str, size: (f64, f64), click_through: bool) -> tauri::Result<WebviewWindow> {
     let window = page::window(app, label, &format!("{label}.html"))
         .title(title)
+        .inner_size(size.0, size.1)
         .decorations(false)
         .transparent(true)
         .shadow(false)
@@ -485,37 +498,11 @@ fn current_popup(window: WebviewWindow) -> Option<String> {
     popup.map(|popup| popup.shape().0.into())
 }
 
-/// Tyle mają okienka na pierwsze wczytanie, zanim zasną.
-const LOADED: Duration = Duration::from_secs(8);
-
-/// Okienka powstają zaraz po starcie i czekają ukryte. Tworzone dopiero po kliknięciu otwierały się
-/// z opóźnieniem, a drugie, niecierpliwe kliknięcie je zamykało.
+/// Zaraz po pasku wczytuje się to, co ma otwierać się bez czekania. Resztą zajmuje się `spare`.
 fn prepare_popups(app: AppHandle) {
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(1500));
-        // Launchpad jest tylko w niektórych stylach; w pozostałych nie ma po co zajmować pamięci.
-        for popup in Popup::ALL.into_iter().filter(|popup| *popup != Popup::Launchpad || launchpad::is_on(&app)) {
-            let _turn = app.state::<PopupTurn>();
-            let _turn = _turn.0.lock().unwrap();
-            if let Err(e) = popup.window(&app) {
-                eprintln!("okienko: {e}");
-            }
-        }
-        if let Err(e) = app.state::<Arc<Agent>>().window() {
-            eprintln!("asystent: {e}");
-        }
-        if let Err(e) = island::create(&app) {
-            eprintln!("wyspa: {e}");
-        }
-        std::thread::sleep(LOADED);
-        for popup in Popup::ALL {
-            let _turn = app.state::<PopupTurn>();
-            let _turn = _turn.0.lock().unwrap();
-            let open = *app.state::<Dock>().popup.lock().unwrap() == Some(popup);
-            if let Some(window) = app.get_webview_window(popup.shape().0).filter(|_| !open) {
-                page::sleep(&window, true);
-            }
-        }
+        spare::settle(&app);
     });
 }
 
@@ -526,15 +513,7 @@ pub fn hide_popup(app: &AppHandle) {
     let _ = app.emit_to(label, "close", ());
     std::thread::spawn(move || {
         std::thread::sleep(FADE);
-        let dock = app.state::<Dock>();
-        // Pod blokadą, żeby nie schować okienka, które właśnie ktoś otworzył ponownie.
-        let open = dock.popup.lock().unwrap();
-        if *open != Some(popup) {
-            if let Some(window) = app.get_webview_window(label) {
-                let _ = window.hide();
-                page::sleep(&window, true);
-            }
-        }
+        spare::put_away(&app, popup);
     });
 }
 
@@ -888,6 +867,8 @@ async fn app_menu(window: WebviewWindow, target: Option<String>, item: Option<St
 
 #[tauri::command]
 async fn show_menu(window: WebviewWindow, target: Option<String>) -> Reply<()> {
+    // Stąd otwiera się centrum. Zwykle powstało już przy naciśnięciu przycisku myszy, a otwarte menu wstrzymałoby je.
+    let _ = spare::warm(window.app_handle(), Popup::Center.shape().0);
     let menu = main_menu(window.app_handle(), target);
     popup(&window, menu).map_err(|e| e.to_string())
 }
@@ -957,7 +938,16 @@ fn on_menu(app: &AppHandle, event: MenuEvent) {
             open_soon(app, Popup::Picker);
             Ok(())
         }
-        "bar" => center::set(app, Part::Bar, !center::is_on(app, Part::Bar)),
+        "bar" => {
+            // Osobno, bo zmiana czeka na inne wątki, a one mogą czekać na ten.
+            let app = app.clone();
+            std::thread::spawn(move || {
+                if let Err(message) = center::set(&app, Part::Bar, !center::is_on(&app, Part::Bar)) {
+                    report(&app, message);
+                }
+            });
+            Ok(())
+        }
         "quit" => quit(app.clone()),
         id => match id.split_once(':') {
             Some((action, target)) => on_app_menu(app, action, target),
@@ -1019,6 +1009,13 @@ fn on_window_event(window: &Window, event: &WindowEvent) {
     }
 }
 
+/// Zniknięcie ostatniego okna nie kończy programu: gdy pasek i półka są wyłączone, żadnego może nie być.
+fn outlive(event: &RunEvent) {
+    if let RunEvent::ExitRequested { code: None, api, .. } = event {
+        api.prevent_exit();
+    }
+}
+
 fn main() {
     // Stara wersja sprawdza tak nowy plik i czeka na odpowiedź, więc przed wszystkim innym.
     if let Some(code) = update::introduce() {
@@ -1077,6 +1074,9 @@ fn main() {
             show_menu,
             alive,
             backdrop,
+            spare::warm_popup,
+            spare::leave_note,
+            spare::left_note,
             weather,
             find_place,
             set_place,
@@ -1152,6 +1152,11 @@ fn main() {
             island::touch_over,
             island::aura,
             island::aura_over,
+            island::aura_ready,
+            island::island_ready,
+            island::touch_ready,
+            live::live_call,
+            preview::preview_ready,
             agent::agent_state,
             agent::agent_send,
             agent::ask_assistant,
@@ -1208,6 +1213,7 @@ fn main() {
             app.manage(Cache::default());
             app.manage(Located::default());
             app.manage(PopupTurn::default());
+            app.manage(spare::Spare::default());
             app.manage(Finder::default());
             app.manage(github_window::Place::default());
             app.manage(files::Files::default());
@@ -1236,6 +1242,7 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("nie udało się uruchomić Dockyard")
         .run(|app, event| {
+            outlive(&event);
             if let RunEvent::Exit = event {
                 update::leave(app);
                 own::ALL.iter().for_each(|own| own.remember(app));

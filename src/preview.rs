@@ -6,9 +6,10 @@
 use crate::{
     config::Store,
     dock::Dock,
-    overlay,
+    overlay, spare,
     taskbar::{self, Taskbar},
     win::{self, contains, Screen},
+    PopupTurn,
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -39,7 +40,7 @@ use windows::{
     },
 };
 
-const LABEL: &str = "preview";
+pub const LABEL: &str = "preview";
 const HEIGHT: f64 = 440.0; // wysokość pasa w pikselach CSS; panel musi się w nim zmieścić
 const DWELL: Duration = Duration::from_millis(250);
 const AWAY: Duration = Duration::from_millis(200);
@@ -230,16 +231,12 @@ pub fn start(app: AppHandle) {
     });
     app.manage(Preview(sender));
     thread::spawn(move || {
-        thread::sleep(Duration::from_millis(1000)); // najpierw niech wstanie sam pasek
-        match create(&app) {
-            Ok(hwnd) => Host::new(app, hwnd).run(events),
-            Err(e) => eprintln!("podgląd okien: {e}"),
-        }
+        Host::new(app, HWND::default()).run(events);
     });
 }
 
 fn create(app: &AppHandle) -> tauri::Result<HWND> {
-    let window = overlay(app, LABEL, "Podgląd okien", false)?;
+    let window = overlay(app, LABEL, "Podgląd okien", (1.0, 1.0), false)?;
     Ok(HWND(window.hwnd()?.0))
 }
 
@@ -272,6 +269,12 @@ pub fn hover_app(window: WebviewWindow, target: String, area: Area) {
     if let Ok(panel) = window.hwnd() {
         send(window.app_handle(), Event::Hover(Tile { target, area, panel: panel.0 as isize }));
     }
+}
+
+/// Strona już słucha, a podgląd mógł się tymczasem zacząć otwierać.
+#[tauri::command]
+pub fn preview_ready(app: AppHandle) {
+    send(&app, Event::Refresh);
 }
 
 #[tauri::command]
@@ -321,7 +324,25 @@ impl Host {
         }
     }
 
+    /// Okno powstaje, gdy kursor wejdzie na program z kilkoma oknami, i jest gotowe, zanim minie `DWELL`.
+    fn prepare(&mut self) {
+        let turn = self.app.state::<PopupTurn>();
+        let _turn = turn.0.lock().unwrap();
+        spare::unused(&self.app, LABEL);
+        if self.app.get_webview_window(LABEL).is_some() {
+            return;
+        }
+        match create(&self.app) {
+            Ok(hwnd) => self.hwnd = hwnd,
+            Err(e) => eprintln!("podgląd okien: {e}"),
+        }
+    }
+
     fn handle(&mut self, event: Event) {
+        let now = Instant::now(); // `DWELL` biegnie od najechania, a nie od chwili, gdy powstanie okno
+        if matches!(event, Event::Hover(_) | Event::Show(_)) {
+            self.prepare();
+        }
         match event {
             Event::Hover(tile) => {
                 // Nad otwartym Startem podgląd tylko by go zasłaniał.
@@ -331,7 +352,7 @@ impl Host {
                 match &self.open {
                     Some(open) if !open.closing && open.tile.same(&tile) => {}
                     Some(_) => self.show(tile),
-                    None => self.pending = Some((tile, Instant::now())),
+                    None => self.pending = Some((tile, now)),
                 }
             }
             Event::Show(tile) => match &mut self.open {
@@ -505,8 +526,10 @@ impl Host {
 
     fn vanish(&mut self) {
         let _ = unsafe { ShowWindow(self.hwnd, SW_HIDE) };
+        win::shrink(self.hwnd);
         self.thumbs.clear();
         (self.pose, self.motion) = (Pose::default(), None);
+        spare::unused(&self.app, LABEL);
     }
 
     fn draw(&self) {

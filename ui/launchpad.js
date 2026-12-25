@@ -371,6 +371,7 @@ async function refresh() {
 }
 
 function resize() {
+  if (innerWidth < 2) return; // schowane okno ma jeden piksel (src/spare.rs), a ikony mają zostać na miejscach
   drop(false);
   shut(true);
   measure();

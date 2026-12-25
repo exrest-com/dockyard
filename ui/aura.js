@@ -7,7 +7,7 @@ const glow = aurora();
 document.body.append(glow);
 let leaving = 0;
 
-listen("aura", ({ payload: mood }) => {
+await listen("aura", ({ payload: mood }) => {
   clearTimeout(leaving);
   loud(glow, 0);
   document.documentElement.classList.remove("asleep");
@@ -18,4 +18,5 @@ listen("aura", ({ payload: mood }) => {
     invoke("aura_over");
   }, FADE);
 });
+invoke("aura_ready"); // zapalono ją, zanim strona się wczytała
 listen("agent", ({ payload: { kind, level } }) => kind === "level" && loud(glow, level));

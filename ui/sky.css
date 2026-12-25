@@ -27,6 +27,7 @@
 .sky.force-3 .fall { --pace: .75s; }
 .sky .fall:has(.flake) { --pace: 2.6s; animation-name: sky-snow; }
 .sky .flash { animation: sky-flash 3.6s linear infinite; }
+.paced .sky * { animation-play-state: paused; } /* klatki podaje `slowly` w sky.js */
 
 @keyframes sky-turn { to { transform: rotate(360deg); } }
 @keyframes sky-drift { from { transform: translateX(-5%); } to { transform: translateX(6%); } }

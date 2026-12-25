@@ -13,7 +13,7 @@ use serde::Serialize;
 use serde_json::json;
 use std::{
     sync::{
-        atomic::{AtomicBool, Ordering::SeqCst},
+        atomic::{AtomicBool, AtomicU32, Ordering::SeqCst},
         Arc, Mutex,
     },
     thread,
@@ -60,6 +60,8 @@ const SIGN_IN: &str = "Zaloguj się w programie Codex kontem ChatGPT.";
 
 /// Czy trwa rozmowa zaczęta przez człowieka; tylko wtedy strona dostaje mikrofon.
 static TALKING: AtomicBool = AtomicBool::new(false);
+/// Numer tej rozmowy.
+static CALL: AtomicU32 = AtomicU32::new(0);
 
 /// Co zrobić z Codexem, oknem i rozmową pisaną. Liczba przy zdarzeniach strony to numer rozmowy.
 #[derive(Clone, PartialEq, Debug)]
@@ -563,8 +565,10 @@ impl Link {
         };
         match act {
             Do::Open(talk) => {
-                app.get_webview_window(WINDOW).ok_or(NO_WINDOW)?;
+                // Zapisane przed utworzeniem okna, bo strona, która dopiero się wczyta, sama o to zapyta.
+                CALL.store(talk, SeqCst);
                 TALKING.store(true, SeqCst);
+                crate::island::host_talk(app).map_err(|_| NO_WINDOW)?;
                 tell(json!({ "kind": "open", "talk": talk }));
             }
             Do::Close => {
@@ -608,6 +612,12 @@ impl Link {
 }
 
 /* ---- mikrofon w oknie ---- */
+
+/// Rozmowa, która zaczęła się, zanim strona zdążyła się wczytać.
+#[tauri::command]
+pub fn live_call() -> Option<u32> {
+    talking().then(|| CALL.load(SeqCst))
+}
 
 /// Czy trwa rozmowa na żywo.
 pub fn talking() -> bool {

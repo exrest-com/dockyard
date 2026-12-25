@@ -89,6 +89,14 @@ for (const [w, h, cols, rows] of [[2560, 1440, 7, 5], [1920, 1080, 7, 5], [1100,
       low: Math.max(...names.map((b) => b.bottom)), dots: document.querySelector("#dots").getBoundingClientRect().top, high: Math.min(...at.map(({ y, w }) => y - w / 2)), field: document.querySelector("#field").getBoundingClientRect().bottom, focus: document.activeElement.id, overlap: names.some((a, i) => names.some((b, j) => i !== j && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom)) }`);
   ok(`${w}×${h}: ${cols}×${rows}, nothing touches`, seen.cols === cols && seen.rows <= rows && seen.count === cols * rows && seen.pages === Math.ceil(74 / seen.count) && seen.low < seen.dots && seen.high > seen.field && !seen.overlap && seen.focus === "search", seen);
   await P.shot(`launchpad-${w}`);
+  // The program makes the closed window one pixel big, so that it weighs less. On the way back everything has to stand where it was.
+  const size = (width, height) => P.send("Emulation.setDeviceMetricsOverride", { width, height, screenWidth: w, screenHeight: h, deviceScaleFactor: 1, mobile: false });
+  const places = () => P.run("return all().map((n) => { const { x, y, w } = spot(n); return [n.querySelector('.name').textContent, Math.round(x), Math.round(y), Math.round(w)]; })");
+  const before = await places(); await size(1, 1); await sleep(250);
+  const away = await P.run("return getComputedStyle(document.querySelector('#grid')).display");
+  await P.run("window.grown = new Promise((done) => addEventListener('resize', () => { const at = performance.now(); requestAnimationFrame(() => setTimeout(() => done(Math.round(performance.now() - at)))); }, { once: true, capture: true }))");
+  await size(w, h); const took = await P.run("return await window.grown"); await sleep(350);
+  ok(`${w}×${h}: put away and back in ${took} ms, every icon in its place`, away === "none" && same(await places(), before), { away, now: (await places()).slice(0, 4), before: before.slice(0, 4) });
   if (w === 1920) await walk(P);
 }
 

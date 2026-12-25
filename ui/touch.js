@@ -9,3 +9,4 @@ await window.__TAURI__.event.listen("touch", async () => {
   await play("dot", [{ opacity: 1, transform: "scale(.4)" }, { opacity: 1, transform: "scale(1)", offset: 0.3 }, { opacity: 0, transform: "scale(1)" }]).finished;
   if (mine === turn) invoke("touch_over"); // w tym czasie mogło paść następne kliknięcie
 });
+invoke("touch_ready"); // asystent mógł kliknąć, zanim strona się wczytała

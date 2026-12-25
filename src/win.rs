@@ -257,6 +257,14 @@ pub fn place(hwnd: HWND, want: &RECT) {
     }
 }
 
+/// Schowanemu oknu zostawia jeden piksel, żeby jego strona nie trzymała w pamięci całego obrazu.
+pub fn shrink(hwnd: HWND) {
+    let mut have = RECT::default();
+    if unsafe { GetWindowRect(hwnd, &mut have) }.is_ok() {
+        place(hwnd, &RECT { right: have.left + 1, bottom: have.top + 1, ..have });
+    }
+}
+
 /// Gdzie stoi zwykłe okno i czy zajmuje cały ekran.
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Frame {

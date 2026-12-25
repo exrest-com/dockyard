@@ -3,7 +3,7 @@
 use crate::{
     agent::Agent,
     config::{Config, Store},
-    files, keys, launchpad, pins, shell,
+    files, keys, launchpad, pins, shell, spare,
     style::{Choice, Edge, Files, Shelf, State, Style},
     taskbar::Taskbar,
     Reply,
@@ -60,6 +60,7 @@ fn tell(app: &AppHandle, shift: u32) {
     let _ = app.emit("look", Look { shift, ..look(app.clone()) });
     let _ = app.emit("items", pins::list(app)); // ikona Launchpada jest na półce tylko w stylu, który go ma
     keys::settle(app);
+    spare::settle(app);
     follow_bar(app, if shift > 0 { LEAVE + Duration::from_millis(80) } else { Duration::from_millis(350) });
 }
 

@@ -34,5 +34,17 @@ for (const [edge, extra] of [["bottom", {}], ["top", top]]) {
   await V.shot(`popups-preview-${edge}`);
   console.log(S.log.concat(Q.log, T.log, V.log).filter((l) => !l.includes("favicon")));
 }
+
+// The assistant's window is closed when unused for long. An unfinished order, open settings and a failure have to be there on the way back.
+const talk = { messages: [], busy: false, shown: true, ask: null, options: { model: "", ask_first: true, trust_basic: true, allow_others: false, account: "" }, ready: true, problem: null, voice: null };
+const assistant = (note) => look("assistant.html", { current_popup: "agent", agent_state: talk, agent_accounts: [], agent_connections: [], voice_state: { options: { phrase: "hej", engine: "local" }, installed: false, package: { name: "x", source: "x", download: 1, disk: 1 }, voices: [], live: null, loading: null, problem: null }, left_note: note, popup_corner: [0, 0] }, "agent", 456, 700);
+const A = await assistant({ text: "Otwórz notatnik i", settings: false });
+const draft = await A.run(`await new Promise((r) => setTimeout(r, 300)); const kept = document.querySelector("#text").value; document.querySelector("#text").value = kept + " zapisz"; fire("close"); await new Promise((r) => setTimeout(r, 50));
+  fire("agent", { kind: "heard", text: "plik", done: true }); await new Promise((r) => setTimeout(r, 50)); const notes = calls.filter(([n]) => n === "leave_note").map(([, a]) => a.note); return { kept, hidden: document.querySelector("#settings").hidden, notes }`);
+ok("the assistant keeps an unfinished order, also words that come after closing", draft.kept === "Otwórz notatnik i" && draft.hidden && draft.notes[0]?.text === "Otwórz notatnik i zapisz" && draft.notes[0].settings === false && draft.notes.at(-1).text.endsWith("zapisz plik"), draft);
+const B = await assistant({ text: "", settings: true, failure: "Nie udało się pobrać.", trouble: "Logowanie się nie udało." });
+const trouble = await B.run(`await new Promise((r) => setTimeout(r, 300)); return { hidden: document.querySelector("#settings").hidden, voice: document.querySelector("#voice-problem").textContent, account: document.querySelector("#trouble").textContent }`);
+ok("and its settings with what went wrong", !trouble.hidden && trouble.voice === "Nie udało się pobrać." && trouble.account === "Logowanie się nie udało.", trouble);
+console.log(A.log.concat(B.log).filter((l) => !l.includes("favicon")));
 if (bad) process.exitCode = 1;
 end();

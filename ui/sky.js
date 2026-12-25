@@ -65,14 +65,21 @@ export function scene({ kind, force, day }) {
 }
 
 let halt = () => {};
-/** Porusza ikoną we wspólnym rytmie paska: krople, błyski i gwiazdy gęsto, a płynące chmury i słońce rzadko. */
+/** Porusza ikoną we wspólnym rytmie paska: krople, błyski i gwiazdy gęsto, a płynące chmury i słońce rzadko.
+ *  Ruchy zbieramy przy każdej klatce od nowa. Przeniesiony albo na chwilę schowany widget dostaje świeże, a te same z siebie
+ *  rysowałyby się z każdym odświeżeniem ekranu; zanim do nich dojdziemy, trzyma je `.paced` w sky.css. */
 export function slowly(box) {
   halt();
-  const moves = box.getAnimations({ subtree: true });
-  if (!moves.length) return;
+  box.classList.add("paced");
+  const starts = new WeakMap();
   const since = performance.now();
-  const starts = moves.map((move) => (move.pause(), move.currentTime));
-  halt = pace((now) => moves.forEach((move, i) => (move.currentTime = starts[i] + now - since)), box.querySelector(".fall, .flash, .star") ? undefined : LAZY);
+  halt = pace((now) => {
+    for (const move of box.getAnimations({ subtree: true })) {
+      if (!move.effect?.target.closest(".sky")) continue; // podskok przy najechaniu rusza się po swojemu
+      if (!starts.has(move)) starts.set(move, (move.pause(), move.currentTime ?? 0));
+      move.currentTime = starts.get(move) + now - since;
+    }
+  }, box.querySelector(".fall, .flash, .star") ? undefined : LAZY);
 }
 
 /** Prawdziwy minus zamiast łącznika i bez „−0”. */

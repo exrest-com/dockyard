@@ -55,5 +55,5 @@ try {
   await L.run(`setTimeout(() => invoke("trial_end"), 50)`);
 } catch (e) { bad++; console.log("BAD ", e.message); program.kill(); }
 await Promise.race([ended, sleep(4000)]); program.kill(); await sleep(300);
-fs.rmSync(room, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+for (let i = 0; i < 20; i++) try { fs.rmSync(room, { recursive: true, force: true }); break; } catch { await sleep(300); } // the browser lets go of its folder a moment after the program ends
 console.log(bad ? `${bad} bad` : "all fine"); process.exit(bad ? 1 : 0);

@@ -143,7 +143,7 @@ impl Own {
         shape: impl FnOnce(WebviewWindowBuilder<'_, Wry, AppHandle>) -> WebviewWindowBuilder<'_, Wry, AppHandle>,
     ) -> tauri::Result<WebviewWindow> {
         // Strona rysuje się chwilę po oknie; bez tego przy powiększaniu widać by było biały brzeg.
-        let light = app.get_webview_window("github").and_then(|popup| popup.theme().ok()) == Some(Theme::Light);
+        let light = app.webview_windows().into_values().find_map(|window| window.theme().ok()) == Some(Theme::Light);
         let back = if light { Color(244, 244, 245, 255) } else { Color(28, 28, 30, 255) };
         let frame = self.kept(app).or(screen.map(|screen| self.middle(&screen)));
         let mut builder = shape(page::window(app, self.label, self.page))

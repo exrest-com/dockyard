@@ -92,4 +92,5 @@ function leave() {
 // Podgląd otwiera się poza kursorem. Dopóki mysz się w nim nie ruszy, podświetlenie karty byłoby pozostałością po poprzednim razie.
 addEventListener("pointermove", () => document.body.classList.add("live"));
 await listen("leave", leave);
-onOpen((view) => view.windows && draw(view));
+await onOpen((view) => view.windows && draw(view));
+invoke("preview_ready"); // okno powstaje po najechaniu na program, więc mogło już dostać listę okien

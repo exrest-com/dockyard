@@ -1,5 +1,5 @@
 /** Wyspa u góry ekranu: asystent, gdy okno rozmowy jest schowane. Mówi, co robi, i słucha. Rozwinięta pokazuje ostatnie kroki i Stop. */
-import { el, invoke, listen } from "./common.js";
+import { el, invoke, listen, warms } from "./common.js";
 import { clock, drawing, glyph, halted, orb, roll, short, tick } from "./agent.js";
 import { moodOf, sphere } from "./sphere.js";
 
@@ -283,6 +283,7 @@ const on = {
 
 $("head").addEventListener("click", () => expand(!island.classList.contains("expanded")));
 $("open").addEventListener("click", () => invoke("toggle_assistant"));
+warms($("open"), "assistant");
 $("stop").addEventListener("click", () => invoke("agent_stop"));
 $("dismiss").addEventListener("click", () => {
   // Schowana wyspa nie może zostawić otwartego mikrofonu, więc kończymy też rozmowę.
@@ -295,8 +296,15 @@ $("dismiss").addEventListener("click", () => {
 island.addEventListener("pointerenter", () => (hovered = true));
 island.addEventListener("pointerleave", () => (hovered = false));
 
-await listen("agent", ({ payload }) => on[payload.kind]?.(payload));
-const state = await invoke("agent_state");
-chatOpen = state.shown;
+// Wyspa powstaje dopiero z pierwszym zdarzeniem, więc najpierw odtwarza to, co ją ominęło (src/island.rs).
+const early = [];
+let hear = (event) => early.push(event);
+await listen("island", ({ payload }) => hear(payload));
+listen("agent", ({ payload }) => payload.kind === "level" && on.level(payload));
+const [missed, open] = await invoke("island_ready");
+chatOpen = open;
+hear = (event) => on[event.kind]?.(event);
+[...missed, ...early].forEach(hear);
+const state = await invoke("agent_state"); // po awarii strony zostaje tylko to
 if (state.busy && !work) begin();
 if (state.voice && phase === "off") on.voice(state.voice);

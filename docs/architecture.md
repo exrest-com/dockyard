@@ -127,12 +127,16 @@ With the bar at the top (`Taskbar::raised`):
 
 ## Keeping it light
 
-The whole program uses one page process for all windows, about 200 MB. The fan service runs only while fan control or motherboard readings are on. A new feature adds a few megabytes if it follows these rules:
+All windows share one page process. On 26 December 2026 the pages of the macOS style weighed about 275 MB with the bar and the dock on two monitors, and 549 MB when every window existed all the time. The fan service runs only while fan control or motherboard readings are on. A new feature adds a few megabytes if it follows these rules:
 
 - Windows are created with `page::window`. Otherwise each one gets its own process, another 25–45 MB.
-- A pop-up opened from the bar is added to `Popup`, and then it goes to sleep on its own when hidden.
-- Anything that moves all day goes through `ui/pace.js`. A plain endless CSS animation redraws on every screen refresh.
+- Every loaded page costs about 16 MB, even an empty one in a window of one pixel, so what counts is how many windows exist. `src/spare.rs` creates a pop-up when the pointer enters its button (the window takes about 75 ms and its page 25–50 ms) and closes it after two minutes without use. Only the menu opened with the Windows key stays, shrunk to one pixel, because nothing announces that key.
+- A new pop-up is added to `Popup`, and its button gets `warms(button, name)` from `ui/common.js`. A click or a shortcut without the pointer also works, only the page loads a moment later.
+- A page can be closed whenever it is hidden. Whatever a person should find there again goes through `leave_note` and `left_note`, or is asked for when the page loads.
+- The assistant's island, its glow, the click ring and the window previews are created the same way, but the island and the glow stay while the assistant waits for its wake phrase, because the answer has to be seen at once. Events from before the island's page has loaded wait in `MISSED` (`src/island.rs`).
+- Anything that moves all day goes through `ui/pace.js`. A plain endless CSS animation redraws on every screen refresh, up to 280 times a second. Weather icons on the bar go through `slowly` in `ui/sky.js`.
 - Events for one window are sent with `emit_to`, and the page listens under its own label. `emit` wakes up every window.
+- `node tools/preview/weigh.mjs macos panel-0,bar` weighs a chosen set of pages in real windows that are never shown, and `DEEP=14` says what takes the space.
 - The files in `ui` are not minified. They are compressed inside the program anyway, and the gain is about 27 KB out of 7 MB. Measured on 25 December 2026.
 
 ## Settings

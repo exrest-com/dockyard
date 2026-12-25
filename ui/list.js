@@ -51,6 +51,8 @@ export function createList(content) {
     current?.classList.remove("current");
     current = node ?? null;
     current?.classList.add("current");
+    const { opens } = items.get(current) ?? {};
+    if (opens) invoke("warm_popup", { name: opens });
     if (scroll) current?.scrollIntoView({ block: "nearest" });
   }
 

@@ -1,4 +1,4 @@
-import { el, forgetIcon, iconFor, invoke, label as windowName, listen, onFiles, onLook, onShift, stands } from "./common.js";
+import { el, forgetIcon, iconFor, invoke, label as windowName, listen, onFiles, onLook, onShift, stands, warms, warmsMenu } from "./common.js";
 
 const root = document.documentElement;
 const shelf = document.getElementById("shelf");
@@ -479,7 +479,9 @@ function showItems(next) {
 /* ---- zdarzenia ---- */
 
 hint.addEventListener("click", () => invoke("open_popup", { name: "picker" }));
+warms(hint, "picker");
 addEventListener("contextmenu", () => invoke("show_menu", { target: null }));
+warmsMenu();
 addEventListener("pointermove", (event) => {
   if (drag) return moveDragged(event);
   setNear(event.target.closest?.(".app") ?? null);

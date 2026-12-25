@@ -1,6 +1,6 @@
 /** Rozmowa z asystentem. Stan trzyma program; to okno można w każdej chwili zamknąć i otworzyć. */
 import { aurora, loud, orb, roll, seconds } from "./agent.js";
-import { el, invoke, listen, onOpen } from "./common.js";
+import { el, invoke, label as windowName, listen, onOpen } from "./common.js";
 import { createRun } from "./run.js";
 import { moodOf, sphere } from "./sphere.js";
 
@@ -423,6 +423,17 @@ $("tune").addEventListener("click", () => openSettings(true));
 $("switch").addEventListener("click", () => openSettings(true));
 $("back").addEventListener("click", () => openSettings(false));
 
+/* ---- zamknięte okno ---- */
+
+const away = () => document.documentElement.classList.contains("asleep");
+
+/** Długo zamknięte okno znika z pamięci, a zaczęte polecenie i to, co się nie udało, mają na człowieka poczekać. */
+function remember() {
+  const settings = !$("settings").hidden;
+  const seen = settings ? { failure, trouble: $("trouble").textContent } : { failure: "", trouble: "" };
+  invoke("leave_note", { note: { text: text.value, settings, ...seen } });
+}
+
 /* ---- ustawienia ---- */
 
 function openSettings(open) {
@@ -502,6 +513,7 @@ async function change(action) {
     complain(reason);
   }
   await showAccounts();
+  if (away()) remember();
 }
 
 let loginLink = "";
@@ -715,6 +727,7 @@ $("download").addEventListener("click", async () => {
   }
   fetching = false;
   speech.loading = null;
+  if (away()) remember();
   await loadVoice();
   if (speech.installed && !speech.options.wake) {
     await switchVoice({ wake: true });
@@ -807,7 +820,10 @@ const on = {
     showFailure();
   },
   level: ({ level }) => (talking() || recording()) && pulse(level),
-  heard: ({ text: words, done }) => hear(words, done),
+  heard({ text: words, done }) {
+    hear(words, done);
+    if (away()) remember(); // końcówka dyktowania przychodzi już po zamknięciu okna
+  },
   /** Słowa człowieka, zanim skończy zdanie; gotowe przychodzi jako `user`. */
   caption: ({ who, text: words }) => who === "user" && voice?.phase === "listening" && caption(words),
   "voice-live"({ ready, problem, login, voices }) {
@@ -869,6 +885,18 @@ await listen("agent", ({ payload }) => {
 await load();
 loadVoice();
 await listen("settings", () => openSettings(true));
+await listen("close", remember, { target: { kind: "AnyLabel", label: windowName } });
+const left = await invoke("left_note");
+if (left?.text) {
+  text.value = left.text;
+  text.dispatchEvent(new Event("input"));
+}
+if (left?.settings) {
+  openSettings(true);
+  failure = left.failure ?? "";
+  showFailure();
+  complain(left.trouble ?? "");
+}
 onOpen(() => {
   ball.wake();
   if (!$("settings").hidden) loadVoice();

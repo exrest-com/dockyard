@@ -1,5 +1,5 @@
 /** Rozmowa na żywo: mikrofon i głos asystenta płyną wprost między tą stroną a OpenAI (WebRTC), a przeglądarka
- *  usuwa echo głośników. Strona jest w oknie poświaty, bo ono istnieje zawsze. Kiedy rozmawiać, mówi src/live.rs. */
+ *  usuwa echo głośników. Strona jest w oknie poświaty, bo ono nigdy nie zabiera fokusu. Kiedy rozmawiać, mówi src/live.rs. */
 import { invoke, listen } from "./common.js";
 
 const { emit } = window.__TAURI__.event;
@@ -118,6 +118,7 @@ function mic(on) {
 }
 
 async function open({ talk }) {
+  if (call?.talk === talk) return; // z polecenia i z pytania po wczytaniu
   close();
   const mine = (call = { talk, theirsAt: -Infinity, link: new RTCPeerConnection(), sound: new AudioContext(), voice: new Audio() });
   const { link, sound, voice } = mine;
@@ -181,8 +182,10 @@ const on = {
   hush: () => hush(call, true),
   unhush: () => hush(call, false),
 };
-listen("live", ({ payload }) => on[payload.kind]?.(payload));
+await listen("live", ({ payload }) => on[payload.kind]?.(payload));
 listen("agent", ({ payload: { kind, phase, shown } }) => {
   if ((kind === "voice" && phase !== "off") || (kind === "window" && shown)) warm();
 });
-invoke("agent_state").then(({ voice }) => voice?.phase !== "off" && warm());
+const talk = await invoke("live_call");
+if (talk) open({ talk });
+invoke("agent_state").then(({ voice, shown }) => (shown || voice?.phase !== "off") && warm());

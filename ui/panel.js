@@ -1,6 +1,6 @@
 import { orb } from "./agent.js";
 import { ago, count, face, GITHUB, sentence, SIGNS } from "./changes.js";
-import { el, iconFor, invoke, label, listen, onLook, onShift, reconcile } from "./common.js";
+import { el, iconFor, invoke, label, listen, onLook, onShift, reconcile, warms, warmsMenu } from "./common.js";
 import { createMeters } from "./meters.js";
 import { pace, rest } from "./pace.js";
 import { follow, NEXT, NOTE, paintCover, position, press, PREVIOUS, TOGGLE } from "./player.js";
@@ -403,8 +403,10 @@ for (const button of document.querySelectorAll("[data-system]")) {
 }
 for (const button of document.querySelectorAll("[data-popup]")) {
   button.addEventListener("click", () => invoke("open_popup", { name: button.dataset.popup, area: areaOf(button) }));
+  warms(button, button.dataset.popup);
 }
 addEventListener("contextmenu", () => invoke("show_menu", { target: null }));
+warmsMenu();
 
 /* ---- asystent ---- */
 
@@ -440,6 +442,7 @@ function showAssistant() {
     : `Asystent${hearing && ". "}${hearing}`;
   if (button.hidden !== before) lay();
 }
+warms($("assistant"), "assistant");
 $("assistant").addEventListener("click", () => {
   invoke($("assistant").classList.contains("outside") ? "agent_stop" : "toggle_assistant");
 });

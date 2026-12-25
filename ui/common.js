@@ -32,6 +32,18 @@ export async function onFiles(handlers) {
 /** Okienka wyjeżdżają od strony paska, także gdy stoi u góry. */
 const away = (px) => `${document.documentElement.dataset.edge === "top" ? -px : px}px`;
 
+/** Okienko powstaje, gdy kursor wejdzie na jego przycisk, i zwykle jest gotowe przed kliknięciem (src/spare.rs). */
+export function warms(button, name) {
+  let wait = 0;
+  const now = () => invoke("warm_popup", { name });
+  button.addEventListener("pointerenter", () => (wait = setTimeout(now, 40))); // przelot nad paskiem to jeszcze nie zamiar
+  button.addEventListener("pointerleave", () => clearTimeout(wait));
+  button.addEventListener("pointerdown", now);
+}
+
+/** Menu pod prawym przyciskiem prowadzi do centrum, a pokazuje się dopiero po puszczeniu przycisku. */
+export const warmsMenu = () => addEventListener("pointerdown", ({ button }) => button === 2 && invoke("warm_popup", { name: "center" }));
+
 /** Okienko właśnie się otwiera: `handler("start" | "search" | …)`. Strona żyje dalej po zamknięciu.
  *  `from` i `to` to ruch przy wejściu i zejściu; bez nich okienko wyjeżdża od strony paska. */
 export async function onOpen(handler, { from = () => `translateY(${away(14)}) scale(.98)`, to = () => `translateY(${away(8)})` } = {}) {
@@ -62,14 +74,18 @@ export async function onOpen(handler, { from = () => `translateY(${away(14)}) sc
     document.body.animate([{ opacity: 0, transform: to() }], { duration: 90, fill: "forwards" });
     sleep(true);
   }, here);
-  await listen("open", ({ payload }) => open(payload), here);
+  let told = false;
+  await listen("open", ({ payload }) => {
+    told = true;
+    open(payload);
+  }, here);
   // Centrum odsuwa się po zmianie układu, a tapeta za szkłem ma zostać na miejscu.
   await listen("moved", ({ payload }) => {
     document.body.style.transition = "background-position .3s var(--ease)";
     document.body.style.setProperty("--at-y", `${-payload - 10}px`);
   }, here);
   const current = await invoke("current_popup"); // otwarte, zanim strona zdążyła się wczytać
-  if (current === label) open(current);
+  if (current === label && !told) open(current);
 }
 
 const icons = new Map(); // target → Promise<string | null>

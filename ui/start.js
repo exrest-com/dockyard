@@ -1,4 +1,4 @@
-import { el, invoke, onOpen } from "./common.js";
+import { el, invoke, onOpen, warms } from "./common.js";
 import { follow, loadApps } from "./find.js";
 import { control, createList, open } from "./list.js";
 
@@ -57,6 +57,7 @@ control(search, list);
 /* ---- boczny panel ---- */
 
 $("center").addEventListener("click", () => invoke("open_popup", { name: "center" }));
+warms($("center"), "center");
 for (const button of document.querySelectorAll("[data-open]")) {
   button.addEventListener("click", () => open({ target: button.dataset.open }));
 }

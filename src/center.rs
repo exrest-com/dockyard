@@ -1,7 +1,7 @@
 //! Centrum Dockyard: jedno miejsce, w którym włącza się i wyłącza każdą część programu.
 //! Tych samych przełączników używają okno centrum, menu paska i asystent.
 
-use crate::{agent, config::{Config, Store}, github, keys, look, Reply};
+use crate::{agent, config::{Config, Store}, github, keys, look, spare, Reply};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use std::{path::Path, sync::Mutex};
@@ -120,7 +120,10 @@ pub fn set(app: &AppHandle, part: Part, on: bool) -> Reply<()> {
         Part::Assistant => agent::switched(app, on)?,
         // Od tych dwóch zależy, gdzie stoją otwarte programy i z której strony otwierają się okienka.
         Part::Bar | Part::Shelf | Part::Launchpad => look::announce(app),
-        _ => keys::settle(app),
+        _ => {
+            keys::settle(app);
+            spare::settle(app);
+        }
     }
     app.emit("parts", state(app)).map_err(|e| e.to_string())
 }
