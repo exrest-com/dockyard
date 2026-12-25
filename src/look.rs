@@ -5,6 +5,7 @@ use crate::{
     config::{Config, Store},
     shell,
     style::{Choice, Edge, Shelf, State, Style},
+    taskbar::Taskbar,
     Reply,
 };
 use serde::Serialize;
@@ -23,7 +24,12 @@ use tauri::{async_runtime::spawn_blocking, AppHandle, Emitter, Manager};
 pub struct Look {
     style: Style,
     docked: bool,
+    /// Numer zmiany układu, przy której pasek i dok zjeżdżają z ekranu i wracają w nowym miejscu; 0 to zmiana od razu.
+    shift: u32,
 }
+
+/// Tyle pasek i dok zjeżdżają z ekranu, zanim ruszą ich okna. Tyle samo jest w ui/look.js.
+pub const LEAVE: Duration = Duration::from_millis(180);
 
 /// Czy dok na dole naprawdę trzyma otwarte programy. Bez własnego paska zostają na windowsowym.
 fn docked(config: &Config) -> bool {
@@ -37,24 +43,34 @@ pub fn look(app: AppHandle) -> Look {
         if !config.replace_taskbar {
             style.bar.edge = Edge::Bottom; // okienka otwierają się wtedy nad paskiem Windows
         }
-        Look { style, docked: docked(config) }
+        Look { style, docked: docked(config), shift: 0 }
     })
 }
 
 /// Mówi stronom, jak mają teraz wyglądać.
 pub fn announce(app: &AppHandle) {
-    let _ = app.emit("look", look(app.clone()));
-    follow_bar(app);
+    tell(app, 0);
+}
+
+fn tell(app: &AppHandle, shift: u32) {
+    let _ = app.emit("look", Look { shift, ..look(app.clone()) });
+    follow_bar(app, if shift > 0 { LEAVE + Duration::from_millis(80) } else { Duration::from_millis(350) });
+}
+
+/// Czy pasek albo dok staje gdzie indziej lub z czego innego się składa. Takiej zmiany nie da się pokazać w miejscu.
+fn rebuilds(config: &Config, next: &Choice) -> bool {
+    let shape = |config: &Config| (config.look.style().bar.edge, config.look.style().bar.look, docked(config));
+    config.replace_taskbar && shape(config) != shape(&Config { look: next.clone(), ..config.clone() })
 }
 
 /// Pasek mógł przejść na drugą stronę ekranu, więc otwarte centrum i okno asystenta idą za nim. Chwilę później,
 /// bo najpierw musi ruszyć sam pasek; przy przeciąganiu suwaka liczy się tylko ostatnia zmiana.
-fn follow_bar(app: &AppHandle) {
+fn follow_bar(app: &AppHandle, delay: Duration) {
     static LAST: AtomicU32 = AtomicU32::new(0);
     let mine = LAST.fetch_add(1, SeqCst) + 1;
     let app = app.clone();
     thread::spawn(move || {
-        thread::sleep(Duration::from_millis(350));
+        thread::sleep(delay);
         if LAST.load(SeqCst) == mine {
             crate::settle_center(&app);
             app.state::<Arc<Agent>>().settle();
@@ -67,8 +83,15 @@ pub fn shelf(app: &AppHandle) -> Shelf {
 }
 
 pub fn choose(app: &AppHandle, choice: Choice) -> Reply<()> {
-    app.state::<Store>().update(|config| config.look = choice)?;
-    announce(app);
+    let (store, bar) = (app.state::<Store>(), app.state::<Taskbar>());
+    // Pasek zatrzymujemy przed zapisem, a czas na zjazd liczymy dopiero po nim, bo zapis na zajętym dysku trwa.
+    let shift = if store.peek(|config| rebuilds(config, &choice)) { bar.hold() } else { 0 };
+    let saved = store.update(|config| config.look = choice);
+    if shift > 0 {
+        bar.depart(shift, if saved.is_ok() { LEAVE } else { Duration::ZERO });
+    }
+    saved?;
+    tell(app, shift);
     Ok(())
 }
 
@@ -120,4 +143,26 @@ pub async fn styles_folder(app: AppHandle) -> Reply<()> {
         shell::launch(&folder.to_string_lossy()).map_err(|e| e.message())
     };
     spawn_blocking(open).await.map_err(|e| e.to_string())?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::style::Look as Glass;
+
+    #[test]
+    fn only_a_new_shape_leaves_the_screen() {
+        let mut config = Config::default();
+        let with = |change: fn(&mut Style)| {
+            let mut style = Choice::default().style().clone();
+            change(&mut style);
+            Choice::default().changed(style)
+        };
+        assert!(!rebuilds(&config, &with(|_| ())));
+        assert!(!rebuilds(&config, &with(|style| style.bar.height = 40.0))); // suwak ma działać od razu
+        assert!(rebuilds(&config, &with(|style| style.bar.edge = Edge::Top)));
+        assert!(rebuilds(&config, &with(|style| style.bar.look = Glass::Strip)));
+        config.replace_taskbar = false; // naszego paska nie ma, więc nie ma co zjeżdżać
+        assert!(!rebuilds(&config, &with(|style| style.bar.edge = Edge::Top)));
+    }
 }

@@ -261,21 +261,12 @@ fn run(app: AppHandle, first: Shelf) {
     for tick in 0u32.. {
         thread::sleep(TICK);
         let raised = app.state::<Taskbar>().raised();
-        if raised && tick % SCAN_EVERY == 0 {
+        if raised && (natives.is_empty() || tick % SCAN_EVERY == 0) {
             // Bez Eksploratora nie ma pasków systemowych, a doki zostają na monitorach, na których były.
             let found = native::bars();
             if !found.is_empty() {
                 corners = found.iter().filter_map(|bar| win::screen_of(*bar)).map(|s| POINT { x: s.monitor.left, y: s.monitor.top }).collect();
                 natives = found;
-            }
-            while shelves.len() < natives.len() {
-                match Shelf::create(&app, shelves.len()) {
-                    Ok(shelf) => shelves.push(shelf),
-                    Err(e) => {
-                        eprintln!("dok: {e}");
-                        break;
-                    }
-                }
             }
         }
         // Tak daleko sięgają ikony powiększone pod kursorem.
@@ -403,6 +394,17 @@ fn run(app: AppHandle, first: Shelf) {
                 win::raise(catcher);
             } else {
                 win::set_visible(catcher, false);
+            }
+        }
+
+        // Na końcu, bo tworzenie okna trwa, a dok, który już jest, ma najpierw stanąć na swoim miejscu.
+        while raised && shelves.len() < natives.len() {
+            match Shelf::create(&app, shelves.len()) {
+                Ok(shelf) => shelves.push(shelf),
+                Err(e) => {
+                    eprintln!("dok: {e}");
+                    break;
+                }
             }
         }
     }

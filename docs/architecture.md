@@ -91,6 +91,14 @@ A style goes one way: a file, `src/style.rs`, `src/look.rs`, `ui/look.js`, the p
   so corrections to it reach everyone.
 - `ui/look.js` turns the style into CSS variables and attributes on `<html>` (`data-edge`, `data-look`, `data-docked`).
 
+When the bar or the dock changes its place or what it is made of (`rebuilds` in `src/look.rs`), the change has a number, and the `look` event carries it as `shift`:
+
+1. `ui/look.js` lets the bar and the dock slide off the screen, still in their old shape. The bar's window waits that long (`Taskbar::hold` and `Taskbar::depart`).
+2. The page takes on the new shape out of sight, the window moves, and `src/taskbar.rs` sends `landed` with the number.
+3. The bar comes back from its new edge. It also comes back without `landed`, after 0.9 seconds, so it can never stay hidden.
+
+Other changes, such as a slider or a colour, happen in place. An open Dockyard Center moves only as far as it has to (`settle_center` in `src/main.rs`).
+
 With the bar at the top (`Taskbar::raised`):
 
 - `src/edge.rs` asks Windows to reserve the space (the same request as `SHAppBarMessage`, but sent straight to the Windows taskbar), so that maximised windows end below the bar and above the dock. Windows gives the space back

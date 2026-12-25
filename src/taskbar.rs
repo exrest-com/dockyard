@@ -18,7 +18,7 @@ use std::{
         Mutex,
     },
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 use tauri::{AppHandle, Emitter, Manager};
 use windows::{
@@ -93,9 +93,41 @@ pub struct Taskbar {
     last_active: Mutex<isize>,
     /// Nasz pasek jest na ekranie i stoi u góry.
     raised: AtomicBool,
+    /// Ostatnia zmiana układu: jej numer i chwila, od której pasek może ruszyć na nowe miejsce.
+    shift: Mutex<Shift>,
+}
+
+#[derive(Clone, Copy, Default)]
+struct Shift {
+    number: u32,
+    from: Option<Instant>,
 }
 
 impl Taskbar {
+    /// Zapowiada zmianę układu i zwraca jej numer. Pasek zostaje na miejscu do `depart`, a bez niego najwyżej kilka sekund.
+    pub fn hold(&self) -> u32 {
+        let mut shift = self.shift.lock().unwrap();
+        *shift = Shift { number: shift.number + 1, from: Some(Instant::now() + Duration::from_secs(3)) };
+        shift.number
+    }
+
+    /// Pasek rusza za `leave`, żeby jego strona zdążyła zjechać z ekranu. Starsza zmiana nie popędza nowszej.
+    pub fn depart(&self, number: u32, leave: Duration) {
+        let mut shift = self.shift.lock().unwrap();
+        if shift.number == number {
+            shift.from = Some(Instant::now() + leave);
+        }
+    }
+
+    /// Czy pasek czeka jeszcze na swoim miejscu, a jeśli już nie, to po której zmianie właśnie rusza.
+    fn turn(&self, now: Instant) -> (bool, Option<u32>) {
+        let mut shift = self.shift.lock().unwrap();
+        if shift.from.is_some_and(|from| now < from) {
+            return (true, None);
+        }
+        (false, shift.from.take().map(|_| shift.number))
+    }
+
     pub fn raised(&self) -> bool {
         self.raised.load(Relaxed)
     }
@@ -157,6 +189,7 @@ fn run(app: AppHandle) {
     let mut tracker = Tracker::default();
     let mut guarded = false;
     let mut wallpaper = glass::signature();
+    let mut stood = None; // wysokość paska u góry albo nic, gdy stoi na dole
 
     for tick in 0u32.. {
         thread::sleep(TICK);
@@ -198,6 +231,9 @@ fn run(app: AppHandle) {
             let bar = &config.look.style().bar;
             (config.replace_taskbar, (bar.edge == Edge::Top).then_some(bar.height))
         });
+        let (waits, moved) = bar.turn(Instant::now());
+        let top = if waits { stood } else { top };
+        stood = top;
         let custom = wanted
             && guarded
             && panels.len() >= natives.len()
@@ -234,6 +270,9 @@ fn run(app: AppHandle) {
                 panel.show(&app, covers[i] != Cover::Fullscreen);
             }
             native::set_hidden(&natives, custom);
+        }
+        if let Some(number) = moved {
+            let _ = app.emit("landed", number);
         }
 
         if tick % 40 == 0 {
@@ -504,6 +543,22 @@ fn read_network() -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bar_waits_until_its_page_has_left() {
+        let (bar, start) = (Taskbar::default(), Instant::now());
+        assert_eq!(bar.turn(start), (false, None));
+        assert_eq!((bar.hold(), bar.turn(start)), (1, (true, None)));
+        // Druga zmiana w trakcie pierwszej: liczy się tylko ona.
+        assert_eq!(bar.hold(), 2);
+        bar.depart(1, Duration::ZERO);
+        assert_eq!(bar.turn(Instant::now()), (true, None));
+        let leave = Duration::from_secs(60);
+        bar.depart(2, leave);
+        assert_eq!(bar.turn(Instant::now() + leave / 2), (true, None)); // zapis trwał, więc czas liczy się od nowa
+        let later = Instant::now() + leave;
+        assert_eq!((bar.turn(later), bar.turn(later)), ((false, Some(2)), (false, None)));
+    }
 
     #[test]
     fn bar_is_as_tall_as_the_system_one() {

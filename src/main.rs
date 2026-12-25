@@ -50,7 +50,7 @@ use std::{
     fs,
     path::PathBuf,
     sync::{atomic::{AtomicBool, Ordering::Relaxed}, Arc, Mutex},
-    time::Duration,
+    time::{Duration, Instant},
 };
 use tauri::{
     async_runtime::spawn_blocking,
@@ -66,7 +66,7 @@ use tray::{Tray, TrayView};
 use weather::{Cache, Located, Place};
 use win::Screen;
 use windows::Win32::{
-    Foundation::HWND,
+    Foundation::{HWND, RECT},
     UI::{
         Input::KeyboardAndMouse::{VIRTUAL_KEY, VK_CONTROL, VK_ESCAPE, VK_LWIN, VK_SHIFT},
         WindowsAndMessaging::GetForegroundWindow,
@@ -413,12 +413,13 @@ async fn open_popup(window: WebviewWindow, name: Popup, area: Option<preview::Ar
     show_popup(window.app_handle(), name, screen, center).map_err(|e| e.to_string())
 }
 
-/// Jak daleko od lewej krawędzi monitora stoi okienko, w pikselach CSS; pod to dopasowuje swoją tapetę.
+/// Jak daleko od lewej i górnej krawędzi monitora stoi okienko, w pikselach CSS; pod to dopasowuje swoją tapetę.
 #[tauri::command]
-fn popup_left(window: WebviewWindow) -> f64 {
+fn popup_corner(window: WebviewWindow) -> (f64, f64) {
     let screen = window.hwnd().ok().and_then(|h| win::screen_of(HWND(h.0)));
-    let (Some(screen), Ok(corner)) = (screen, window.outer_position()) else { return 0.0 };
-    f64::from(corner.x - screen.monitor.left) / screen.scale
+    let (Some(screen), Ok(corner)) = (screen, window.outer_position()) else { return (0.0, 0.0) };
+    let css = |v: i32| f64::from(v) / screen.scale;
+    (css(corner.x - screen.monitor.left), css(corner.y - screen.monitor.top))
 }
 
 #[tauri::command]
@@ -535,17 +536,35 @@ fn show_popup(app: &AppHandle, popup: Popup, screen: Option<Screen>, over: Optio
     window.set_focus()
 }
 
-/// Przestawia otwarte centrum, gdy pasek zmienił miejsce.
+/// Odsuwa otwarte centrum od paska i doku po zmianie układu. Poza tym zostaje na miejscu, żeby kafelki stylów nie
+/// uciekały spod kursora. Dok oddaje i zajmuje swój pas chwilę po pasku, więc cel sprawdzamy przez cały ruch.
 fn settle_center(app: &AppHandle) {
-    let turn = app.state::<PopupTurn>();
-    let _turn = turn.0.lock().unwrap();
+    const STEP: Duration = Duration::from_millis(8);
     let (label, _, size) = Popup::Center.shape();
-    let open = *app.state::<Dock>().popup.lock().unwrap() == Some(Popup::Center);
-    let Some(window) = app.get_webview_window(label).filter(|_| open) else { return };
-    let screen = window.hwnd().ok().and_then(|hwnd| win::screen_of(HWND(hwnd.0)));
-    let placed = screen.map(|screen| place_popup(&window, &screen, size, Side::Center, bar_line(app, &screen)));
-    if let Some(Err(e)) = placed {
-        eprintln!("centrum: {e}");
+    let Some(hwnd) = app.get_webview_window(label).and_then(|window| window.hwnd().ok()).map(|hwnd| HWND(hwnd.0)) else { return };
+    let (mut since, mut told, mut at) = (Instant::now(), None, None);
+    while since.elapsed() < Duration::from_millis(700) {
+        {
+            let turn = app.state::<PopupTurn>();
+            let _turn = turn.0.lock().unwrap();
+            let open = *app.state::<Dock>().popup.lock().unwrap() == Some(Popup::Center);
+            let (true, Some(screen), Some(have)) = (open, win::screen_of(hwnd), win::rect(hwnd)) else { return };
+            let top = match bar_line(app, &screen) {
+                Line::Above(_) => screen.work.top,
+                Line::Below(ceiling) => ceiling,
+            };
+            let want = win::clear_of(&have, ((size.1 + 2.0 * Popup::ROOM.1) * screen.scale).round() as i32, top, screen.work.bottom);
+            if told != Some(want.top) {
+                (told, since) = (Some(want.top), Instant::now());
+                let _ = app.emit_to(label, "moved", f64::from(want.top - screen.monitor.top) / screen.scale);
+            }
+            // Co krok o część tego, co zostało: rusza żwawo i miękko staje, także gdy cel zmieni się po drodze.
+            let y = at.get_or_insert(f64::from(have.top));
+            *y += (f64::from(want.top) - *y) * 0.12;
+            let top = if (f64::from(want.top) - *y).abs() < 0.6 { want.top } else { y.round() as i32 };
+            win::place(hwnd, &RECT { top, bottom: top + want.bottom - want.top, ..want });
+        }
+        std::thread::sleep(STEP);
     }
 }
 
@@ -986,7 +1005,7 @@ fn main() {
             reorder,
             add_paths,
             open_popup,
-            popup_left,
+            popup_corner,
             open_from_popup,
             find_files,
             recent_files,

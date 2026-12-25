@@ -1,4 +1,4 @@
-import { el, forgetIcon, iconFor, invoke, label as windowName, listen, onFiles, onLook } from "./common.js";
+import { el, forgetIcon, iconFor, invoke, label as windowName, listen, onFiles, onLook, onShift } from "./common.js";
 
 const root = document.documentElement;
 const shelf = document.getElementById("shelf");
@@ -395,7 +395,7 @@ async function endDrag(released) {
   icon.style.transform = "";
   icon.animate([{ transform: from }, { transform: "none" }], { duration: 220, easing: "cubic-bezier(.2, .8, .2, 1)" });
   const targets = pinNodes().map((child) => child.dataset.target);
-  items = targets.map((target) => items.find((item) => item.target === target)); // zanim program potwierdzi nową kolejność
+  items = targets.map((target) => items.find((item) => item.target === target)).filter(Boolean); // zanim program potwierdzi nową kolejność
   arrange();
   invoke("reorder", { targets }).catch(showProblem);
 }
@@ -519,6 +519,11 @@ onLook(({ style: next, docked: on }) => {
   shelf.style.setProperty("--zoom", next.dock.zoom);
   arrange();
 });
+/** Po zmianie układu ikony wyrastają od środka ku bokom. Okno doku rusza chwilę po pasku, stąd dodatkowe czekanie. */
+onShift(() => {
+  const nodes = apps();
+  nodes.forEach((node, index) => node.style.setProperty("--late", `${Math.round(60 + Math.abs(index - (nodes.length - 1) / 2) * 28)}ms`));
+}, 70);
 showItems(await invoke("items"));
 groups = (await invoke("groups").catch(() => [])) ?? [];
 arrange();

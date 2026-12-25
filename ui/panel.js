@@ -1,6 +1,6 @@
 import { orb } from "./agent.js";
 import { ago, count, face, GITHUB, sentence, SIGNS } from "./changes.js";
-import { el, iconFor, invoke, label, listen, onLook, reconcile } from "./common.js";
+import { el, iconFor, invoke, label, listen, onLook, onShift, reconcile } from "./common.js";
 import { createMeters } from "./meters.js";
 import { pace, rest } from "./pace.js";
 import { follow, NEXT, NOTE, paintCover, position, press, PREVIOUS, TOGGLE } from "./player.js";
@@ -720,6 +720,15 @@ onLook((next) => {
   document.body.classList.toggle("glass", strip);
   arrange();
   showGroups();
+});
+
+/** Po zmianie układu elementy wjeżdżają od środka paska ku bokom. */
+onShift(() => {
+  const middle = innerWidth / 2;
+  for (const node of document.querySelectorAll(".area > *")) {
+    const { left, width } = node.getBoundingClientRect();
+    node.style.setProperty("--late", `${Math.round((Math.abs(left + width / 2 - middle) / middle) * 170)}ms`);
+  }
 });
 
 /* ---- kiedy pasek jest na ekranie ---- */

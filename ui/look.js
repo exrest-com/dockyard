@@ -8,6 +8,10 @@ const sheet = document.head.appendChild(document.createElement("style"));
 const handlers = new Set();
 let now = null; // { style, docked }
 
+const LEAVE = 180; // tyle pasek i dok zjeżdżają z ekranu przy zmianie układu; tyle samo jest w src/look.rs
+const PATIENCE = 900; // najdłużej tyle czekamy, aż program przestawi okna
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
 /** Woła `handler` z obecnym stylem, gdy tylko jest znany, i po każdej jego zmianie. */
 export function onLook(handler) {
   handlers.add(handler);
@@ -43,9 +47,60 @@ function apply(next) {
   for (const handler of handlers) handler(now);
 }
 
+/* Zmiana układu: strona paska albo doku zjeżdża za krawędź ekranu, układa się od nowa, gdy nic nie widać, czeka, aż program
+   przestawi okno, i wraca. Krok jest w `data-shift`: out, wait, in. Resztę robią arkusze. */
+let arrive = null;
+let step = "";
+let next = null;
+let wanted = 0; // numer zmiany, na którą czekamy
+let landed = 0; // numer zmiany, po której okna już stoją
+let settling = 0;
+
+/** Dla pasków i doków. `handler` woła się tuż przed powrotem na ekran, a `late` to dodatkowe milisekundy czekania. */
+export function onShift(handler, late = 0) {
+  arrive = async () => {
+    await pause(late);
+    handler();
+  };
+}
+
+function take(to) {
+  step = to;
+  if (to) root.dataset.shift = to;
+  else delete root.dataset.shift;
+}
+
+async function shift() {
+  clearTimeout(settling);
+  take("out");
+  await pause(LEAVE);
+  take("wait");
+  try {
+    apply(next);
+    const since = performance.now();
+    const early = () => landed < wanted && performance.now() - since < PATIENCE;
+    do {
+      while (early()) await pause(15);
+      await arrive();
+    } while (early()); // w tym czasie mogła przyjść następna zmiana
+  } catch (reason) {
+    console.error(reason); // lepszy źle ułożony pasek niż pasek, który nie wrócił
+  }
+  root.offsetWidth; // ruch ma wyjść od miejsca za krawędzią
+  take("in");
+  settling = setTimeout(take, 900, "");
+}
+
 let told = false; // zdarzenie, które przyszło przed odpowiedzią, jest od niej nowsze
 listen("look", ({ payload }) => {
   told = true;
-  apply(payload);
+  next = payload;
+  const moving = step === "out" || step === "wait";
+  if (payload.shift && arrive && now) {
+    wanted = payload.shift;
+    if (!moving) return void shift();
+  }
+  if (step !== "out") apply(payload); // zjeżdżający pasek zostaje jeszcze taki, jaki był
 });
+listen("landed", ({ payload }) => (landed = Math.max(landed, payload)));
 invoke("look").then((look) => told || !look || apply(look));

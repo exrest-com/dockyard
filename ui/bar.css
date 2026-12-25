@@ -151,3 +151,12 @@
   opacity: 0;
   transform: translateX(-50%) translateY(20px) scale(.94);
 }
+
+/* Zmiana układu: półka chowa się za dolną krawędź i wraca już jako dok albo na odwrót. Kroki ustawia look.js. */
+:root[data-shift]:not([data-shift="in"]) :is(#shelf, #handle, #label) { opacity: 0; }
+:root[data-shift]:not([data-shift="in"]) #shelf { transform: translateX(-50%) translateY(calc(100% + 16px)); }
+:root[data-shift="out"] #shelf { transition: transform .18s cubic-bezier(.5, 0, .9, .5), opacity .16s .02s linear; }
+:root[data-shift="wait"] :is(#shelf, #shelf *) { transition: none !important; }
+:root[data-shift="in"] #shelf { transition: transform .55s var(--ease), opacity .2s; }
+:root[data-shift="in"] .app .icon { animation: arrive .5s var(--late, 0ms) var(--ease) backwards; }
+@keyframes arrive { from { transform: translateY(24px) scale(.4); opacity: 0; } }

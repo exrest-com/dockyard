@@ -83,10 +83,20 @@ pub fn ex_style(hwnd: HWND) -> u32 {
     unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32 }
 }
 
-pub fn height(hwnd: HWND) -> i32 {
+/// Najbliższe miejsce między `top` a `bottom` dla okna, które chce mieć wysokość `height`.
+pub fn clear_of(now: &RECT, height: i32, top: i32, bottom: i32) -> RECT {
+    let height = height.min(bottom - top);
+    let top = now.top.min(bottom - height).max(top);
+    RECT { top, bottom: top + height, ..*now }
+}
+
+pub fn rect(hwnd: HWND) -> Option<RECT> {
     let mut rect = RECT::default();
-    let _ = unsafe { GetWindowRect(hwnd, &mut rect) };
-    rect.bottom - rect.top
+    unsafe { GetWindowRect(hwnd, &mut rect) }.ok().map(|_| rect)
+}
+
+pub fn height(hwnd: HWND) -> i32 {
+    rect(hwnd).map_or(0, |rect| rect.bottom - rect.top)
 }
 
 pub fn pid(hwnd: HWND) -> u32 {
@@ -391,6 +401,16 @@ mod tests {
         core::w,
         Win32::UI::WindowsAndMessaging::{CreateWindowExW, DefWindowProcW, DestroyWindow, RegisterClassW, SendMessageW, WINDOW_EX_STYLE, WM_NCPAINT, WNDCLASSW},
     };
+
+    #[test]
+    fn window_moves_only_as_far_as_it_must() {
+        let at = |top, bottom| RECT { left: 700, top, right: 1800, bottom };
+        let above_bar = at(762, 1392);
+        assert_eq!(clear_of(&above_bar, 630, 32, 1354), at(724, 1354)); // pasek poszedł na górę, a na dole wyrósł dok
+        assert_eq!(clear_of(&at(724, 1354), 630, 0, 1392), at(724, 1354)); // powrót: nic nie przeszkadza
+        assert_eq!(clear_of(&at(0, 630), 630, 32, 1354), at(32, 662));
+        assert_eq!(clear_of(&at(0, 630), 630, 32, 500), at(32, 500)); // niski ekran
+    }
 
     thread_local!(static HEARD: RefCell<Vec<(u32, usize, isize)>> = const { RefCell::new(Vec::new()) });
 

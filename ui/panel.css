@@ -5,6 +5,8 @@
   --picture: calc(var(--cell, 34px) - 2px);
 }
 [data-look="strip"] { --high: var(--bar); }
+/* Puste tło na html zatrzymuje szkło pasa na body. Inaczej przeglądarka maluje je na całym oknie i nie zjeżdża ono razem z paskiem. */
+html { background: linear-gradient(transparent, transparent); }
 
 body {
   display: grid;
@@ -56,6 +58,18 @@ body.glass { border: 0; box-shadow: none; --at-x: 0; --at-y: 100%; }
 [data-look="strip"] #github-news { overflow: hidden; }
 /* Mysz dosunięta do samej krawędzi ekranu też trafia. */
 [data-look="strip"] :is(.tile, .status, .clock, #weather, #music-open, #github)::before { content: ""; position: absolute; inset: -7px 0; }
+
+/* ---- zmiana układu ---- */
+
+/* Pasek zjeżdża za krawędź, przy której stoi, i wraca zza tej, przy której stanie. Kroki ustawia look.js. */
+:root { --beyond: 100%; }
+[data-edge="top"] { --beyond: -100%; }
+[data-shift]:not([data-shift="in"]) body { transform: translateY(var(--beyond)); opacity: 0; }
+[data-shift="out"] body { transition: transform .18s cubic-bezier(.5, 0, .9, .5), opacity .16s .02s linear; }
+[data-shift="wait"] :is(body, body *) { transition: none !important; }
+[data-shift="in"] body { transition: transform .5s var(--ease), opacity .2s; }
+[data-shift="in"] .area > * { animation: arrive .5s var(--late, 0ms) var(--ease) backwards; }
+@keyframes arrive { from { translate: 0 calc(var(--beyond) * .6); opacity: 0; } }
 
 /* ---- nazwa programu ---- */
 

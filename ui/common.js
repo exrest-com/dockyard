@@ -1,6 +1,6 @@
-import { onLook } from "./look.js";
+import { onLook, onShift } from "./look.js";
 
-export { onLook };
+export { onLook, onShift };
 export const { invoke } = window.__TAURI__.core;
 export const { listen } = window.__TAURI__.event;
 
@@ -32,7 +32,12 @@ export async function onOpen(handler) {
     screenKey = key;
     sleep(false);
     // Okienko staje przy swoim przycisku, więc tapeta za szkłem przesuwa się razem z nim. 8 px to zapas z popup.css.
-    invoke("popup_left").then((left) => document.body.style.setProperty("--at-x", `${-left - 8}px`));
+    invoke("popup_corner").then((corner) => {
+      const [left, top] = corner ?? [0, 0];
+      document.body.style.transition = "";
+      document.body.style.setProperty("--at-x", `${-left - 8}px`);
+      if (label === "center") document.body.style.setProperty("--at-y", `${-top - 10}px`); // nie zawsze stoi przy pasku
+    });
     handler(popup);
     document.body.animate(
       [{ opacity: 0, transform: `translateY(${away(14)}) scale(.98)` }, { opacity: 1, transform: "none" }],
@@ -45,6 +50,11 @@ export async function onOpen(handler) {
     sleep(true);
   }, here);
   await listen("open", ({ payload }) => open(payload), here);
+  // Centrum odsuwa się po zmianie układu, a tapeta za szkłem ma zostać na miejscu.
+  await listen("moved", ({ payload }) => {
+    document.body.style.transition = "background-position .3s var(--ease)";
+    document.body.style.setProperty("--at-y", `${-payload - 10}px`);
+  }, here);
   const current = await invoke("current_popup"); // otwarte, zanim strona zdążyła się wczytać
   if (current === label) open(current);
 }
