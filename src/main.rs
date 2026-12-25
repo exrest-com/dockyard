@@ -105,7 +105,7 @@ impl Popup {
             Popup::Music => ("music", "Muzyka", (320.0, 640.0)),
             Popup::Tray => ("tray", "Ukryte ikony", (384.0, 440.0)),
             Popup::Github => ("github", "GitHub", (1000.0, 700.0)),
-            Popup::Center => ("center", "Dockyard", (920.0, 664.0)),
+            Popup::Center => ("center", "Dockyard", (1080.0, 590.0)),
         }
     }
 

@@ -1,4 +1,5 @@
-/** Centrum Dockyard: każda część programu ma tu przełącznik, a podgląd pulpitu pokazuje, co on zmienia. */
+/** Centrum Dockyard: działy w menu z boku, a w nich przełącznik każdej części programu. Podgląd pulpitu
+ *  pokazuje, co on zmienia. */
 import { orb } from "./agent.js";
 import { GITHUB } from "./changes.js";
 import { el, iconFor, invoke, listen, onOpen } from "./common.js";
@@ -26,10 +27,13 @@ const PARTS = {
   assistant: { name: "Asystent", on: "Rozmowa i sterowanie", off: "Nie słucha i nie działa", icon: '<path d="M10 3c.6 4.2 2.8 6.4 7 7-4.2.6-6.4 2.8-7 7-.6-4.2-2.8-6.4-7-7 4.2-.6 6.4-2.8 7-7Z"/>' },
   autostart: { name: "Autostart", on: "Rusza razem z Windows", off: "Uruchamiasz ręcznie", icon: '<path d="M10 3v6.5"/><path d="M6 5.4a6 6 0 1 0 8 0"/>' },
 };
-const GROUPS = [
-  ["Nakładki", ["bar", "shelf", "always", "preview", "start", "search", "quick", "calendar"]],
-  ["Widgety", ["weather", "music", "github", "meters"]],
-  ["Program", ["assistant", "autostart"]],
+/** Menu z boku. Nowy dział to nowy wpis: `groups` to przełączniki pod podglądem pulpitu, a `page` własna treść
+ *  zamiast nich. `soon` oznacza miejsce przygotowane na później. */
+const SECTIONS = [
+  { name: "Nakładki", icon: '<rect x="2.8" y="3.5" width="14.4" height="13" rx="2.4"/><path d="M6 13.3h8"/>', groups: { "Pasek i półka": ["bar", "preview", "shelf", "always"], "Okienka": ["start", "search", "quick", "calendar"] } },
+  { name: "Widgety", icon: '<rect x="3" y="3" width="6" height="8" rx="1.7"/><rect x="11" y="3" width="6" height="4.6" rx="1.7"/><rect x="3" y="13" width="6" height="4" rx="1.7"/><rect x="11" y="9.6" width="6" height="7.4" rx="1.7"/>', groups: { "Na pasku": ["weather", "music", "github", "meters"] } },
+  { name: "Wentylatory", soon: true, icon: '<circle cx="10" cy="10" r="1.6"/><path d="M10 8.4c-1.6-1.7-1.7-5 .6-5.3 2.500-.3 2.800 3.300.9 5.600M11.400 10.800c2.300-.5 5.100 1.100 4.200 3.200-1 2.300-4.300.8-5.300-2M8.600 10.800c-.7 2.200-3.500 3.900-4.900 2.100-1.500-2 1.400-4.100 4.300-3.500"/>', page: fans },
+  { name: "Program", icon: PARTS.autostart.icon, groups: { "Działanie": ["assistant", "autostart"] } },
 ];
 
 let state = {}; // nazwa części → czy włączona
@@ -80,8 +84,6 @@ async function flip(key, on) {
 
 /* ---- działania ---- */
 
-const add = action("Dodaj do półki", "Wybierz aplikację", '<path d="M10 4v12M4 10h12"/>', () => invoke("open_popup", { name: "picker" }));
-
 // Zamknięcie wymaga drugiego kliknięcia, a dwuklik to za mało, żeby zdążyć przeczytać pytanie.
 const READ = 700; // ms
 let asked = 0;
@@ -97,16 +99,66 @@ function ask(on) {
   leave.querySelector("small").textContent = on ? "Na pewno? Kliknij jeszcze raz" : "Wraca pasek Windows";
 }
 
-for (const [title, keys] of GROUPS) {
-  const row = el("div", "cards");
-  row.append(...keys.map(card));
-  if (title === "Program") row.append(add, leave);
-  $("groups").append(el("h2", "", { textContent: title }), row);
+/** Mały przycisk na karcie, obok przełącznika. */
+function extra(key, title, icon, run) {
+  const button = el("button", "extra", { title, ariaLabel: title, innerHTML: draw(icon) });
+  button.addEventListener("click", run);
+  cards.get(key).lastChild.before(button);
+  return button;
 }
 
-const tune = el("button", "tune", { title: "Ustawienia asystenta", ariaLabel: "Ustawienia asystenta", innerHTML: draw(PARTS.quick.icon) });
-tune.addEventListener("click", () => invoke("assistant_settings"));
-cards.get("assistant").lastChild.before(tune);
+/* ---- działy ---- */
+
+const pages = new Map();
+for (const section of SECTIONS) {
+  const tab = el("button", "section");
+  tab.innerHTML = draw(section.icon);
+  tab.append(el("span", "", { textContent: section.name }));
+  if (section.soon) tab.append(el("small", "", { textContent: "wkrótce" }));
+  const page = el("div", "page");
+  for (const [title, keys] of Object.entries(section.groups ?? {})) {
+    const row = el("div", "cards");
+    row.append(...keys.map(card));
+    page.append(el("h2", "", { textContent: title }), row);
+  }
+  if (section.page) page.append(...section.page());
+  tab.addEventListener("click", () => visit(section));
+  $("sections").append(tab);
+  pages.set(section, { tab, page });
+}
+
+function visit(section) {
+  for (const [one, { tab }] of pages) tab.ariaCurrent = one === section ? "page" : null;
+  stage.hidden = !section.groups;
+  $("page").replaceChildren(pages.get(section).page);
+  $("page").scrollTop = 0;
+  $("note").textContent = "";
+  ask(false);
+  point("");
+}
+
+/** Miejsce na krzywe wentylatorów. Rysunek jest tylko przykładem i niczym nie steruje. */
+function fans() {
+  const [left, top, right, bottom] = [52, 18, 800, 292];
+  const x = (heat) => left + ((heat - 30) / 60) * (right - left);
+  const y = (speed) => bottom - (speed / 100) * (bottom - top);
+  const points = [[30, 22], [45, 30], [58, 46], [70, 68], [80, 92], [90, 100]].map(([heat, speed]) => [x(heat), y(speed)]);
+  // Krzywa wychodzi z punktu i wchodzi w następny poziomo, więc nigdy nie cofa obrotów.
+  const curve = points.slice(1).reduce((path, [px, py], i) => `${path}C${(points[i][0] + px) / 2} ${points[i][1]} ${(points[i][0] + px) / 2} ${py} ${px} ${py}`, `M${points[0]}`);
+  const rows = [0, 25, 50, 75, 100].map((speed) => `<path class="grid" d="M${left} ${y(speed)}H${right}"/><text x="${left - 10}" y="${y(speed) + 4}" text-anchor="end">${speed}%</text>`);
+  const columns = [30, 45, 60, 75, 90].map((heat) => `<text x="${x(heat)}" y="${bottom + 22}" text-anchor="middle">${heat}°</text>`);
+  const chart = el("div", "curve");
+  chart.innerHTML = `<svg viewBox="0 0 820 322" role="img" aria-label="Przykładowa krzywa: im cieplej, tym szybsze obroty">${rows.join("")}${columns.join("")}<path class="area" d="${curve}V${bottom}H${left}Z"/><path class="line" d="${curve}"/>${points.map(([px, py]) => `<circle cx="${px}" cy="${py}" r="5"/>`).join("")}</svg>`;
+  return [
+    el("h2", "", { textContent: "Krzywe wentylatorów" }),
+    chart,
+    el("p", "about", { textContent: "Tu ustawisz, jak szybko mają się kręcić wentylatory przy danej temperaturze. Na razie to tylko przykład: bez dodatkowego sterownika Windows nie daje do nich dostępu, więc Dockyard niczym jeszcze nie steruje." }),
+  ];
+}
+
+const tune = extra("assistant", "Ustawienia asystenta", PARTS.quick.icon, () => invoke("assistant_settings"));
+const add = extra("shelf", "Dodaj aplikację do półki", '<path d="M10 4v12M4 10h12"/>', () => invoke("open_popup", { name: "picker" }));
+pages.get(SECTIONS.at(-1)).page.querySelector(".cards").append(leave);
 
 /* ---- podgląd pulpitu ---- */
 
@@ -141,7 +193,7 @@ function tell() {
   const part = PARTS[hot];
   if (part) {
     const useless = part.needs && !state[part.needs];
-    $("caption").textContent = useless ? `${part.name}: najpierw włącz ${part.needs === "bar" ? "pasek" : "półkę"}` : `${part.name}: ${lower(state[hot] ? part.on : part.off)}`;
+    $("caption").textContent = useless ? `${part.name}: najpierw włącz ${part.needs === "bar" ? "pasek" : "półkę"} w Nakładkach` : `${part.name}: ${lower(state[hot] ? part.on : part.off)}`;
   } else if (state.bar === false && state.shelf === false) {
     $("caption").textContent = "Pasek i półka są wyłączone. Centrum wróci, gdy uruchomisz Dockyard jeszcze raz.";
   } else {
@@ -165,7 +217,7 @@ function show() {
   stage.classList.toggle("always", state.always);
   stage.classList.toggle("assistant", state.assistant);
   tune.hidden = !state.assistant;
-  add.disabled = !state.shelf;
+  add.hidden = !state.shelf;
   tell();
 }
 
@@ -200,12 +252,13 @@ async function refresh() {
   state = await invoke("center_state");
   show();
 }
+visit(SECTIONS[0]);
 await refresh();
 onOpen(() => {
   $("note").textContent = "";
   ask(false);
   point("");
-  $("groups").scrollTop = 0;
+  $("page").scrollTop = 0;
   document.body.classList.add("fresh");
   setTimeout(() => document.body.classList.remove("fresh"), 900);
   refresh(); // autostart można zmienić też w Menedżerze zadań

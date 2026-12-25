@@ -9,7 +9,9 @@ czego w Windows brakuje:
   głośność bez otwierania okienka, a nad widgetem muzyki ścisza sam odtwarzacz.
 - **Widgety**: pogoda, muzyka, zmiany z GitHuba, obciążenie i temperatury komputera.
 - **GitHub w okienku**: kod, pull requesty z różnicami w plikach, zgłoszenia, testy z logami i wydania, bez przeglądarki. Przycisk w rogu otwiera to samo miejsce w dużym oknie.
-- **Centrum Dockyard**: każdą z tych części można włączyć i wyłączyć na podglądzie pulpitu.
+- **Centrum Dockyard**: każdą z tych części można włączyć i wyłączyć na podglądzie pulpitu. Menu z boku dzieli je na
+  nakładki, widgety i program; jest też miejsce na krzywe wentylatorów, które na razie niczym nie sterują.
+  Nowy dział to jeden wpis w `SECTIONS` w `ui/center.js`.
 - **Asystent**: rozmowa i sterowanie komputerem głosem albo tekstem, z pytaniem o zgodę przy poważnych krokach.
 
 ## Budowanie

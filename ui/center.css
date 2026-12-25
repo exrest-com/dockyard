@@ -1,7 +1,22 @@
 svg { flex: none; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .dot { fill: currentColor; stroke: none; }
 
-header { flex: none; display: flex; align-items: center; gap: 10px; padding: 14px 20px 10px; }
+/* ---- menu z działami ---- */
+
+body { flex-direction: row; }
+nav { flex: none; display: flex; flex-direction: column; width: 206px; padding: 0 10px 12px; background: var(--shade); border-right: 1px solid var(--line); border-radius: 22px 0 0 22px; }
+header { flex: none; display: flex; align-items: center; gap: 10px; padding: 17px 10px 16px; }
+#sections { display: grid; grid-template-columns: minmax(0, 1fr); gap: 3px; }
+.section { position: relative; display: flex; align-items: center; gap: 11px; height: 40px; padding: 0 12px; text-align: left; border-radius: 12px; outline: none; color: var(--muted); transition: background .15s, color .15s; }
+.section > span { flex: 1; }
+.section small { font-size: 11px; }
+.section > svg { transition: transform var(--spring); }
+.section:is(:hover, :focus-visible) { color: var(--text); background: var(--raised); }
+.section:hover > svg { transform: scale(1.16) rotate(-5deg); }
+.section:focus-visible { box-shadow: 0 0 0 2px var(--focus); }
+.section[aria-current] { color: var(--text); font-weight: 600; background: var(--raised); }
+.section::before { content: ""; position: absolute; left: 0; width: 3px; height: 16px; border-radius: 2px; background: var(--accent); transform: scaleY(0); transition: transform .25s var(--ease); }
+.section[aria-current]::before { transform: none; }
 h1 { margin: 0; font: 600 19px/1.3 "Segoe UI Variable Display", "Segoe UI", sans-serif; }
 #logo { width: 24px; height: 24px; stroke: none; }
 #logo rect { fill: #f2b84b; transform-box: fill-box; transform-origin: 50% 100%; }
@@ -12,11 +27,11 @@ h1 { margin: 0; font: 600 19px/1.3 "Segoe UI Variable Display", "Segoe UI", sans
 .fresh #logo rect:nth-child(2) { animation-delay: 70ms; }
 .fresh #logo rect:nth-child(3) { animation-delay: 140ms; }
 @keyframes rise { from { transform: scaleY(0); } }
-#note { flex: 1; margin: 0; text-align: right; color: var(--danger); }
+#note { flex: none; margin: 10px 6px 0; text-align: left; color: var(--danger); }
 
 /* ---- podgląd pulpitu ---- */
 
-#stage { flex: none; position: relative; height: 206px; margin: 0 14px; overflow: hidden; border-radius: 16px; background: var(--shade) 50% 100% / cover no-repeat; box-shadow: inset 0 0 0 1px var(--line); }
+#stage { flex: none; position: relative; height: 206px; overflow: hidden; border-radius: 16px; background: var(--shade) 50% 100% / cover no-repeat; box-shadow: inset 0 0 0 1px var(--line); }
 #stage::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px var(--edge); pointer-events: none; }
 #stage u, #stage .strip i, #stage .squares i, .apps i { display: block; background: var(--raised); border-radius: 3px; }
 
@@ -30,7 +45,7 @@ h1 { margin: 0; font: 600 19px/1.3 "Segoe UI Variable Display", "Segoe UI", sans
 .bit svg { width: 18px; height: 18px; }
 .bit b { font-weight: 600; font-variant-numeric: tabular-nums; }
 .bit .start { fill: var(--accent); stroke: none; }
-.words { width: 74px; overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.words { width: 68px; overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
 #cover { position: relative; display: grid; place-items: center; width: 24px; height: 24px; overflow: hidden; background: var(--raised); border-radius: 6px; }
 #cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 #cover svg { width: 15px; height: 15px; }
@@ -113,9 +128,13 @@ h1 { margin: 0; font: 600 19px/1.3 "Segoe UI Variable Display", "Segoe UI", sans
 
 /* ---- przełączniki ---- */
 
-main { flex: 1; min-height: 0; padding: 2px 14px 14px; overflow: hidden auto; }
+main { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 14px 14px 0; }
+#page { flex: 1; min-height: 0; margin: 0 -14px; padding: 2px 14px 14px; overflow: hidden auto; }
+.page { animation: come .28s var(--ease); }
+@keyframes come { from { opacity: 0; transform: translateY(6px); } }
+@media (prefers-reduced-motion: reduce) { .page { animation: none; } }
 h2 { margin: 0; padding: 12px 6px 7px; font-size: 12px; font-weight: 600; color: var(--muted); }
-.cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .card { position: relative; display: flex; align-items: center; gap: 11px; width: 100%; min-height: 62px; padding: 8px 12px; text-align: left; background: var(--shade); border-radius: 14px; box-shadow: inset 0 0 0 1px var(--line); outline: none; transition: background .15s, box-shadow .15s; }
 .card:is(:hover, .hot):not(:disabled) { background: var(--raised); }
 .card:is(.hot, :focus-visible, :has(:focus-visible)) { box-shadow: inset 0 0 0 1.5px var(--accent); }
@@ -130,6 +149,19 @@ h2 { margin: 0; padding: 12px 6px 7px; font-size: 12px; font-weight: 600; color:
 .card:disabled { opacity: .5; }
 .card.sure { color: var(--danger); background: var(--danger-soft); }
 .card.sure small { color: inherit; }
-.tune { flex: none; display: grid; place-items: center; width: 28px; height: 28px; margin: 0 -6px; border-radius: 50%; outline: none; color: var(--muted); }
-.tune svg { width: 17px; height: 17px; }
-.tune:is(:hover, :focus-visible) { color: var(--text); background: var(--edge); }
+.extra { flex: none; display: grid; place-items: center; width: 30px; height: 30px; margin-right: -3px; border-radius: 50%; outline: none; color: var(--muted); }
+.extra svg { width: 17px; height: 17px; transition: transform var(--spring); }
+.extra:is(:hover, :focus-visible) { color: var(--text); background: var(--edge); }
+.extra:hover svg { transform: scale(1.16) rotate(-5deg); }
+
+/* ---- miejsce na krzywe wentylatorów ---- */
+
+.curve { padding: 14px 16px 10px; background: var(--shade); border-radius: 16px; box-shadow: inset 0 0 0 1px var(--line); }
+.curve svg { display: block; width: 100%; height: auto; }
+.curve text { font-size: 12px; font-variant-numeric: tabular-nums; fill: var(--muted); stroke: none; }
+.curve .grid { stroke: var(--line); stroke-width: 1; }
+.curve .area { fill: var(--accent); opacity: .08; stroke: none; }
+/* Przerywana, bo to przykład, a nie ustawienie. */
+.curve .line { stroke: var(--accent); stroke-width: 2.5; stroke-dasharray: 2 7; }
+.curve circle { fill: var(--solid); stroke: var(--accent); stroke-width: 2; }
+.about { max-width: 640px; margin: 12px 6px 0; line-height: 1.5; color: var(--muted); }
