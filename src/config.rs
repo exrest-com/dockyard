@@ -62,12 +62,15 @@ pub struct Config {
     pub agent: Options,
     pub voice: crate::voice::Options,
     pub music: crate::music::Options,
+    /// Krzywa wentylatora karty graficznej, przygotowana na później.
+    #[serde(deserialize_with = "crate::curve::from_file")]
+    pub curve: crate::curve::Curve,
     pub items: Vec<Item>,
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Self { replace_taskbar: true, always_visible: false, parts: Parts::default(), meters: true, github: true, github_seen: String::new(), github_frame: None, place: None, show_place: true, agent: Options::default(), voice: Default::default(), music: Default::default(), items: Vec::new() }
+        Self { replace_taskbar: true, always_visible: false, parts: Parts::default(), meters: true, github: true, github_seen: String::new(), github_frame: None, place: None, show_place: true, agent: Options::default(), voice: Default::default(), music: Default::default(), curve: Default::default(), items: Vec::new() }
     }
 }
 

@@ -5,6 +5,7 @@ mod agent;
 mod browsers;
 mod center;
 mod config;
+mod curve;
 mod control;
 mod dock;
 mod drop;
@@ -42,7 +43,7 @@ use std::{
     collections::HashMap,
     fs,
     path::PathBuf,
-    sync::{atomic::Ordering::Relaxed, Arc, Mutex},
+    sync::{atomic::{AtomicBool, Ordering::Relaxed}, Arc, Mutex},
     time::Duration,
 };
 use tauri::{
@@ -105,7 +106,7 @@ impl Popup {
             Popup::Music => ("music", "Muzyka", (320.0, 640.0)),
             Popup::Tray => ("tray", "Ukryte ikony", (384.0, 440.0)),
             Popup::Github => ("github", "GitHub", (1000.0, 700.0)),
-            Popup::Center => ("center", "Dockyard", (1080.0, 590.0)),
+            Popup::Center => ("center", "Dockyard", (1080.0, 610.0)),
         }
     }
 
@@ -613,6 +614,37 @@ async fn show_place(app: AppHandle, on: bool) -> Reply<()> {
     app.emit("place", ()).map_err(|e| e.to_string())
 }
 
+/// To, co o miejscowości jest w ustawieniach. W odróżnieniu od prognozy nie potrzebuje internetu.
+#[derive(Serialize)]
+struct Kept {
+    place: Option<String>,
+    show_place: bool,
+}
+
+#[tauri::command]
+async fn place_kept(app: AppHandle) -> Kept {
+    app.state::<Store>().peek(|config| Kept { place: config.place.as_ref().map(|place| place.name.clone()), show_place: config.show_place })
+}
+
+/// Okienko pogody ma się otworzyć od razu na wyborze miejscowości.
+#[derive(Default)]
+struct Finder(AtomicBool);
+
+#[tauri::command]
+async fn place_settings(window: WebviewWindow) -> Reply<()> {
+    if *window.state::<Dock>().popup.lock().unwrap() == Some(Popup::Weather) {
+        return Ok(()); // drugie z szybkich kliknięć zamknęłoby je z powrotem
+    }
+    window.state::<Finder>().0.store(true, Relaxed);
+    open_popup(window, Popup::Weather, None).await
+}
+
+/// Okienko pogody pyta o to przy każdym otwarciu.
+#[tauri::command]
+async fn place_wanted(app: AppHandle) -> bool {
+    app.state::<Finder>().0.swap(false, Relaxed)
+}
+
 fn store_place(app: &AppHandle, place: Place) -> Reply<()> {
     app.state::<Store>().update(|c| c.place = Some(place))?;
     app.emit("place", ()).map_err(|e| e.to_string())
@@ -877,6 +909,11 @@ fn main() {
             panel_ready,
             center::center_state,
             center::center_set,
+            curve::curve,
+            curve::curve_set,
+            place_kept,
+            place_settings,
+            place_wanted,
             quit,
             system,
             click_app,
@@ -962,6 +999,7 @@ fn main() {
             app.manage(Cache::default());
             app.manage(Located::default());
             app.manage(PopupTurn::default());
+            app.manage(Finder::default());
             app.manage(github_window::Place::default());
             let bar = page::window(app.handle(), "bar", "bar.html")
                 .title("Półka")

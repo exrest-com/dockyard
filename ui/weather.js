@@ -83,7 +83,7 @@ function openFinder() {
   $("search").value = "";
   $("naming").hidden = !known;
   $("places").replaceChildren();
-  say(known ? "" : "Wpisz swoją miejscowość, a pogoda pojawi się na pasku.");
+  say(known ? "" : "Wpisz swoją miejscowość, a pokażę prognozę.");
   $("search").focus();
 }
 
@@ -154,25 +154,33 @@ addEventListener("keydown", (event) => {
 
 async function load() {
   $("finder").hidden = true;
-  $("report").hidden = !known; // ostatnia prognoza zostaje na ekranie, aż przyjdzie nowsza
+  $("report").hidden = !drawn; // ostatnia prognoza zostaje na ekranie, aż przyjdzie nowsza
   refresh();
 }
 
 async function refresh() {
-  say(known ? "" : "Pobieram prognozę…");
+  say(drawn ? "" : "Pobieram prognozę…");
   try {
     const weather = await invoke("weather");
+    if (!$("finder").hidden) return; // tymczasem otwarto wybór miejscowości i to on teraz mówi
     say("");
     known = Boolean(weather.place);
     $("show-place").checked = weather.show_place;
     if (weather.data) showReport(weather);
-    else if ($("finder").hidden) openFinder();
+    else openFinder();
   } catch (reason) {
-    say(String(reason));
+    if ($("finder").hidden) say(String(reason));
   }
 }
 
 load();
-onOpen(load);
+onOpen(async () => {
+  if (!(await invoke("place_wanted"))) return load();
+  // Prosto z ustawień w Centrum Dockyard.
+  const kept = await invoke("place_kept");
+  known = Boolean(kept.place);
+  $("show-place").checked = kept.show_place;
+  openFinder();
+});
 // Otwarte okno samo dociąga nową prognozę, ale nie przerywa wpisywania miejscowości.
 setInterval(() => !document.documentElement.classList.contains("asleep") && known && $("finder").hidden && refresh(), 5 * 60_000);

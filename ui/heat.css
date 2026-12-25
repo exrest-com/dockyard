@@ -1,0 +1,32 @@
+/* Dział „Temperatury” w Centrum Dockyard. */
+.readings { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.reading { display: grid; gap: 1px; padding: 13px 16px 12px; background: var(--shade); border-radius: 16px; box-shadow: inset 0 0 0 1px var(--line); }
+.reading :is(small, span) { overflow: hidden; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.reading b { font: 600 27px/1.25 "Segoe UI Variable Display", "Segoe UI", sans-serif; font-variant-numeric: tabular-nums; }
+
+.title { display: flex; align-items: center; justify-content: space-between; padding: 12px 0 6px; }
+.title h2 { padding: 0 6px; }
+
+.curve { padding: 12px 12px 4px 10px; background: var(--shade); border-radius: 16px; box-shadow: inset 0 0 0 1px var(--line); touch-action: none; }
+.curve svg { display: block; width: 100%; height: auto; overflow: visible; }
+.curve text { font-size: 11.5px; font-variant-numeric: tabular-nums; fill: var(--muted); stroke: none; }
+.curve .grid { stroke: var(--line); stroke-width: 1; }
+/* Barwa mówi, jak jest gorąco: od chłodu po przegrzanie. */
+.cool { stop-color: var(--accent); }
+.warm { stop-color: var(--sun); }
+.hot { stop-color: var(--danger); }
+.curve .line { stroke: url(#warmth); stroke-width: 3; }
+.curve .area { fill: url(#warmth); stroke: none; opacity: .11; }
+.curve .now path { stroke: var(--muted); stroke-width: 1.2; stroke-dasharray: 2 5; }
+.curve .now circle { fill: var(--text); stroke: none; }
+.points g { cursor: grab; outline: none; }
+.points .grip { fill: transparent; stroke: none; }
+.points circle:not(.grip) { fill: var(--solid); stroke: var(--text); stroke-width: 2; transition: r .2s var(--ease); }
+.points g:is(:hover, .held, :focus-visible) circle:not(.grip) { r: 8.5px; }
+.points g:focus-visible .grip { stroke: var(--focus); stroke-width: 2; }
+.points .held { cursor: grabbing; }
+.points text { font-size: 12px; font-weight: 600; fill: var(--text); opacity: 0; transition: opacity .15s; pointer-events: none; paint-order: stroke; stroke: var(--solid); stroke-width: 4; }
+.points g:is(:hover, .held, :focus-visible) text { opacity: 1; }
+
+.about { margin: 11px 6px 0; line-height: 1.5; color: var(--muted); }
+.about b { margin-right: 9px; padding: 3px 10px; font-size: 11.5px; font-weight: 600; color: var(--text); background: var(--raised); border-radius: 10px; }

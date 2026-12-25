@@ -51,6 +51,8 @@ pub struct Disk {
 pub struct Gpu {
     pub name: String,
     pub heat: u8,
+    /// Obroty wentylatora na minutę; zero znaczy, że stoi. Puste, gdy karta ich nie podaje.
+    pub fan: Option<u32>,
 }
 
 /// Licznik czasu procesora; obciążenie to różnica dwóch takich odczytów.
@@ -141,7 +143,11 @@ fn measure(card: u32) -> Option<(u64, Gpu)> {
     let mut names =
         D3DKMT_ADAPTERREGISTRYINFO { AdapterString: empty, BiosString: empty, DacType: empty, ChipType: empty };
     let _ = ask(card, KMTQAITYPE_ADAPTERREGISTRYINFO, &mut names);
-    Some((size.DedicatedVideoMemorySize, Gpu { name: text(&names.AdapterString), heat }))
+    // Karta bez czujnika obrotów też zgłasza zero, ale nie zna wtedy najwyższych.
+    let mut most = D3DKMT_ADAPTER_PERFDATACAPS::default();
+    let known = ask(card, KMTQAITYPE_ADAPTERPERFDATA_CAPS, &mut most).is_some() && most.MaxFanRPM > 0;
+    let fan = (known || now.FanRPM > 0).then_some(now.FanRPM);
+    Some((size.DedicatedVideoMemorySize, Gpu { name: text(&names.AdapterString), heat, fan }))
 }
 
 fn ask<T>(card: u32, what: KMTQUERYADAPTERINFOTYPE, answer: &mut T) -> Option<()> {
