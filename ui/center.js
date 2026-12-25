@@ -1,4 +1,4 @@
-/** Centrum Dockyard: wygląd z podglądem pulpitu na żywo, temperatury z krzywą wentylatora i zwykłe ustawienia. */
+/** Centrum Dockyard: działy w menu z boku. Nakładki, widgety i program mają nad sobą podgląd pulpitu na żywo, a wentylatory krzywe. */
 import { orb } from "./agent.js";
 import { GITHUB } from "./changes.js";
 import { el, iconFor, invoke, label, listen, onOpen } from "./common.js";
@@ -32,9 +32,10 @@ const heat = createHeat((text) => ($("note").textContent = text));
 /** Menu z boku. Nowy dział to nowy wpis: `page` buduje jego treść, `stage` pokazuje nad nią podgląd pulpitu,
  *  a `start` i `stop` mówią, od kiedy do kiedy ktoś na niego patrzy. */
 const SECTIONS = [
-  { name: "Wygląd", about: "Nakładki i widgety", stage: true, page: looks, icon: '<rect x="2.8" y="3.5" width="14.4" height="13" rx="2.4"/><path d="M2.8 7.3h14.4M6 13.3h8"/>' },
-  { name: "Temperatury", about: "Krzywa wentylatora", page: () => heat.nodes, start: heat.start, stop: heat.stop, icon: '<path d="M8 11.4V5a2 2 0 0 1 4 0v6.4a3.4 3.4 0 1 1-4 0Z"/><path d="M10 8.5v5"/>' },
-  { name: "Ustawienia", about: "Asystent i program", page: settings, icon: PARTS.quick.icon },
+  { name: "Nakładki", stage: true, page: overlays, icon: '<rect x="2.8" y="3.5" width="14.4" height="13" rx="2.4"/><path d="M6 13.3h8"/>' },
+  { name: "Widgety", stage: true, page: widgets, icon: '<rect x="3" y="3" width="6" height="8" rx="1.7"/><rect x="11" y="3" width="6" height="4.6" rx="1.7"/><rect x="3" y="13" width="6" height="4" rx="1.7"/><rect x="11" y="9.6" width="6" height="7.4" rx="1.7"/>' },
+  { name: "Wentylatory", page: () => heat.nodes, start: heat.start, stop: heat.stop, icon: '<circle cx="10" cy="10" r="1.6"/><path d="M10 8.4c-1.6-1.7-1.7-5 .6-5.3 2.500-.3 2.800 3.300.9 5.600M11.400 10.800c2.300-.5 5.100 1.100 4.200 3.200-1 2.300-4.300.8-5.300-2M8.600 10.800c-.7 2.200-3.500 3.900-4.900 2.100-1.500-2 1.400-4.100 4.300-3.500"/>' },
+  { name: "Program", stage: true, page: program, icon: PARTS.autostart.icon },
 ];
 
 let state = {}; // nazwa części → czy włączona
@@ -110,15 +111,16 @@ function extra(key, title, icon, run) {
 
 /* ---- działy ---- */
 
-function looks() {
-  const nodes = Object.entries({
-    "Nakładki": ["bar", "shelf", "always", "preview", "start", "search", "quick", "calendar"],
-    "Widgety": ["weather", "music", "github", "meters"],
-  }).flatMap(([title, keys]) => {
-    const tiles = el("div", "tiles");
-    tiles.append(...keys.map(card));
-    return [el("h2", "", { textContent: title }), tiles];
-  });
+/** Karty pod wspólnym tytułem. */
+function group(title, nodes, look = "cards") {
+  const [box, rows] = [el("section", "group"), el("div", look)];
+  rows.append(...nodes);
+  box.append(el("h2", "", { textContent: title }), rows);
+  return box;
+}
+
+function overlays() {
+  const nodes = [group("Pasek i półka", ["bar", "preview", "shelf", "always"].map(card)), group("Okienka", ["start", "search", "quick", "calendar"].map(card))];
   add = extra("shelf", "Dodaj aplikację do półki", '<path d="M10 4v12M4 10h12"/>', () => invoke("open_popup", { name: "picker" }));
   return nodes;
 }
@@ -199,7 +201,7 @@ renewRow.hidden = notes.hidden = true;
 let edition = null; // stan z src/update.rs
 let waiting = false; // kliknięte, a odpowiedzi jeszcze nie ma
 let since = 0; // od kiedy przycisk znaczy to, co teraz
-const program = follow("update_state", (now) => {
+const release = follow("update_state", (now) => {
   edition = now;
   renewal();
 });
@@ -229,7 +231,7 @@ function renewal() {
     const day = news.when && new Date(news.when).toLocaleDateString("pl", { day: "numeric", month: "long", year: "numeric" });
     notes.textContent = [day && `Wersja ${news.version}, ${day}`, news.notes.trim() || "Bez opisu zmian."].filter(Boolean).join("\n\n");
   }
-  const { tab } = [...pages].find(([section]) => section.page === settings)[1];
+  const { tab } = [...pages].find(([section]) => section.page === program)[1];
   tab.classList.toggle("news", Boolean(news));
   tab.title = news ? "Czeka nowa wersja" : "";
 }
@@ -239,7 +241,7 @@ renew.addEventListener("click", async () => {
   if (waiting || performance.now() - since < READ) return;
   waiting = true;
   renewal();
-  await program.change(edition.available ? "update_install" : "update_check");
+  await release.change(edition.available ? "update_install" : "update_check");
   waiting = false;
   renewal();
 });
@@ -248,19 +250,20 @@ about.addEventListener("click", () => {
   renewal();
 });
 
-function settings() {
-  const groups = Object.entries({
-    "Program": [card("assistant"), card("autostart"), renewRow, leave],
-    "Pogoda": [townRow, row("Nazwa miejscowości", "Widoczna w okienku pogody", '<path d="M4 6V4.5h12V6M10 4.5v11M7.5 15.5h5"/>', naming)],
-    "Muzyka": [playerRow, row("Inne aplikacje", "Muzyka też z przeglądarek", PARTS.music.icon, others)],
-  }).map(([title, rows]) => {
-    const [group, panel] = [el("section", "group"), el("div", "panel")];
-    panel.append(...rows);
-    group.append(el("h2", "", { textContent: title }), panel);
-    return group;
-  });
+/** Przełączniki widgetów, a pod nimi ustawienia tych, które je mają. */
+function widgets() {
+  const pair = el("div", "pair");
+  pair.append(
+    group("Pogoda", [townRow, row("Nazwa miejscowości", "Widoczna w okienku pogody", '<path d="M4 6V4.5h12V6M10 4.5v11M7.5 15.5h5"/>', naming)], "panel"),
+    group("Muzyka", [playerRow, row("Inne aplikacje", "Muzyka też z przeglądarek", PARTS.music.icon, others)], "panel"),
+  );
+  return [group("Na pasku", ["weather", "music", "github", "meters"].map(card)), pair];
+}
+
+function program() {
+  const nodes = [group("Działanie", [card("assistant"), card("autostart"), renewRow, leave])];
   tune = extra("assistant", "Ustawienia asystenta", PARTS.quick.icon, () => invoke("assistant_settings"));
-  return groups;
+  return nodes;
 }
 
 let tune, add;
@@ -269,10 +272,8 @@ let open = false; // czy okno jest na ekranie
 const pages = new Map();
 for (const section of SECTIONS) {
   const tab = el("button", "section");
-  const text = el("span");
-  text.append(el("b", "", { textContent: section.name }), el("small", "", { textContent: section.about }));
-  tab.innerHTML = `<i>${draw(section.icon)}</i>`;
-  tab.append(text);
+  tab.innerHTML = draw(section.icon);
+  tab.append(el("span", "", { textContent: section.name }));
   tab.addEventListener("click", () => visit(section));
   $("sections").append(tab);
   const page = el("div", "page");
@@ -362,7 +363,7 @@ async function dress() {
   const ask = (name) => invoke(name).catch(() => null);
   ask("backdrop").then((wall) => (stage.style.backgroundImage = wall?.image ? `url("${wall.image}")` : ""));
   townState.ask();
-  program.ask();
+  release.ask();
   ask("weather").then((weather) => {
     const now = weather?.data?.current;
     $("sky").innerHTML = describe(now?.weather_code ?? 2, now?.is_day ?? 1).icon;
@@ -384,7 +385,7 @@ await listen("parts", ({ payload }) => {
   state = payload;
   show();
 });
-await listen("update", ({ payload }) => program.tell(payload), { target: { kind: "AnyLabel", label } });
+await listen("update", ({ payload }) => release.tell(payload), { target: { kind: "AnyLabel", label } });
 await listen("close", () => {
   open = false;
   shown.stop?.();

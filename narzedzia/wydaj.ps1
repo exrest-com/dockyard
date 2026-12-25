@@ -1,5 +1,5 @@
 # Wydaje nowa wersje: podnosi numer, sprawdza, buduje i publikuje Dockyard.exe w wydaniach na GitHubie.
-# Dzialajacy Dockyard znajdzie ja sam i pokaze w Centrum, w dziale Ustawienia.
+# Dzialajacy Dockyard znajdzie ja sam i pokaze w Centrum, w dziale Program.
 # Wszystko dzieje sie w osobnej kopii zrobionej z main, wiec zmiany zapisane w projekcie w trakcie budowania
 # ani nie wejda do wydania, ani nie zgina.
 param(

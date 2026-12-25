@@ -191,7 +191,7 @@ pub struct Fans {
     spun: Mutex<HashMap<String, Instant>>,
 }
 
-/// Wszystko dla działu „Temperatury”.
+/// Wszystko dla działu „Wentylatory”.
 #[derive(Serialize)]
 pub struct View {
     on: bool,

@@ -1,9 +1,9 @@
-// Zrzuty trzech działów Centrum, ciemne (w-0..2) i jasne (w-j0..2). „menu” i „ucięte” mają być puste, a „scroll” zerowy.
+// Zrzuty czterech działów Centrum, ciemne (w-0..3) i jasne (w-j0..3). „menu” i „ucięte” mają być puste, a „scroll” zerowy.
 import { end } from "./podglad.mjs"; import { all, centre } from "./komputer.mjs";
 const P = await centre();
-const cut = `return { menu: [...document.querySelectorAll(".section :is(b, small)")].filter((n) => n.scrollWidth > n.clientWidth).map((n) => n.textContent), scroll: document.querySelector("#page").scrollHeight - document.querySelector("#page").clientHeight, ucięte: [...document.querySelectorAll("#page :is(.card, .reading) :is(b, small, span)")].filter((n) => n.scrollWidth > n.clientWidth + 1 || (!n.children.length && n.offsetHeight > 36)).map((n) => n.textContent), nazwy: [...document.querySelectorAll("#page .card b")].map((n) => n.textContent) }`;
-for (let i = 0; i < 3; i++) { await P.run(`document.querySelectorAll(".section")[${i}].click(); await new Promise(r => setTimeout(r, 500))`); await P.shot("w-" + i); console.log(i, JSON.stringify(await P.run(cut))); }
+const cut = `return { menu: [...document.querySelectorAll(".section span")].filter((n) => n.scrollWidth > n.clientWidth).map((n) => n.textContent), scroll: document.querySelector("#page").scrollHeight - document.querySelector("#page").clientHeight, ucięte: [...document.querySelectorAll("#page :is(.card, .reading) :is(b, small, span)")].filter((n) => n.scrollWidth > n.clientWidth + 1 || (!n.children.length && n.offsetHeight > 36)).map((n) => n.textContent), nazwy: [...document.querySelectorAll("#page .card b")].map((n) => n.textContent) }`;
+for (let i = 0; i < 4; i++) { await P.run(`document.querySelectorAll(".section")[${i}].click(); await new Promise(r => setTimeout(r, 500))`); await P.shot("w-" + i); console.log(i, JSON.stringify(await P.run(cut))); }
 console.log(P.log.filter((l) => !l.includes("favicon")));
 const J = await centre(undefined, { scheme: "light", parts: { ...all, preview: false, github: false } }); await J.run(`await new Promise(r => setTimeout(r, 400))`); 
-for (let i = 0; i < 3; i++) { await J.run(`document.querySelectorAll(".section")[${i}].click(); await new Promise(r => setTimeout(r, 500))`); await J.shot("w-j" + i); }
+for (let i = 0; i < 4; i++) { await J.run(`document.querySelectorAll(".section")[${i}].click(); await new Promise(r => setTimeout(r, 500))`); await J.shot("w-j" + i); }
 end();

@@ -4,21 +4,19 @@ svg { flex: none; width: 20px; height: 20px; fill: none; stroke: currentColor; s
 /* ---- menu z działami ---- */
 
 body { flex-direction: row; }
-nav { flex: none; display: flex; flex-direction: column; width: 214px; padding: 0 10px 12px; background: var(--shade); border-right: 1px solid var(--line); border-radius: 22px 0 0 22px; }
-header { flex: none; display: flex; align-items: center; gap: 11px; padding: 18px 10px 20px; }
-#sections { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
-.section { display: flex; align-items: center; gap: 11px; height: 56px; padding: 0 10px; text-align: left; border-radius: 15px; outline: none; transition: background .15s; }
-.section > i { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 11px; background: var(--raised); transition: background .2s, color .2s; }
-.section > span { flex: 1; min-width: 0; }
-.section :is(b, small) { display: block; }
-.section b { font-weight: 600; font-size: 13.5px; line-height: 18px; }
-.section small { font-size: 11.5px; line-height: 15px; color: var(--muted); }
-.section svg { transition: transform var(--spring); }
-.section:is(:hover, [aria-current]) { background: var(--raised); }
-.section:hover svg { transform: scale(1.16) rotate(-5deg); }
+nav { flex: none; display: flex; flex-direction: column; width: 206px; padding: 0 10px 12px; background: var(--shade); border-right: 1px solid var(--line); border-radius: 22px 0 0 22px; }
+header { flex: none; display: flex; align-items: center; gap: 10px; padding: 17px 10px 16px; }
+#sections { display: grid; grid-template-columns: minmax(0, 1fr); gap: 3px; }
+.section { position: relative; display: flex; align-items: center; gap: 11px; height: 40px; padding: 0 12px; text-align: left; border-radius: 12px; outline: none; color: var(--muted); transition: background .15s, color .15s; }
+.section > span { flex: 1; }
+.section > svg { transition: transform var(--spring); }
+.section:is(:hover, :focus-visible) { color: var(--text); background: var(--raised); }
+.section:hover > svg { transform: scale(1.16) rotate(-5deg); }
 .section:focus-visible { box-shadow: 0 0 0 2px var(--focus); }
-.section[aria-current] > i { color: var(--on-accent); background: var(--accent); }
-.section.news b::after { content: ""; display: inline-block; width: 7px; height: 7px; margin-left: 7px; vertical-align: 1px; border-radius: 50%; background: var(--accent); }
+.section[aria-current] { color: var(--text); font-weight: 600; background: var(--raised); }
+.section::before { content: ""; position: absolute; left: 0; width: 3px; height: 16px; border-radius: 2px; background: var(--accent); transform: scaleY(0); transition: transform .25s var(--ease); }
+.section[aria-current]::before { transform: none; }
+.section.news::after { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
 h1 { margin: 0; font: 600 19px/1.3 "Segoe UI Variable Display", "Segoe UI", sans-serif; }
 #logo { width: 24px; height: 24px; stroke: none; }
 #logo rect { fill: #f2b84b; transform-box: fill-box; transform-origin: 50% 100%; }
@@ -33,7 +31,7 @@ h1 { margin: 0; font: 600 19px/1.3 "Segoe UI Variable Display", "Segoe UI", sans
 
 /* ---- podgląd pulpitu ---- */
 
-#stage { flex: none; position: relative; height: 230px; overflow: hidden; border-radius: 16px; background: var(--shade) 50% 100% / cover no-repeat; box-shadow: inset 0 0 0 1px var(--line); }
+#stage { flex: none; position: relative; height: 206px; overflow: hidden; border-radius: 16px; background: var(--shade) 50% 100% / cover no-repeat; box-shadow: inset 0 0 0 1px var(--line); }
 #stage::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px var(--edge); pointer-events: none; }
 #stage u, #stage .strip i, #stage .squares i, .apps i { display: block; background: var(--raised); border-radius: 3px; }
 
@@ -136,6 +134,7 @@ main { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 14
 @keyframes come { from { opacity: 0; transform: translateY(6px); } }
 @media (prefers-reduced-motion: reduce) { .page { animation: none; } }
 h2 { margin: 0; padding: 12px 6px 7px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; align-items: start; }
 .card { position: relative; display: flex; align-items: center; gap: 11px; width: 100%; min-height: 62px; padding: 8px 12px; text-align: left; background: var(--shade); border-radius: 14px; box-shadow: inset 0 0 0 1px var(--line); outline: none; transition: background .15s, box-shadow .15s; }
 .card:is(:hover, .hot):not(:disabled) { background: var(--raised); }
 .card:is(.hot, :focus-visible, :has(:focus-visible)) { box-shadow: inset 0 0 0 1.5px var(--accent); }
@@ -159,19 +158,11 @@ h2 { margin: 0; padding: 12px 6px 7px; font-size: 12px; font-weight: 600; color:
 :is(.quiet, .act):hover { background: var(--edge); }
 :is(.quiet, .act):focus-visible { box-shadow: 0 0 0 2px var(--focus); }
 
-/* Wygląd: kafelki z ikoną i przełącznikiem u góry. */
-.tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
-.tiles .card { flex-wrap: wrap; align-content: space-between; gap: 8px; min-height: 84px; padding: 11px 12px 10px; }
-.tiles .card > span { order: 1; flex: 1 0 100%; }
-.tiles .card > svg { margin-right: auto; }
-.tiles .extra { width: 26px; height: 26px; margin: -2px 0; }
-
-/* Ustawienia: panele z wierszami. */
-#page:has(.group) .page { display: grid; grid-template: auto 1fr / repeat(2, minmax(0, 1fr)); gap: 4px 14px; align-items: start; }
-.group:first-child { grid-row: span 2; }
+/* Ustawienia widgetów: dwa panele z wierszami. */
+.pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; align-items: start; }
 .panel { overflow: hidden; background: var(--shade); border-radius: 16px; box-shadow: inset 0 0 0 1px var(--line); }
 .panel .card { min-height: 64px; padding: 9px 14px; background: none; border-radius: 0; box-shadow: none; }
-.panel .card + .card { border-top: 1px solid var(--line); }
+.panel .card:not([hidden]) ~ .card { border-top: 1px solid var(--line); }
 .panel .card:is(label, button):hover { background: var(--raised); }
 .panel .card.sure { background: var(--danger-soft); }
 .panel .card:is(:focus-visible, :has([role="switch"]:focus-visible)) { box-shadow: inset 0 0 0 1.5px var(--accent); }

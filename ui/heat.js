@@ -1,4 +1,4 @@
-/** Dział „Temperatury”: odczyty karty, płyty i procesora, włączanie sterowania i krzywe wentylatorów karty i gniazd płyty. Samym sprzętem steruje Rust. */
+/** Dział „Wentylatory”: odczyty karty, płyty i procesora, włączanie sterowania i krzywe wentylatorów karty i gniazd płyty. Samym sprzętem steruje Rust. */
 import { el, invoke } from "./common.js";
 
 const EVERY = 2000; // ms między odczytami

@@ -9,11 +9,11 @@ czego w Windows brakuje:
   głośność bez otwierania okienka, a nad widgetem muzyki ścisza sam odtwarzacz.
 - **Widgety**: pogoda, muzyka, zmiany z GitHuba, obciążenie i temperatury komputera.
 - **GitHub w okienku**: kod, pull requesty z różnicami w plikach, zgłoszenia, testy z logami i wydania, bez przeglądarki. Przycisk w rogu otwiera to samo miejsce w dużym oknie.
-- **Centrum Dockyard**: w dziale Wygląd każdą z tych części można włączyć i wyłączyć na podglądzie pulpitu. Temperatury
+- **Centrum Dockyard**: w działach Nakładki i Widgety każdą z tych części można włączyć i wyłączyć na podglądzie pulpitu. Wentylatory
   pokazują odczyty karty graficznej i pozwalają sterować jej wentylatorami według własnych krzywych (na razie tylko NVIDIA, domyślnie wyłączone).
   Drugi przełącznik czyta temperatury i obroty z płyty głównej i procesora oraz pozwala przejąć od BIOS-u wybrane gniazda wentylatorów
   i pompki (układy Nuvoton). Potrzebuje sterownika [PawnIO](https://pawnio.eu).
-  Ustawienia zbierają resztę: asystenta, autostart, aktualizacje, pogodę i muzykę. Nowy dział to jeden wpis w `SECTIONS`
+  Program zbiera resztę: asystenta, autostart i aktualizacje. Pogodę i muzykę ustawia się w Widgetach. Nowy dział to jeden wpis w `SECTIONS`
   w `ui/center.js`.
 - **Asystent**: rozmowa i sterowanie komputerem głosem albo tekstem, z pytaniem o zgodę przy poważnych krokach.
 
@@ -48,7 +48,7 @@ testy, buduje program i publikuje wydanie z plikiem `Dockyard.exe`. „Co nowego
 wydania, więc warto pisać je zrozumiale.
 
 Działający Dockyard sprawdza wydania krótko po starcie, co 12 godzin i przy otwarciu Centrum. Gdy jest nowsza wersja, w menu
-Centrum pojawia się kropka, a w Ustawieniach przycisk „Zaktualizuj”. Dopiero kliknięcie pobiera plik, porównuje go z sumą
+Centrum pojawia się kropka, a w dziale Program przycisk „Zaktualizuj”. Dopiero kliknięcie pobiera plik, porównuje go z sumą
 kontrolną z GitHuba, próbuje uruchomić i podmienia. Program uruchamia się wtedy od nowa, a gdy coś się nie uda, zostaje poprzedni.
 
 ## Co gdzie leży
@@ -79,6 +79,7 @@ Cały program to jeden proces stron na wszystkie okna, ok. 200 MB. Usługa wenty
 - Okienko otwierane z paska dopisuje się do `Popup`, a wtedy samo zasypia po schowaniu.
 - To, co rusza się przez cały dzień, idzie przez `ui/pace.js`. Zwykła animacja CSS bez końca rysuje się z każdym odświeżeniem ekranu.
 - Zdarzenia dla jednego okna wysyła `emit_to`, a strona słucha ich ze swoją etykietą. `emit` budzi wszystkie okna.
+- Plików z `ui` nie zmniejszamy (minifikacja). W programie i tak leżą spakowane, a zysk to ok. 27 KB z 7 MB. Mierzone 25 grudnia 2026.
 
 ## Ustawienia
 
