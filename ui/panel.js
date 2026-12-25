@@ -464,10 +464,12 @@ invoke("agent_state").then((state) => hark(state?.voice));
 
 let drawn = "";
 let retry = 0;
+let pause = 5_000; // zaraz po starcie sieć bywa jeszcze niegotowa, więc pierwsza powtórka jest szybka
 async function showWeather() {
   clearTimeout(retry);
   try {
     const { place, show_place, data } = await invoke("weather");
+    pause = 5_000;
     if (!data) return;
     const now = data.current;
     const { icon, text } = describe(now.weather_code, now.is_day);
@@ -482,8 +484,11 @@ async function showWeather() {
   } catch (reason) {
     // Zostaje ostatnia znana pogoda; kolejna próba za chwilę.
     $("weather").title = String(reason);
+    if (!drawn) $("weather-text").textContent = "Pogoda"; // miejscowość jest ustawiona, tylko prognozy jeszcze nie ma
+    lay();
     clearTimeout(retry); // pytania mogły się nałożyć, a czekać ma jedno
-    retry = setTimeout(showWeather, 60_000);
+    retry = setTimeout(showWeather, pause);
+    pause = Math.min(pause * 3, 60_000);
   }
 }
 

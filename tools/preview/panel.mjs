@@ -11,7 +11,7 @@ const groups = (count, active = 1) => Array.from({ length: count }, (_, i) => ({
 const news = { on: true, ready: true, trouble: null, unread: 3, arrived: [], latest: { id: "a:1", kind: "merged", repo: "acme/dockyard", title: "Logowanie przez Google", number: 41, count: 1, into: null, who: "someone", when: new Date(Date.UTC(2026, 11, 25, 9)).toISOString(), url: "https://github.com/acme/dockyard" } };
 const answers = (more = {}) => ({
   panel_ready: { groups: groups(more.apps ?? 6, more.active), shown: true, parts: { ...all, ...more.parts }, status: { volume: 60, muted: false, network: "wifi", battery: more.battery ?? null, charging: false } },
-  weather: { place: { name: "Przykładowo" }, show_place: true, data: { current: { temperature_2m: more.cold ? -12 : 3.4, apparent_temperature: 1, weather_code: 2, is_day: 1 } } },
+  weather: more.offline ? null : { place: { name: "Przykładowo" }, show_place: true, data: { current: { temperature_2m: more.cold ? -12 : 3.4, apparent_temperature: 1, weather_code: 2, is_day: 1 } } },
   music_state: { starting: false, track: { id: "t", title: "Nocny kurs przez całe miasto", artist: "Zespół", cover: "c", playing: true, position: 60_000, duration: 200_000, rate: 0, can: { play: true, pause: true, next: true, previous: true } } },
   music_cover: icon("#5fb3a3"), music_volume: { level: 40, muted: false }, github_news: news, icon: icon("#4a8fe0"), agent_state: null,
   load_state: { cpu: 16, memory: { used: 18 * 2 ** 30, total: 32 * 2 ** 30 }, disks: [{ letter: "C", used: 5e11, total: 1e12 }], cpu_heat: more.heat ?? null, gpu: { name: "Karta", heat: 53 } },
@@ -167,5 +167,9 @@ if (!process.env.ONLY) {
   const strip = await open(1366, 40, { apps: 12 });
   for (const height of [48, 40]) await strip.run(`fire("look", ${JSON.stringify({ style: made("macos", { bar: { height } }), docked: false })}); await new Promise((r) => setTimeout(r, 150))`);
   await check("a strip lowered while running", strip);
+  // No forecast yet (an empty answer fails like a missing network): the bar does not ask to set a town that is already set, and soon tries again.
+  const cold = await open(1920, 48, { offline: true }); const asked = () => cold.run(`return calls.filter(([n]) => n === "weather").length`);
+  const before = await asked(); await sleep(5000);
+  ok("without a forecast: a neutral text and a quick second try", (await cold.run(`return document.querySelector("#weather-text").textContent`)) === "Pogoda" && before === 1 && (await asked()) === 2, `${before} ${await asked()}`);
 }
 console.log(logs.filter((l) => !l.includes("favicon"))); end();
