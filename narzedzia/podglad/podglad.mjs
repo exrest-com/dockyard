@@ -4,15 +4,16 @@ const OUT = path.resolve(".podglad"); fs.mkdirSync(OUT, { recursive: true }); co
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 setTimeout(() => { console.log("LIMIT"); process.exit(1); }, 58000).unref();
 const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css" };
-const server = http.createServer((q, a) => { const f = path.join(UI, q.url.split("?")[0]); if (!f.startsWith(UI) || !fs.existsSync(f)) return a.writeHead(404).end(); a.writeHead(200, { "content-type": types[path.extname(f)] ?? "application/octet-stream" }).end(fs.readFileSync(f)); }).listen(9555, "127.0.0.1");
-const edge = spawn("C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe", ["--headless=new", "--remote-debugging-port=9444", `--user-data-dir=${path.join(OUT, "profil")}`, "--no-first-run", "--hide-scrollbars", "--force-prefers-color-scheme=dark", "about:blank"], { stdio: "ignore" });
+const PORT = Number(process.env.PODGLAD_PORT ?? 9555); // dwa podglądy naraz potrzebują różnych portów
+const server = http.createServer((q, a) => { const f = path.join(UI, q.url.split("?")[0]); if (!f.startsWith(UI) || !fs.existsSync(f)) return a.writeHead(404).end(); a.writeHead(200, { "content-type": types[path.extname(f)] ?? "application/octet-stream" }).end(fs.readFileSync(f)); }).listen(PORT, "127.0.0.1");
+const edge = spawn("C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe", ["--headless=new", `--remote-debugging-port=${PORT + 1}`, `--user-data-dir=${path.join(OUT, "profil")}`, "--no-first-run", "--hide-scrollbars", "--force-prefers-color-scheme=dark", "about:blank"], { stdio: "ignore" });
 const wall = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="960" height="540"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3b2a4a"/><stop offset=".5" stop-color="#8a6b5a"/><stop offset="1" stop-color="#c9a58c"/></linearGradient></defs><rect width="960" height="540" fill="url(#g)"/></svg>');
 const mock = (answers, label) => `(() => { const on = {}; const answers = ${JSON.stringify(answers)}; window.calls = [];
  window.fire = (name, payload) => (on[name] ?? []).forEach((f) => f({ payload }));
  window.__TAURI_INTERNALS__ = { metadata: { currentWindow: { label: ${JSON.stringify(label)} } } };
  window.__TAURI__ = { core: { invoke: async (name, args) => { calls.push([name, args]); if (name === "github_look") { const l = args.look; const hit = (answers.looks ?? []).find(({ look }) => ["what", "path", "number", "sha", "id", "job"].every((k) => (look[k] || "") === (l[k] || ""))); if (!hit) throw { kind: "other", message: "Brak w atrapie: " + JSON.stringify(l) }; return hit.data; } if (name === "load_state" && answers.loads) return answers.loads[(window.turn = (window.turn ?? -1) + 1) % answers.loads.length]; if (window.slow?.[name]) { const old = structuredClone(answers[name]); await new Promise((r) => setTimeout(r, slow[name])); return old; } if (name === "music_others") answers.music_state.others = args.on; if (name === "show_place") answers.place_kept.show_place = args.on; if (name === "place_wanted") { const w = Boolean(window.wanted); window.wanted = false; return w; } if (name === "curve_set") { if (window.failing) throw "Nie udało się zapisać ustawień"; return args.points ?? answers.curve; } if (name in answers) return answers[name]; return null; } }, event: { listen: async (name, f) => { (on[name] ??= []).push(f); return () => {}; } } }; })()`;
 export async function look(file, answers, label, w, h, scheme = "dark") {
-  let t; for (let i = 0; i < 50 && !t; i++) try { t = await (await fetch("http://127.0.0.1:9444/json/new?about:blank", { method: "PUT" })).json(); } catch { await sleep(150); }
+  let t; for (let i = 0; i < 50 && !t; i++) try { t = await (await fetch(`http://127.0.0.1:${PORT + 1}/json/new?about:blank`, { method: "PUT" })).json(); } catch { await sleep(150); }
   const ws = new WebSocket(t.webSocketDebuggerUrl); await new Promise((r) => (ws.onopen = r)); let id = 0; const wait = new Map(), log = [];
   ws.onmessage = ({ data }) => { const m = JSON.parse(data); if (m.id) { wait.get(m.id)?.(m); } else if (m.method === "Runtime.exceptionThrown") log.push(m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text); else if (m.method === "Log.entryAdded") log.push(m.params.entry.text + " " + (m.params.entry.url ?? "")); };
   const send = (method, params = {}) => new Promise((r) => { wait.set(++id, r); ws.send(JSON.stringify({ id, method, params })); });
@@ -20,7 +21,7 @@ export async function look(file, answers, label, w, h, scheme = "dark") {
   await send("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: 1, mobile: false });
   await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: scheme }] });
   await send("Page.addScriptToEvaluateOnNewDocument", { source: mock({ backdrop: { image: wall, stretch: true }, ...answers }, label) });
-  await send("Page.navigate", { url: `http://127.0.0.1:9555/${file}` }); await sleep(900);
+  await send("Page.navigate", { url: `http://127.0.0.1:${PORT}/${file}` }); await sleep(900);
   return { log, send, async run(e) { const { result } = await send("Runtime.evaluate", { expression: `(async()=>{${e}})()`, awaitPromise: true, returnByValue: true }); if (result.exceptionDetails) throw new Error(JSON.stringify(result.exceptionDetails.exception)); return result.result.value; },
     async shot(name, clip) { const { result } = await send("Page.captureScreenshot", { format: "png", ...(clip && { clip: { ...clip, scale: clip.scale ?? 1 } }) }); fs.writeFileSync(path.join(OUT, `${name}.png`), Buffer.from(result.data, "base64")); } };
 }
