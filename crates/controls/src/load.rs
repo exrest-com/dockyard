@@ -28,7 +28,7 @@ pub struct Load {
     pub cpu: u8,
     pub memory: Space,
     pub disks: Vec<Disk>,
-    /// Rdzenie procesora w °C. Bez programu z własnym sterownikiem Windows ich nie zdradza.
+    /// Rdzenie procesora w °C. Windows ich nie zdradza, więc zwykle puste.
     pub cpu_heat: Option<u8>,
     pub gpu: Option<Gpu>,
 }
@@ -159,8 +159,8 @@ fn degrees(value: f32) -> Option<u8> {
     (1.0..=150.0).contains(&value).then(|| value.round() as u8)
 }
 
-/// Temperatura z MSI Afterburnera, jeśli działa. Udostępnia pomiary innym programom w pamięci
-/// wspólnej, opisanej w jego SDK (`MAHMSharedMemory.h`).
+/// Temperatura z MSI Afterburnera, ale tylko gdy człowiek sam go włączył; my go nie uruchamiamy ani nie
+/// potrzebujemy. Udostępnia pomiary w pamięci wspólnej, opisanej w jego SDK (`MAHMSharedMemory.h`).
 fn cpu_heat() -> Option<u8> {
     unsafe {
         let map = OpenFileMappingW(FILE_MAP_READ.0, false, w!("MAHMSharedMemory")).ok()?;

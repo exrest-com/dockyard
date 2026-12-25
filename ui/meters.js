@@ -10,7 +10,6 @@ const size = (bytes) => {
 const share = ({ used, total }) => (total ? Math.round((used / total) * 100) : 0);
 
 const CIRCLE = `<svg viewBox="0 0 54 54" aria-hidden="true"><circle class="track" cx="27" cy="27" r="24"/><circle class="arc none" cx="27" cy="27" r="24" pathLength="100"/></svg>`;
-const PLUG = `<svg class="plug" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v6.5M6.2 5.3a6.2 6.2 0 1 0 7.6 0"/></svg>`;
 
 /** `warm` i `hot` to progi, od których kółko zmienia kolor. `calm`: liczba zmienia się od razu, bez odliczania. */
 function meter(name, { unit = "%", warm = 85, hot = 95, low = 0, high = 100, heat = false, calm = false } = {}) {
@@ -21,7 +20,6 @@ function meter(name, { unit = "%", warm = 85, hot = 95, low = 0, high = 100, hea
   let shown = null;
   let run = 0;
   const write = (value) => {
-    delete number.dataset.miss;
     number.innerHTML = `${value}<small>${unit}</small>`;
   };
 
@@ -51,16 +49,13 @@ function meter(name, { unit = "%", warm = 85, hot = 95, low = 0, high = 100, hea
       node.style.setProperty("--part", part.toFixed(1));
       if (value !== null && value !== shown) count(value);
     },
-    /** Brak odczytu: kreska albo znak, że da się go włączyć. */
-    miss(plug) {
+    miss() {
       cancelAnimationFrame(run);
       shown = null;
-      const wanted = plug ? PLUG : "–";
-      if (number.dataset.miss !== wanted) number.innerHTML = number.dataset.miss = wanted;
+      number.textContent = "–";
     },
     reset() {
       shown = null;
-      delete number.dataset.miss;
       node.style.setProperty("--part", 0);
     },
   };
@@ -68,8 +63,9 @@ function meter(name, { unit = "%", warm = 85, hot = 95, low = 0, high = 100, hea
 
 const HEAT = { unit: "°", low: 25, high: 100, heat: true };
 
-/** `names` to podpisy: procesor, pamięć, dysk, temperatura procesora i karty. `open` otwiera program z zegara. */
-export function createMeters(names, { every, open, calm = false }) {
+/** `names` to podpisy: procesor, pamięć, dysk, temperatura procesora i karty. `open` otwiera miejsce, którego
+ *  dotyczy zegar, a `resized` woła, gdy przybyło lub ubyło zegara. */
+export function createMeters(names, { every, open, resized = () => {}, calm = false }) {
   const [cpu, memory, disk, cpuHeat, gpuHeat] = [
     meter(names[0], { calm }),
     meter(names[1], { calm }),
@@ -78,14 +74,12 @@ export function createMeters(names, { every, open, calm = false }) {
     meter(names[4], { ...HEAT, warm: 80, hot: 88, calm }),
   ];
   const all = [cpu, memory, disk, cpuHeat, gpuHeat];
-  cpuHeat.node.classList.add("first-heat");
   for (const one of [cpu, memory]) one.node.addEventListener("click", () => invoke("system", { action: "tasks" }));
   disk.node.addEventListener("click", () => open("ms-settings:storagesense"));
-  let helper = null;
-  cpuHeat.node.addEventListener("click", () => helper && open(helper));
+  // Temperatury procesora Windows zwykle nie zdradza, a zegar bez odczytu tylko zajmowałby miejsce.
+  cpuHeat.node.hidden = true;
 
   function show(load) {
-    helper = load.helper;
     cpu.set(load.cpu, `Procesor pracuje na ${load.cpu}%`);
     memory.set(share(load.memory), `Pamięć: zajęte ${size(load.memory.used)} z ${size(load.memory.total)}`);
 
@@ -93,15 +87,16 @@ export function createMeters(names, { every, open, calm = false }) {
     const system = load.disks.find(({ letter }) => letter === "C") ?? load.disks[0];
     if (system) disk.set(share(system), lines.join("\n"));
 
-    if (load.cpu_heat !== null) cpuHeat.set(load.cpu_heat, `Temperatura procesora: ${load.cpu_heat}°C`);
-    else {
-      cpuHeat.set(null, helper ? "Temperaturę procesora podaje MSI Afterburner. Kliknij, aby go włączyć." : "Windows nie podaje temperatury tego procesora");
-      cpuHeat.miss(helper);
+    const known = load.cpu_heat !== null;
+    if (known) cpuHeat.set(load.cpu_heat, `Temperatura procesora: ${load.cpu_heat}°C`);
+    if (cpuHeat.node.hidden === known) {
+      cpuHeat.node.hidden = !known;
+      resized();
     }
     if (load.gpu) gpuHeat.set(load.gpu.heat, `Temperatura ${load.gpu.name}: ${load.gpu.heat}°C`);
     else {
       gpuHeat.set(null, "Karta graficzna nie podaje temperatury");
-      gpuHeat.miss(false);
+      gpuHeat.miss();
     }
   }
 

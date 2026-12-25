@@ -469,6 +469,7 @@ invoke("github_news").then((news) => {
 const meters = createMeters(["CPU", "RAM", "Dysk", "CPU °C", "GPU °C"], {
   every: 2000,
   calm: true,
+  resized: () => layMeters(),
   open: (target) => invoke("launch", { target }).catch((reason) => console.error(reason)),
 });
 $("meters").append(...meters.nodes);
