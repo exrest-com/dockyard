@@ -935,6 +935,8 @@ fn main() {
             music::music_state,
             music::music_cover,
             music::music_press,
+            music::loudness::music_volume,
+            music::loudness::music_turn,
             music::music_play,
             music::music_open,
             music::music_quit,

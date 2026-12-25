@@ -46,6 +46,7 @@ const RETRY: Duration = Duration::from_secs(3);
 const PATIENCE: u32 = 10;
 const SYSTEM_SOUNDS: &str = "system";
 const LOST: &str = "Nie udało się zmienić głośności. Urządzenie mogło zostać odłączone.";
+const FELL_SILENT: &str = "Ten program przestał już odtwarzać dźwięk.";
 const NOT_SWITCHED: &str = "Nie udało się przełączyć urządzenia. Mogło zostać odłączone.";
 
 #[derive(Clone, PartialEq, Debug, Default, Serialize)]
@@ -55,8 +56,12 @@ pub struct Sound {
     pub input: Option<Volume>,
     pub outputs: Vec<Device>,
     pub inputs: Vec<Device>,
+    /// Programy, które teraz słychać.
     #[serde(skip)]
     pub apps: Vec<App>,
+    /// Także te, które umilkły, ale dźwięk mają nadal otwarty, np. odtwarzacz na pauzie.
+    #[serde(skip)]
+    pub known: Vec<App>,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug, Serialize)]
@@ -89,6 +94,7 @@ pub enum Order {
     Mute { input: bool, muted: bool },
     Device(String),
     AppLevel { id: String, level: u8 },
+    AppTurn { id: String, by: i8 },
     AppMute { id: String, muted: bool },
 }
 
@@ -238,7 +244,7 @@ impl Board {
     fn each(&self, id: &str, change: impl Fn(&Session) -> Result<()>) -> Reply<()> {
         let mut found = self.sessions.iter().filter(|session| session.id == id).peekable();
         if found.peek().is_none() {
-            return Err("Ten program przestał już odtwarzać dźwięk.".into());
+            return Err(FELL_SILENT.into());
         }
         found.try_for_each(change).map_err(explain("Nie udało się zmienić głośności tego programu."))
     }
@@ -257,6 +263,7 @@ impl Desk for Board {
             outputs: self.outputs.clone(),
             inputs: self.inputs.clone(),
             apps: group(playing.filter_map(|session| session.read().ok())),
+            known: group(self.sessions.iter().filter_map(|session| session.read().ok())),
         };
         (sound, intact)
     }
@@ -281,6 +288,11 @@ impl Desk for Board {
             }
             Order::Device(id) => switch(id).map_err(explain(NOT_SWITCHED)),
             Order::AppLevel { id, level } => self.each(id, |session| session.set_level(*level)),
+            Order::AppTurn { id, by } => {
+                let parts = self.sessions.iter().filter(|session| session.id == *id);
+                let now = group(parts.filter_map(|session| session.read().ok())).pop().ok_or(FELL_SILENT)?.volume;
+                turned(now, *by).map_or(Ok(()), |level| self.each(id, |session| session.set_level(level)))
+            }
             Order::AppMute { id, muted } => self.each(id, |session| session.mute(*muted)),
         }
     }
@@ -619,7 +631,9 @@ mod tests {
             assert!(board.carry_out(&order).unwrap_err().contains("głośników"));
         }
         assert!(board.carry_out(&Order::Level { input: true, level: 10 }).unwrap_err().contains("mikrofonu"));
-        assert!(board.carry_out(&Order::AppLevel { id: "x".into(), level: 1 }).unwrap_err().contains("program"));
+        for order in [Order::AppLevel { id: "x".into(), level: 1 }, Order::AppTurn { id: "x".into(), by: 1 }] {
+            assert!(board.carry_out(&order).unwrap_err().contains("program"));
+        }
     }
 
     /// Podłączenie, które działa dopiero wtedy, gdy zewnętrzna usługa.

@@ -11,7 +11,7 @@ pub mod load;
 pub mod media;
 pub mod network;
 mod policy;
-mod program;
+pub mod program;
 mod radio;
 mod wifi;
 

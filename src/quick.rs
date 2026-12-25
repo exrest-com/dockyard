@@ -3,9 +3,9 @@
 //! Stan czeka gotowy w pamięci, więc okienko otwiera się od razu z ostatnimi znanymi wartościami,
 //! a powolne odczyty dosyłają poprawki zdarzeniami.
 
-use crate::{config::Item, dock::Dock, shell, win, Popup, Reply};
+use crate::{config::Item, dock::Dock, music::loudness, shell, win, Popup, Reply};
 use controls::{
-    audio::{Audio, Order, Sound, Volume},
+    audio::{App, Audio, Order, Sound, Volume},
     battery::{self, Battery},
     bluetooth::{self, Bluetooth},
     brightness::{self, Screen},
@@ -75,7 +75,7 @@ pub enum Change {
         input: bool,
         level: u8,
     },
-    /// Kółko myszy nad widgetem na pasku.
+    /// Kółko myszy nad ikonami sieci i dźwięku na pasku.
     Turn { by: i8 },
     Mute { input: bool, muted: bool },
     Device { id: String },
@@ -102,6 +102,7 @@ pub fn start(app: &AppHandle) {
             let view = SoundView::new(now, &mut names);
             *sound.lock().unwrap() = Some(view.clone());
             let _ = app.emit_to(LABEL, "sound", view);
+            loudness::changed(&app);
         })
     };
     app.manage(Quick {
@@ -128,6 +129,18 @@ impl SoundView {
             AppView { id: app.id.clone(), item, volume: app.volume }
         };
         SoundView { apps: sound.apps.iter().map(view).collect(), sound }
+    }
+}
+
+impl Quick {
+    /// Programy z otwartym dźwiękiem, także te na pauzie.
+    pub fn known(&self) -> Vec<App> {
+        self.sound.lock().unwrap().as_ref().map(|view| view.sound.known.clone()).unwrap_or_default()
+    }
+
+    /// Głośniej albo ciszej, ale tylko w jednym programie.
+    pub fn turn_app(&self, id: String, by: i8) -> Reply<()> {
+        self.audio.order(Order::AppTurn { id, by })
     }
 }
 

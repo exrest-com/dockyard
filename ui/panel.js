@@ -70,15 +70,24 @@ function showStatus(next) {
   aboutStatus = parts.join("\n");
   drawHint();
 
-  $("level").textContent = $("music-volume").lastElementChild.textContent = volume === null ? "–" : muted ? 0 : volume;
-  $("music-volume").style.setProperty("--at", muted ? 0 : (volume ?? 0) / 100);
+  $("level").textContent = volume === null ? "–" : muted ? 0 : volume;
+}
+
+/** Głośność samego odtwarzacza; kreska, gdy nie ma czego ściszać. */
+function showLoudness(now) {
+  const level = !now || now.muted ? 0 : now.level;
+  $("music-volume").lastElementChild.textContent = now ? level : "–";
+  $("music-volume").style.setProperty("--at", level / 100);
 }
 
 /* ---- głośność kółkiem myszy ---- */
 
 const LINGER = 1200; // tyle po ostatnim ruchu widać głośność zamiast zwykłej treści
-let turn = 0; // ruch, który jeszcze nie poszedł
-let turning = false;
+/* Nad muzyką kółko ścisza sam odtwarzacz, a nad ikonami dźwięku cały komputer. */
+const wheels = {
+  music: (by) => invoke("music_turn", { by }),
+  status: (by) => invoke("quick_set", { change: { what: "turn", by } }),
+};
 let aboutStatus = "";
 
 /** Dymek wyskakuje przy kursorze, więc podczas kręcenia zasłaniałby głośność. Odtwarzacz załatwia to w stylach. */
@@ -87,20 +96,21 @@ function drawHint() {
   box.title = box.classList.contains("turning") ? "" : aboutStatus;
 }
 
-/** W drodze jest najwyżej jedno polecenie, a ruchy z tego czasu idą razem jako następne. */
-async function sendTurn() {
-  if (turning) return;
-  turning = true;
-  while (turn) {
-    const by = Math.max(-100, Math.min(100, turn));
-    turn = 0;
-    await invoke("quick_set", { change: { what: "turn", by } }).catch((reason) => console.error(reason));
-  }
-  turning = false;
-}
-
-for (const id of ["music", "status"]) {
+for (const [id, send] of Object.entries(wheels)) {
   const box = $(id);
+  let turn = 0; // ruch, który jeszcze nie poszedł
+  let sending = false;
+  /** W drodze jest najwyżej jedno polecenie, a ruchy z tego czasu idą razem jako następne. */
+  const sendTurn = async () => {
+    if (sending) return;
+    sending = true;
+    while (turn) {
+      const by = Math.max(-100, Math.min(100, turn));
+      turn = 0;
+      await send(by).catch((reason) => console.error(reason));
+    }
+    sending = false;
+  };
   let rest = 0;
   let timer = 0;
   const settle = () => {
@@ -515,6 +525,12 @@ tick();
 await listen("groups", ({ payload }) => showGroups(payload));
 await listen("status", ({ payload }) => showStatus(payload));
 await listen("volume", ({ payload }) => status && showStatus({ ...status, volume: payload?.level ?? null, muted: payload?.muted ?? false }));
+let loud = false; // czy przyszło już zdarzenie, nowsze od pierwszego odczytu
+await listen("music-volume", ({ payload }) => {
+  loud = true;
+  showLoudness(payload);
+});
+invoke("music_volume").then((now) => loud || showLoudness(now)).catch((reason) => console.error(reason));
 function showParts(next) {
   parts = next;
   $("weather").hidden = !parts.weather;

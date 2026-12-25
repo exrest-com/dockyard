@@ -5,6 +5,7 @@
 //! Okno odtwarzacza pokazuje obcą stronę, więc nie dostaje od nas niczego: żadnych poleceń, zdarzeń
 //! ani naszych plików. Sterujemy nim z zewnątrz, przez Windows, tak jak każdym innym odtwarzaczem.
 
+pub mod loudness;
 mod search;
 pub mod wish;
 
@@ -146,6 +147,7 @@ struct Shared {
     turn: Mutex<()>,
     /// Co i kiedy ostatnio usłyszały strony.
     told: Mutex<Option<(Instant, View)>>,
+    loud: Mutex<Option<loudness::Loudness>>,
 }
 
 #[derive(Default)]
@@ -351,6 +353,7 @@ pub fn start(app: &AppHandle) {
         waiting: Mutex::default(),
         turn: Mutex::default(),
         told: Mutex::default(),
+        loud: Mutex::default(),
     });
     let media = Media::start({
         let shared = shared.clone();
@@ -457,11 +460,13 @@ impl Shared {
         if !known {
             self.say(view);
         }
+        self.tell_loudness(); // głośność mogła się otworzyć później niż sam utwór
     }
 
     fn say(&self, view: View) {
         *self.told.lock().unwrap() = Some((Instant::now(), view.clone()));
         let _ = self.app.emit("music", view);
+        self.tell_loudness();
     }
 
     /// Windows zgłosił zmianę. Wołane z wątku odtwarzaczy.

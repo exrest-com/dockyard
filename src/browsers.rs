@@ -64,6 +64,11 @@ impl Browser {
     }
 }
 
+/// Plik przeglądarki, która wśród odtwarzaczy nazywa się `app`.
+pub fn exe_of(app: &str) -> Option<&'static str> {
+    KNOWN.iter().find(|browser| browser.goes_by(app)).map(|browser| browser.exe)
+}
+
 /// Przeglądarki, które są na tym komputerze.
 pub fn installed() -> &'static [&'static Browser] {
     static FOUND: OnceLock<Vec<&Browser>> = OnceLock::new();

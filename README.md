@@ -5,8 +5,8 @@ czego w Windows brakuje:
 
 - **Pasek i półka**: otwarte programy z podglądem okien, skróty przeciągane prosto z pulpitu.
 - **Okienka**: Start, wyszukiwarka, kalendarz, ukryte ikony.
-- **Centrum sterowania**: sieć, głośność, mikrofon i jasność; kółko myszy nad ikonami sieci i dźwięku albo nad
-  widgetem muzyki zmienia głośność bez otwierania okienka.
+- **Centrum sterowania**: sieć, głośność, mikrofon i jasność; kółko myszy nad ikonami sieci i dźwięku zmienia
+  głośność bez otwierania okienka, a nad widgetem muzyki ścisza sam odtwarzacz.
 - **Widgety**: pogoda, muzyka, zmiany z GitHuba, obciążenie i temperatury komputera.
 - **GitHub w okienku**: kod, pull requesty z różnicami w plikach, zgłoszenia, testy z logami i wydania, bez przeglądarki. Przycisk w rogu otwiera to samo miejsce w dużym oknie.
 - **Centrum Dockyard**: każdą z tych części można włączyć i wyłączyć na podglądzie pulpitu.
