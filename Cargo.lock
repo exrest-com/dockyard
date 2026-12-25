@@ -322,6 +322,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "board"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "windows 0.61.3",
+ "windows-registry",
+]
+
+[[package]]
 name = "brotli"
 version = "9.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
