@@ -723,7 +723,9 @@ await listen("github", ({ payload }) => {
 }, ours);
 /** Zmiana przypiętych w drugim oknie albo świeższa odpowiedź po naszej. */
 await listen("github-pins", ({ payload }) => {
+  const late = more.pins.asks(); // przepadające pytanie mogło dotyczyć kogoś, kogo tu jeszcze nie ma
   more.pins.set("", new Map(payload));
+  if (late) more.pins.again();
   if (view.now) here() ? drawOwners() : redraw();
 }, ours);
 await listen("github-signing", ({ payload }) => showSigning(payload), ours);

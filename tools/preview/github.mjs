@@ -159,8 +159,17 @@ ok("no window buttons in the pop-up", await a.run(`return !document.getElementBy
   await s.run(`dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }))`);
   is("Escape puts it back", (await list()) + (await s.run(`return calls.filter(([n]) => n === "github_arrange").length + "," + document.querySelectorAll(".held, .ordering").length`)), "other:kit,docs acme:panel,shop,site someone:1,0");
   await mouse("mouseReleased", [100, 400]);
+  { // pressed on the list, let go beside it
+    const at = await spot('.nail[data-repo="acme/shop"]'), order = await list();
+    await mouse("mousePressed", at); await mouse("mouseMoved", [700, at[1] + 1]); await mouse("mouseReleased", [700, at[1] + 1]);
+    for (const by of [2, 20, 60]) await s.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: at[0], y: at[1] + by, button: "none", buttons: 0 });
+    is("a button released beside the list lets go", (await s.run(`return document.querySelectorAll(".held, .ordering").length`)) + (await list()), "0" + order);
+  }
   const alt = (what, key) => s.run(`const node = document.querySelector('${what}'); node.focus(); node.dispatchEvent(new KeyboardEvent("keydown", { key: "${key}", altKey: true, bubbles: true, cancelable: true })); await new Promise((r) => setTimeout(r, 60)); return document.activeElement.dataset.key`);
   is("the keyboard moves an organisation and stays on it", (await alt('[data-login="other"] button', "ArrowDown")) + "|" + (await list()), "owner other|acme:panel,shop,site other:kit,docs someone:");
+  is("a new order asks again when an answer was on its way", await s.run(`const asked = () => calls.filter(([n]) => n === "github_pinned").length, was = asked(); document.getElementById("refresh").click(); document.querySelector('.nail[data-repo="acme/panel"]').dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", altKey: true, bubbles: true })); await new Promise((r) => setTimeout(r, 200)); return String(asked() - was)`), "2");
+  await s.run(`fire("github-pins", ${JSON.stringify(pinned)}); fire("github", ${JSON.stringify(side)}); await new Promise((r) => setTimeout(r, 60))`);
+  await alt('[data-login="other"] button', "ArrowUp"); await alt('[data-login="other"] button', "ArrowDown");
   is("and a pinned repository", (await alt('.nail[data-repo="acme/panel"]', "ArrowDown")) + "|" + (await list()), "nail acme acme/panel|acme:shop,panel,site other:kit,docs someone:");
   await s.run(`window.refuse = { github_arrange: { kind: "other", message: "Disk full" } }`);
   await alt('[data-login="other"] button', "ArrowUp");

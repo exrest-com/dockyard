@@ -24,7 +24,8 @@ function shelf(load, changed) {
     /** To, co wiadomo teraz; o nieznane albo nieświeże pyta w tle. */
     get(key = "", fresh = FRESH) {
       const entry = kept.get(key);
-      if (!entry || (!entry.asked && Date.now() - entry.at > fresh)) ask(key);
+      // Po nieudanym pytaniu nie ma czego długo trzymać.
+      if (!entry || (!entry.asked && Date.now() - entry.at > (entry.trouble ? Math.min(fresh, FRESH) : fresh))) ask(key);
       return kept.get(key) ?? {};
     },
     know: (key = "") => kept.get(key)?.data ?? null,
@@ -86,12 +87,15 @@ export function makeOwners(changed) {
     async arrange(owner, names) {
       const place = ({ name }) => (names.includes(name) ? names.indexOf(name) : names.length);
       const before = lists().get(owner) ?? [];
+      const late = pins.asks(); // jak przy przypinaniu
       put(owner, (list) => list.toSorted((a, b) => place(a) - place(b)));
       try {
         await invoke("github_arrange_pins", { owner, names });
       } catch (reason) {
         if (lists().has(owner)) put(owner, () => before);
         throw reason;
+      } finally {
+        if (late) pins.again();
       }
     },
     clear() {

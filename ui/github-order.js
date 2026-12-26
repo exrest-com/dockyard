@@ -77,6 +77,8 @@ export function makeOrder(box, kinds, done) {
   });
   box.addEventListener("pointermove", (event) => {
     if (held?.id !== event.pointerId) return;
+    if (!(event.buttons & 1)) return drop(true); // puszczony poza listą
+    if (!held.moved && !held.node.isConnected) return (held = null); // lista narysowała się w tym czasie od nowa
     held.y = event.clientY;
     if (!held.moved) {
       if (Math.abs(held.y - held.from) < FAR) return;
