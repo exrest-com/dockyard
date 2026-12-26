@@ -45,13 +45,16 @@ const pad = createPad({ say, on: (part) => state[part] !== false });
 const styles = createStyles({ stage, say, on: (part) => state[part] !== false, grows: big });
 
 /** Menu z boku. Nowy dział to nowy wpis: `page` buduje jego treść, `stage` pokazuje nad nią podgląd pulpitu,
- *  a `start` i `stop` mówią, od kiedy do kiedy ktoś na niego patrzy. `hue` to barwa ikony w stylu macOS. */
+ *  `start` i `stop` mówią, od kiedy do kiedy ktoś na niego patrzy, a `leave`, że poszedł do innego działu.
+ *  `load` doczytuje to, czego nie warto trzymać, zanim ktoś tu zajrzy.
+ *  Miejsce działu „Asystent” zna też src/center.rs. */
 const SECTIONS = [
-  { name: "Wygląd", hue: "#6b62e8", stage: true, edit: true, page: () => styles.nodes, stop: styles.stop, icon: '<path d="M10 3a7 7 0 1 0 0 14c1.4 0 1.9-.9 1.5-1.9-.5-1.3.2-2.4 1.6-2.4h1.5c1.5 0 2.4-1 2.4-2.6C17 6.1 13.9 3 10 3Z"/><circle class="dot" cx="6.7" cy="9.8" r="1.1"/><circle class="dot" cx="9.3" cy="6.5" r="1.1"/><circle class="dot" cx="13" cy="7.5" r="1.1"/>' },
-  { name: "Nakładki", hue: "#2f7cf6", stage: true, page: overlays, start: () => pad.ask(), icon: '<rect x="2.8" y="3.5" width="14.4" height="13" rx="2.4"/><path d="M6 13.3h8"/>' },
-  { name: "Widgety", hue: "#2fa56b", stage: true, page: widgets, icon: '<rect x="3" y="3" width="6" height="8" rx="1.7"/><rect x="11" y="3" width="6" height="4.6" rx="1.7"/><rect x="3" y="13" width="6" height="4" rx="1.7"/><rect x="11" y="9.6" width="6" height="7.4" rx="1.7"/>' },
-  { name: "Wentylatory", hue: "#1f97bd", page: () => heat.nodes, start: heat.start, stop: heat.stop, icon: '<circle cx="10" cy="10" r="1.6"/><path d="M10 8.4c-1.6-1.7-1.7-5 .6-5.3 2.500-.3 2.800 3.300.9 5.600M11.400 10.800c2.300-.5 5.100 1.100 4.200 3.200-1 2.300-4.300.8-5.300-2M8.600 10.800c-.7 2.200-3.500 3.900-4.900 2.100-1.500-2 1.400-4.100 4.300-3.500"/>' },
-  { name: "Program", hue: "#86868c", stage: true, page: program, icon: PARTS.autostart.icon },
+  { name: "Wygląd", stage: true, edit: true, page: () => styles.nodes, stop: styles.stop, icon: '<path d="M10 3a7 7 0 1 0 0 14c1.4 0 1.9-.9 1.5-1.9-.5-1.3.2-2.4 1.6-2.4h1.5c1.5 0 2.4-1 2.4-2.6C17 6.1 13.9 3 10 3Z"/><circle class="dot" cx="6.7" cy="9.8" r="1.1"/><circle class="dot" cx="9.3" cy="6.5" r="1.1"/><circle class="dot" cx="13" cy="7.5" r="1.1"/>' },
+  { name: "Nakładki", stage: true, page: overlays, start: () => pad.ask(), icon: '<rect x="2.8" y="3.5" width="14.4" height="13" rx="2.4"/><path d="M6 13.3h8"/>' },
+  { name: "Widgety", stage: true, page: widgets, icon: '<rect x="3" y="3" width="6" height="8" rx="1.7"/><rect x="11" y="3" width="6" height="4.6" rx="1.7"/><rect x="3" y="13" width="6" height="4" rx="1.7"/><rect x="11" y="9.6" width="6" height="7.4" rx="1.7"/>' },
+  { name: "Wentylatory", page: () => heat.nodes, start: heat.start, stop: heat.stop, icon: '<circle cx="10" cy="10" r="1.6"/><path d="M10 8.4c-1.6-1.7-1.7-5 .6-5.3 2.500-.3 2.800 3.300.9 5.600M11.400 10.800c2.300-.5 5.100 1.100 4.200 3.200-1 2.300-4.300.8-5.300-2M8.600 10.800c-.7 2.200-3.500 3.900-4.900 2.100-1.500-2 1.400-4.100 4.300-3.500"/>' },
+  { name: "Asystent", page: assistant, load: meet, start: () => meet().then((mind) => mind.start()), stop: () => mind?.then((mind) => mind.stop()), leave: () => mind?.then((mind) => mind.leave()), icon: PARTS.assistant.icon },
+  { name: "Program", stage: true, page: program, icon: PARTS.autostart.icon },
 ];
 
 let hot = ""; // część, na którą wskazuje mysz
@@ -143,6 +146,7 @@ function overlays() {
   return nodes;
 }
 
+const tip = el("p", "tip");
 const town = el("button", "quiet", { textContent: "Zmień" });
 town.addEventListener("click", () => invoke("place_settings"));
 warms(town, "weather");
@@ -280,20 +284,38 @@ function widgets() {
 }
 
 function program() {
-  const nodes = [group("Działanie", [card("assistant"), card("autostart"), renewRow, leave])];
-  tune = extra("assistant", "Ustawienia asystenta", PARTS.quick.icon, () => invoke("assistant_settings"));
-  warms(tune, "assistant");
-  return nodes;
+  return [group("Działanie", [card("autostart"), renewRow, leave])];
 }
 
-let tune, add, split;
+/* ---- asystent ---- */
+
+let mind = null; // obietnica reszty działu: wczytuje się dopiero, gdy ktoś do niego zajrzy
+
+/** Od razu jest sam przełącznik. Ustawienia włączonego asystenta dokłada center-assistant.js. */
+function assistant() {
+  const box = el("div");
+  const switches = group("Działanie", [card("assistant")]);
+  switches.append(tip);
+  box.append(switches);
+  return [box];
+}
+
+function meet() {
+  mind ??= import("./center-assistant.js").then(async ({ createAssistant }) => {
+    const mind = await createAssistant({ row, group, say, ours, on: () => Boolean(state.assistant) });
+    tip.parentNode.after(mind.node);
+    return mind;
+  });
+  return mind;
+}
+
+let add, split;
 let shown = null; // otwarty dział
 let open = false; // czy okno jest na ekranie
 const pages = new Map();
 for (const section of SECTIONS) {
   const tab = el("button", "section");
   tab.innerHTML = draw(section.icon);
-  tab.style.setProperty("--hue", section.hue);
   tab.append(el("span", "", { textContent: section.name }));
   tab.addEventListener("click", () => visit(section));
   $("sections").append(tab);
@@ -305,6 +327,7 @@ for (const section of SECTIONS) {
 function visit(section) {
   if (section === shown) return;
   shown?.stop?.();
+  shown?.leave?.();
   shown = section;
   for (const [one, { tab }] of pages) tab.ariaCurrent = one === section ? "page" : null;
   $("title").textContent = section.name;
@@ -315,6 +338,7 @@ function visit(section) {
   $("note").textContent = "";
   doubt(false);
   point("");
+  section.load?.();
   if (open) section.start?.();
   invoke("leave_note", { note: { section: SECTIONS.indexOf(section) } }); // nieużywane centrum znika z pamięci, a ma wrócić w to samo miejsce
 }
@@ -379,7 +403,10 @@ function show() {
   stage.classList.toggle("no-bar", !state.bar);
   stage.classList.toggle("always", state.always);
   stage.classList.toggle("assistant", state.assistant);
-  tune.hidden = !state.assistant;
+  tip.textContent = state.assistant
+    ? "Treść okien, na których pracuje asystent, trafia do Claude. Zamknij te, których nie chcesz pokazywać."
+    : "Po włączeniu wybierzesz tu jego konto, model i głos.";
+  mind?.then((mind) => mind.refresh());
   add.hidden = split.hidden = !state.shelf;
   styles.refresh();
   pad.refresh();
@@ -491,7 +518,10 @@ async function settle() {
   await hear("wallpaper", dress);
   await hear("trash", ({ full }) => styles.fill({ full }));
   // Okno zamyka też Alt+F4 i menu na pasku, a wtedy strona znika od razu razem z tym, co czekało na zapis.
-  const keep = () => [heat, styles, pad].forEach((part) => part.flush());
+  const keep = () => {
+    [heat, styles, pad].forEach((part) => part.flush());
+    mind?.then((mind) => mind.flush());
+  };
   addEventListener("blur", keep);
   addEventListener("keydown", ({ key }) => key === "Alt" && keep());
   document.addEventListener("visibilitychange", () => (document.hidden ? rest() : wake()));

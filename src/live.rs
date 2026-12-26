@@ -4,7 +4,8 @@
 //! głosu (patrz `voice.rs`). Dźwięk płynie wprost między stroną a OpenAI.
 
 use crate::{
-    agent::{Agent, LABEL},
+    agent::Agent,
+    center,
     music::wish,
     voice::{tagged, Voice},
 };
@@ -716,7 +717,7 @@ pub fn info(app: &AppHandle) -> Option<Info> {
             let info = Info::new(codex::account());
             let accounts = app.state::<Accounts>();
             *accounts.known() = Known { info: Some((Instant::now(), info.clone())), asking: false };
-            let _ = app.emit_to(LABEL, "agent", tagged("voice-live", &info));
+            center::tell(&app, tagged("voice-live", &info));
         });
     }
     info
