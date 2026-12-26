@@ -22,6 +22,7 @@ async function open(base, scheme, section = 0) {
   await size(P, 1180, 800);
   P.log.length = 0;
   await P.go(null, 800);
+  await P.run(`for (let i = 0; i < 60 && !document.querySelector("#frame button")?.offsetWidth; i++) await new Promise((r) => setTimeout(r, 50))`); // a busy computer shows the page later
   return P;
 }
 

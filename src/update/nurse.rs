@@ -152,6 +152,11 @@ pub fn is_alive() -> bool {
     ALIVE.load(SeqCst)
 }
 
+/// Czy to pierwsze uruchomienie po aktualizacji.
+pub fn updated() -> bool {
+    told(env::args().skip(1), AFTER).is_some()
+}
+
 /// Wersja, która nie wstała i po której ta wróciła.
 pub fn fallen() -> Option<String> {
     told(env::args().skip(1), BACK)

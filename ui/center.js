@@ -42,14 +42,14 @@ let state = {}; // nazwa części → czy włączona
 const say = (text) => ($("note").textContent = text);
 const heat = createHeat(say);
 const pad = createPad({ say, on: (part) => state[part] !== false });
-const styles = createStyles({ stage, say, on: (part) => state[part] !== false, grows: big });
+const styles = createStyles({ stage, say, on: (part) => state[part] !== false, grows: big, tell: () => tell() });
 
 /** Menu z boku. Nowy dział to nowy wpis: `page` buduje jego treść, `stage` pokazuje nad nią podgląd pulpitu,
  *  `start` i `stop` mówią, od kiedy do kiedy ktoś na niego patrzy, a `leave`, że poszedł do innego działu.
  *  `load` doczytuje to, czego nie warto trzymać, zanim ktoś tu zajrzy.
  *  Miejsce działu „Asystent” zna też src/center.rs. */
 const SECTIONS = [
-  { name: "Wygląd", stage: true, edit: true, page: () => styles.nodes, stop: styles.stop, icon: '<path d="M10 3a7 7 0 1 0 0 14c1.4 0 1.9-.9 1.5-1.9-.5-1.3.2-2.4 1.6-2.4h1.5c1.5 0 2.4-1 2.4-2.6C17 6.1 13.9 3 10 3Z"/><circle class="dot" cx="6.7" cy="9.8" r="1.1"/><circle class="dot" cx="9.3" cy="6.5" r="1.1"/><circle class="dot" cx="13" cy="7.5" r="1.1"/>' },
+  { name: "Wygląd", stage: true, keys: true, page: () => styles.nodes, stop: styles.stop, icon: '<path d="M10 3a7 7 0 1 0 0 14c1.4 0 1.9-.9 1.5-1.9-.5-1.3.2-2.4 1.6-2.4h1.5c1.5 0 2.4-1 2.4-2.6C17 6.1 13.9 3 10 3Z"/><circle class="dot" cx="6.7" cy="9.8" r="1.1"/><circle class="dot" cx="9.3" cy="6.5" r="1.1"/><circle class="dot" cx="13" cy="7.5" r="1.1"/>' },
   { name: "Nakładki", stage: true, page: overlays, start: () => pad.ask(), icon: '<rect x="2.8" y="3.5" width="14.4" height="13" rx="2.4"/><path d="M6 13.3h8"/>' },
   { name: "Widgety", stage: true, page: widgets, icon: '<rect x="3" y="3" width="6" height="8" rx="1.7"/><rect x="11" y="3" width="6" height="4.6" rx="1.7"/><rect x="3" y="13" width="6" height="4" rx="1.7"/><rect x="11" y="9.6" width="6" height="7.4" rx="1.7"/>' },
   { name: "Wentylatory", page: () => heat.nodes, start: heat.start, stop: heat.stop, icon: '<circle cx="10" cy="10" r="1.6"/><path d="M10 8.4c-1.6-1.7-1.7-5 .6-5.3 2.500-.3 2.800 3.300.9 5.600M11.400 10.800c2.300-.5 5.100 1.100 4.200 3.200-1 2.300-4.300.8-5.300-2M8.600 10.800c-.7 2.200-3.500 3.900-4.900 2.100-1.500-2 1.400-4.100 4.300-3.500"/>' },
@@ -214,7 +214,7 @@ player.addEventListener("change", () => musicState.change("music_place", { place
 const renew = el("button", "act");
 const about = el("button", "act", { textContent: "Co nowego" });
 const fault = el("small", "fault");
-const notes = el("small", "notes");
+const notes = el("div", "notes");
 const renewRow = row("Aktualizacja", "", '<path d="M10 3.5v8.7M6.4 8.8l3.6 3.6 3.6-3.6M4 16h12"/>', renew);
 renew.before(about);
 renewRow.append(fault, notes);
@@ -224,6 +224,7 @@ renewRow.hidden = notes.hidden = true;
 let edition = null; // stan z src/update.rs
 let waiting = false; // kliknięte, a odpowiedzi jeszcze nie ma
 let since = 0; // od kiedy przycisk znaczy to, co teraz
+let told = ""; // o której wersji jest rozwinięty opis
 const release = follow("update_state", (now) => {
   edition = now;
   renewal();
@@ -245,15 +246,11 @@ function renewal() {
   renew.classList.toggle("main", Boolean(news));
   renew.disabled = waiting;
   renew.hidden = Boolean(busy);
-  about.hidden = !news || Boolean(busy);
+  about.hidden = Boolean(busy);
   fault.textContent = trouble ?? "";
   fault.hidden = !trouble || waiting || Boolean(busy);
-  if (!news) notes.hidden = true;
   about.ariaExpanded = String(!notes.hidden);
-  if (news) {
-    const day = news.when && new Date(news.when).toLocaleDateString("pl", { day: "numeric", month: "long", year: "numeric" });
-    notes.textContent = [day && `Wersja ${news.version}, ${day}`, news.notes.trim() || "Bez opisu zmian."].filter(Boolean).join("\n\n");
-  }
+  if (!notes.hidden && told !== `${version} ${news?.version}`) story();
   const { tab } = [...pages].find(([section]) => section.page === program)[1];
   tab.classList.toggle("news", Boolean(news));
   tab.title = news ? "Czeka nowa wersja" : "";
@@ -272,6 +269,21 @@ about.addEventListener("click", () => {
   notes.hidden = !notes.hidden;
   renewal();
 });
+
+/** Opisy wczytują się dopiero, gdy ktoś chce je zobaczyć. */
+async function story() {
+  const { version, available } = edition;
+  told = `${version} ${available?.version}`;
+  const { tell } = await import("./center-news.js");
+  await tell(notes, available, version);
+}
+
+/** Pierwsze otwarcie po aktualizacji: od razu widać, co weszło. */
+function welcome() {
+  visit(SECTIONS.find(({ page }) => page === program));
+  notes.hidden = false;
+  if (edition) renewal();
+}
 
 /** Przełączniki widgetów, a pod nimi ustawienia tych, które je mają. */
 function widgets() {
@@ -332,7 +344,7 @@ function visit(section) {
   for (const [one, { tab }] of pages) tab.ariaCurrent = one === section ? "page" : null;
   $("title").textContent = section.name;
   stage.hidden = !section.stage;
-  styles.edit(Boolean(section.edit));
+  styles.byKeys(Boolean(section.keys));
   $("page").replaceChildren(pages.get(section).page);
   $("page").scrollTop = 0;
   $("note").textContent = "";
@@ -349,7 +361,7 @@ const bits = new Map([...stage.querySelectorAll("[data-part]")].map((node) => [n
 for (const [key, node] of bits) {
   node.addEventListener("click", (event) => {
     event.stopPropagation(); // otwarte programy mogą leżeć na półce
-    if (!styles.editing()) flip(key, !state[key]);
+    if (!(event.detail && styles.dropped()) && !event.target.closest(".brim")) flip(key, !state[key]);
   });
   watch(node, key);
 }
@@ -368,7 +380,7 @@ function watch(node, key) {
 }
 
 function point(key) {
-  hot = styles.editing() ? "" : key; // tam mysz układa, a nie włącza
+  hot = key;
   stage.dataset.hot = hot;
   for (const map of [bits, cards]) for (const [name, node] of map) node.classList.toggle("hot", name === hot);
   styles.aim(hot);
@@ -376,18 +388,23 @@ function point(key) {
 }
 
 function tell() {
-  if (styles.editing()) return styles.tell();
   const part = PARTS[hot];
-  if (part) {
+  const move = styles.hint();
+  if (part && !move?.keys) {
     const useless = part.needs && !state[part.needs];
-    $("caption").textContent = useless ? `${part.name}: najpierw włącz ${{ bar: "pasek", shelf: "półkę", files: "Pliki" }[part.needs]}` : `${part.name}: ${lower(state[hot] ? part.on : part.off)}`;
+    $("caption").textContent = useless ? `${part.name}: najpierw włącz ${{ bar: "pasek", shelf: "półkę", files: "Pliki" }[part.needs]}` : `${part.name}: ${lower(state[hot] ? part.on : part.off)}${move ? `. ${upper(move.text)}` : ""}`;
+  } else if (move) {
+    $("caption").textContent = `${move.name}: ${move.text}`;
   } else if (state.bar === false && state.shelf === false) {
     $("caption").textContent = "Pasek i półka są wyłączone. Centrum wróci, gdy uruchomisz Dockyard jeszcze raz.";
+  } else if (state.bar === false && shown?.keys) {
+    $("caption").textContent = "Pasek jest wyłączony. Włączysz go w dziale Nakładki.";
   } else {
-    $("caption").textContent = "Kliknij coś na podglądzie, żeby to wyłączyć albo włączyć";
+    $("caption").textContent = "Kliknij, żeby włączyć albo wyłączyć. Złap i przesuń, żeby przestawić.";
   }
 }
 const lower = (text) => text.charAt(0).toLowerCase() + text.slice(1);
+const upper = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /* ---- całość ---- */
 
@@ -454,6 +471,8 @@ const running = (groups) => styles.fill({ groups: (groups ?? []).map(({ target, 
 /** Od teraz ktoś na to patrzy: okienko się otworzyło albo duże okno wróciło na ekran. */
 function wake() {
   open = true;
+  // Strona powstaje też na zapas, więc dopiero teraz ktoś widzi listę zmian.
+  if (left?.news) invoke("leave_note", { note: { news: false } });
   shown.start?.();
   refresh(); // autostart można zmienić też w Menedżerze zadań
   dress();
@@ -490,7 +509,9 @@ async function refresh() {
   state = await invoke("center_state");
   show();
 }
-visit(SECTIONS[(await invoke("left_note"))?.section] ?? SECTIONS[0]);
+const left = await invoke("left_note");
+if (left?.news) welcome();
+else visit(SECTIONS[left?.section] ?? SECTIONS[0]);
 await refresh();
 if (big) await settle();
 else onOpen(() => {

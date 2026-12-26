@@ -1,5 +1,5 @@
-/** Dział „Wygląd”: podgląd rysowany według stylu, układanie paska myszą i klawiaturą, wybór stylu i kilka suwaków.
- *  Ten sam podgląd stoi nad innymi działami; tam klika się w niego, żeby coś włączyć albo wyłączyć. */
+/** Podgląd pulpitu rysowany według stylu i dział „Wygląd”: style, kolory i szkło, układ.
+ *  Podgląd jest jeden i nad każdym działem działa tak samo: kliknięcie włącza i wyłącza, przeciągnięcie przestawia. */
 import { createStart } from "./center-start.js";
 import { el, iconFor, invoke, onLook, stands } from "./common.js";
 import { trashIcon } from "./trash.js";
@@ -138,10 +138,9 @@ function sketch(style) {
 /* ---- dział ---- */
 
 /** `on(part)` mówi, czy część jest włączona, `say(text)` pokazuje kłopot pod podglądem, a `grows` pozwala podglądowi rosnąć z oknem. */
-export function createStyles({ stage, on, say, grows = false }) {
+export function createStyles({ stage, on, say, tell, grows = false }) {
   const bar = stage.querySelector(".bar");
   const shelf = stage.querySelector(".shelf");
-  const caption = stage.querySelector("#caption");
   const landing = bar.querySelector(".landing");
   const size = stage.querySelector(".size");
   const pieces = new Map([...bar.querySelectorAll("[data-piece]")].map((node) => [node.dataset.piece, node]));
@@ -154,7 +153,6 @@ export function createStyles({ stage, on, say, grows = false }) {
 
   let style = null; // to, co widać: obecny styl razem ze zmianami, o których program jeszcze nie wie
   let known = null; // ostatnia odpowiedź programu
-  let editing = false;
   let held = null; // trzymany element albo jego brzeg
   let layout = null; // ostatnie rozmieszczenie
   let content = { items: [], groups: [], full: false };
@@ -255,7 +253,7 @@ export function createStyles({ stage, on, say, grows = false }) {
     if (!style) return;
     const { edge, look, height } = style.bar;
     const top = edge === "top";
-    const h = Math.round(height * (editing ? 0.9 : 0.75));
+    const h = Math.round(height * 0.9);
     const off = look === "islands" ? 9 : 0;
     Object.assign(stage.dataset, { edge, look });
     stage.toggleAttribute("data-docked", docked());
@@ -351,21 +349,26 @@ export function createStyles({ stage, on, say, grows = false }) {
   /* ---- układanie ---- */
 
   let pointed = "";
+  let arranging = false; // czy układa się też klawiaturą
   let keyed = false; // ostatnio rządziła klawiatura
-  function tell() {
+  let dropped = false; // puszczenie po przeciągnięciu to nie kliknięcie
+  stage.addEventListener("pointerdown", () => (dropped = false), { capture: true });
+
+  /** Co da się zrobić z elementem pod kursorem albo pod klawiaturą. */
+  function hint() {
     const name = pointed || pieces.get(document.activeElement?.dataset?.piece)?.dataset.piece;
+    if (!on("bar") || !name || gone().includes(name)) return null;
     const wide = name in EDGES;
-    if (!on("bar")) caption.textContent = "Pasek jest wyłączony. Włączysz go w dziale Nakładki.";
-    else if (!name) caption.textContent = "Złap coś na pasku i przesuń tam, gdzie ma stać";
-    else if (keyed && !pointed) caption.textContent = `${NAMES[name]}: strzałki przesuwają${wide ? ", a z Shiftem zmieniają szerokość" : ""}`;
-    else caption.textContent = `${NAMES[name]}: przeciągnij${wide ? ", a za brzeg zmień szerokość" : " w lewo albo w prawo"}`;
+    const keys = keyed && !pointed;
+    const text = keys ? `strzałki przesuwają${wide ? ", a z Shiftem zmieniają szerokość" : ""}` : `złap i przesuń${wide ? ", a za brzeg zmień szerokość" : ""}`;
+    return { name: NAMES[name], text, keys };
   }
 
   const width = (name) => style.widths[name] ?? Math.round(auto[name]);
 
   bar.addEventListener("pointerdown", (event) => {
     const node = event.target.closest("[data-piece]");
-    if (!editing || held || event.button || !node) return;
+    if (held || event.button || !node) return;
     keyed = false;
     const name = node.dataset.piece;
     const brim = event.target.closest(".brim");
@@ -388,6 +391,7 @@ export function createStyles({ stage, on, say, grows = false }) {
     const { node, name, side } = held;
     held.moved = true;
     stage.classList.add(side ? "sizing" : "moving");
+    stage.classList.remove("covered");
     node.classList.add("held");
     if (side) return (held.width = width(name));
     // Dla każdego miejsca środek elementu, gdyby tam stał. Wygrywa najbliższe, więc nic nie miga na granicy.
@@ -430,6 +434,7 @@ export function createStyles({ stage, on, say, grows = false }) {
   function settle(keep) {
     const { node, moved, next, later, outrun } = held;
     held = null;
+    dropped = Boolean(moved);
     node.classList.remove("held");
     node.style.removeProperty("--y");
     stage.classList.remove("moving", "sizing");
@@ -444,7 +449,7 @@ export function createStyles({ stage, on, say, grows = false }) {
 
   bar.addEventListener("dblclick", ({ target }) => {
     const name = target.closest(".brim")?.parentNode.dataset.piece;
-    if (!editing || !name) return;
+    if (!name) return;
     change(sized(style, name, null), true);
     measure(name, null, true);
   });
@@ -452,7 +457,7 @@ export function createStyles({ stage, on, say, grows = false }) {
   bar.addEventListener("keydown", (event) => {
     const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
     const name = event.target.dataset.piece;
-    if (!editing || !step || !name || held || event.ctrlKey || event.altKey) return;
+    if (!arranging || !step || !name || held || event.ctrlKey || event.altKey) return;
     event.preventDefault();
     keyed = true;
     if (!event.shiftKey) {
@@ -480,21 +485,20 @@ export function createStyles({ stage, on, say, grows = false }) {
   }, { capture: true });
 
   for (const [name, node] of pieces) {
-    node.addEventListener("pointerenter", () => ((pointed = name), editing && tell()));
-    node.addEventListener("pointerleave", () => ((pointed = ""), editing && tell()));
-    node.addEventListener("focus", () => editing && ((keyed ||= node.matches(":focus-visible")), tell()));
-    node.addEventListener("blur", () => editing && tell());
+    node.addEventListener("pointerenter", () => ((pointed = name), tell()));
+    node.addEventListener("pointerleave", () => ((pointed = ""), tell()));
+    node.addEventListener("focus", () => ((keyed ||= node.matches(":focus-visible")), tell()));
+    node.addEventListener("blur", tell);
   }
 
-  function edit(yes) {
+  /** Klawiaturą układa się tylko w Wyglądzie: w innych działach te same części mają pod podglądem swoje karty. */
+  function byKeys(yes) {
+    arranging = yes;
     if (held) settle(false);
-    editing = yes;
     pointed = "";
     keyed = false;
-    stage.classList.toggle("edit", yes);
     stage.ariaHidden = yes ? null : "true";
     for (const node of pieces.values()) node.tabIndex = yes ? 0 : -1;
-    draw();
   }
 
   /* ---- wybór stylu ---- */
@@ -503,7 +507,8 @@ export function createStyles({ stage, on, say, grows = false }) {
   const flaws = el("ul", "flaws");
   const mend = el("div", "mend");
   const title = el("div", "heading");
-  title.append(el("h2", "", { textContent: "Styl" }), mend);
+  const tabs = el("div", "chips", { role: "group", ariaLabel: "Część wyglądu" });
+  title.append(tabs, mend);
 
   const press = (text, look, run) => {
     const button = el("button", look, { type: "button", textContent: text });
@@ -657,35 +662,59 @@ export function createStyles({ stage, on, say, grows = false }) {
     group.append(el("h2", "", { textContent: text }), list);
     return group;
   };
-  const pair = el("div", "pair");
-  pair.append(
-    panel("Kolor i szkło", [
-      accents,
+  const [paints, layouts, rest] = [el("div", "pair"), el("div", "pair"), el("div")];
+  paints.append(
+    panel("Kolor", [accents]),
+    panel("Szkło i rogi", [
       slide("Szkło", [0, 100, 1], percent, ({ glass }) => glass ?? PLAIN[theme()].glass, (glass) => ({ ...style, glass })),
       slide("Zaokrąglenia", [0, 20, 1], px, ({ corners }) => corners, (corners) => ({ ...style, corners })),
-      slide("Wysokość paska", [28, 48, 1], px, ({ bar: { height } }) => height, (height) => onBar({ height })),
     ]),
-    panel("Układ", [
-      choice("Pasek", [["bottom", "Na dole"], ["top", "U góry"]], ({ bar: { edge } }) => edge, (edge) => ({ ...onBar({ edge }), dock: { ...style.dock, apps: style.dock.apps && edge === "top" } })),
-      choice("Szkło paska", [["islands", "Wyspy"], ["strip", "Jeden pas"]], ({ bar: { look } }) => look, (look) => onBar({ look })),
-      choice("Otwarte programy", [[false, "Na pasku"], [true, "Na półce"]], ({ dock: { apps } }) => apps, (apps) => onDock({ apps }), () => style.bar.edge === "top" && on("shelf")),
-      choice("Menu programów", [["menu", "Start"], ["launchpad", "Launchpad"]], ({ launcher }) => launcher, (launcher) => ({ ...style, launcher }), () => on("bar") && on("launchpad")),
-      choice("Wygląd okien", [["tiles", "Dockyard"], ["columns", "macOS"]], ({ files }) => files, (files) => ({ ...style, files })), // Pliki, Centrum sterowania i Centrum Dockyard
+  );
+  rest.append(
+    panel("Półka", [
       slide("Ikony na półce", [24, 64, 1], px, ({ dock: { icon } }) => icon, (icon) => onDock({ icon }), () => on("shelf")),
       slide("Powiększenie", [1, 2, 0.05], (zoom) => `${zoom.toLocaleString("pl")}×`, ({ dock: { zoom } }) => zoom, (zoom) => onDock({ zoom }), () => on("shelf")),
     ]),
+    panel("Menu i okna", [
+      choice("Menu programów", [["menu", "Start"], ["launchpad", "Launchpad"]], ({ launcher }) => launcher, (launcher) => ({ ...style, launcher }), () => on("bar") && on("launchpad")),
+      choice("Wygląd okien", [["tiles", "Dockyard"], ["columns", "macOS"]], ({ files }) => files, (files) => ({ ...style, files })), // Pliki, Centrum sterowania i Centrum Dockyard
+    ]),
+  );
+  layouts.append(
+    panel("Pasek", [
+      choice("Miejsce", [["bottom", "Na dole"], ["top", "U góry"]], ({ bar: { edge } }) => edge, (edge) => ({ ...onBar({ edge }), dock: { ...style.dock, apps: style.dock.apps && edge === "top" } })),
+      choice("Szkło paska", [["islands", "Wyspy"], ["strip", "Jeden pas"]], ({ bar: { look } }) => look, (look) => onBar({ look })),
+      choice("Otwarte programy", [[false, "Na pasku"], [true, "Na półce"]], ({ dock: { apps } }) => apps, (apps) => onDock({ apps }), () => style.bar.edge === "top" && on("shelf")),
+      slide("Wysokość paska", [28, 48, 1], px, ({ bar: { height } }) => height, (height) => onBar({ height })),
+      knob("Przycisk Start", createStart({ bit: pieces.get("start"), say }), () => on("bar")),
+    ]),
+    rest,
   );
   // Powiększenie widać dopiero pod kursorem, więc na czas zmiany podgląd pokazuje je sam.
-  const zoom = pair.querySelector(".group:last-child .knob:last-child input");
-  const sign = panel("Przycisk Start", [knob("Ikona", createStart({ bit: pieces.get("start"), say }), () => on("bar"))]);
-  sign.classList.add("under");
-  pair.append(sign);
+  const zoom = rest.querySelector('[aria-label="Powiększenie"]');
   let showing = 0;
   zoom.addEventListener("input", () => {
     stage.classList.add("zooming");
     clearTimeout(showing);
     showing = setTimeout(() => stage.classList.remove("zooming"), 1200);
   });
+
+  /* Style, kolory i układ to osobne części, żeby wybór stylu nie mieszał się z jego zmienianiem. Zmiany zapisuje się z każdej. */
+  const looks = el("div");
+  looks.append(box, flaws);
+  const faces = [["Style", looks], ["Kolory i szkło", paints], ["Układ", layouts]].map(([text, node]) => {
+    const tab = press(text, "quiet", () => face(node));
+    tabs.append(tab);
+    return { tab, node };
+  });
+  function face(now) {
+    for (const { tab, node } of faces) {
+      node.hidden = node !== now;
+      tab.ariaPressed = String(node === now);
+    }
+    if (title.isConnected) title.parentNode.parentNode.scrollTop = 0;
+  }
+  face(looks);
 
   let listed = null;
   function show() {
@@ -730,12 +759,12 @@ export function createStyles({ stage, on, say, grows = false }) {
   addEventListener("focus", ask); // plik mógł w tym czasie trafić do folderu
 
   return {
-    nodes: [title, box, flaws, pair],
+    nodes: [title, ...faces.map(({ node }) => node)],
     ask,
     aim,
-    edit,
-    tell,
-    editing: () => editing,
+    byKeys,
+    hint,
+    dropped: () => dropped,
     flush,
     stop() {
       if (held) settle(false);

@@ -7,7 +7,7 @@ the running programs at the bottom).
 ## Without writing anything
 
 1. Open Dockyard Center and go to Look (Wygląd).
-2. Pick a style, then drag things on the preview, change widths by the edges of a widget, and set the colours below.
+2. Pick a style, then drag things on the preview, change widths by the edges of a widget, and set the rest under Colours and glass (Kolory i szkło) and Layout (Układ).
 3. Save it under your own name (“Zapisz jako własny”).
 
 The style is now a file. The folder button in the same place opens the folder with it.

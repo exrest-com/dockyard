@@ -50,6 +50,14 @@ pub fn latest(source: &dyn Ask, repo: &str, file: &str) -> Result<Option<Release
     Ok(Some(Release { tag: text(&found["tag_name"]), notes: text(&found["body"]), when: text(&found["published_at"]), file }))
 }
 
+/// Ostatnie gotowe wydania, od najnowszego. Tylko opisy: pliku tu nie szukamy.
+pub fn releases(source: &dyn Ask, repo: &str) -> Result<Vec<Release>, Trouble> {
+    let page = source.read(&format!("repos/{repo}/releases?per_page=30"), JSON)?.unwrap_or_default();
+    let found: Value = serde_json::from_slice(&page).map_err(|_| Trouble::Other("GitHub odpowiedział niezrozumiale.".into()))?;
+    let ready = found.as_array().into_iter().flatten().filter(|one| one["draft"] != true && one["prerelease"] != true);
+    Ok(ready.map(|one| Release { tag: text(&one["tag_name"]), notes: text(&one["body"]), when: text(&one["published_at"]), file: None }).collect())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -107,6 +115,15 @@ mod tests {
     fn drafts_and_previews_are_not_releases() {
         assert_eq!(read(json!({ "tag_name": "v0.2.0", "draft": true })), None);
         assert_eq!(read(json!({ "tag_name": "v0.2.0", "prerelease": true })), None);
+    }
+
+    #[test]
+    fn notes_of_all_releases_leave_drafts_out() {
+        let page = json!([{ "tag_name": "v0.3.0", "body": "- Nowe" }, { "tag_name": "v0.4.0", "draft": true }, { "tag_name": "v0.2.0", "body": null }]);
+        let known = Fake(vec![("repos/firma/panel/releases?per_page=30", page)]);
+        let found = releases(&known, "firma/panel").unwrap();
+        assert_eq!(found.iter().map(|one| (one.tag.as_str(), one.notes.as_str())).collect::<Vec<_>>(), [("v0.3.0", "- Nowe"), ("v0.2.0", "")]);
+        assert!(releases(&Fake(vec![]), "firma/panel").is_err());
     }
 
     #[test]

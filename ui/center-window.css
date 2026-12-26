@@ -64,12 +64,6 @@
   .pad { flex-wrap: wrap; justify-content: center; }
   .pad .mesh { flex: 1 1 330px; }
 }
-/* Krótki panel mieści się pod pierwszym, obok wysokiego. */
-@media (min-width: 1000px) {
-  .big .pair:has(> .under) { grid-template-rows: auto 1fr; }
-  .big .pair:has(> .under) > :nth-child(2) { grid-area: 1 / 2 / span 2; }
-  .big .pair > .under { grid-column: 1; }
-}
 /* Szeroko: odczyty z boku, a krzywa obok nich, więc widać skutek bez przewijania. */
 @media (min-width: 1330px) {
   .big .page:has(> .part) { display: grid; grid-template-columns: 372px minmax(0, 1fr); gap: 0 24px; align-items: start; }

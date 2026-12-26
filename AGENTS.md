@@ -17,6 +17,7 @@ If there is a `CLAUDE.local.md` next to this file, read it too. It holds private
 - **Weather and weekdays** move on their own, not on hover. The widget on the bar has no Open-Meteo label. Their licence requires a link next to the displayed weather, so the weather pop-up has a small grey one at the bottom.
 - **The desktop preview in Dockyard Center** stays.
 - **Styles:** two templates, Dockyard (the default) and macOS, plus styles people make and share as files. Widgets are moved on the preview with a ghost and made wider or narrower there.
+  Wygląd keeps styles, colours and glass, and layout in three separate parts. The preview is one and the same in every section: a click switches, a drag moves.
   The format is in [docs/styles.md](docs/styles.md). There is no Apple logo; anyone can put their own picture on the Start button.
 - **Coloured window buttons** (red, yellow, green, on the left) are only in our own windows in the macOS style. Everywhere else the rule about no red, yellow or orange stays.
   Other programs keep their buttons on the right: Windows has no setting for it, and many programs draw their own.
