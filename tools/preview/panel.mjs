@@ -177,30 +177,44 @@ for (const [name, width, height, id, change, more, scheme, expect] of [
 
 /* ---- OpenBot ---- */
 const agents = (...times) => botOf({ scripts: true, agents: times.map((time, i) => agentOf(["Ada", "Bruno", "Celina", "Darek", "Ewa"][i], ["Raport dzienny", time])) });
-const robot = `const box = document.querySelector("#openbot"), seen = (n) => n.getBoundingClientRect().width > 0, dot = getComputedStyle(box.querySelector(".bot"), "::after"), text = box.querySelector("small"), face = box.querySelector(".bot svg").getBoundingClientRect(), home = box.getBoundingClientRect();
-  return { text: [...box.querySelectorAll(".names > *")].filter(seen).map((n) => n.innerText).join(" | "), cut: seen(text) && text.scrollWidth > text.clientWidth, dot: dot.content !== "none" && dot.backgroundColor, dim: getComputedStyle(box.querySelector(".bot svg")).opacity < 1, off: Math.abs((face.left + face.right - home.left - home.right) / 2), title: box.title, width: box.offsetWidth }`;
+const doing = (...states) => { const all = agents(...states.map(() => soon)); return { ...all, agents: all.agents.map((agent, i) => ({ ...agent, status: states[i], since: states[i] === "working" ? NOW - 330 : null })) }; };
+const named = (name) => { const all = doing("needsPerson", "ready", "ready"); all.agents[0].name = name; return all; };
+const robot = `const box = document.querySelector("#openbot"), seen = (n) => n.getBoundingClientRect().width > 0, dot = getComputedStyle(box.querySelector(".bot"), "::after"), text = box.querySelector("small"), faces = [...box.querySelectorAll(".bot-face")].filter(seen), face = (faces[0] ?? box.querySelector(".bot svg")).getBoundingClientRect(), home = box.getBoundingClientRect();
+  return { text: [...box.querySelectorAll(".names > *")].filter(seen).map((n) => n.innerText).join(" | "), cut: seen(text) && text.scrollWidth > text.clientWidth, dot: seen(box.querySelector(".bot")) && dot.content !== "none" && dot.backgroundColor, faces: faces.length, more: box.querySelector(".faces i")?.innerText ?? null, marks: faces.map((n) => n.className.replace("bot-face", "").trim()), inside: [...box.querySelectorAll(".faces > *, .names")].filter(seen).every((n) => { const r = n.getBoundingClientRect(); return r.left >= home.left && r.right <= home.right + 1 && r.top >= home.top && r.bottom <= home.bottom; }), dim: getComputedStyle(box.querySelector(".bot svg")).opacity < 1, off: Math.abs((face.left + face.right - home.left - home.right) / 2), title: box.title, width: box.offsetWidth }`;
 const bot = { parts: { openbot: true } }, crew = agents(soon, later, false), beside = { left: ["weather", "music", "github", "openbot"], center: ["start", "search", "assistant", "apps", "meters"], right: ["tray", "status", "clock"] };
 const told = (s, text) => s.text === `OpenBot | ${text}` && !s.cut;
 for (const [name, width, height, id, change, more, scheme, expect] of [
-  ["openbot with agents", 2560, 48, "dockyard", {}, { openbot: crew }, "dark", (s) => told(s, `3 agentów, następne ${clockOf(soon)}`) && s.dot && !s.dim && s.title.startsWith("OpenBot 0.95.0\nDziała\nAda: Raport dzienny, o ")],
-  ["openbot with agents light", 2560, 48, "dockyard", {}, { openbot: crew }, "light", (s) => told(s, `3 agentów, następne ${clockOf(soon)}`) && s.dot],
+  ["openbot with agents", 2560, 48, "dockyard", {}, { openbot: crew }, "dark", (s) => told(s, `3 agentów, następne ${clockOf(soon)}`) && !s.dim && s.title.startsWith("OpenBot 0.95.0\nDziała\nAda: Raport dzienny, o ") && s.faces === 3 && !s.dot && s.inside],
+  ["openbot with agents light", 2560, 48, "dockyard", {}, { openbot: crew }, "light", (s) => told(s, `3 agentów, następne ${clockOf(soon)}`) && s.faces === 3 && !s.dot && s.inside],
   ["openbot running", 2560, 48, "dockyard", {}, { openbot: botOf() }, "light", (s) => told(s, "Działa") && s.dot && !s.dim],
-  ["openbot without some times", 2560, 48, "dockyard", {}, { openbot: { ...agents(soon), agents: [...agents(soon).agents, { ...agentOf("Bruno", ["Raport", null]), unsure: true }] } }, "dark", (s) => told(s, "2 agentów")],
+  ["openbot without some times", 2560, 48, "dockyard", {}, { openbot: { ...agents(soon), agents: [...agents(soon).agents, { ...agentOf("Bruno", ["Raport", null]), unsure: true }] } }, "dark", (s) => told(s, "2 agentów") && s.faces === 2 && !s.dot && s.inside],
   ["openbot closed", 2560, 48, "dockyard", {}, { openbot: botOf({ running: false }) }, "dark", (s) => told(s, "Wyłączony") && !s.dot && s.dim],
   ["openbot missing", 2560, 48, "dockyard", {}, { openbot: botOf({ installed: false, version: null, running: false }) }, "light", (s) => told(s, "Nie zainstalowany") && !s.dot && s.dim],
-  ["openbot one agent", 2560, 48, "dockyard", {}, { openbot: agents(false) }, "dark", (s) => told(s, "1 agent")],
-  ["openbot five agents", 2560, 48, "dockyard", {}, { openbot: agents(NOW - 60, later, later, false, null) }, "dark", (s) => /^OpenBot \| 5 agentów, następne \S+ \d+:\d\d$/.test(s.text) && !s.cut],
+  ["openbot one agent", 2560, 48, "dockyard", {}, { openbot: agents(false) }, "dark", (s) => told(s, "1 agent") && s.faces === 1 && !s.dot && s.inside],
+  ["openbot five agents", 2560, 48, "dockyard", {}, { openbot: agents(NOW - 60, later, later, false, null) }, "dark", (s) => /^OpenBot \| 5 agentów, następne \S+ \d+:\d\d$/.test(s.text) && !s.cut && s.faces === 3 && !s.dot && s.more === "+2" && s.inside],
   ["openbot not known yet", 2560, 48, "dockyard", {}, {}, "dark", (s) => s.text === "OpenBot" && !s.dot],
-  ["openbot narrow", 2560, 48, "dockyard", { widths: { openbot: 42 } }, { openbot: crew }, "dark", (s) => s.width === 42 && !s.text && s.off < 0.6 && s.dot],
+  ["openbot narrow", 2560, 48, "dockyard", { widths: { openbot: 42 } }, { openbot: crew }, "dark", (s) => s.width === 42 && !s.text && s.off < 0.6 && s.faces === 1 && !s.dot && s.inside],
   ["openbot narrow light", 2560, 48, "dockyard", { widths: { openbot: 42 } }, { openbot: botOf({ running: false }) }, "light", (s) => s.width === 42 && !s.text && s.off < 0.6],
-  ["openbot at its narrowest with words", 2560, 48, "dockyard", { widths: { openbot: 130 } }, { openbot: crew }, "light", (s) => s.width === 130 && s.cut],
-  ["openbot wide", 3440, 48, "dockyard", { widths: { openbot: 360 } }, { openbot: crew }, "dark", (s) => s.width === 360 && !s.cut],
-  ["openbot on a strip", 2560, 32, "macos", {}, { docked: true, openbot: crew }, "dark", (s) => told(s, `3 agentów, następne ${clockOf(soon)}`) && s.dot],
+  ["openbot at its narrowest with words", 2560, 48, "dockyard", { widths: { openbot: 130 } }, { openbot: crew }, "light", (s) => s.width === 130 && s.cut && s.faces === 1 && !s.dot && s.inside],
+  ["openbot wide", 3440, 48, "dockyard", { widths: { openbot: 360 } }, { openbot: crew }, "dark", (s) => s.width === 360 && !s.cut && s.faces === 3 && !s.dot && s.inside],
+  ["openbot on a strip", 2560, 32, "macos", {}, { docked: true, openbot: crew }, "dark", (s) => told(s, `3 agentów, następne ${clockOf(soon)}`) && s.faces === 3 && !s.dot && s.inside],
   ["openbot on a strip light", 2560, 32, "macos", {}, { docked: true, openbot: botOf({ running: false }) }, "light", (s) => told(s, "Wyłączony") && s.dim],
-  ["openbot narrow on a strip", 1920, 32, "macos", { widths: { openbot: 42 } }, { docked: true, openbot: crew }, "light", (s) => !s.text && s.width < 42 && s.off < 0.6 && s.dot],
-  ["openbot on the lowest strip", 1920, 28, "macos", { bar: { height: 28 } }, { docked: true, openbot: crew }, "dark", (s) => s.text.startsWith("OpenBot | 3") && s.dot],
-  ["openbot with little room", 1366, 48, "dockyard", { bar: beside }, { apps: 9, openbot: crew }, "dark", (s) => s.width >= 42],
-  ["openbot next to limits", 3440, 48, "dockyard", {}, { parts: { limits: true, openbot: true }, limits: limits(41, 9), openbot: crew }, "dark", (s) => told(s, `3 agentów, następne ${clockOf(soon)}`)],
+  ["openbot narrow on a strip", 1920, 32, "macos", { widths: { openbot: 42 } }, { docked: true, openbot: crew }, "light", (s) => !s.text && s.width < 42 && s.off < 0.6 && s.faces === 1 && !s.dot && s.inside],
+  ["openbot on the lowest strip", 1920, 28, "macos", { bar: { height: 28 } }, { docked: true, openbot: crew }, "dark", (s) => s.text.startsWith("OpenBot | 3") && s.faces === 3 && !s.dot && s.inside],
+  ["openbot with little room", 1366, 48, "dockyard", { bar: beside }, { apps: 9, openbot: crew }, "dark", (s) => s.width >= 42 && s.faces === 1 && !s.dot && s.inside],
+  ["openbot next to limits", 3440, 48, "dockyard", {}, { parts: { limits: true, openbot: true }, limits: limits(41, 9), openbot: crew }, "dark", (s) => told(s, `3 agentów, następne ${clockOf(soon)}`) && s.faces === 3 && !s.dot && s.inside],
+  ["openbot at work", 2560, 48, "dockyard", {}, { openbot: doing(null, "working", "ready") }, "dark", (s) => s.text === "Bruno | pracuje" && !s.cut && s.faces === 3 && s.marks[0] === "working" && s.title.includes("Bruno pracuje od 5 min") && s.inside],
+  ["openbot at work light", 2560, 48, "dockyard", {}, { openbot: doing("working", "working", "ready", "ready") }, "light", (s) => s.text === "2 agentów | pracuje" && !s.cut && s.more === "+1" && s.inside],
+  ["openbot needs a person", 2560, 48, "dockyard", {}, { openbot: doing("working", "ready", "needsPerson") }, "dark", (s) => s.text === "Celina | czeka na Ciebie" && !s.cut && s.marks.join() === "needsPerson,working,ready" && s.inside],
+  ["openbot needs a person light", 2560, 48, "dockyard", {}, { openbot: doing("needsPerson", "needsPerson") }, "light", (s) => s.text === "2 agentów | czeka na Ciebie" && !s.cut && s.inside],
+  ["openbot with a queue", 2560, 48, "dockyard", {}, { openbot: doing("ready", "queued") }, "dark", (s) => s.text === "Bruno | ma coś w kolejce" && s.marks[0] === "queued"],
+  ["openbot with nothing to do", 2560, 48, "dockyard", {}, { openbot: doing("ready", "ready") }, "light", (s) => told(s, `2 agentów, następne ${clockOf(soon)}`) && s.marks.join() === "ready,ready"],
+  ["openbot at work on a strip", 2560, 32, "macos", {}, { docked: true, openbot: doing("needsPerson", "working", "ready", "ready", "ready") }, "dark", (s) => s.text === "Ada | czeka na Ciebie" && s.more === "+2" && !s.cut && s.inside],
+  ["openbot at work on a strip light", 2560, 28, "macos", { bar: { height: 28 } }, { docked: true, openbot: doing("working", "ready") }, "light", (s) => s.text === "Ada | pracuje" && !s.cut && s.inside],
+  ["openbot long name", 2560, 48, "dockyard", {}, { openbot: named("Asystent do spraw marketingu i raportów kwartalnych") }, "dark", (s) => s.width < 300 && !s.cut && s.inside],
+  ["openbot long name on a strip", 2560, 32, "macos", {}, { docked: true, openbot: named("Asystent do spraw marketingu i raportów kwartalnych") }, "dark", (s) => s.width < 400 && s.text.endsWith("czeka na Ciebie") && !s.cut && s.inside],
+  ["openbot long name in little room", 2560, 32, "macos", { widths: { openbot: 160 } }, { docked: true, openbot: named("Asystent do spraw marketingu i raportów kwartalnych") }, "light", (s) => s.width <= 160 && s.text.endsWith("czeka na Ciebie") && !s.cut && s.inside],
+  ["openbot narrow at work", 1920, 32, "macos", { widths: { openbot: 42 } }, { docked: true, openbot: doing("ready", "needsPerson") }, "dark", (s) => s.faces === 1 && s.marks[0] === "needsPerson" && s.off < 0.6 && s.inside],
 ]) {
   if (process.env.ONLY && !name.includes(process.env.ONLY)) continue;
   queue.push(async () => {

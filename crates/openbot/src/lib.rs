@@ -29,9 +29,25 @@ const LONGEST: usize = 80;
 pub struct Agent {
     pub id: String,
     pub name: Option<String>,
+    /// Co robi teraz. `None`: OpenBot starszy niż 0.96.6 tego nie mówi.
+    pub status: Option<Status>,
+    /// Od kiedy pracuje, w sekundach od 1970 roku.
+    pub since: Option<u64>,
     pub routines: Vec<Routine>,
     /// Ma działające zadania, ale nie udało się dowiedzieć, kiedy ruszą.
     pub unsure: bool,
+}
+
+/// Te słowa czyta ui/openbot-words.js.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Status {
+    /// Czeka na odpowiedź, zgodę albo krok w przeglądarce.
+    NeedsPerson,
+    Working,
+    /// Ma wiadomości w kolejce, ale nad niczym nie pracuje, na przykład przy wyczerpanym limicie.
+    Queued,
+    Ready,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -59,13 +75,13 @@ pub enum Trouble {
     Unclear,
 }
 
-/// Agenci, którzy na to pozwalają, i ich zadania.
-pub fn agents(limit: Duration) -> Result<Vec<Agent>, Trouble> {
+/// Agenci, którzy na to pozwalają, i ich zadania. O terminy zadań znanych już z `known` nie pytamy drugi raz.
+pub fn agents(known: &[Agent], limit: Duration) -> Result<Vec<Agent>, Trouble> {
     if !scripts_allowed() {
         return Err(Trouble::NotAllowed);
     }
     let cli = find().map(|exe| exe.with_file_name("resources").join(r"cli\openbot-cli.mjs")).filter(|cli| cli.is_file()).ok_or(Trouble::Unclear)?;
-    ask(&find_node().ok_or(Trouble::NoNode)?, &cli, limit)
+    ask(&find_node().ok_or(Trouble::NoNode)?, &cli, known, limit)
 }
 
 /// `node.exe` z PATH. Wpis względny wskazywałby na folder, w którym akurat działamy, więc go pomijamy.
@@ -78,18 +94,23 @@ fn node_in(path: &std::ffi::OsStr) -> Option<PathBuf> {
 }
 
 /// To samo z podanymi plikami.
-pub fn ask(node: &Path, cli: &Path, limit: Duration) -> Result<Vec<Agent>, Trouble> {
+pub fn ask(node: &Path, cli: &Path, known: &[Agent], limit: Duration) -> Result<Vec<Agent>, Trouble> {
     let until = Instant::now() + limit;
     let answer = run(node, cli, &["list"], until)?;
     let mut agents: Vec<_> = answer["agents"].as_array().ok_or(Trouble::Unclear)?.iter().filter_map(agent).take(MOST).collect();
     if agents.is_empty() {
         return Err(Trouble::NotAllowed);
     }
-    let waiting = |agent: &&mut Agent| agent.routines.iter().any(|routine| routine.active) && is_plain(&agent.id);
+    let mut waiting = Vec::new();
     for agent in agents.iter_mut() {
-        agent.unsure = agent.routines.iter().any(|routine| routine.active);
+        if let Some(old) = known.iter().find(|old| old.id == agent.id && same_plan(&old.routines, &agent.routines)) {
+            (agent.routines, agent.unsure) = (old.routines.clone(), old.unsure);
+        } else if agent.routines.iter().any(|routine| routine.active) {
+            agent.unsure = true;
+            waiting.push(agent);
+        }
     }
-    for agent in agents.iter_mut().filter(waiting).take(ASKED) {
+    for agent in waiting.into_iter().filter(|agent| is_plain(&agent.id)).take(ASKED) {
         // Bez terminów lista nadal jest prawdziwa, więc jeden kłopot jej nie zabiera.
         match run(node, cli, &["routine", "list", &agent.id], until) {
             Ok(answer) if answer["routines"].is_array() => (agent.routines, agent.unsure) = (routines(&answer["routines"]), false),
@@ -101,7 +122,25 @@ pub fn ask(node: &Path, cli: &Path, limit: Duration) -> Result<Vec<Agent>, Troub
 }
 
 fn agent(from: &Value) -> Option<Agent> {
-    Some(Agent { id: from["id"].as_str()?.to_owned(), name: label(&from["name"]), routines: routines(&from["routines"]), unsure: false })
+    let status = match from["status"].as_str() {
+        Some("needs-person") => Some(Status::NeedsPerson),
+        Some("working") => Some(Status::Working),
+        Some("queued") => Some(Status::Queued),
+        Some("ready") => Some(Status::Ready),
+        _ => None,
+    };
+    let since = from["turnStartedAt"].as_str().and_then(seconds).filter(|_| status == Some(Status::Working));
+    Some(Agent { id: from["id"].as_str()?.to_owned(), name: label(&from["name"]), status, since, routines: routines(&from["routines"]), unsure: false })
+}
+
+/// Te same zadania, niezależnie od kolejności i terminów, których w samej liście agentów nie ma.
+fn same_plan(old: &[Routine], new: &[Routine]) -> bool {
+    let names = |list: &[Routine]| {
+        let mut names: Vec<_> = list.iter().map(|one| (one.name.clone(), one.active)).collect();
+        names.sort();
+        names
+    };
+    names(old) == names(new)
 }
 
 fn routines(from: &Value) -> Vec<Routine> {
@@ -164,6 +203,20 @@ mod tests {
         assert_eq!(agent(&json!({ "id": "a", "name": "Ola" })).unwrap().routines, []);
         for strange in [json!({ "name": "Ola" }), json!(null), json!("a"), json!({ "id": 7 })] {
             assert_eq!(agent(&strange), None, "{strange}");
+        }
+    }
+
+    #[test]
+    fn tells_what_an_agent_is_doing() {
+        let read = |status: Value| {
+            let one = agent(&json!({ "id": "a", "status": status, "turnStartedAt": "2026-12-26T10:20:00.000Z" })).unwrap();
+            (one.status, one.since)
+        };
+        assert_eq!(read(json!("working")), (Some(Status::Working), Some(1_798_280_400)));
+        assert_eq!(read(json!("needs-person")), (Some(Status::NeedsPerson), None));
+        assert_eq!((read(json!("queued")).0, read(json!("ready")).0), (Some(Status::Queued), Some(Status::Ready)));
+        for strange in [json!(null), json!("dancing"), json!(7)] {
+            assert_eq!(read(strange), (None, None));
         }
     }
 

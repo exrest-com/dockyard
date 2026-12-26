@@ -28,16 +28,25 @@ async function until(page, what) {
 }
 const settled = (page) => until(page, `calls.filter(([n, a]) => n === "quick_fit" && a.height).at(-1)[1].height === document.body.offsetHeight`);
 const read = (page) => page.run(`const seen = (n) => n && n.offsetWidth > 0 ? n.innerText.replaceAll("\\n", " ").trim() || null : null, $ = (s) => document.querySelector(s), b = document.body.getBoundingClientRect();
-  const cut = [...document.querySelectorAll("header :is(b, small, #version), .agent :is(b, span, time, small), #why :is(b, p), #main")].filter((n) => n.offsetWidth && n.scrollWidth > n.clientWidth + 1).map((n) => n.innerText);
-  return { state: seen($("#state")), version: seen($("#version")), agents: [...document.querySelectorAll(".agent")].map((n) => [n.querySelector("b").innerText, ...[...n.querySelectorAll("div")].map((d) => [...d.children].map((c) => c.innerText).filter(Boolean).join(" ") + (d.className ? " *" : "")), ...[...n.querySelectorAll("small")].map((s) => s.innerText)].filter(Boolean).join(" | ")), some: seen($("#some")), title: seen($("#why b")), text: seen($("#why p")), risk: seen($("#risk")), button: seen($("#main")), dot: getComputedStyle($("#face"), "::after").content !== "none",
+  const cut = [...document.querySelectorAll("body > header :is(b, small, #version), .agent :is(b, em, div span, time, small), #why :is(b, p), #main")].filter((n) => n.offsetWidth && n.scrollWidth > n.clientWidth + 1).map((n) => n.innerText);
+  return { state: seen($("#state")), version: seen($("#version")), agents: [...document.querySelectorAll(".agent")].map((n) => [[n.querySelector("b").innerText, n.querySelector("em").innerText].filter(Boolean).join(": "), ...[...n.querySelectorAll("div")].map((d) => [...d.children].map((c) => c.innerText).filter(Boolean).join(" ") + (d.className ? " *" : "")), ...[...n.querySelectorAll("small")].map((s) => s.innerText)].filter(Boolean).join(" | ")), some: seen($("#some")), older: seen($("#older")), faces: document.querySelectorAll(".agent .bot-face svg").length, title: seen($("#why b")), text: seen($("#why p")), risk: seen($("#risk")), button: seen($("#main")), dot: getComputedStyle($("#sign"), "::after").content !== "none",
     top: Math.round(b.top), below: Math.round(innerHeight - b.bottom), height: Math.round(b.height), fit: calls.filter(([n, a]) => n === "quick_fit" && a.height).at(-1)?.[1].height, cut, asked: calls.filter(([n]) => n === "openbot_check").length }`);
 
 /* ---- agents ---- */
 for (const [name, extra, scheme] of [["dark", {}, "dark"], ["light", {}, "light"], ["mac-dark", top, "dark"], ["mac-light", top, "light"]]) {
   const page = await open(crew, extra, scheme), seen = await read(page);
   ok(`agents, ${name}`, seen.agents.join("; ") === "Ada | Poranny raport o 11:20 * | Sprawdzenie zgłoszeń o 14:00 | 2 wstrzymane zadania; Bruno | Podsumowanie tygodnia w sobotę o 16:00; Celina | 1 wstrzymane zadanie; Darek | Nie ma zaplanowanych zadań"
-    && seen.state === "Działa, 4 agentów" && seen.version === "0.95.0" && seen.dot && seen.some?.includes("Lokalnymi skryptami") && seen.title === null && seen.risk === null && seen.button === "Otwórz OpenBota" && !seen.cut.length && seen.fit === seen.height && (name.startsWith("mac") ? seen.top : seen.below) === 10 && seen.asked === 1, seen);
+    && seen.state === "Działa, 4 agentów" && seen.version === "0.95.0" && seen.dot && seen.some?.includes("Lokalnymi skryptami") && seen.older?.includes("0.96.6") && seen.faces === 4 && seen.title === null && seen.risk === null && seen.button === "Otwórz OpenBota" && !seen.cut.length && seen.fit === seen.height && (name.startsWith("mac") ? seen.top : seen.below) === 10 && seen.asked === 1, seen);
   await sleep(600); await page.shot(`openbot-${name}`);
+}
+
+/* ---- what they are doing ---- */
+const states = { Bruno: ["working", NOW - 65 * 60], Ada: ["ready", null], Celina: ["needsPerson", null], Darek: ["queued", null] };
+const busy = { ...crew, version: "0.96.6", agents: crew.agents.map((agent) => ({ ...agent, status: states[agent.name][0], since: states[agent.name][1] })) };
+for (const [name, extra, scheme] of [["dark", {}, "dark"], ["light", top, "light"]]) {
+  const page = await open(busy, extra, scheme), seen = await read(page);
+  ok(`what they are doing, ${name}`, seen.agents.map((one) => one.split(" | ")[0]).join("; ") === "Celina: czeka na Ciebie; Bruno: pracuje od 1 godz.; Darek: ma coś w kolejce; Ada" && seen.agents[3].includes("11:20 *") && seen.older === null && seen.some && !seen.cut.length && seen.fit === seen.height, seen);
+  await sleep(600); await page.shot(`openbot-busy-${name}`);
 }
 
 /* ---- without agents ---- */
