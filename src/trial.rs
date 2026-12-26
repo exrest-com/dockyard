@@ -17,6 +17,19 @@ fn trial_go(app: AppHandle, path: String, select: String) {
     files::go(&app, Some(path), Some(select));
 }
 
+/// Przesuwa okno tak jak mysz, po pikselu co kilka milisekund, i mówi, kiedy gdzie stanęło (milisekundy od 1970 roku).
+#[tauri::command]
+async fn trial_slide(window: WebviewWindow, steps: i32) -> Vec<(f64, f64)> {
+    let start = window.outer_position().unwrap();
+    let step = |by: i32| {
+        window.set_position(tauri::PhysicalPosition::new(start.x + by, start.y)).unwrap();
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs_f64() * 1000.0;
+        std::thread::sleep(Duration::from_millis(6));
+        (f64::from(by), now)
+    };
+    (1..=steps).map(step).collect()
+}
+
 #[tauri::command]
 fn trial_end(app: AppHandle) {
     app.exit(0);
@@ -35,7 +48,7 @@ fn pages_work_in_real_windows() {
         .any_thread()
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec![AUTOSTART]))) // strona pyta, czy jest włączony
         .invoke_handler(generate_handler![
-            agent_state, trial_go, trial_end, icon, big_icon, list_apps, backdrop, popup_corner, current_popup, find_files, recent_files,
+            agent_state, trial_go, trial_slide, trial_end, own::own_spot, icon, big_icon, list_apps, backdrop, popup_corner, current_popup, find_files, recent_files,
             look::look, center::center_state, launchpad::launchpad_state, launchpad::launchpad_save,
             files::files_start, files::files_options, files::files_places, files::files_list, files::files_info, files::files_text,
             files::files_image, files::files_find, files::files_watch, files::files_act, files::files_clipboard, files::files_run,
@@ -64,6 +77,7 @@ fn pages_work_in_real_windows() {
                     .build()?;
                 if label == "files" {
                     files::WINDOW.adopt(HWND(window.hwnd()?.0));
+                    files::WINDOW.follow(&window);
                     files::catch_drops(&window);
                 }
             }

@@ -1,5 +1,7 @@
 // The Fans section: turning control on, states, curves of several fans, sensors and late answers. Screenshots are f-*.png.
-import { sleep, end } from "./preview.mjs"; import { centre, fan, fans, machine, seen, usual } from "./computer.mjs";
+process.env.PREVIEW_LIMIT ??= 110; // most of it is waiting for the page to settle; it has to be set before the next lines
+const { sleep, end } = await import("./preview.mjs");
+const { centre, fan, fans, machine, seen, usual } = await import("./computer.mjs");
 const ok = (name, good, extra = "") => console.log(good ? "ok  " : "BAD ", name, good ? "" : JSON.stringify(extra));
 const is = (name, got, want) => ok(name, JSON.stringify(got) === JSON.stringify(want), got);
 const logs = [];

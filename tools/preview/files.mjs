@@ -5,6 +5,9 @@ import { end, sleep } from "./preview.mjs"; import { ALT, at, check, CTRL, files
   const T = await files({ start: { place: at("Pobrane"), select: at("Pobrane", "poranek.jpg") } });
   await T.shot("f-tiles");
   check("opens the given folder with the given file selected", (await T.run(`return [where(), ...picked()].join()`)) === "Pobrane,poranek.jpg");
+  const glass = `getComputedStyle(document.body).backgroundPosition.split(", ")[1]`;
+  const still = await T.run(`const seen = [${glass}]; fire("own-spot", { monitor: [0, 0], x: 340, y: 210, width: 2560, height: 1440 }); return [...seen, ${glass}]`);
+  check("the wallpaper behind the glass moves with the window", still.join() === "-300px -200px,-340px -210px", still);
   const heads = await T.run(`return $$(".roll h2").map((n) => n.textContent)`);
   check("Downloads starts with the newest, in groups by day", heads.join().startsWith("Foldery,Dzisiaj,W tym tygodniu,W tym miesiącu"), heads);
   check("folders know how many things they hold", (await T.run(`return item("Faktury").querySelector("small").textContent`)) === "24 pozycje");

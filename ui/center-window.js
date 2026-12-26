@@ -1,4 +1,5 @@
 /** Duże okno Centrum: belka tytułu, jej przyciski i tapeta za szkłem. Okienko tego nie wczytuje. */
+import { followWallpaper, settle } from "./behind.js";
 import { invoke, onLook } from "./common.js";
 import "./lights.js";
 
@@ -31,29 +32,12 @@ export function setFrame(leaving) {
       settle();
     }, 80);
   });
-  addEventListener("focus", settle);
-  root.addEventListener("pointerenter", settle);
   size();
-  settle();
+  followWallpaper();
 }
 
 async function size() {
   const full = Boolean(await invoke("center_maximized").catch(() => false));
   root.classList.toggle("full", full);
   button("maximize").title = button("maximize").ariaLabel = full ? "Przywróć rozmiar" : "Powiększ na cały ekran";
-}
-
-/** Tapeta za szkłem zgrywa się z pulpitem. Okno można przesunąć, a o tym strona nie wie, więc sprawdza przy okazji. */
-let stands = "";
-function settle() {
-  const [w, h] = [Math.max(screen.width, innerWidth), Math.max(screen.height, innerHeight)];
-  // Okno na styku monitorów wystaje poza tapetę jednego z nich, więc obraz trzyma się wtedy brzegu okna.
-  const at = (offset, room, size) => Math.min(0, Math.max(size - room, offset));
-  const now = [at((screen.availLeft ?? 0) - screenX, w, innerWidth), at((screen.availTop ?? 0) - screenY, h, innerHeight), w, h].map((n) => `${n}px`);
-  if (now.join() === stands) return;
-  stands = now.join();
-  const { style } = document.body;
-  style.setProperty("--at-x", now[0]);
-  style.setProperty("--at-y", now[1]);
-  style.setProperty("--wall-size", `${now[2]} ${now[3]}`);
 }
