@@ -1,5 +1,5 @@
 //! Karty NVIDIA przez `nvml.dll`, która jest częścią sterownika karty. Czytać może każdy, zmieniać obroty tylko
-//! administrator. Opis funkcji: https://docs.nvidia.com/deploy/nvml-api/group__nvmlDeviceCommands.html
+//! administrator. Opis funkcji: https://docs.nvidia.com/deploy/nvml-api/latest/api/group__nvmlDeviceCommands.html
 
 use crate::{Fan, Hands, Reading, Sensor, Source};
 use std::{ffi::c_char, ffi::c_void, mem, ptr};
