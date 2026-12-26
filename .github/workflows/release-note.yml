@@ -1,0 +1,29 @@
+name: Release note
+
+# Separate from the checks, so that adding a label does not start Windows machines again.
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-note-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  note:
+    name: Release note
+    runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the order of the notes comes from the history
+          persist-credentials: false
+      - if: ${{ !contains(github.event.pull_request.labels.*.name, 'no-changelog') }}
+        run: node tools/notes.mjs check --since HEAD^1
+      - if: ${{ contains(github.event.pull_request.labels.*.name, 'no-changelog') }}
+        run: node tools/notes.mjs check

@@ -1,5 +1,6 @@
 // Lists the licences of the Rust libraries that end up in Dockyard.exe: LICENSES/rust-crates.txt. Run it after changing dependencies.
-// It takes the files from packages already downloaded, so it works without the internet.
+// It takes the files from packages already downloaded, so it works without the internet. A package that came without its licence takes it from
+// LICENSES/extra, by the name of its repository, or from LICENSES by the name of the licence.
 import fs from "node:fs"; import path from "node:path"; import { execFileSync } from "node:child_process";
 const cargo = (...args) => execFileSync("cargo", [...args, "--offline", "--locked"], { encoding: "utf8", maxBuffer: 1 << 28 });
 const TARGET = "x86_64-pc-windows-msvc";
@@ -18,9 +19,11 @@ for (const crate of crates) {
   const folder = path.dirname(crate.manifest_path);
   const files = fs.readdirSync(folder).filter((f) => /^(licen[sc]e|copying|copyright|notice|unlicense)/i.test(f) && fs.statSync(path.join(folder, f)).isFile());
   if (crate.license_file && !files.includes(crate.license_file)) files.push(crate.license_file);
-  if (!files.length) bare.push(crate);
-  for (const file of files) {
-    const text = fs.readFileSync(path.join(folder, file), "utf8").replace(/\r\n/g, "\n").trim(), key = text.replace(/\s+/g, " ");
+  const places = files.map((file) => path.join(folder, file));
+  if (!files.length) places.push(...[`LICENSES/extra/${path.basename(crate.repository ?? crate.name, ".git")}.txt`, `LICENSES/${crate.license}.txt`].filter((file) => fs.existsSync(file)).slice(0, 1));
+  if (!places.length) bare.push(crate);
+  for (const place of places) {
+    const text = fs.readFileSync(place, "utf8").replace(/\r\n/g, "\n").trim(), key = text.replace(/\s+/g, " ");
     if (!texts.has(key)) texts.set(key, { text, users: [] });
     const { users } = texts.get(key), name = `${crate.name} ${crate.version}`; if (!users.includes(name)) users.push(name);
   }
@@ -32,4 +35,4 @@ const out = ["Rust libraries compiled into Dockyard.exe and their licences.", "G
 fs.mkdirSync("LICENSES", { recursive: true }); fs.writeFileSync("LICENSES/rust-crates.txt", out);
 console.log(`libraries: ${crates.length}, texts: ${texts.size}, ${(out.length / 1024).toFixed(0)} KB`);
 console.log("licences:", Object.entries(Object.groupBy(crates, (c) => c.license)).map(([k, v]) => `${k}: ${v.length}`).join("; "));
-console.log("no licence file in the package:", bare.map((c) => `${c.name} (${c.license}; ${c.authors.join(", ")})`).join("; ") || "none");
+console.log("no licence text:", bare.map((c) => `${c.name} (${c.license}; ${c.authors.join(", ")})`).join("; ") || "none");

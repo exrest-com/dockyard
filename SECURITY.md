@@ -1,0 +1,30 @@
+# Security
+
+## Which versions get fixes
+
+The latest release. There are no separate fixes for older ones. Dockyard Center shows a new version and installs it, but for now only with the [GitHub CLI](https://cli.github.com)
+installed and signed in. Without it, look at the [releases](https://github.com/exrest-com/dockyard/releases) from time to time.
+
+## Reporting a problem
+
+Do not open a public issue. Use [Report a vulnerability](https://github.com/exrest-com/dockyard/security/advisories/new) on GitHub: only the maintainers see it.
+
+Write which version it is, what someone could do with the problem and how to repeat it. Leave out other people's data and working tokens.
+
+You will get an answer within seven days. Please give us time for a fix before you publish the details. If you like, we will name you in the release notes.
+
+## What has to hold
+
+A way around any of these is a security problem:
+
+- The fan service runs with administrator rights. All it does for other programs is give readings and move fans within safe limits. It does not run, read or write anything else for them.
+- The assistant gets only our own tools. Serious actions wait for a person's click, unless that person has turned the questions off, and a voice cannot answer for them.
+- A style file from a stranger can only choose from what Dockyard already has: colours, sizes, places, one of the two looks of Files and whether Launchpad or the menu opens. It cannot carry CSS, addresses or scripts.
+- An update is installed only if it matches the checksum published on GitHub.
+- Dockyard does not read or store sign-ins of GitHub or Codex. It asks their own programs. Claude accounts added in Dockyard are kept by Claude Code in the program's data folder, under `konta`, so never attach that folder to a report.
+- Deleting a file moves it to the Recycle Bin. A file that would not fit there is left alone.
+
+## What is already known
+
+- Reading the motherboard needs the PawnIO driver. It is off by default, and some games with cheat protection do not accept it.
+- Releases are not signed yet, so Windows may warn about the file on the first start.

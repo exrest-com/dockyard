@@ -1,0 +1,212 @@
+# Dockyard: before you start
+
+Notes for coding agents, and for people who want to know what the code does not show. What the program is, how to build it and where things are is in
+[docs/architecture.md](docs/architecture.md), how to send a change in [CONTRIBUTING.md](CONTRIBUTING.md).
+
+If there is a `CLAUDE.local.md` next to this file, read it too. It holds private notes of the person you work for, and nothing from it may leave their computer.
+
+## Already decided
+
+- **Language:** everything on GitHub is in English: documentation, commit messages and release notes. There is a Polish README next to the English one, and release notes have a Polish part.
+  The `tools` folder is in English too. The program and the code comments are in Polish.
+- **Commit messages** have no co-author lines for AI tools, and neither do pull requests and release notes.
+- **Licence:** GPL-3.0. Third-party parts are listed in [THIRD-PARTY.md](THIRD-PARTY.md); add to it whatever you bring in.
+- **Lightness.** The program should be as light as possible and need no other programs in the background. The rules are in docs/architecture.md, under “Keeping it light”.
+- **Look:** dark, blurred glass, large rounded corners, icons that move on hover. No red, yellow
+  or orange close and power buttons. No outline around the whole.
+- **Weather and weekdays** move on their own, not on hover. The widget on the bar has no Open-Meteo label. Their licence requires a link next to the displayed weather, so the weather pop-up has a small grey one at the bottom.
+- **The desktop preview in Dockyard Center** stays.
+- **Styles:** two templates, Dockyard (the default) and macOS, plus styles people make and share as files. Widgets are moved on the preview with a ghost and made wider or narrower there.
+  The format is in [docs/styles.md](docs/styles.md). There is no Apple logo; anyone can put their own picture on the Start button.
+- **Coloured window buttons** (red, yellow, green, on the left) are only in our own windows in the macOS style. Everywhere else the rule about no red, yellow or orange stays.
+  Other programs keep their buttons on the right: Windows has no setting for it, and many programs draw their own.
+- **Apple's design kits** may be used only for mock-ups of software for Apple systems, and their licence forbids putting any of it into a program. Nothing from them is in the project: no files, icons,
+  measurements or colour values. The macOS style follows only the general character, and everything is drawn by us. Keep it that way.
+- **Dockyard Center menu:** Wygląd, Nakładki, Widgety, Wentylatory and Program, flat, with a bar next to the current section.
+- **Files and Launchpad:** the file window has two looks that change with the style, Dockyard (tiles) and macOS (columns). It is called “Pliki”, so that it is not confused with the
+  “Eksplorator plików” of Windows. Deleting always goes to the Recycle Bin. Windows Explorer stays; Win+E opens our window only after a switch is turned on. Launchpad exists only in the macOS style.
+  The Windows key opens our menu in every style. Tabs, network drives and coloured labels were left for later.
+- **The Recycle Bin** stands at the right end of the shelf and the dock, after its own line, and can be hidden.
+- **The README** is short and visual: a header with containers standing on the bar, six tiles and Dockyard Center. Technical details go to docs/architecture.md.
+- **Volume over the music widget** changes only the player, not the whole system.
+- **Window previews** appear only when a program has at least two windows.
+- **GitHub** shows everything in our own window. The GitHub website opens only from a button.
+- **Assistant:** does ordinary things on its own and asks about serious ones (such as those needing an administrator). The voice is from OpenAI, through Codex.
+- **Fans** are off by default. Nobody's agent makes the first speed change on a motherboard: a person does.
+- **Other people's designs** may inspire, but nothing is copied from them, above all from paid sets. We write our own.
+- **The YouTube Music player** ([Aeri](https://aerimusic.app)) is a separate project with its own authors. Do not copy its code here without asking, although it is GPL-3.0 as well.
+- **Work on GitHub:** nothing goes straight to `main`. Every change goes on a branch, through a pull request with the template filled in, the checks and a review, and is squashed into one commit.
+  How we treat other people's work is in [docs/maintaining.md](docs/maintaining.md). An agent never merges, declines or answers someone else's pull request without the word of the maintainer it works for.
+  The way of working follows [OpenBot](https://github.com/openbot-hub/openbot), but what it wrote is not free to copy (PolyForm Noncommercial).
+
+## Limits adopted while building
+
+These are precautions that have a reason. Change them deliberately.
+
+- The assistant gets only our own MCP tools. A permission question can be answered only with a click, never by voice.
+- We do not read `~/.codex/auth.json` or the `gh` token. GitHub is read-only, through the `gh` program.
+- We do not get around Google's sign-in block in embedded windows, YouTube ads or game protection.
+- Our own GitHub window has no Windows layout hints over the maximise button. Win+Z works.
+
+## Building and swapping
+
+```powershell
+cargo test --workspace
+cargo build --release
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\swap.ps1
+```
+
+`swap.ps1` finds the running program, stops it, puts the new file in the same place and starts it. With `-Check`
+it only says what it would do. There is also `-Folder`, which moves the program elsewhere.
+
+> **Where the program lives.** It runs from `%LOCALAPPDATA%\Programs\Dockyard`, and autostart launches it from there, so swap it without `-Folder`.
+> After moving it elsewhere, turn Autostart off and on in Dockyard Center: the program fixes the entry on its own only once the old file is gone.
+> Settings are kept separately, in `%APPDATA%\app.polka.launcher`, and stay.
+
+- The person you work for may be using the program right now. Stop it by process number, not every `Dockyard.exe`: the second one is the guard that
+  brings the Windows taskbar back after a crash, and `--mcp` may belong to another application.
+- Start it through `explorer.exe`, so that it is not a child of the terminal.
+- In the Claude app on Windows, the `%APPDATA%` and `HKCU` that tools see are the app's private copy. The real settings
+  and autostart are visible only from the user's terminal.
+
+## Updates
+
+- `tools\release.ps1` publishes a release, and the program updates itself from Dockyard Center (`src/update.rs`, `src/update/swap.rs`). A release is a maintainer's
+  decision: without an explicit request, run the script only with `-Check`.
+- Every change that people will notice brings its own notes in `changelog.d`, in English and Polish. Before a release `node tools\notes.mjs collect <version>` moves them to `docs/releases/<version>.md`: English on top, Polish under `## Po polsku`. Without that file the script refuses to publish. Dockyard Center shows only the Polish part (`polish` in `src/update.rs`).
+- The program asks for updates through `gh` with the person's account, so without the GitHub CLI there are none. Where it asks is set in `REPO` in `src/update.rs` and in `$repo` in the script.
+- Libraries leave the paths of their sources in the program, together with the name of the Windows account. `release.ps1` shortens them and refuses to publish a file that still has them. A plain `cargo build` does not.
+- A version without updates will not get them by itself: the first one has to be put in place with `swap.ps1`.
+- The new file is asked `--wersja 0.2.0` and has to answer with its exit code. After the swap the old file stays as a nurse (`src/update/nurse.rs`):
+  it waits for the old program to end, starts the new one with `--po <nurse's number>` and waits for a sign that it has shown its first page. Without the sign
+  it restores the previous version, and Dockyard Center says so.
+- `--wersja` and `--po` are sent by the **previous** version, so both have to work forever. `--wersja` has to stay at the very start of `main`,
+  because otherwise the trial would start the whole program.
+- `release.ps1` works in a separate copy of `main`, so the project can be changed normally during a release.
+- Between the old and the new version the Windows taskbar is visible for a moment: the old version's guard brings it back, and the new one hides it once its pages are up.
+- The old file disappears about 45 seconds after start or when Dockyard Center is opened, but only if the new version has already shown a page. If another application's `--mcp` still uses it, it stays until
+  next time.
+- A debug build checks nothing on its own and does not install anything.
+
+## Checking
+
+The person you work for is using the same computer, so do not move the mouse or type, do not change the volume or the network, do not switch the music
+and do not click the power buttons. The look and the clicks are checked by a preview in a windowless browser, with a fake program:
+
+```powershell
+node tools\preview\all.mjs
+```
+
+It runs all of these, three at once, in about five minutes, and `node tools\preview\all.mjs dock files` only the named ones. What each one printed is in `.preview/all`. GitHub runs the same command on every pull request.
+
+```powershell
+node tools\preview\center.mjs
+node tools\preview\center-clicks.mjs
+node tools\preview\center-window.mjs
+node tools\preview\start-icon.mjs
+node tools\preview\quick.mjs tiles
+node tools\preview\quick.mjs mac
+node tools\preview\fans.mjs
+node tools\preview\update.mjs
+node tools\preview\weather.mjs
+node tools\preview\github.mjs
+node tools\preview\panel.mjs
+node tools\preview\dock.mjs
+node tools\preview\styles.mjs
+node tools\preview\popups.mjs
+node tools\preview\shift.mjs
+node tools\preview\launchpad.mjs
+node tools\preview\files.mjs
+node tools\preview\files-clicks.mjs
+node tools\preview\files-moves.mjs
+node tools\preview\files-late.mjs
+node tools\preview\files-found.mjs
+```
+
+These use a made-up program and a made-up disk, so they do not see a mismatch between a page and Rust. For Files and Launchpad there is also a trial in real
+windows, off the screen, with the real disk and without starting Dockyard: `cargo test --no-run`, then `node tools\preview\real.mjs dockyard` and the same with `macos`.
+It works only on files it makes itself (`src/trial.rs`).
+
+Memory is weighed the same way: `node tools\preview\weigh.mjs macos panel-0,panel-1,bar,bar-1,launchpad` (`WAIT=20` for steady numbers). Whether windows made on demand come and go is checked by
+`cargo test -p dockyard -- --ignored --exact trial::unused_popups_leave_and_come_back --nocapture`, about 35 seconds, also off the screen.
+
+After changing the look of Dockyard Center, refresh the README images: `node tools\preview\readme.mjs` writes them to `docs/images`.
+
+Screenshots go to `.preview/`. To run several at once, give each a different `PREVIEW_PORT`, at least 2 apart. A line with `BAD` or a non-empty list
+of errors at the end means trouble. A preview stops after 58 seconds; `PREVIEW_LIMIT=90` gives it more on a busy computer. Add every new Rust command to the answers in the script, otherwise the page gets `null`.
+
+| Script | What for |
+|---|---|
+| `tools\status.ps1` | whether the program works and the Windows taskbar is hidden |
+| `tools\measure.ps1` | processes, memory and processor; about 300 MB in all, of which the pages take about 250 MB |
+| `tools\idle.ps1` | how many seconds the computer has been idle |
+| `tools\screenshot.ps1 file x y width height` | a screenshot of part of the screen; only take our own window |
+
+## Pitfalls
+
+- A style reaches a page only after `tidy` in `src/style.rs`. Do not weaken it: files come from strangers. No free CSS, no addresses, no scripts.
+- A new layout moves in steps: the page leaves the screen, the window moves, the page comes back. The time to leave is written twice, as `LEAVE` in `src/look.rs` and in `ui/look.js`. Keep both the same.
+- A page whose `body` is made of glass and moves needs an empty background on `html` (`ui/popup.css`, `ui/panel.css`). Without it the browser paints the glass on the whole window and it stays still. The computed style of `body` does not show it, only a picture does.
+- A pop-up whose card is lower than its window needs `class="hug"` on `<html>`. Without it the card stays at the bottom of the window, and with the bar at the top it is cut off. It happened to the hidden icons.
+- The format of a style file is a promise to other people. Add fields, do not change the meaning of existing ones, and raise `FORMAT` only when an old program would show nonsense.
+- There may be several shelf windows (`bar`, `bar-1`…), so events for them need `emit_to` with the right label.
+- `Taskbar::raised` says whether the bar really stands at the top. The style alone is not enough: with our bar turned off, pop-ups open above the Windows taskbar.
+- Do not call `SHAppBarMessage` in the program. It writes to the first `Shell_TrayWnd` window, which is ours (`src/tray.rs`), and then gives the position as an address in our own memory. Explorer answers “yes” and reserves nothing. `send` in `src/edge.rs` writes straight to the Windows taskbar. A trial from another process does not show this problem.
+- Nothing in `crates/files` may delete a person's files for good, also when undoing. Windows cannot be trusted with it: for a file larger than the Recycle Bin it reports the flag for recycling and still erases it, even with
+  `FOF_WANTNUKEWARNING` (tried on 25 December). So `bin::refuses` counts first (kind of drive, size and limits of the bin, length of paths), and the progress sink is only the second line. Do not replace `IFileOperation` with `std::fs`.
+- Do not count on a window being there. Pop-ups, the assistant's island, its glow and the window previews are made on demand and closed when unused (`src/spare.rs`), so `get_webview_window` may give nothing and `emit_to` may reach nobody. A page asks for its state when it loads.
+- `PopupTurn` is taken before any other lock and never on the main thread: creating a window waits for that thread. Commands without `async` run on it.
+- An open context menu stops the main thread. Creating or destroying a window then waits until the menu closes, so `spare::when_free` comes before taking `PopupTurn`, and `show_menu` creates Dockyard Center before the menu appears.
+- Windows made in advance need `.focused(false)`. Without it WebView2 takes the keyboard from another of our windows, even when the new one is hidden.
+- CSS animations start again when an element is hidden and shown or moved in the page. `slowly` in `ui/sky.js` looks for them on every beat for this reason. Taking the list once made the weather icon redraw 279 times a second.
+- A message a page posts to WebView2 has to be a string. For an object the window library returns an error, and the browser stops asking the other listeners, ours included.
+- While files are dragged out of our window, events for pages wait until the button is let go. The bar's silence does not count then (`files::is_dragging` in `src/taskbar.rs`).
+- A change on the disk can take minutes, and a person clicks on in the meantime. Nothing in `ui/files*.js` may act on the selection found after waiting: remember the path first and check it. The made-up disk in `tools/preview/files-disk.mjs` can answer late for this reason.
+- `ui/launchpad-order.js` keeps the places of programs that are missing (`keep`). A program can be gone only for the time of its own update.
+- `page::window` turns the browser's own shortcuts off (F5, Ctrl+F, Ctrl+P). A page that wants one has to handle it.
+- Dockyard does not close or update itself while it copies files (`files::finished`), but `tools\swap.ps1` stops it at once. Make sure nothing is being copied before a swap.
+- Watching a folder stops Windows from renaming the folders above it. `Acts` lets go of the watched folders for the time of an operation (`watch::step_away`).
+- `crates/files` has one more `#[ignore]` test, which puts files of its own through the real Recycle Bin and cleans up after itself.
+- The hook in `src/keys.rs` has to answer at once: Windows drops a hook that keeps it waiting, without telling anyone. Do no work in it, only send an order to the other thread.
+- `SHEmptyRecycleBinW` in `src/trash.rs` must never get `SHERB_NOCONFIRMATION`: Windows asks, and only a person answers. In test builds it does nothing. The bin answers a drag with LINK, never MOVE, because after MOVE the other program would delete the file itself.
+- The window that catches dragged files reaches up to 200 px above the shelf, over other programs. Being over the bin (`overBin` in `ui/bar.js`) has to check the height too: without it a file dropped in a window above the dock went to the bin.
+- Windows tells everyone listening to the shell every few seconds that some program was used (number 0x19, not documented). `matters` in `src/trash.rs` skips only that one; without it the bin would be asked for nothing all day.
+- A list of shelf items can hold Launchpad in a style that does not show it. Indexes and orders that come from a page count only what is seen, so they go through `pins::place` and `pins::arrange`.
+- Windows are created with `page::window`, so that all pages share one process.
+- The GitHub window's own title bar is `decorations(false)` and CSS `app-region: drag`. Buttons in it need `no-drag`.
+- The `animation` shorthand in CSS can silence the movement of part of an icon through higher selector weight. It happened in `ui/github.css`.
+- A broken field in `config.json` must not take the other settings down with it: see `curve_from_file` in `src/fans.rs`.
+- Answers from Rust arrive in any order. In `ui/center.js` `follow` takes care of it, and in `ui/heat.js` the `settled` and `newest` counters.
+- Windows does not report the processor temperature without a kernel driver. The card is read through `D3DKMT`, without extras.
+- `Dockyard.exe` has several windowless entry points, in this order: `--wersja` and `--opieka`, `--mcp`, `--fans*` and the guard. All of them have to stay before Tauri.
+- The fan service is a separate copy of the program in `Program Files` and does not update together with it. After every change in how `crates/fans` or `crates/board` behaves,
+  raise `VERSION` in `crates/fans/src/lib.rs`, otherwise people keep the old one, without any warning. Comments alone do not count.
+- `build.rs` tells Windows to look for the program's libraries only in `System32`. A DLL of our own next to the program will not load.
+- The name of the settings folder and `polka:muzyka` are the program's former name. They stay so that nobody loses their settings.
+- The file name `Dockyard-stary-*.exe` is shared by `src/update/swap.rs`, `tools\swap.ps1` and versions already installed, so it stays as it is.
+- The project folder can have a very long path. If git says “Filename too long”, add `-c core.longpaths=true`.
+
+## Not yet checked on a real screen
+
+- Windows made on demand: a very quick click right after the pointer enters a button, the first window preview after a break, the right-click menu, and typing in one of our windows while the pointer passes over the bar.
+- The macOS style: full screen, previews over the dock and an Explorer restart.
+- The Windows key: whether our menu opens and the Windows one stays closed, Win+E, and a game on the full screen. The rules of the hook are covered by tests, but real keys were never pressed.
+- Files: dragging out to other programs, dropping from outside, the questions Windows asks about conflicts, sharing, and drives other than the system one.
+- Launchpad on the real screen: the dock above it, two monitors, opening with the Windows key and with the icon.
+- The movement when the layout changes: the bar and the dock leaving and coming back, and Dockyard Center stepping aside. Checked only in the windowless browser, and the windows themselves only by tests.
+- Arranging widgets in the Wygląd section with a real mouse. In the windowless browser it works.
+- The Dockyard Center menu (Wygląd, Nakładki, Widgety, Wentylatory, Program).
+- The Recycle Bin: the question before emptying, its right-click menu, dropping files from the desktop, from Files and from Explorer, what Windows writes next to the cursor, and an Explorer restart. Separators: dragging them and the menus.
+- Dockyard Center as a large window: dragging, double-click, resizing, snapping to the edges, its icon on the shelf, both Centers open at once, and whether a minimised one really rests.
+- The new control center with real devices: joining a network, Bluetooth, choosing speakers and microphones, brightness.
+- The grid of Launchpad on two monitors of different sizes and with touch.
+- A person's own picture on the Start button, from choosing the file to seeing it after a restart.
+- Changing speeds on motherboard headers, going back to the BIOS and disconnecting during a game. The list of trials is in [docs/fans.md](docs/fans.md).
+- The card: whether speeds follow the curve, and whether the card takes its fans back after switching off, a crash and sleep.
+- Motherboards other than MSI X670E GAMING PLUS WIFI and cards other than GeForce RTX 5070. Their chips were checked only on fake ones.
+- Going back to the previous version after a failed update. The update itself works from the click to the new version running.
+- The GitHub window without the Windows title bar: dragging with the mouse, double-click, resizing, minimising.
+- Autostart after a real restart, recovery after an Explorer crash, the power buttons.
+- Monitors with a scale other than 100%.
+- The Win, Win+S, Win+A and Win+N shortcuts when our pop-ups are turned off.
+- The microphone slider, permission questions on real windows, controlling games, ending a live conversation after a page crash.

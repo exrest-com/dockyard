@@ -1,0 +1,76 @@
+name: Fans on my computer
+description: Tell us whether readings and fan control work on your motherboard or graphics card. Good news counts too.
+labels: [hardware, needs-triage]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Fan control was tried on one computer only, so every report helps, also when everything works.
+
+        **You do not have to change any speed to send a report.** If you do, start with a case fan, never with the pump, and watch the temperatures.
+
+  - type: input
+    id: hardware
+    attributes:
+      label: Motherboard, processor and graphics card
+      placeholder: MSI MAG B650 TOMAHAWK WIFI, Ryzen 7 7800X3D, GeForce RTX 4070
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Dockyard and Windows version
+      placeholder: Dockyard 0.3.0, Windows 11 25H2
+    validations:
+      required: true
+
+  - type: dropdown
+    id: readings
+    attributes:
+      label: Do temperatures and speeds agree with the BIOS or another program?
+      options:
+        - "Yes"
+        - Some of them
+        - "No"
+        - There are no readings
+        - I did not compare
+    validations:
+      required: true
+
+  - type: dropdown
+    id: control
+    attributes:
+      label: Does a speed change work?
+      options:
+        - I did not try
+        - "Yes, and the fan went back to its own settings after switching off"
+        - Yes, but it did not go back after switching off
+        - The speed does not change
+        - A fan stopped or behaved strangely
+    validations:
+      required: true
+
+  - type: textarea
+    id: details
+    attributes:
+      label: Details
+      description: What Dockyard Center shows in the fans section (Wentylatory), which header does what, and a picture of that section.
+    validations:
+      required: true
+
+  - type: input
+    id: others
+    attributes:
+      label: Other programs that control fans
+      placeholder: MSI Center, FanControl, Afterburner or none
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you send it
+      options:
+        - label: There are no serial numbers or private data in the pictures.
+          required: true

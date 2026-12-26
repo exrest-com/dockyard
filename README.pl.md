@@ -33,8 +33,9 @@
 
 ## Start
 
-Pobierz [Dockyard.exe](https://github.com/exrest-com/dockyard/releases/latest) i uruchom na Windows 11.
+Pobierz [Dockyard.exe](https://github.com/exrest-com/dockyard/releases/latest) i uruchom na Windows 11. Pierwszego publicznego wydania jeszcze nie ma: do tego czasu [zbuduj program](#budowanie).
 Centrum otworzysz z menu pod prawym przyciskiem na pasku. Po zamknięciu programu wraca pasek Windows.
+Widget GitHuba i aktualizacje z Centrum potrzebują zalogowanego [GitHub CLI](https://cli.github.com).
 
 ## Budowanie
 
@@ -43,6 +44,10 @@ cargo build --release
 ```
 
 Testy, wydawanie i układ kodu opisuje [docs/architecture.md](docs/architecture.md), po angielsku.
+
+## Pomoc przy projekcie
+
+Przydadzą się zgłoszenia błędów, style i wieści, czy wentylatory działają na Twojej płycie. Jak to zrobić, opisuje [CONTRIBUTING.md](CONTRIBUTING.md), a gdzie pytać, [SUPPORT.md](SUPPORT.md), oba po angielsku. Pisać można po polsku.
 
 ## Licencja
 

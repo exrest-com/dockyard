@@ -66,11 +66,14 @@ try {
     $notes = [IO.File]::ReadAllText("$folder\$notesFile", $utf8).Trim()
     if ($notes -notmatch '(?s)\S.*\n## Po polsku\r?\n.*\S') { $problems += "$notesFile needs notes in English, and under them the heading '## Po polsku' and notes in Polish" }
   } else { $problems += "there are no release notes in $notesFile" }
+  $waiting = @(if (Test-Path -LiteralPath "$folder\changelog.d") { Get-ChildItem -LiteralPath "$folder\changelog.d" | Where-Object Name -ne 'README.md' })
+  if ($waiting) { $problems += "notes are still waiting in changelog.d: $($waiting.Name -join ', '). Run node tools\notes.mjs collect $Version" }
 
   $results = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { "$folder\target" }
   $copy = Join-Path ([IO.Path]::GetTempPath()) "dockyard-release-$Version-$PID"
   $exe = "$results\publish\Dockyard.exe"   # GitHub takes the name from the file, and cargo gives it a small letter
   $body = "$results\publish\notes.md"
+  $licences = "$results\publish\Licences.txt"   # they have to go together with the program
   # gh signs in git itself too, without changing its settings
   $git = @('git', '-c', 'credential.helper=', '-c', 'credential.helper=!gh auth git-credential')
   $build = @(
@@ -81,7 +84,7 @@ try {
     ,@('git', 'commit', '-q', '-m', "Version $Version", '--', 'Cargo.toml', 'Cargo.lock', 'tauri.conf.json')
     ,@('git', 'tag', '-a', $tag, '-m', "Dockyard $Version")
     ,($git + @('push', '--atomic', 'origin', 'HEAD:refs/heads/main', "refs/tags/$tag"))
-    ,@('gh', 'release', 'create', $tag, $exe, '--repo', $repo, '--title', "Dockyard $Version", '--notes-file', $body, '--verify-tag', '--latest')
+    ,@('gh', 'release', 'create', $tag, $exe, $licences, '--repo', $repo, '--title', "Dockyard $Version", '--notes-file', $body, '--verify-tag', '--latest')
   )
   function Format-Step($step) { ($step | ForEach-Object { if ($_ -match '\s') { "`"$_`"" } else { $_ } }) -join ' ' }
   function Invoke-Step($step) {
@@ -101,6 +104,7 @@ try {
 
   $finished = 0                            # how many publishing steps have succeeded
   $target = $env:CARGO_TARGET_DIR
+  $before = $flags = $env:CARGO_ENCODED_RUSTFLAGS
   try {
     git clone -q --no-hardlinks --branch main $folder $copy
     if ($LASTEXITCODE -ne 0) { throw 'The project could not be copied' }
@@ -111,9 +115,20 @@ try {
       foreach ($key in 'user.name', 'user.email') { $value = git -C $folder config $key; if ($value) { git config $key $value } }
       foreach ($file in $after.Keys) { [IO.File]::WriteAllText("$copy\$file", $after[$file], $utf8) }
       $env:CARGO_TARGET_DIR = $results     # libraries built earlier are useful here too
+      # Libraries leave the paths of their sources in the program, and with them the name of the Windows account.
+      $libraries = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { "$env:USERPROFILE\.cargo" }
+      if (-not $flags -and $env:RUSTFLAGS) { $flags = ($env:RUSTFLAGS -split '\s+' | Where-Object { $_ }) -join [char]0x1f }
+      $env:CARGO_ENCODED_RUSTFLAGS = (@($flags, "--remap-path-prefix=$libraries=cargo") | Where-Object { $_ }) -join [char]0x1f
       foreach ($step in $build) { Invoke-Step $step }
       New-Item -ItemType Directory -Force (Split-Path $exe) | Out-Null
       Copy-Item -LiteralPath "$results\release\dockyard.exe" $exe -Force
+      $bytes = [IO.File]::ReadAllBytes($exe)
+      foreach ($letters in $utf8, [Text.Encoding]::Unicode) {
+        if ($letters.GetString($bytes).IndexOf($env:USERPROFILE, [StringComparison]::OrdinalIgnoreCase) -ge 0) { throw "The built file still has $env:USERPROFILE in it" }
+      }
+      $texts = @('LICENSE', 'THIRD-PARTY.md') + @(Get-ChildItem LICENSES\*.txt | ForEach-Object { "LICENSES\$($_.Name)" }) + @('crates\board\modules\COPYING')
+      $about = "Dockyard $Version`nThe source code of this version: https://github.com/$repo/tree/$tag`n"
+      [IO.File]::WriteAllText($licences, (@($about) + @($texts | ForEach-Object { "$('=' * 80)`n$_`n$('=' * 80)`n`n" + [IO.File]::ReadAllText("$copy\$_", $utf8) }) -join "`n"), $utf8)
       [IO.File]::WriteAllText($body, $notes, $utf8)
       # A running Dockyard will ask the new file the same question before it swaps itself.
       $trial = Start-Process -FilePath $exe -ArgumentList '--wersja', $Version -Wait -PassThru
@@ -131,6 +146,7 @@ try {
     exit 1
   } finally {
     $env:CARGO_TARGET_DIR = $target
+    $env:CARGO_ENCODED_RUSTFLAGS = $before
     if (Test-Path -LiteralPath $copy) { Remove-Item -LiteralPath $copy -Recurse -Force -ErrorAction SilentlyContinue }
   }
   'To have the new number in the project too, pull main: git pull --rebase'

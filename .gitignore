@@ -3,3 +3,4 @@ gen/
 *.exe
 .preview/
 .impeccable/
+CLAUDE.local.md

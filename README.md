@@ -33,9 +33,9 @@
 
 ## Start
 
-Download [Dockyard.exe](https://github.com/exrest-com/dockyard/releases/latest) and run it on Windows 11.
+Download [Dockyard.exe](https://github.com/exrest-com/dockyard/releases/latest) and run it on Windows 11. The first public release is not out yet: until then, [build it yourself](#building).
 Right-click the bar to open Dockyard Center. When you close the program, the Windows taskbar comes back.
-The interface is in Polish for now.
+The interface is in Polish for now. The GitHub widget and updates from Dockyard Center need the [GitHub CLI](https://cli.github.com), signed in.
 
 ## Building
 
@@ -44,6 +44,10 @@ cargo build --release
 ```
 
 Tests, releases and the code layout are described in [docs/architecture.md](docs/architecture.md).
+
+## Helping
+
+Bug reports, styles, and word on whether fans work on your motherboard are all welcome. [CONTRIBUTING.md](CONTRIBUTING.md) says how, and [SUPPORT.md](SUPPORT.md) where to ask.
 
 ## Licence
 

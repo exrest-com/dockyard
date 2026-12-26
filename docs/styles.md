@@ -20,7 +20,7 @@ A style is data only. It cannot run code, load anything from the internet or rea
 Dockyard skips fields and pieces it does not know and brings numbers back within limits. A file it cannot read, for example with a word where a number belongs,
 is listed with the reason, and the other styles keep working. It reads up to 200 files, each up to 64 KB.
 
-To have a style built into the program, add the file to [`styles`](../styles) and to `BUILT_IN` in `src/style.rs`, and open a pull request.
+To have a style built into the program, open an issue first ([why](../CONTRIBUTING.md#what-you-can-send)). Then add the file to [`styles`](../styles) and to `BUILT_IN` in `src/style.rs`, and open a pull request.
 
 ## The file
 

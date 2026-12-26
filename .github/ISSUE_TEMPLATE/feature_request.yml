@@ -1,0 +1,59 @@
+name: An idea for a change
+description: A new feature, or a change in how something looks or works. English or Polish.
+labels: [enhancement, needs-triage]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        A maintainer adds the `approved` label when the idea fits Dockyard. Please wait for it before you write code, so that your work does not go to waste.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: What is missing or gets in the way?
+      description: Describe the situation, not the solution yet.
+    validations:
+      required: true
+
+  - type: textarea
+    id: idea
+    attributes:
+      label: How should it work?
+      description: The smallest version that would already help. A sketch or a picture is welcome if you made it yourself.
+    validations:
+      required: true
+
+  - type: textarea
+    id: now
+    attributes:
+      label: How do you manage now?
+      description: Another program, a shortcut, nothing.
+    validations:
+      required: true
+
+  - type: textarea
+    id: cost
+    attributes:
+      label: What would it cost?
+      description: Does it need another program, a driver, administrator rights, the internet or work in the background? Write “nothing” if not, or “I do not know”.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: help
+    attributes:
+      label: Would you like to make it yourself?
+      options:
+        - "No"
+        - Yes, once it is approved
+        - Yes, but I would need some guidance
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you send it
+      options:
+        - label: I looked for the same idea among the existing issues and discussions.
+          required: true

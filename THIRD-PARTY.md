@@ -8,6 +8,8 @@ Dockyard is licensed under [GPL-3.0](LICENSE). The parts below were made by othe
 | [PawnIO.Modules](https://github.com/namazso/PawnIO.Modules) by namazso, unmodified | `crates/board/modules` | [LGPL-2.1-or-later](crates/board/modules/COPYING) |
 | [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) C API declarations | `crates/voice/src/ffi.rs` | [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0) |
 | [WebView2 Loader](https://developer.microsoft.com/microsoft-edge/webview2/) by Microsoft | compiled in through `webview2-com-sys` | terms of the [WebView2 SDK](https://www.nuget.org/packages/Microsoft.Web.WebView2) |
+| The GitHub mark from [Octicons](https://github.com/primer/octicons) | `ui/changes.js`, `icons/github.png` | [MIT](LICENSES/octicons.txt) |
+| [Contributor Covenant](https://www.contributor-covenant.org) 2.0, with our own contact | `CODE_OF_CONDUCT.md` | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | Rust libraries | compiled into `Dockyard.exe` | [full list with licence texts](LICENSES/rust-crates.txt) |
 
 ## Data
@@ -20,4 +22,4 @@ Dockyard is licensed under [GPL-3.0](LICENSE). The parts below were made by othe
 - The [PawnIO](https://github.com/namazso/PawnIO) driver, GPL-2.0. You install it yourself, and only if you want motherboard and processor readings.
 - Speech recognition: the sherpa-onnx library and its models. Dockyard downloads them only when you turn on local listening. They come under their own licences.
 
-Windows, NVIDIA, GitHub, YouTube Music and other names and logos belong to their owners. Dockyard is not affiliated with them.
+Windows, macOS, Launchpad, NVIDIA, GitHub, YouTube Music and other names and logos belong to their owners. Dockyard is not affiliated with them.

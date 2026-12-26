@@ -1,0 +1,119 @@
+name: Something does not work
+description: A problem that can be repeated. English or Polish.
+labels: [bug, needs-triage]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you. The more exactly you describe the way to the problem, the sooner it is fixed.
+        Before you send pictures, hide names, private paths and messages.
+
+  - type: input
+    id: version
+    attributes:
+      label: Dockyard version
+      description: Dockyard Center → Program. If you built it yourself, the commit.
+      placeholder: 0.3.0
+    validations:
+      required: true
+
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version
+      description: Press Win+R and type winver.
+      placeholder: Windows 11 25H2, build 26200.1234
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Where does it happen?
+      options:
+        - Bar or its widgets
+        - Shelf or dock
+        - Start, search or Launchpad
+        - Pop-ups (weather, calendar, control center, music, hidden icons)
+        - Files
+        - Dockyard Center or styles
+        - GitHub window
+        - Fans and temperatures
+        - Assistant
+        - Updates, autostart or closing
+        - Somewhere else
+    validations:
+      required: true
+
+  - type: dropdown
+    id: style
+    attributes:
+      label: Style
+      options:
+        - Dockyard
+        - macOS
+        - My own or someone else's
+    validations:
+      required: true
+
+  - type: input
+    id: monitors
+    attributes:
+      label: Monitors
+      description: How many, their resolution and scale (Settings → System → Display).
+      placeholder: 2560×1440 at 100% and 1920×1080 at 125%
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to repeat it
+      placeholder: |
+        1. Open …
+        2. Click …
+        3. …
+    validations:
+      required: true
+
+  - type: textarea
+    id: result
+    attributes:
+      label: What happens, and what should happen
+    validations:
+      required: true
+
+  - type: dropdown
+    id: often
+    attributes:
+      label: How often
+      options:
+        - Every time
+        - Sometimes
+        - It happened once
+    validations:
+      required: true
+
+  - type: input
+    id: before
+    attributes:
+      label: Did it work before?
+      description: If so, in which version.
+
+  - type: textarea
+    id: more
+    attributes:
+      label: Pictures and anything else
+      description: Drag files here. Other programs that change the taskbar are worth mentioning.
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you send it
+      options:
+        - label: I looked for the same problem among the existing issues.
+          required: true
+        - label: There are no private data, tokens or passwords here.
+          required: true
+        - label: This is not a security problem.
+          required: true

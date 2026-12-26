@@ -970,7 +970,7 @@ pub(crate) mod tests {
         }
     }
 
-    /// Tak jest na płycie MSI właściciela: wszystkie gniazda są ręczne od startu, a żaden program ich nie trzyma.
+    /// Tak jest na płycie MSI X670E GAMING PLUS WIFI: wszystkie gniazda są ręczne od startu, a żaden program ich nie trzyma.
     #[test]
     fn takes_a_socket_that_the_bios_left_manual_and_returns_it_as_it_was() {
         for off in [false, true] {

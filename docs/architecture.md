@@ -45,6 +45,12 @@ cargo test --workspace
 
 Tests that touch real windows, accounts or the microphone are marked `#[ignore]` and have to be run separately.
 
+```powershell
+node tools\preview\all.mjs
+```
+
+This opens every page in a windowless Edge with a made-up computer behind it. GitHub runs both on every pull request (`.github/workflows/checks.yml`).
+
 ## Releases and updates
 
 ```powershell
@@ -55,7 +61,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\release.ps1 -Version 0
 The first command only says what would happen. The second one needs a clean `main` that matches GitHub. It raises the version number, runs
 the tests, builds the program and publishes a release with `Dockyard.exe`.
 
-The release notes come from `docs/releases/<version>.md`, which has to exist first. The English part goes on top, and the Polish part
+The release notes come from `docs/releases/<version>.md`, which has to exist first. `node tools\notes.mjs collect <version>` makes it out of the notes that came with each change ([changelog.d](../changelog.d/README.md)). The English part goes on top, and the Polish part
 under `## Po polsku`. GitHub shows both, and Dockyard Center shows only the Polish one.
 
 A running Dockyard checks for releases shortly after it starts, every 12 hours and when you open Dockyard Center. When there is a newer version,

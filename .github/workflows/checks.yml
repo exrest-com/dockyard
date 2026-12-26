@@ -1,0 +1,96 @@
+name: Checks
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main] # also leaves the cache that pull requests start from
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.event_name == 'pull_request' && github.ref || github.sha }} # every state of main is checked
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# The variables LINUX_RUNNER and WINDOWS_RUNNER of the repository name machines of our own. Set them only while it is private:
+# in a public one, anyone's pull request could run its code there.
+jobs:
+  scope:
+    name: What changed
+    runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.look.outputs.code }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # to compare with what was there before
+          persist-credentials: false
+      # Texts alone cannot break the program, and a Windows machine costs the most.
+      # Without --no-renames, code moved to docs would look like a text.
+      - id: look
+        env:
+          BEFORE: ${{ github.event_name == 'push' && github.event.before || 'HEAD^1' }}
+        run: |
+          code=true
+          if [ "$GITHUB_EVENT_NAME" != workflow_dispatch ] && git diff --no-renames --name-only "$BEFORE" HEAD > "$RUNNER_TEMP/changed"; then
+            cat "$RUNNER_TEMP/changed"
+            grep -qvE '\.md$|^docs/|^changelog\.d/|^LICENSES/|^\.github/(ISSUE_TEMPLATE/|CODEOWNERS|dependabot)' "$RUNNER_TEMP/changed" || code=false
+          fi
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+      - run: node --test tools/notes.test.mjs tools/preview/all.test.mjs
+
+  rust:
+    name: Rust tests
+    needs: scope
+    if: needs.scope.outputs.code == 'true'
+    runs-on: ${{ vars.WINDOWS_RUNNER || 'windows-latest' }}
+    timeout-minutes: 45
+    env:
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_PROFILE_TEST_DEBUG: 0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: rust
+        shell: bash
+        run: echo "version=$(rustc --version | cut -d' ' -f2)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target
+          key: rust-${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: rust-${{ steps.rust.outputs.version }}-
+      - run: cargo test --workspace --locked
+
+  previews:
+    name: Previews
+    needs: scope
+    if: needs.scope.outputs.code == 'true'
+    runs-on: ${{ vars.WINDOWS_RUNNER || 'windows-latest' }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: node tools/preview/all.mjs
+        env:
+          LANES: 2
+
+  # One name that says it all, for the rules on main. Skipped jobs are fine, failed and cancelled ones are not.
+  passed:
+    name: All checks passed
+    needs: [scope, rust, previews]
+    if: always()
+    runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 5
+    steps:
+      - run: test "$FAILED" = false
+        env:
+          FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || needs.scope.result != 'success' }}

@@ -79,7 +79,7 @@ for (const [file, label, node, width, height] of pages) {
   await page.run(to("macos", 0));
   const plain = await now();
   ok(`${label}: other changes stay in place`, plain.step === "" && plain.edge === "top", plain);
-  console.log(label, page.log.filter((line) => !line.includes("favicon") && !line.includes("made up by the test")));
+  console.log("errors", label, page.log.filter((line) => !line.includes("favicon") && !line.includes("made up by the test")));
 }
 if (bad) process.exitCode = 1;
 end();
