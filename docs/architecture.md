@@ -65,6 +65,8 @@ the tests, builds the program and publishes a release with `Dockyard.exe`.
 The release notes come from `docs/releases/<version>.md`, which has to exist first. `node tools\notes.mjs collect <version>` makes it out of the notes that came with each change ([changelog.d](../changelog.d/README.md)). The English part goes on top, and the Polish part
 under `## Po polsku`. GitHub shows both, and Dockyard Center shows only the Polish one.
 
+Dockyard Center shows them under “Co nowego”. `build.rs` puts all of `docs/releases` and `changelog.d` into the program, so the list works offline and a build made between releases tells what is new in it too. For a version that waits, the notes come from GitHub, together with those of the versions skipped on the way. After an update the Center opens on this list by itself (`welcome` in `src/update.rs`), unless something covers the whole screen.
+
 A running Dockyard checks for releases shortly after it starts, every 12 hours and when you open Dockyard Center. When there is a newer version,
 a dot appears in the menu and an update button (“Zaktualizuj”) in the Program section. Only a click downloads the file. Dockyard then compares it with the checksum
 from GitHub, tries to run it and swaps it in. The program restarts, and if anything goes wrong the previous version stays.
