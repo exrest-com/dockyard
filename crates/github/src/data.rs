@@ -1,14 +1,14 @@
 //! Odpowiedzi GitHuba przełożone na to, co pokazujemy.
 
 use crate::time::seconds;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 /// Zapisy tej samej osoby bliższe niż tyle sekund to jedna zmiana.
 const TOGETHER: i64 = 3600;
 
 /// Osoba albo organizacja.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 pub struct Account {
     pub login: String,
     pub name: String,
@@ -120,6 +120,11 @@ pub fn plain(name: &str) -> bool {
     let known = |c: char| c.is_ascii_alphanumeric() || "-_.".contains(c);
     let fine = |part: &str| !["", ".", ".."].contains(&part) && part.chars().all(known);
     name.split_once('/').is_some_and(|(owner, name)| fine(owner) && fine(name))
+}
+
+/// Nazwa konta albo organizacji. Trafia też do polecenia, więc nie może wyglądać jak jego opcja.
+pub fn login(name: &str) -> bool {
+    !name.is_empty() && !name.starts_with('-') && name.chars().all(|c| c.is_ascii_alphanumeric() || "-_".contains(c))
 }
 
 pub fn nodes(value: &Value) -> impl Iterator<Item = &Value> {

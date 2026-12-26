@@ -1,11 +1,13 @@
 //! GitHub na pasku: ostatnia zmiana w repozytoriach, a po kliknięciu okienko ze wszystkim, co weszło.
 
+pub mod accounts;
+pub mod owners;
+
 use crate::{config::Store, dock::Dock, github_window, hide_popup, report, shell, taskbar::Taskbar, Popup, Reply};
-use github::{now, Change, Found, Gh, Look, RepoView, Snapshot, Trouble, Watch};
+use github::{now, Account, Change, Found, Gh, Look, RepoView, Snapshot, Trouble, Watch};
 use serde::Serialize;
 use std::{
     sync::{
-        atomic::{AtomicBool, Ordering::Relaxed},
         mpsc::{channel, Sender},
         Arc, Mutex,
     },
@@ -26,7 +28,7 @@ const TOLD: usize = 3;
 pub struct Github {
     board: Mutex<Board>,
     wake: Sender<()>,
-    signing: AtomicBool,
+    signing: Mutex<accounts::Desk>,
 }
 
 #[derive(Default)]
@@ -36,6 +38,8 @@ struct Board {
     /// Zmiany, których człowiek jeszcze nie widział.
     unread: Vec<String>,
     checked: Option<Instant>,
+    /// Które to z kolei konto. Odpowiedź zaczęta na poprzednim nic już nie znaczy.
+    turn: u64,
 }
 
 /// Wiadomość dla paska.
@@ -65,6 +69,8 @@ pub struct View {
     now: Option<Snapshot>,
     trouble: Option<Trouble>,
     unread: Vec<String>,
+    /// Organizacje i osoby dodane ręcznie.
+    added: Vec<Account>,
 }
 
 impl Board {
@@ -87,8 +93,14 @@ impl Board {
         }
     }
 
-    fn view(&self) -> View {
-        View { now: self.now.clone(), trouble: self.trouble.clone(), unread: self.unread.clone() }
+    fn view(&self, app: &AppHandle) -> View {
+        let added = app.state::<Store>().peek(|config| config.github_more.added.clone());
+        View { now: self.now.clone(), trouble: self.trouble.clone(), unread: self.unread.clone(), added }
+    }
+
+    /// Inne konto: nic, co wiemy, go nie dotyczy.
+    fn forget(&mut self) {
+        *self = Self { turn: self.turn + 1, ..Self::default() };
     }
 
     fn take(&mut self, now: Snapshot, arrived: &[Change]) {
@@ -101,7 +113,7 @@ impl Board {
 
 pub fn start(app: &AppHandle) {
     let (wake, woken) = channel();
-    app.manage(Github { board: Mutex::default(), wake, signing: AtomicBool::new(false) });
+    app.manage(Github { board: Mutex::default(), wake, signing: Mutex::default() });
     let app = app.clone();
     thread::spawn(move || {
         let mut watch = None;
@@ -128,16 +140,28 @@ fn popup_open(app: &AppHandle) -> bool {
     *app.state::<Dock>().popup.lock().unwrap() == Some(Popup::Github)
 }
 
-fn check(app: &AppHandle, watch: &mut Option<Watch>) {
+/// To, co zapamiętano dla tego konta. Po zmianie konta powstaje od nowa.
+fn kept_for<T>(kept: &mut Option<(u64, T)>, turn: u64, make: impl FnOnce() -> Option<T>) -> Option<&mut T> {
+    if kept.as_ref().is_none_or(|(of, _)| *of != turn) {
+        *kept = make().map(|new| (turn, new));
+    }
+    kept.as_mut().map(|(_, kept)| kept)
+}
+
+fn check(app: &AppHandle, watch: &mut Option<(u64, Watch)>) {
     let state = app.state::<Github>();
-    if watch.is_none() {
+    let turn = state.board.lock().unwrap().turn;
+    let watch = kept_for(watch, turn, || {
         let seen = app.state::<Store>().get().github_seen;
         // Za pierwszym razem cała historia jest nowa, ale to nie nowości.
         let seen = if seen.is_empty() { mark(app) } else { seen };
-        *watch = Gh::find().ok().map(|gh| Watch::new(Arc::new(gh), seen));
-    }
-    let found = watch.as_mut().ok_or(Trouble::Missing).and_then(|watch| watch.pulse(&now()));
+        Gh::find().ok().map(|gh| Watch::new(Arc::new(gh), seen))
+    });
+    let found = watch.ok_or(Trouble::Missing).and_then(|watch| watch.pulse(&now()));
     let mut board = state.board.lock().unwrap();
+    if board.turn != turn {
+        return; // konto zmieniło się w trakcie, a następne pytanie jest już zamówione
+    }
     board.checked = Some(Instant::now());
     let arrived = match found {
         Ok((now, arrived)) => {
@@ -149,16 +173,37 @@ fn check(app: &AppHandle, watch: &mut Option<Watch>) {
             Vec::new()
         }
     };
-    let (news, view) = (board.news(on(app), &arrived), board.view());
+    let news = board.news(on(app), &arrived);
     drop(board);
     let _ = app.emit("github-news", news);
-    // Schowane okienko nie może dostać nowości, bo od razu uznałoby je za obejrzane.
-    if popup_open(app) {
-        let _ = app.emit_to(LABEL, "github", &view);
+    tell_view(app);
+}
+
+/// Mówi coś otwartym oknom; `false`, gdy żadnego nie ma. Schowane okienko nie może dostać nowości, bo od razu uznałoby je za obejrzane.
+fn tell<T: Serialize + Clone>(app: &AppHandle, event: &str, what: &T) -> bool {
+    let mut heard = false;
+    for (label, open) in [(LABEL, popup_open(app)), (github_window::WINDOW.label, github_window::WINDOW.exists())] {
+        if open {
+            let _ = app.emit_to(label, event, what);
+            heard = true;
+        }
     }
-    if github_window::WINDOW.exists() {
-        let _ = app.emit_to(github_window::WINDOW.label, "github", &view);
-    }
+    heard
+}
+
+fn tell_view(app: &AppHandle) {
+    let view = app.state::<Github>().board.lock().unwrap().view(app);
+    tell(app, "github", &view);
+}
+
+/// Konto się zmieniło: zaczynamy od nowa, a jego dotychczasowa historia to nie nowości.
+fn forget(app: &AppHandle) {
+    mark(app);
+    let state = app.state::<Github>();
+    state.board.lock().unwrap().forget();
+    let _ = app.emit("github-news", github_news(app.clone()));
+    tell_view(app);
+    let _ = state.wake.send(());
 }
 
 /// Zapamiętuje, że człowiek widział wszystko do tej chwili.
@@ -188,7 +233,7 @@ pub fn github_state(app: AppHandle) -> View {
     if board.checked.is_none_or(|at| at.elapsed() > FRESH) {
         let _ = state.wake.send(());
     }
-    board.view()
+    board.view(&app)
 }
 
 #[tauri::command]
@@ -244,29 +289,10 @@ fn page(url: &str) -> bool {
     named && !url.contains(|c: char| c.is_whitespace() || c.is_control() || "\"\\".contains(c))
 }
 
-/// Logowanie prowadzi `gh` w osobnym oknie. Gdy skończy, od razu czytamy zmiany.
-#[tauri::command]
-pub async fn github_sign_in(app: AppHandle) -> Result<(), Trouble> {
-    let state = app.state::<Github>();
-    if state.signing.swap(true, Relaxed) {
-        return Ok(());
-    }
-    let started = Gh::find().and_then(|gh| gh.sign_in());
-    let mut window = started.inspect_err(|_| state.signing.store(false, Relaxed))?;
-    let app = app.clone();
-    thread::spawn(move || {
-        let _ = window.wait();
-        let state = app.state::<Github>();
-        state.signing.store(false, Relaxed);
-        let _ = state.wake.send(());
-    });
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use github::{Account, Kind};
+    use github::Kind;
 
     fn change(id: &str, when: &str) -> Change {
         let [title, who, url] = [""; 3].map(String::from);
@@ -291,6 +317,26 @@ mod tests {
         assert_eq!(news.arrived.iter().map(|told| told.change.id.as_str()).collect::<Vec<_>>(), ["c", "d", "e"]);
         board.take(snapshot(&all[..2]), &[]);
         assert_eq!(board.unread, ["e", "d"]);
+    }
+
+    #[test]
+    fn another_account_starts_from_nothing() {
+        let mut board = Board::default();
+        let now = snapshot(&[("a", "1")]);
+        let arrived = now.changes.clone();
+        board.take(now, &arrived);
+        board.forget();
+        let news = board.news(true, &[]);
+        assert_eq!((news.ready, news.unread, board.turn), (false, 0, 1));
+    }
+
+    #[test]
+    fn what_was_kept_belongs_to_one_account() {
+        let mut kept = None;
+        assert_eq!(kept_for(&mut kept, 0, || None::<&str>), None);
+        assert_eq!(kept_for(&mut kept, 0, || Some("ada")), Some(&mut "ada"));
+        assert_eq!(kept_for(&mut kept, 0, || unreachable!()), Some(&mut "ada"));
+        assert_eq!(kept_for(&mut kept, 1, || Some("ewa")), Some(&mut "ewa"));
     }
 
     #[test]
