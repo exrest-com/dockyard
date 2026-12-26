@@ -88,6 +88,8 @@ struct Known {
 
 pub struct Watch {
     source: Arc<dyn Ask>,
+    /// Czyje to konto; puste przed pierwszym pulsem.
+    login: String,
     /// Co jest starsze, człowiek widział przed uruchomieniem programu.
     seen: String,
     known: HashMap<String, Known>,
@@ -100,7 +102,7 @@ pub struct Watch {
 
 impl Watch {
     pub fn new(source: Arc<dyn Ask>, seen: String) -> Self {
-        Self { source, seen, known: HashMap::new(), pushes: HashMap::new(), settled: HashMap::new(), checks: Vec::new() }
+        Self { source, login: String::new(), seen, known: HashMap::new(), pushes: HashMap::new(), settled: HashMap::new(), checks: Vec::new() }
     }
 
     /// Stan konta i to, co przyszło od poprzedniego pulsu, od najnowszego.
@@ -111,8 +113,13 @@ impl Watch {
         });
         let (answer, heads) = (answer?, heads.unwrap_or_default());
         let viewer = &answer["viewer"];
-        if viewer["login"].as_str().is_none() {
+        let Some(login) = viewer["login"].as_str() else {
             return Err(Trouble::Other("GitHub odpowiedział bez danych konta.".into()));
+        };
+        if self.login != login {
+            // Po zmianie konta cała historia jest nowa, ale to nie nowości.
+            let seen = if self.login.is_empty() { std::mem::take(&mut self.seen) } else { now.into() };
+            *self = Self { login: login.into(), ..Self::new(self.source.clone(), seen) };
         }
         let heads = data::nodes(&heads["viewer"]["repositories"]);
         let heads: HashMap<&str, Head> = heads.filter_map(|repo| Some((repo["nameWithOwner"].as_str()?, data::head(repo)))).collect();
@@ -294,6 +301,8 @@ mod tests {
         asked: Mutex<Vec<String>>,
         /// Pytania o szczegóły tego repozytorium kończą się błędem.
         broken: Mutex<String>,
+        /// Czyje jest konto; puste to `ada`.
+        login: Mutex<String>,
     }
 
     impl Fake {
@@ -324,8 +333,9 @@ mod tests {
             let repos = self.repos.lock().unwrap();
             if query == PULSE {
                 let list: Vec<&Value> = repos.iter().map(|(repo, _)| repo).collect();
+                let login = self.login.lock().unwrap().clone();
                 return Ok(json!({ "viewer": {
-                    "login": "ada", "name": "Ada", "avatarUrl": "a",
+                    "login": if login.is_empty() { "ada" } else { &login }, "name": "Ada", "avatarUrl": "a",
                     "organizations": { "nodes": [{ "login": "firma", "name": "Firma", "avatarUrl": "f" }, null] },
                     "repositories": { "nodes": list },
                 } }));
@@ -555,6 +565,20 @@ mod tests {
         assert_eq!(pulse("FAILURE", None), [Kind::Broken]);
         assert_eq!(pulse("FAILURE", Some("2026-12-25T11:59:00Z")), [Kind::Release]);
         assert_eq!(pulse("FAILURE", Some("2026-12-25T11:59:00Z")), []);
+    }
+
+    #[test]
+    fn another_account_starts_without_news() {
+        let fake = Arc::new(Fake::default());
+        let one = |name: &str| vec![(repo(name, "2026-12-25T12:00:30Z", 0), inside(name, None, vec![commit("c1", "2026-12-25T12:00:30Z", 0)], vec![]))];
+        fake.set(one("firma/panel"));
+        let mut watch = watch(&fake);
+        assert_eq!(titles(&watch.pulse("2026-12-25T12:01:00Z").unwrap().1), ["zapis c1"]);
+        *fake.login.lock().unwrap() = "ewa".into();
+        fake.set(one("ewa/blog"));
+        let (now, news) = watch.pulse("2026-12-25T12:02:00Z").unwrap();
+        assert_eq!((now.me.login.as_str(), now.changes.len(), news.len()), ("ewa", 1, 0));
+        assert_eq!(now.changes[0].repo, "ewa/blog");
     }
 
     #[test]

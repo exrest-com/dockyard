@@ -45,6 +45,7 @@ These are precautions that have a reason. Change them deliberately.
 
 - The assistant gets only our own MCP tools. A permission question can be answered only with a click, never by voice.
 - We do not read `~/.codex/auth.json` or the `gh` token. GitHub is read-only, through the `gh` program.
+  For the same reason Dockyard has no account of its own: changing it in our window (`gh auth switch`) changes it for git and `gh` on the whole computer, and the window says so.
 - We do not get around Google's sign-in block in embedded windows, YouTube ads or game protection.
 - Our own GitHub window has no Windows layout hints over the maximise button. Win+Z works.
 
@@ -190,6 +191,7 @@ of errors at the end means trouble. A preview stops after 58 seconds; `PREVIEW_L
 
 ## Not yet checked on a real screen
 
+- Accounts of GitHub: signing in with a code from start to end, changing between two real accounts, and the same while the pop-up is closed. An agent never does it, because it changes the person's own `gh`.
 - Windows made on demand: a very quick click right after the pointer enters a button, the first window preview after a break, the right-click menu, and typing in one of our windows while the pointer passes over the bar.
 - The macOS style: full screen, previews over the dock and an Explorer restart.
 - The Windows key: whether our menu opens and the Windows one stays closed, Win+E, and a game on the full screen. The rules of the hook are covered by tests, but real keys were never pressed.

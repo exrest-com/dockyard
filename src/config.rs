@@ -63,6 +63,9 @@ pub struct Config {
     pub github: bool,
     /// Kiedy człowiek ostatnio zaglądał do zmian z GitHuba.
     pub github_seen: String,
+    /// Dodane organizacje i przypięte repozytoria.
+    #[serde(deserialize_with = "crate::github::owners::options_from_file")]
+    pub github_more: crate::github::owners::Options,
     /// Gdzie ostatnio stało duże okno GitHuba.
     pub github_frame: Option<crate::win::Frame>,
     /// Miejscowość dla pogody.
@@ -107,7 +110,7 @@ pub fn lenient<'de, D: Deserializer<'de>, T: DeserializeOwned>(from: D) -> Resul
 
 impl Default for Config {
     fn default() -> Self {
-        Self { replace_taskbar: true, always_visible: false, parts: Parts::default(), meters: true, github: true, github_seen: String::new(), github_frame: None, place: None, show_place: true, agent: Options::default(), voice: Default::default(), music: Default::default(), curve: Default::default(), fans: Default::default(), look: Default::default(), start_sign: Default::default(), launchpad: Vec::new(), launchpad_grid: Default::default(), files: Default::default(), files_frame: None, center_frame: None, items: Vec::new(), own_tiles: false }
+        Self { replace_taskbar: true, always_visible: false, parts: Parts::default(), meters: true, github: true, github_seen: String::new(), github_more: Default::default(), github_frame: None, place: None, show_place: true, agent: Options::default(), voice: Default::default(), music: Default::default(), curve: Default::default(), fans: Default::default(), look: Default::default(), start_sign: Default::default(), launchpad: Vec::new(), launchpad_grid: Default::default(), files: Default::default(), files_frame: None, center_frame: None, items: Vec::new(), own_tiles: false }
     }
 }
 

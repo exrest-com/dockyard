@@ -8,7 +8,7 @@ use std::{
     io::{self, Read, Write},
     os::windows::process::CommandExt,
     path::PathBuf,
-    process::{Child, Command, Stdio},
+    process::{Command, Stdio},
     sync::{
         atomic::{AtomicU64, Ordering::Relaxed},
         Arc,
@@ -16,7 +16,7 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-use windows::Win32::System::Threading::{CREATE_NEW_CONSOLE, CREATE_NO_WINDOW};
+use windows::Win32::System::Threading::CREATE_NO_WINDOW;
 
 /// Tyle czekamy na odpowiedź. Zwykle przychodzi po 1-4 sekundach.
 const PATIENCE: Duration = Duration::from_secs(30);
@@ -77,25 +77,22 @@ impl Gh {
         places.find(|exe| exe.is_file()).map(|exe| Self { exe }).ok_or(Trouble::Missing)
     }
 
-    fn command(&self) -> Command {
+    pub(crate) fn command(&self) -> Command {
         let mut command = Command::new(&self.exe);
         command.env("GH_NO_UPDATE_NOTIFIER", "1").env("NO_COLOR", "1");
         command
     }
 
-    /// Logowanie prowadzi samo `gh`, w swoim oknie i w przeglądarce człowieka.
-    pub fn sign_in(&self) -> Result<Child, Trouble> {
-        let args = ["auth", "login", "--hostname", "github.com", "--git-protocol", "https", "--web"];
-        let started = self.command().args(args).creation_flags(CREATE_NEW_CONSOLE.0).spawn();
-        started.map_err(|e| Trouble::Other(format!("Nie udało się otworzyć logowania: {e}")))
-    }
-
     /// Jedno wywołanie `gh api`.
     fn api(&self, args: &[&str], body: &str) -> Result<Answer, Trouble> {
+        self.run(&[&["api", "--hostname", "github.com"], args].concat(), body)
+    }
+
+    /// Jedno wywołanie `gh`, bez okna i bez pytań.
+    pub(crate) fn run(&self, args: &[&str], body: &str) -> Result<Answer, Trouble> {
         let other = |e: std::io::Error| Trouble::Other(format!("Nie udało się uruchomić gh: {e}"));
         let mut child = self
             .command()
-            .args(["api", "--hostname", "github.com"])
             .args(args)
             .env("GH_PROMPT_DISABLED", "1")
             .creation_flags(CREATE_NO_WINDOW.0)
@@ -259,6 +256,10 @@ fn understand(answer: &str, complaint: &str) -> Result<Value, Trouble> {
     Err(trouble(&answer, complaint))
 }
 
+pub(crate) fn offline(complaint: &str) -> bool {
+    ["error connecting", "dial tcp", "no such host", "timeout", "connection", "unexpected EOF", "HTTP 50"].iter().any(|part| complaint.contains(part))
+}
+
 /// Co poszło nie tak, na podstawie treści błędu i tego, na co narzekało `gh`.
 fn trouble(answer: &Value, complaint: &str) -> Trouble {
     // Najpierw to: w treści jest nazwa repozytorium, a w niej może stać np. „authentication”.
@@ -269,7 +270,7 @@ fn trouble(answer: &Value, complaint: &str) -> Trouble {
     if has(&["gh auth login", "HTTP 401", "Bad credentials", "authentication"]) {
         return Trouble::SignedOut;
     }
-    if has(&["error connecting", "dial tcp", "no such host", "timeout", "connection", "unexpected EOF", "HTTP 50"]) {
+    if offline(complaint) {
         return Trouble::Offline;
     }
     let told = answer["errors"][0]["message"].as_str().or(answer["message"].as_str());

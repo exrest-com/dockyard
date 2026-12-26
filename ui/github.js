@@ -1,6 +1,8 @@
 import { caption, choices, isList, placeOf, row, start, tabOf, TABS, view as page } from "./browse.js";
 import { ago, count, day, face, GITHUB, sentence, SIGNS, TESTS, what } from "./changes.js";
 import { el, invoke, label, listen, onOpen } from "./common.js";
+import { closeAccounts, drawAccount, showSigning, signIn } from "./github-account.js";
+import { makeOwners } from "./github-owners.js";
 
 const $ = (id) => document.getElementById(id);
 const big = label === "github-window"; // ta sama strona w zwykłym, dużym oknie
@@ -8,7 +10,7 @@ const ours = { target: { kind: "AnyLabel", label } }; // zdarzenia tylko dla teg
 const ALL = ""; // wszystkie konta naraz
 const clock = new Intl.DateTimeFormat("pl", { hour: "2-digit", minute: "2-digit" });
 
-let view = { now: null, trouble: null, unread: [] };
+let view = { now: null, trouble: null, unread: [], added: [] };
 let owner = ALL;
 let tab = "changes";
 // Droga od listy do tego, na co patrzymy; pusta to lista główna. Miejsce: { look, data, trouble, part, at, nodes, pictures }.
@@ -26,12 +28,18 @@ const words = () => $("search").value.toLowerCase().split(/\s+/).filter(Boolean)
 const matches = (text, wanted) => wanted.every((word) => text.toLowerCase().includes(word));
 const open = (url) => invoke("github_open", { url }).catch((reason) => console.error(reason));
 const here = () => trail.at(-1) ?? null;
+/** Organizacje z listy obok i te dodane ręcznie; dodanej nie ma wśród zmian, więc pytamy o nią osobno. */
+const own = (login) => view.now?.owners.some((each) => each.login === login);
+const isAdded = (login) => login !== ALL && !own(login);
+const extra = () => (view.added ?? []).filter(({ login }) => !own(login));
+/** Odpowiedź w tle dotyczy listy głównej, więc wnętrza repozytorium nie rusza. */
+const more = makeOwners(() => view.now && !here() && redraw());
 
 /* ---- kłopoty ---- */
 
 const TROUBLES = {
   missing: ["Do czytania zmian potrzebny jest bezpłatny program GitHub CLI.\nPo zainstalowaniu zaloguj się w nim, a zmiany pojawią się same.", "Otwórz stronę programu", () => open("https://cli.github.com/")],
-  signedOut: ["GitHub CLI nie jest zalogowany.\nLogowanie otworzy się w osobnym oknie i w przeglądarce.", "Zaloguj się", () => invoke("github_sign_in").catch(showTrouble)],
+  signedOut: ["GitHub CLI nie jest zalogowany.\nPokażemy kod, który przepiszesz na stronie GitHuba.", "Zaloguj się", signIn],
   offline: ["Brak połączenia z GitHubem. Spróbuję znowu za chwilę.", "Spróbuj teraz", refresh],
 };
 const about = (trouble) => TROUBLES[trouble.kind] ?? [trouble.message, "Spróbuj ponownie", refresh];
@@ -104,7 +112,20 @@ function repoRow(repo) {
   if (fresh) node.append(el("span", "count", { textContent: fresh, title: count(fresh, "nowa zmiana", "nowe zmiany", "nowych zmian") }));
   if (repo.open) node.append(el("span", "chip", { textContent: `${repo.open} PR`, title: `Czeka ${count(repo.open, "prośba", "prośby", "próśb")} o scalenie` }));
   node.append(el("time", "", { textContent: ago(repo.pushed), title: `Ostatnio wysłane ${new Date(repo.pushed).toLocaleString("pl")}` }));
-  return node;
+  const line = el("div", "line");
+  line.append(node, pinButton(repo));
+  return line;
+}
+
+const PIN = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7.4 3.5h5.2M8.2 3.5v4.3l-2.4 3.5h8.4l-2.4-3.5V3.5M10 11.3v5.2"/></svg>';
+
+function pinButton(repo) {
+  const on = more.pinned(owner).some(({ name }) => name === repo.name);
+  const button = el("button", "round pin", { innerHTML: PIN, title: on ? "Odepnij" : "Przypnij", ariaPressed: String(on) });
+  button.ariaLabel = `${button.title}: ${repo.name}`;
+  button.disabled = !more.pins.know(); // bez listy przypięcie zgubiłoby to, co już na niej jest
+  button.addEventListener("click", () => more.pin(repo, !on, owner).catch(showTrouble));
+  return button;
 }
 
 function pullRow(pull) {
@@ -132,10 +153,7 @@ function drawOwners() {
     node.ariaCurrent = String(login === owner);
     node.append(picture, el("span", "name", { textContent: name }));
     if (fresh(login)) node.append(el("span", "count", { textContent: fresh(login) }));
-    node.addEventListener("click", () => {
-      owner = login;
-      leave(true);
-    });
+    node.addEventListener("click", () => choose(login));
     return node;
   };
   const everything = el("span", "face", { innerHTML: GITHUB });
@@ -145,15 +163,77 @@ function drawOwners() {
       if (!faces.has(login)) faces.set(login, face(login, avatar));
       return button(login, name, faces.get(login));
     }),
+    ...extra().map((account) => {
+      const line = el("div", "line");
+      const drop = el("button", "round drop", { innerHTML: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="m6.5 6.5 7 7m0-7-7 7"/></svg>', title: "Usuń z listy", ariaLabel: `Usuń z listy: ${account.name}` });
+      drop.addEventListener("click", () => remove(account.login));
+      if (!faces.has(account.login)) faces.set(account.login, face(account.login, account.avatar));
+      line.append(button(account.login, account.name, faces.get(account.login)), drop);
+      return line;
+    }),
+    add,
   );
 }
+
+const add = el("button", "add", { title: "Dodaj organizację albo osobę z GitHuba" });
+add.append(el("span", "face", { innerHTML: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4.5v11M4.5 10h11"/></svg>' }), el("span", "name", { textContent: "Dodaj organizację" }));
+add.addEventListener("click", () => ($("adding").hidden ? startAdding() : stopAdding()));
+
+function choose(login) {
+  owner = login;
+  if (isAdded(owner) && tab === "changes") tab = "repos";
+  leave(true);
+}
+
+function startAdding() {
+  $("adding").hidden = false;
+  $("adding-note").textContent = "";
+  $("added-name").value = "";
+  $("added-name").focus();
+}
+
+function stopAdding() {
+  $("adding").hidden = true;
+}
+
+async function remove(login) {
+  try {
+    await invoke("github_remove_owner", { login });
+  } catch (trouble) {
+    return showTrouble(trouble);
+  }
+  view.added = view.added.filter((each) => each.login !== login);
+  more.pins.again();
+  if (owner === login) choose(ALL);
+  else drawOwners();
+}
+
+let adding = 0; // człowiek mógł w międzyczasie zrezygnować albo wpisać coś innego
+$("adding").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const text = $("added-name").value.trim();
+  if (!text) return stopAdding();
+  const mine = ++adding;
+  $("adding-note").textContent = "Szukam…";
+  try {
+    const { account, repos } = await invoke("github_add_owner", { text });
+    more.visits.set(account.login, { account, repos });
+    if (!own(account.login) && !view.added.some(({ login }) => login === account.login)) view.added = [...view.added, account];
+    more.pins.again();
+    if (mine !== adding || $("adding").hidden) return drawOwners();
+    stopAdding();
+    choose(account.login);
+  } catch (reason) {
+    if (mine === adding) $("adding-note").textContent = reason?.message ?? "Brak połączenia z GitHubem.";
+  }
+});
 
 function drawHeader() {
   const { me, owners, repos } = view.now;
   const place = here();
   const repo = place && repos.find((each) => each.name === place.look.repo);
-  const account = owners.find((each) => each.login === owner);
-  const own = repos.filter((each) => owner === ALL || each.owner === owner);
+  const account = [...owners, ...extra()].find((each) => each.login === owner);
+  const mine = reposOf(owner);
   $("back").hidden = !place;
   $("tabs").hidden = Boolean(place);
   if (place) {
@@ -163,13 +243,14 @@ function drawHeader() {
     $("about").textContent = caption(look, data) ? join(look.repo, about) : about;
   } else {
     $("title").textContent = account?.name ?? "Wszystko";
-    $("about").textContent = join(account ? account.login : `Konto ${me.login}`, count(own.length, "repozytorium", "repozytoria", "repozytoriów"));
+    $("about").textContent = join(account ? account.login : `Konto ${me.login}`, mine && count(mine.length, "repozytorium", "repozytoria", "repozytoriów"));
   }
   $("title").title = $("title").textContent;
   document.title = place ? `${$("title").textContent} – GitHub` : "GitHub"; // nazwa dużego okna na pasku
   $("about").title = $("about").textContent;
   $("visit").onclick = () => open(address(place, repo) ?? `https://github.com/${encodeURIComponent(account?.login ?? me.login)}`);
   for (const button of $("tabs").children) button.ariaSelected = String(button.dataset.tab === tab);
+  $("tabs").firstElementChild.hidden = isAdded(owner);
   drawTools(place);
 }
 
@@ -293,7 +374,8 @@ function toolsFor(place, wanted) {
 function draw() {
   const { now, trouble } = view;
   document.body.classList.toggle("inside", Boolean(here()));
-  $("tools").hidden = $("owners").hidden = !now;
+  $("tools").hidden = $("side").hidden = !now;
+  drawAccount(now?.me);
   for (const id of ["visit", "refresh"]) $(id).hidden = !now;
   $("enlarge").hidden = !now || big;
   drawTrouble();
@@ -333,12 +415,30 @@ function drawContent() {
     const mine = now.changes.filter((change) => owner === ALL || ownerOf(change.repo) === owner);
     nodes = changeRows(mine.filter((change) => matches(`${change.repo} ${sentence(change)} ${change.who}`, wanted)));
   } else {
-    const mine = now.repos.filter((repo) => owner === ALL || repo.owner === owner);
-    nodes = mine.filter((repo) => matches(`${repo.name} ${repo.about}`, wanted)).map(repoRow);
+    // Przypięte trzeba znać na obu listach: na zwykłej pinezka pokazuje, co już przypięto.
+    const pins = more.pins.get();
+    const pinned = tab === "pinned";
+    const visit = !pinned && isAdded(owner) ? more.visits.get(owner) : null;
+    const mine = pinned ? pins.data && more.pinned(owner) : reposOf(owner);
+    const trouble = (pinned ? pins : visit)?.trouble;
+    if (!mine && trouble) return showEmpty(about(trouble)[0], "Spróbuj ponownie", () => (pinned ? more.pins.again() : more.visits.again(owner)));
+    nodes = mine ? mine.filter((repo) => matches(`${repo.name} ${repo.about}`, wanted)).map(repoRow) : Array.from({ length: 6 }, () => el("div", "wait"));
   }
   $("content").replaceChildren(...nodes);
   if (nodes.length) showEmpty();
-  else showEmpty(wanted.length ? "Nic nie pasuje do szukanych słów." : "Nic tu ostatnio nie weszło.");
+  else showEmpty(wanted.length ? "Nic nie pasuje do szukanych słów." : NOTHING[tab]);
+}
+
+const NOTHING = {
+  changes: "Nic tu ostatnio nie weszło.",
+  repos: "Nie ma tu żadnych repozytoriów.",
+  pinned: "Nic tu jeszcze nie jest przypięte.\nPinezkę ma każde repozytorium na liście „Repozytoria”.",
+};
+
+/** Repozytoria właściciela; `null`, gdy o dodanym jeszcze nic nie wiadomo. */
+function reposOf(login) {
+  if (isAdded(login)) return more.visits.know(login)?.repos ?? null;
+  return view.now.repos.filter((repo) => login === ALL || repo.owner === login);
 }
 
 /* ---- ruch ---- */
@@ -429,14 +529,19 @@ function refresh() {
   clearTimeout(waiting);
   waiting = setTimeout(() => document.body.classList.remove("busy"), 35_000); // gdyby odpowiedź nie przyszła
   invoke("github_refresh");
-  if (here()) look(here(), true);
+  if (here()) return look(here(), true);
+  if (tab !== "changes") more.pins.again();
+  if (isAdded(owner)) more.visits.again(owner);
 }
 
 function show(next) {
-  const text = JSON.stringify([next.now, next.trouble]);
+  const text = JSON.stringify([next.now, next.trouble, next.added]);
+  const before = view.now?.me.login;
   const fresh = next.unread.filter((id) => !marks.has(id));
   for (const id of fresh) marks.add(id);
   view = next;
+  if (before && before !== next.now?.me.login) otherAccount();
+  if (next.now && owner !== ALL && ![...next.now.owners, ...extra()].some(({ login }) => login === owner)) choose(ALL);
   seen();
   if (text === drawn && !fresh.length) return; // przerysowanie tego samego gubiłoby zaznaczenie
   drawn = text;
@@ -445,6 +550,15 @@ function show(next) {
   // Tego, co człowiek właśnie czyta, nie ruszamy: zwinęłyby się pliki i zniknęło zaznaczenie.
   drawTrouble();
   drawOwners();
+}
+
+/** Nic z poprzedniego konta nie zostaje: nowe może nie mieć do tego dostępu. */
+function otherAccount() {
+  [owner, trail, homeAt] = [ALL, [], 0];
+  marks = new Set(view.unread);
+  kept.clear();
+  more.clear();
+  $("search").value = "";
 }
 
 /** Coś weszło do repozytorium, na które człowiek patrzy. */
@@ -471,8 +585,9 @@ $("branch").addEventListener("change", ({ target }) => go({ ...here().look, bran
 $("back").addEventListener("click", () => leave());
 $("refresh").addEventListener("click", refresh);
 addEventListener("keydown", ({ key }) => {
-  if (key !== "Escape") return;
-  if (here()) leave();
+  if (key !== "Escape" || closeAccounts()) return;
+  if (!$("adding").hidden) stopAdding();
+  else if (here()) leave();
   else if (!big) invoke("close_popup");
 });
 // Odświeżamy dane, a nie stronę, która zgubiłaby miejsce.
@@ -495,12 +610,14 @@ await listen("github", ({ payload }) => {
   document.body.classList.remove("busy");
   show(payload);
 }, ours);
+await listen("github-signing", ({ payload }) => showSigning(payload), ours);
 /** Zamknięte okienko niczego nie trzyma w pamięci. Sprzątamy, gdy już znikło. */
 let closing = 0;
 await listen("close", () => {
   closing = setTimeout(() => {
     trail = [];
     kept.clear();
+    more.clear();
     $("content").replaceChildren();
   }, 500);
 }, ours);
@@ -512,14 +629,19 @@ async function begin() {
   drawn = "";
   [owner, tab, trail] = [ALL, "changes", []];
   kept.clear();
+  more.clear();
+  closeAccounts();
+  stopAdding();
   $("search").value = "";
   $("content").scrollTop = 0;
+  invoke("github_signing").then(showSigning); // logowanie trwa dalej, gdy okienko jest zamknięte
   show(await invoke("github_state"));
   $("search").focus();
 }
 
 /** Duże okno zaczyna tam, gdzie człowiek był w okienku. */
 async function settle() {
+  invoke("github_signing").then(showSigning);
   const place = await invoke("github_place");
   if (place) {
     [owner, tab, homeAt] = [place.owner, place.tab, 0];

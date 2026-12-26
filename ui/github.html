@@ -6,7 +6,15 @@
 <link rel="stylesheet" href="popup.css">
 <link rel="stylesheet" href="github.css">
 <body class="glass">
-  <nav id="owners" aria-label="Konta i organizacje"></nav>
+  <aside id="side">
+    <nav id="owners" aria-label="Konta i organizacje"></nav>
+    <form id="adding" hidden>
+      <input id="added-name" type="text" placeholder="Nazwa albo adres" aria-label="Nazwa organizacji albo adres jej strony" autocomplete="off" spellcheck="false">
+      <p id="adding-note" role="status"></p>
+    </form>
+    <button id="account" aria-haspopup="menu" aria-expanded="false" hidden></button>
+    <div id="accounts" class="glass" role="menu" aria-label="Konta" hidden><div id="accounts-list"></div><p id="accounts-note" role="status"></p></div>
+  </aside>
   <main>
     <header>
       <button id="back" class="round" title="Wróć" aria-label="Wróć" hidden><svg viewBox="0 0 20 20"><path class="nudge" d="m12 5-5 5 5 5"/></svg></button>
@@ -24,6 +32,7 @@
       <div id="tabs" role="tablist">
         <button role="tab" data-tab="changes">Zmiany</button>
         <button role="tab" data-tab="repos">Repozytoria</button>
+        <button role="tab" data-tab="pinned">Przypięte</button>
       </div>
       <div id="sections" role="tablist" hidden></div>
       <div id="choice" role="tablist" hidden></div>
@@ -33,6 +42,12 @@
     <div id="trouble" class="wrong" role="status" hidden><span id="trouble-text"></span><button id="trouble-fix"></button></div>
     <div id="content" tabindex="-1"></div>
     <div id="empty" hidden><p id="note" role="status"></p><button id="fix" hidden></button></div>
+    <section id="signing" aria-label="Logowanie do GitHuba" hidden>
+      <h2>Logowanie do GitHuba</h2>
+      <p id="signing-text" role="status"></p>
+      <output id="code"></output>
+      <div><button id="signing-go"></button><button id="signing-stop">Anuluj</button></div>
+    </section>
   </main>
   <script type="module" src="github.js"></script>
 </body>

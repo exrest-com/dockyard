@@ -16,6 +16,7 @@ The interface and the code comments are in Polish. The names of the interface pa
   the volume without opening anything, and over the music widget it turns down only the player.
 - **Widgets**: weather, music, changes from GitHub, system load and temperatures.
 - **GitHub in a pop-up**: code, pull requests with file diffs, issues, checks with logs and releases, without a browser. A button in the corner opens the same place in a large window.
+  On the left there is every organization of the account, others can be added, and each has its pinned repositories. The account at the bottom can be changed, and a new one signs in with a code.
 - **Styles**: the bar at the bottom with a shelf, or a thin bar at the top with a dock, as in macOS. Order, widths and colours can be changed on the preview,
   and a style is one file that can be shared. See [styles.md](styles.md). The picture on the Start button is chosen separately: one of ours or any picture from the disk.
 - **Dockyard Center** (Centrum Dockyard): in Overlays (Nakładki) and Widgets (Widgety) you can turn each of these parts on and off on a live preview of the desktop.
@@ -84,7 +85,7 @@ from GitHub, tries to run it and swaps it in. The program restarts, and if anyth
 | `crates/fans` | fans: curves, safeguards and the service that changes speeds |
 | `crates/board` | motherboard and processor through PawnIO: readings and header speeds; partly MPL-2.0, with LGPL-2.1 modules in `modules` |
 | `crates/pipe` | a named pipe between two Dockyard processes |
-| `crates/github` | changes and repository contents, read-only, through the `gh` program |
+| `crates/github` | changes and repository contents, read-only, and the accounts of the `gh` program |
 | `tools` | tools: page previews without running the program, swapping the running program, releases, measurements |
 | `docs` | this description, [fan control](fans.md), release notes and images for the README |
 | `LICENSES` | licences of third-party parts, summed up in [THIRD-PARTY.md](../THIRD-PARTY.md) |
