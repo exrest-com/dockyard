@@ -148,20 +148,26 @@ export function reconcile(container, nodes, list, create, update) {
   });
 }
 
-/** Rozmywa tapetę tego monitora i podaje ją arkuszom stylów jako --wall. */
-async function paintGlass() {
+let paints = 0;
+
+/** Rozmywa tapetę monitora, na którym stoi okno, i podaje ją arkuszom stylów jako --wall.
+ *  Przeglądarka dowiaduje się o zmianie monitora z opóźnieniem, więc `size` może podać jego rozmiar za nią. */
+export async function paintGlass(size = screen) {
+  const mine = ++paints; // okno mogło w międzyczasie przejść dalej
   const { style } = document.documentElement;
   const { image, stretch } = await invoke("backdrop");
+  if (mine !== paints) return;
   if (!image) return style.removeProperty("--wall");
   const wall = new Image();
   wall.src = image;
   // Schowana strona nie rysuje, więc na `decode` czekałaby aż do otwarcia.
   if (document.hidden) await new Promise((resolve) => (wall.onload = wall.onerror = resolve));
   else await wall.decode();
+  if (mine !== paints) return;
 
   const canvas = document.createElement("canvas");
   canvas.width = 480;
-  canvas.height = Math.round((480 * screen.height) / screen.width);
+  canvas.height = Math.round((480 * size.height) / size.width);
   const paint = canvas.getContext("2d");
   paint.filter = "blur(9px) saturate(1.35) brightness(.94)";
   // Zapas za krawędzią, bo rozmycie rozjaśniłoby brzegi.
@@ -170,9 +176,9 @@ async function paintGlass() {
   const [dw, dh] = stretch ? [w, h] : [wall.width * fill, wall.height * fill];
   paint.drawImage(wall, (canvas.width - dw) / 2, (canvas.height - dh) / 2, dw, dh);
   style.setProperty("--wall", `url(${canvas.toDataURL("image/jpeg", 0.92)})`);
-  style.setProperty("--wall-size", `${screen.width}px ${screen.height}px`);
+  style.setProperty("--wall-size", `${size.width}px ${size.height}px`);
 }
-listen("wallpaper", paintGlass);
+listen("wallpaper", () => paintGlass());
 paintGlass();
 
 // Menu przeglądarki (Odśwież, Zbadaj…) nie ma tu czego szukać. Faza capture, bo ikony zatrzymują to zdarzenie, zanim dotarłoby do okna.

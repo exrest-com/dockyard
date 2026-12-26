@@ -29,6 +29,8 @@ const STEP: Duration = Duration::from_millis(4);
 /// Gdzie okno stoi na swoim monitorze i jak duży jest ten monitor, w pikselach CSS. Pod to strona dopasowuje tapetę za szkłem.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Spot {
+    /// Róg monitora na pulpicie. Po nim strona poznaje, że okno przeszło na inny, z inną tapetą.
+    monitor: (i32, i32),
     x: f64,
     y: f64,
     width: f64,
@@ -42,7 +44,13 @@ impl Spot {
 
     fn on(screen: &Screen, corner: POINT) -> Self {
         let (monitor, css) = (screen.monitor, |v: i32| f64::from(v) / screen.scale);
-        Self { x: css(corner.x - monitor.left), y: css(corner.y - monitor.top), width: css(monitor.right - monitor.left), height: css(monitor.bottom - monitor.top) }
+        Self {
+            monitor: (monitor.left, monitor.top),
+            x: css(corner.x - monitor.left),
+            y: css(corner.y - monitor.top),
+            width: css(monitor.right - monitor.left),
+            height: css(monitor.bottom - monitor.top),
+        }
     }
 }
 
@@ -307,8 +315,8 @@ mod tests {
     fn spot_is_counted_from_the_corner_of_its_monitor() {
         let side = |left, right, scale| Screen { monitor: RECT { left, top: -200, right, bottom: 1240 }, work: RECT::default(), scale };
         let spot = Spot::on(&side(-2560, 0, 1.0), POINT { x: -2000, y: 100 });
-        assert_eq!(spot, Spot { x: 560.0, y: 300.0, width: 2560.0, height: 1440.0 });
-        assert_eq!(Spot::on(&side(0, 2560, 1.25), POINT { x: 250, y: -200 }), Spot { x: 200.0, y: 0.0, width: 2048.0, height: 1152.0 });
+        assert_eq!(spot, Spot { monitor: (-2560, -200), x: 560.0, y: 300.0, width: 2560.0, height: 1440.0 });
+        assert_eq!(Spot::on(&side(0, 2560, 1.25), POINT { x: 250, y: -200 }), Spot { monitor: (0, -200), x: 200.0, y: 0.0, width: 2048.0, height: 1152.0 });
     }
 
     #[test]

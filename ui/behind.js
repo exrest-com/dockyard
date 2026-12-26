@@ -1,12 +1,16 @@
 /** Tapeta za szkłem dużych okien. Zgrywa się z pulpitem także wtedy, gdy okno właśnie jedzie za myszą. */
-import { invoke, label, listen } from "./common.js";
+import { invoke, label, listen, paintGlass } from "./common.js";
 
 let stands = "";
+let monitor = null;
 let resting = 0;
 
 /** `spot` to miejsce okna na jego monitorze i rozmiar monitora, w pikselach CSS (src/own.rs). */
 function put(spot) {
   if (!spot) return; // zminimalizowane nigdzie nie stoi
+  const [before, after] = [monitor, String(spot.monitor)];
+  monitor = after;
+  if (before && before !== after) paintGlass(spot); // każdy monitor może mieć inną tapetę
   const [w, h] = [Math.max(spot.width, innerWidth), Math.max(spot.height, innerHeight)];
   // Okno na styku monitorów wystaje poza tapetę jednego z nich, więc obraz trzyma się wtedy brzegu okna.
   const at = (offset, room, size) => `${Math.min(0, Math.max(size - room, -offset))}px`;

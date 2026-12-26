@@ -15,7 +15,7 @@ const mouse = (P, type, x, y) => P.send("Input.dispatchMouseEvent", { type, x, y
 /** The same page and the same fake as in the pop-up; only the label of the window differs. */
 async function open(base, scheme, section = 0) {
   const rig = fans({ machine: machine({ on: true, status: "works", ...seen }) });
-  const P = await centre(rig, { scheme, look: styles({ base }), more: { own_spot: { x: 300, y: 200, width: 2560, height: 1440 }, center_maximized: false, left_note: { section } } });
+  const P = await centre(rig, { scheme, look: styles({ base }), more: { own_spot: { monitor: [0, 0], x: 300, y: 200, width: 2560, height: 1440 }, center_maximized: false, left_note: { section } } });
   await P.send("Page.addScriptToEvaluateOnNewDocument", { source: `__TAURI_INTERNALS__.metadata.currentWindow.label = "center-window";
     window.full = false; { const { core } = __TAURI__, rest = core.invoke; core.invoke = async (name, args) => { const was = await rest(name, args); return name === "center_maximized" ? window.full : was; }; }
     window.unseen = false; Object.defineProperty(document, "hidden", { get: () => window.unseen });` });
@@ -112,10 +112,13 @@ ok("no errors", !P.log.length, P.log);
   const behind = `getComputedStyle(document.body).backgroundPosition.split(", ")[1] + " " + getComputedStyle(document.body).backgroundSize.split(", ")[1]`;
   ok("the wallpaper lines up with the desktop", (await P.run(`return ${behind}`)) === "-300px -200px 2560px 1440px", await P.run(`return ${behind}`));
   const moved = await P.run(`const asked = () => calls.filter(([n]) => n === "own_spot").length, was = asked(), seen = [];
-    for (const x of [340, 420, 2400]) { fire("own-spot", { x, y: 260, width: 2560, height: 1440 }); seen.push(${behind}); }
+    for (const x of [340, 420, 2400]) { fire("own-spot", { monitor: [0, 0], x, y: 260, width: 2560, height: 1440 }); seen.push(${behind}); }
     const during = asked() - was; await new Promise((r) => setTimeout(r, 250)); return { seen, during, after: asked() - was, end: ${behind} }`);
   // At the edge of the screen the picture holds on to the edge of the window, 1920 px wide here: 2560 - 1920.
   ok("it moves together with the window", moved.seen.join() === "-340px -260px 2560px 1440px,-420px -260px 2560px 1440px,-640px -260px 2560px 1440px" && moved.during === 0, moved);
+  const painted = await P.run(`const asked = () => calls.filter(([n]) => n === "backdrop").length, was = asked(), wall = () => getComputedStyle(document.documentElement).getPropertyValue("--wall-size"), seen = [];
+    for (const [monitor, width, height] of [[[0, 0], 2560, 1440], [[2560, 0], 1920, 1200]]) { fire("own-spot", { monitor, x: 300, y: 200, width, height }); await new Promise((r) => setTimeout(r, 80)); seen.push(asked() - was + " " + wall()); } return seen`);
+  ok("another monitor brings its own wallpaper", painted[0].startsWith("0 ") && painted[1] === "1 1920px 1200px", painted);
   ok("and where the window stopped is checked once", moved.after === 1 && moved.end === "-300px -200px 2560px 1440px", moved);
 }
 
