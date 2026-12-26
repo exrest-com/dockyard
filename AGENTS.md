@@ -38,6 +38,9 @@ If there is a `CLAUDE.local.md` next to this file, read it too. It holds private
 - **OpenBot:** a widget on the bar, off by default, that only shows: whether it is running, its agents and their next routines. Only its official command is run, and only `list` and `routine list`. Dockyard never opens `%APPDATA%\OpenBot\automation`, where its token is, never turns on Local scripts and starts OpenBot only after a click.
   Nothing is copied from it, neither code nor texts nor the logo (PolyForm Noncommercial).
 - **Assistant:** does ordinary things on its own and asks about serious ones (such as those needing an administrator). The voice is from OpenAI, through Codex.
+  For managing the computer it has two tools with a closed list of orders, `computer` and `files`. These two ask before turning off the network or the computer, ending a program and touching files outside the person's own folders even when questions are turned off.
+  It is not true of `act` and `open`: with questions turned off, the same done by clicking or typing in other programs is not asked about. Do not promise more than that anywhere.
+  Other applications connected over MCP are asked about every change these tools make. The whole table is in docs/architecture.md, under “What the assistant can do with the computer”.
 - **Fans** are off by default. Nobody's agent makes the first speed change on a motherboard: a person does.
 - **Other people's designs** may inspire, but nothing is copied from them, above all from paid sets. We write our own.
 - **The YouTube Music player** ([Aeri](https://aerimusic.app)) is a separate project with its own authors. Do not copy its code here without asking, although it is GPL-3.0 as well.
@@ -50,6 +53,8 @@ If there is a `CLAUDE.local.md` next to this file, read it too. It holds private
 These are precautions that have a reason. Change them deliberately.
 
 - The assistant gets only our own MCP tools. A permission question can be answered only with a click, never by voice.
+- `computer` and `files` have no shell, no free registry access and no restarting of Explorer. A new order in them needs a `weight`, a row in the table of its tests and a row in docs/architecture.md.
+  Files go only through `Homes` in `crates/files/src/judge.rs` and then `Acts`, never straight through `std::fs`.
 - We do not read `~/.codex/auth.json` or the `gh` token. GitHub is read-only, through the `gh` program.
   For the same reason Dockyard has no account of its own: changing it in our window (`gh auth switch`) changes it for git and `gh` on the whole computer, and the window says so.
 - We do not get around Google's sign-in block in embedded windows, YouTube ads or game protection.
@@ -213,6 +218,8 @@ of errors at the end means trouble. A preview stops after 58 seconds; `PREVIEW_L
 - Windows made on demand: a very quick click right after the pointer enters a button, the first window preview after a break, the right-click menu, and typing in one of our windows while the pointer passes over the bar.
 - The macOS style: full screen, previews over the dock and an Explorer restart.
 - The Windows key: whether our menu opens and the Windows one stays closed, Win+E, and a game on the full screen. The rules of the hook are covered by tests, but real keys were never pressed.
+- The assistant's tools `computer` and `files`, `close_all` and `minimize_all`, and saving a screenshot: all of them with a real model and on the real computer. The rules are covered by tests with a made-up computer and disk, but no volume, brightness, network, theme, power or program was really changed,
+  and it was not seen whether the models choose these tools on their own. Signing out and ending somebody's program were never tried at all.
 - The limits: the widget and the pop-up in the running program, a used up limit, an account with an API key, and Gemini at all: nobody has tried `agy usage --json` with a real account.
 - OpenBot: the widget and the pop-up next to a running OpenBot, the list of agents from its real command (only a made-up one was tried), and whether the button brings its window to the front.
 - Files: dragging out to other programs, dropping from outside, the questions Windows asks about conflicts, sharing, and drives other than the system one.

@@ -53,6 +53,15 @@ pub struct Done {
     pub stopped: bool,
     /// `undo` już mówi, co zostawiono, bo nie mieści się w Koszu (zdanie z „bez …”).
     pub skipped: bool,
+    /// Czego zmiana dotknęła, także gdy trafiło do Kosza i nie ma tego w `made`. Te trzy pola czyta tylko asystent.
+    #[serde(skip)]
+    pub changed: Vec<String>,
+    /// Co miało się zmienić, a zostało po staremu.
+    #[serde(skip)]
+    pub left: Vec<String>,
+    /// Praca stanęła w środku folderu albo pliku, więc część zawartości mogła się już zmienić.
+    #[serde(skip)]
+    pub halfway: bool,
 }
 
 /// Pamięta zmiany, żeby dało się je cofnąć. Jedna na cały program.
@@ -149,6 +158,11 @@ impl Acts {
         Acts { quiet: true, ..Default::default() }
     }
 
+    /// Czego dotknie teraz „Cofnij”, rzecz po rzeczy: skąd coś zabierze i gdzie to odłoży. Nic, gdy nie ma czego cofnąć.
+    pub fn undoes(&self) -> Option<Vec<Vec<String>>> {
+        self.changes().last().map(|change| change.steps.iter().map(|step| step.touches().map(str::to_owned).collect()).collect())
+    }
+
     fn changes(&self) -> MutexGuard<'_, Vec<Change>> {
         self.changes.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -185,7 +199,7 @@ impl Acts {
         let before: Vec<_> = away.iter().map(|path| path::long(&path::join(&to, path::last(path)))).map(|at| (stamp(&at), at.to_lowercase())).collect();
         let mut taken: HashSet<String> = before.iter().filter(|(stamp, _)| stamp.is_some()).map(|(_, at)| at.clone()).collect();
         let onto = !taken.is_empty();
-        let all = away.clone();
+        let all = [&beside[..], &away[..]].concat();
 
         let (mut landed, mut halfway) = (Vec::new(), false);
         let mut trouble = None;
@@ -229,12 +243,14 @@ impl Acts {
             false => fresh.iter().map(|(was, now)| Step::Back { now: now.clone(), was: was.clone(), born: born(now) }).collect(),
         };
         let fresh = fresh.len();
+        let moved: HashSet<String> = landed.iter().map(|(was, _)| was.to_lowercase()).collect();
+        let (changed, left) = all.into_iter().partition(|path| moved.contains(&path.to_lowercase()) || !copy && !path::exists(path));
         let made: Vec<String> = unique(landed.into_iter().map(|(_, now)| now));
         let undo = told(if copy { pick("Skopiowano", "Copied") } else { pick("Przeniesiono", "Moved") }, &made, steps.len());
         self.remember(Change { lost: lost(fresh < made.len() || halfway && onto, steps.len() < fresh, halfway), steps });
         match trouble {
             Some(words) if made.is_empty() => Err(words),
-            _ => Ok(Done { made, undo, stopped: stopped || trouble.is_some(), skipped: false }),
+            _ => Ok(Done { made, undo, stopped: stopped || trouble.is_some(), skipped: false, changed, left, halfway }),
         }
     }
 
@@ -255,7 +271,8 @@ impl Acts {
         }
         let stopped = missing || outcome.stopped || outcome.failed.is_some() || outcome.refused.is_some();
         let skipped = undo.is_some() && outcome.refused.is_some();
-        Ok(Done { made: Vec::new(), undo, stopped, skipped })
+        let left = paths.into_iter().filter(|path| !gone.contains(path)).collect();
+        Ok(Done { made: Vec::new(), undo, stopped, skipped, changed: gone, left, halfway: outcome.halfway })
     }
 
     fn rename(&self, ops: &Ops, path: &str, name: &str) -> Reply<Done> {
@@ -280,11 +297,11 @@ impl Acts {
         }
         let outcome = change_name(ops, &path, &name)?.check()?;
         let Some(now) = outcome.landed.into_iter().find_map(|landed| landed.to) else {
-            return Ok(Done { stopped: true, ..Default::default() });
+            return Ok(Done { stopped: true, left: vec![path], ..Default::default() });
         };
         let undo = Some(say!("Zmieniono nazwę na {}", "Renamed to {}", quoted(&now)));
-        self.remember(Change { steps: vec![Step::Back { born: born(&now), now: now.clone(), was: path }], lost: None });
-        Ok(Done { made: vec![now], undo, stopped: false, skipped: false })
+        self.remember(Change { steps: vec![Step::Back { born: born(&now), now: now.clone(), was: path.clone() }], lost: None });
+        Ok(Done { made: vec![now], undo, changed: vec![path], ..Default::default() })
     }
 
     fn folder(&self, ops: &Ops, at: &str, name: Option<String>) -> Reply<Done> {
@@ -304,7 +321,7 @@ impl Acts {
             return Ok(Done { stopped: true, ..Default::default() });
         };
         self.remember(Change { steps: vec![Step::Scrap { now: now.clone(), born: born(&now), print: Print::default() }], lost: None });
-        Ok(Done { undo: Some(say!("Utworzono folder {}", "Created the folder {}", quoted(&now))), made: vec![now], stopped: false, skipped: false })
+        Ok(Done { undo: Some(say!("Utworzono folder {}", "Created the folder {}", quoted(&now))), changed: vec![now.clone()], made: vec![now], ..Default::default() })
     }
 
     fn restore(&self, ops: &Ops, paths: &[String]) -> Reply<Done> {
@@ -329,17 +346,21 @@ impl Acts {
         self.remember(Change { lost: lost(fresh.len() < made.len() || outcome.halfway && onto, steps.len() < fresh.len(), outcome.halfway), steps });
         let outcome = outcome.check()?;
         stopped |= outcome.stopped || outcome.failed.is_some();
-        Ok(Done { made, undo, stopped, skipped: false })
+        Ok(Done { changed: made.clone(), made, undo, stopped, ..Default::default() })
     }
 
     fn undo(&self, ops: &Ops) -> Reply<Done> {
         // Zdejmujemy od razu: okno Windows może stać długo, a drugie „Cofnij” nie może robić tego samego naraz.
         let change = self.changes().pop().ok_or_else(|| pick("Nie ma już czego cofnąć.", "There is nothing left to undo."))?;
         let (mut ready, mut gone, mut busy) = (Vec::new(), None, None);
+        let mut stays = Vec::new();
         for step in change.steps {
             match step.blocked() {
                 None => ready.push(step),
-                Some(Block::Gone(words)) => drop(gone.get_or_insert(words)),
+                Some(Block::Gone(words)) => {
+                    stays.push(step.place().to_owned());
+                    gone.get_or_insert(words);
+                }
                 Some(Block::Busy(words)) => {
                     busy.get_or_insert((words, Vec::new())).1.push(step);
                 }
@@ -356,7 +377,7 @@ impl Acts {
         }
 
         let mut made = Vec::new();
-        let mut trouble = None;
+        let (mut trouble, mut halfway) = (None, false);
         let mut finished = HashSet::new();
         for part in [Step::is_back, Step::is_scrap, Step::is_revive] {
             let steps: Vec<&Step> = ready.iter().filter(|step| part(step)).collect();
@@ -366,6 +387,7 @@ impl Acts {
             match reverse(ops, &steps).and_then(Outcome::check) {
                 Ok(outcome) => {
                     stopped |= outcome.stopped || outcome.failed.is_some() || outcome.refused.is_some();
+                    halfway |= outcome.halfway;
                     finished.extend(outcome.landed.iter().map(|landed| landed.from.to_lowercase()));
                     // To, co poszło do Kosza, nie jest już nigdzie do zaznaczenia.
                     made.extend(outcome.landed.into_iter().filter(|_| !steps[0].is_scrap()).filter_map(|landed| landed.to));
@@ -375,12 +397,20 @@ impl Acts {
             }
         }
         // Czego człowiek nie dokończył, może cofnąć jeszcze raz.
-        ready.retain(|step| !finished.contains(&step.from().to_lowercase()));
+        let (back, mut ready): (Vec<Step>, Vec<Step>) = ready.into_iter().partition(|step| finished.contains(&step.from().to_lowercase()));
         ready.extend(left.take().unwrap_or_default());
+        stays.extend(ready.iter().map(|step| step.place().to_owned()));
         self.remember(Change { steps: ready, lost: None });
         match trouble {
             Some(words) if finished.is_empty() => Err(words),
-            _ => Ok(Done { made: unique(made), undo: None, stopped: stopped || trouble.is_some(), skipped: false }),
+            _ => Ok(Done {
+                made: unique(made),
+                stopped: stopped || trouble.is_some(),
+                changed: back.iter().map(|step| step.goal().to_owned()).collect(),
+                left: stays,
+                halfway,
+                ..Default::default()
+            }),
         }
     }
 }
@@ -391,6 +421,32 @@ impl Step {
             Step::Back { now, .. } | Step::Scrap { now, .. } => now,
             Step::Revive { bin, .. } => bin,
         }
+    }
+
+    /// Gdzie ta rzecz leży przed cofnięciem; dla wyrzuconej jej dawne miejsce, bo nazwa w Koszu nic nie mówi.
+    fn place(&self) -> &str {
+        match self {
+            Step::Back { now, .. } | Step::Scrap { now, .. } => now,
+            Step::Revive { was, .. } => was,
+        }
+    }
+
+    /// Gdzie ma leżeć po cofnięciu; dla tej, która idzie do Kosza, skąd zniknie.
+    fn goal(&self) -> &str {
+        match self {
+            Step::Back { was, .. } | Step::Revive { was, .. } => was,
+            Step::Scrap { now, .. } => now,
+        }
+    }
+
+    /// Miejsca poza Koszem.
+    fn touches(&self) -> impl Iterator<Item = &str> {
+        let (one, two) = match self {
+            Step::Back { now, was, .. } => (now, Some(was)),
+            Step::Scrap { now, .. } => (now, None),
+            Step::Revive { was, .. } => (was, None),
+        };
+        iter::once(one).chain(two).map(String::as_str)
     }
 
     fn is_back(&self) -> bool {
@@ -644,7 +700,7 @@ fn told(what: &str, paths: &[String], undoable: usize) -> Option<String> {
 }
 
 /// Nazwa, którą Windows przyjmie, bez odstępów i kropek na końcu, bo te i tak by zgubił.
-fn check_name(name: &str) -> Reply<String> {
+pub fn check_name(name: &str) -> Reply<String> {
     let name = name.trim_start().trim_end_matches(|c: char| c.is_whitespace() || c == '.');
     if name.is_empty() {
         return Err(pick("Nazwa nie może być pusta.", "The name can't be empty.").into());
@@ -747,6 +803,7 @@ mod tests {
         assert_eq!(done.undo.as_deref(), Some("Przeniesiono: 2, da się cofnąć 1"));
         let back = acts.run(0, Act::Undo).unwrap();
         assert_eq!((back.made, back.stopped), (vec![b.clone()], true));
+        assert_eq!((back.changed, back.left), (vec![b.clone()], vec![]));
         assert_eq!(read(&temp.at(r"cel\a.txt")), "nowy");
 
         // Gdy nic nie da się cofnąć, „Cofnij” mówi dlaczego i nie rusza niczego starszego.
@@ -787,6 +844,33 @@ mod tests {
         fs::remove_file(temp.at(r"cel\a.txt")).unwrap();
         assert!(acts.run(0, Act::Undo).unwrap_err().contains("nie ma już tam"));
         assert_eq!(acts.run(0, Act::Undo).unwrap_err(), "Nie ma już czego cofnąć.");
+    }
+
+    /// Asystent musi wiedzieć, co z tego wróciło: druga prośba o cofnięcie ruszyłaby już starszą zmianę.
+    #[test]
+    fn undo_in_part_says_what_stayed() {
+        let (temp, acts) = (Temp::new("część"), acts());
+        let (a, b, c, to) = (temp.file("a.txt", "a"), temp.file("b.txt", "b"), temp.file("c.txt", "c"), temp.folder("cel"));
+        let done = shift(&acts, &[&a, &b, &c], &to).unwrap();
+        assert_eq!((done.changed, done.left, done.halfway), (vec![a.clone(), b.clone(), c.clone()], vec![], false));
+        assert_eq!(acts.undoes().unwrap()[0], [temp.at(r"cel\a.txt"), a.clone()]);
+        fs::rename(temp.at(r"cel\b.txt"), temp.at("gdzie indziej.txt")).unwrap(); // tego nie da się już cofnąć
+        temp.file("c.txt", "inny"); // a to dopiero, gdy ktoś zrobi miejsce
+        let back = acts.run(0, Act::Undo).unwrap();
+        assert_eq!((back.changed, back.stopped, back.undo), (vec![a.clone()], true, None));
+        assert_eq!(back.left, [temp.at(r"cel\b.txt"), temp.at(r"cel\c.txt")]);
+        assert_eq!((read(&a), read(&c), read(&temp.at(r"cel\c.txt"))), ("a".into(), "inny".into(), "c".into()));
+    }
+
+    #[test]
+    fn copy_in_part_says_what_stayed() {
+        let (temp, acts) = (Temp::new("część kopii"), acts());
+        let (a, b, to) = (temp.file("a.txt", "a"), temp.file("b.txt", "b"), temp.folder("cel"));
+        let locked = fs::OpenOptions::new().read(true).share_mode(0).open(&b).unwrap();
+        let done = copy(&acts, &[&a, &b], &to).unwrap();
+        drop(locked);
+        assert_eq!((done.changed, done.left, done.stopped), (vec![a], vec![b], true));
+        assert!(path::exists(&temp.at(r"cel\a.txt")) && !path::exists(&temp.at(r"cel\b.txt")));
     }
 
     #[test]
@@ -1015,7 +1099,8 @@ mod tests {
         for name in [r"g\a.txt.", r"g\b.", r"g\c.\d.txt"] {
             temp.file(name, "b");
         }
-        copy(&acts, &[&temp.at("g")], &to).unwrap();
+        let done = copy(&acts, &[&temp.at("g")], &to).unwrap();
+        assert_eq!((done.undo, done.stopped, done.halfway), (None, true, true));
         assert!(path::exists(&temp.at(r"cel\g\a.txt")) && !path::exists(&temp.at(r"cel\g\b.")));
         // Najpierw to, bo inaczej „Cofnij” użyłoby prawdziwego Kosza.
         assert!(acts.changes().last().is_some_and(|change| change.steps.is_empty()));
@@ -1025,7 +1110,7 @@ mod tests {
         // Gdy nic się nie zmieniło, nie ma czego pamiętać.
         let held = temp.file(r"h\a.txt", "a");
         let hold = fs::OpenOptions::new().read(true).share_mode(0).open(&held).unwrap();
-        assert_eq!(shift(&acts, &[&temp.at("h")], &to).unwrap(), Done { stopped: true, ..Default::default() });
+        assert_eq!(shift(&acts, &[&temp.at("h")], &to).unwrap(), Done { stopped: true, left: vec![temp.at("h")], ..Default::default() });
         drop(hold);
         assert_eq!(acts.run(0, Act::Undo).unwrap().made, vec![a.clone()]);
         assert_eq!(read(&a), "a");
@@ -1062,7 +1147,7 @@ mod tests {
         let name = format!("dockyard próba {}.txt.txt", std::process::id());
         let a = temp.file(&name, "ważne");
         let gone = acts.run(0, Act::Delete { paths: vec![a.clone()] }).unwrap();
-        assert_eq!(gone, Done { undo: Some(format!("Przeniesiono do Kosza: „{name}”")), ..Default::default() });
+        assert_eq!(gone, Done { undo: Some(format!("Przeniesiono do Kosza: „{name}”")), changed: vec![a.clone()], ..Default::default() });
         assert!(!path::exists(&a));
         let entry = list(BIN).unwrap().entries.into_iter().find(|entry| entry.name == name).expect("plik w Koszu");
         assert_eq!((entry.place.as_deref(), entry.size), (Some(temp.0.as_str()), Some("ważne".len() as u64)));
@@ -1076,7 +1161,7 @@ mod tests {
         assert!(list(BIN).unwrap().entries.iter().all(|entry| entry.name != name));
 
         // Cofnięte przywrócenie: plik znowu trafia do Kosza, a stamtąd na miejsce.
-        assert_eq!(acts.run(0, Act::Undo).unwrap(), Done::default());
+        assert_eq!(acts.run(0, Act::Undo).unwrap(), Done { changed: vec![a.clone()], ..Default::default() });
         assert!(!path::exists(&a));
         let entry = list(BIN).unwrap().entries.into_iter().find(|entry| entry.name == name).expect("plik w Koszu");
         acts.run(0, Act::Restore { paths: vec![entry.path] }).unwrap();
@@ -1085,7 +1170,7 @@ mod tests {
         // To samo przez „Cofnij”.
         acts.run(0, Act::Delete { paths: vec![a.clone()] }).unwrap();
         assert!(!path::exists(&a));
-        assert_eq!(acts.run(0, Act::Undo).unwrap(), Done { made: vec![a.clone()], ..Default::default() });
+        assert_eq!(acts.run(0, Act::Undo).unwrap(), Done { made: vec![a.clone()], changed: vec![a.clone()], ..Default::default() });
         assert_eq!(read(&a), "ważne");
     }
 }

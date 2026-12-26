@@ -1,6 +1,6 @@
 //! Narzędzia asystenta: sterowanie oknami z crate `desktop` i do tego sam Dockyard.
 
-use crate::{agent::Agent, center::{self, Part}, look, music, pins, publish, shell, show_popup, store_place, weather, Item, Located, Popup, Store};
+use crate::{agent::Agent, center::{self, Part}, computer, consent::{self, Weight}, file_orders, look, music, pins, publish, shell, show_popup, store_place, weather, Item, Located, Popup, Store};
 use agent_api::{Host, Output, Tool, Toolbox};
 use desktop::Desktop;
 use serde_json::{json, Value};
@@ -188,6 +188,17 @@ impl Tools {
     }
 }
 
+/// Pytanie, które przed tym poleceniem dostaje człowiek, gdy zleca je obcy program. Nasz asystent robi to od ręki.
+fn strange(name: &str, args: &Value) -> Option<String> {
+    let text = match (name, args["do"].as_str()) {
+        ("windows", Some("close_all")) => words::pick("Zamknąć otwarte okna?", "Close the open windows?"),
+        ("windows", Some("minimize_all")) => words::pick("Zminimalizować otwarte okna?", "Minimise the open windows?"),
+        ("screenshot", _) if args["save"] == true => words::pick("Zapisać zrzut ekranu w folderze Obrazy?", "Save a screenshot in the Pictures folder?"),
+        _ => return None,
+    };
+    Some(text.into())
+}
+
 /// Co może przełączać asystent. Siebie nie, bo wyłączenie urwałoby rozmowę w połowie polecenia.
 fn parts() -> Vec<String> {
     Part::ALL.into_iter().filter(|part| *part != Part::Assistant).map(Part::name).collect()
@@ -278,6 +289,7 @@ impl Toolbox for Tools {
             }),
             read_only: false,
         });
+        tools.extend([computer::tool(), file_orders::tool()]);
         tools
     }
 
@@ -287,8 +299,19 @@ impl Toolbox for Tools {
         let music = name == "open" && plain && is_music(args["what"].as_str().unwrap_or_default());
         if name != NAME && !music {
             let reads = self.desktop.tools().iter().any(|tool| tool.name == name && tool.read_only);
-            let _turn = (!reads).then(|| self.turn(host, &|| false));
-            return self.desktop.call(name, args, host);
+            // Własne narzędzia nie klikają, ale pytają, a w okno z pytaniem nikt w tym czasie nie może kliknąć.
+            let mut turn = (!reads).then(|| self.turn(host, &|| false));
+            return match name {
+                computer::NAME => computer::call(&self.app, args, host),
+                file_orders::NAME => file_orders::call(&self.app, args, host, &mut || drop(turn.take())),
+                _ => match strange(name, args) {
+                    Some(question) => match consent::ask(Weight::Ordinary, &question, host) {
+                        Ok(()) => self.desktop.call(name, args, host),
+                        Err(why) => Output::error(why),
+                    },
+                    None => self.desktop.call(name, args, host),
+                },
+            };
         }
         let args = if music { &json!({ "do": "music", "what": "open" }) } else { args };
         self.own(&self.desktop, args, host)
@@ -306,6 +329,22 @@ mod tests {
         }
         for what in ["YouTube", "https://www.youtube.com", "https://music.youtube.com/watch?v=x", "muzyka", "", "Music"] {
             assert!(!is_music(what), "{what}");
+        }
+    }
+
+    #[test]
+    fn strangers_are_asked_about_all_windows_and_saved_pictures() {
+        for (name, args, asks) in [
+            ("windows", json!({ "do": "close_all" }), true),
+            ("windows", json!({ "do": "minimize_all", "except": ["Word"] }), true),
+            ("windows", json!({ "do": "list" }), false),
+            ("windows", json!({}), false),
+            ("screenshot", json!({ "save": true }), true),
+            ("screenshot", json!({ "save": false }), false),
+            ("screenshot", json!({}), false),
+            ("act", json!({ "do": "close_all" }), false),
+        ] {
+            assert_eq!(strange(name, &args).is_some(), asks, "{name} {args}");
         }
     }
 

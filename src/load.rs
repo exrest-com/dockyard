@@ -25,13 +25,13 @@ pub struct Meter {
 
 #[tauri::command]
 pub async fn load_state(app: AppHandle) -> Reply<Load> {
-    spawn_blocking(move || {
-        let load = app.state::<Meter>().read();
-        // Dokładniejsza niż z cudzego programu, ale tylko przy włączonym odczycie płyty głównej.
-        Load { cpu_heat: crate::fans::cpu_heat(&app).or(load.cpu_heat), ..load }
-    })
-    .await
-    .map_err(|e| e.to_string())
+    spawn_blocking(move || now(&app)).await.map_err(|e| e.to_string())
+}
+
+pub fn now(app: &AppHandle) -> Load {
+    let load = app.state::<Meter>().read();
+    // Dokładniejsza niż z cudzego programu, ale tylko przy włączonym odczycie płyty głównej.
+    Load { cpu_heat: crate::fans::cpu_heat(app).or(load.cpu_heat), ..load }
 }
 
 impl Meter {

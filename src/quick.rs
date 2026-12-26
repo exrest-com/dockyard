@@ -10,6 +10,7 @@ use controls::{
     bluetooth::{self, Bluetooth},
     brightness::{self, Screen},
     network::{self, Net},
+    program::Program,
     Com,
 };
 use serde::{Deserialize, Serialize};
@@ -67,7 +68,7 @@ struct AppView {
     volume: Volume,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(tag = "what", rename_all = "camelCase")]
 pub enum Change {
     Level {
@@ -117,22 +118,33 @@ pub fn start(app: &AppHandle) {
 impl SoundView {
     /// `names` pamięta programy między zmianami, bo ich nazwy trzeba czytać z dysku.
     fn new(sound: Sound, names: &mut HashMap<String, Item>) -> Self {
-        let view = |app: &controls::audio::App| {
-            let find = || match &app.program {
-                None => Item { name: words::pick("Dźwięki systemowe", "System sounds").into(), target: MIXER.into() },
-                Some(program) => {
-                    let packaged = program.app_id.as_deref().and_then(shell::app_by_id);
-                    packaged.unwrap_or_else(|| shell::app_by_exe(&program.exe))
-                }
-            };
-            let item = names.entry(app.id.clone()).or_insert_with(find).clone();
+        let view = |app: &App| {
+            let item = names.entry(app.id.clone()).or_insert_with(|| player(app)).clone();
             AppView { id: app.id.clone(), item, volume: app.volume }
         };
         SoundView { apps: sound.apps.iter().map(view).collect(), sound }
     }
 }
 
+/// Program, z którego płynie dźwięk, pod nazwą znaną człowiekowi.
+pub fn player(app: &App) -> Item {
+    match &app.program {
+        None => Item { name: words::pick("Dźwięki systemowe", "System sounds").into(), target: MIXER.into() },
+        Some(program) => named(program),
+    }
+}
+
+pub fn named(program: &Program) -> Item {
+    let packaged = program.app_id.as_deref().and_then(shell::app_by_id);
+    packaged.unwrap_or_else(|| shell::app_by_exe(&program.exe))
+}
+
 impl Quick {
+    /// Dźwięk teraz, bez czekania na okienko: ta część stanu jest świeża przez cały czas. Puste tuż po starcie programu.
+    pub fn heard(&self) -> Option<Sound> {
+        self.sound.lock().unwrap().as_ref().map(|view| view.sound.clone())
+    }
+
     /// Programy z otwartym dźwiękiem, także te na pauzie.
     pub fn known(&self) -> Vec<App> {
         self.sound.lock().unwrap().as_ref().map(|view| view.sound.known.clone()).unwrap_or_default()
@@ -291,7 +303,7 @@ pub async fn quick_set(app: AppHandle, change: Change) -> Reply<()> {
     .map_err(|e| e.to_string())?
 }
 
-fn apply(quick: &Quick, change: Change) -> Reply<()> {
+pub fn apply(quick: &Quick, change: Change) -> Reply<()> {
     match change {
         Change::Level { input, level } => quick.audio.order(Order::Level { input, level }),
         Change::Turn { by } => quick.audio.order(Order::Turn(by)),

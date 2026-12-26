@@ -55,18 +55,22 @@ pub struct Places {
     pub drives: Vec<Drive>,
 }
 
-/// Dysk sieciowy, który nie odpowiada, nie może zatrzymać reszty.
-pub fn places() -> Places {
-    let folders = [
+/// Foldery człowieka: znak rozpoznawczy, nazwa i to, pod czym zna je Windows.
+pub fn folders() -> [(&'static str, &'static str, GUID); 6] {
+    [
         ("desktop", pick("Pulpit", "Desktop"), FOLDERID_Desktop),
         ("documents", pick("Dokumenty", "Documents"), FOLDERID_Documents),
         ("downloads", pick("Pobrane", "Downloads"), FOLDERID_Downloads),
         ("pictures", pick("Obrazy", "Pictures"), FOLDERID_Pictures),
         ("music", pick("Muzyka", "Music"), FOLDERID_Music),
         ("videos", pick("Wideo", "Videos"), FOLDERID_Videos),
-    ];
+    ]
+}
+
+/// Dysk sieciowy, który nie odpowiada, nie może zatrzymać reszty.
+pub fn places() -> Places {
     let recent = Place { id: "recent", name: list::recent_name().into(), path: RECENT.into() };
-    let known = folders.into_iter().filter_map(|(id, name, folder)| {
+    let known = folders().into_iter().filter_map(|(id, name, folder)| {
         let path = known(&folder)?;
         // O folder przeniesiony do sieci nie pytamy, bo odpowiedź mogłaby nie przyjść.
         let there = path::drive_kind(&path) == path::NETWORK || fs::metadata(path::raw(&path)).is_ok_and(|about| about.is_dir());

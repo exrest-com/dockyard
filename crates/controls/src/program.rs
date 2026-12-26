@@ -1,6 +1,6 @@
 //! Który program kryje się za numerem procesu.
 
-use std::collections::HashMap;
+use std::{collections::HashMap, iter};
 use windows::{
     core::PWSTR,
     Win32::{
@@ -44,6 +44,29 @@ pub fn of(pid: u32) -> Option<Program> {
         }
     }
     Some(found)
+}
+
+/// Do kogo należy proces.
+pub struct Owner {
+    pub program: Program,
+    /// Proces samego programu, a nie jego wbudowanej przeglądarki.
+    pub itself: bool,
+}
+
+/// Wszystkie działające procesy, w które wolno zajrzeć. Jak [`of`], ale z jednym pytaniem o rodziców na wszystkie.
+pub fn all() -> Vec<(u32, Owner)> {
+    let parents = parents();
+    let programs: HashMap<u32, Program> = parents.keys().filter_map(|id| Some((*id, read(*id)?))).collect();
+    let owner = |id: u32| {
+        let own = programs.get(&id)?;
+        let above = || {
+            let up = iter::successors(Some(id), |id| parents.get(id).copied()).skip(1).take(8);
+            up.map_while(|id| programs.get(&id)).find(|program| !is_webview(&program.exe))
+        };
+        let host = is_webview(&own.exe).then(above).flatten();
+        Some(Owner { itself: host.is_none(), program: host.unwrap_or(own).clone() })
+    };
+    programs.keys().filter_map(|id| Some((*id, owner(*id)?))).collect()
 }
 
 fn is_webview(exe: &str) -> bool {

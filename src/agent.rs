@@ -51,7 +51,7 @@ fn not_allowed() -> String {
 #[serde(default)]
 pub struct Options {
     pub model: String,
-    /// Pytaj przed wysłaniem, usunięciem i zakupem.
+    /// Pytaj przed wysłaniem, usunięciem i zakupem. O wyłączenie sieci, komputera i programu pytamy mimo to.
     pub ask_first: bool,
     /// Nie pytaj o zwykłe rzeczy, które łatwo cofnąć. O poważne pytamy dalej.
     pub trust_basic: bool,
@@ -573,8 +573,9 @@ impl Agent {
         }
     }
 
-    fn confirm(self: &Arc<Self>, question: &str, own: bool, wanted: &dyn Fn() -> bool) -> bool {
-        if !self.options().ask_first {
+    /// `always`: także wtedy, gdy człowiek wyłączył pytania.
+    fn confirm(self: &Arc<Self>, question: &str, own: bool, always: bool, wanted: &dyn Fn() -> bool) -> bool {
+        if !always && !self.options().ask_first {
             return true;
         }
         let since = Instant::now();
@@ -832,6 +833,11 @@ impl Person {
         orphan(self.client.own, &self.client.name, crate::live::talking())
     }
 
+    fn ask(&self, question: &str, always: bool, wanted: &dyn Fn() -> bool) -> bool {
+        let wanted = || !self.orphaned() && wanted();
+        !self.orphaned() && self.agent.confirm(&self.sign(question), self.client.own, always, &wanted)
+    }
+
     fn sign(&self, text: &str) -> String {
         match self.client.own {
             true => text.into(),
@@ -870,8 +876,15 @@ impl Host for Person {
     }
 
     fn confirm_while(&self, question: &str, wanted: &dyn Fn() -> bool) -> bool {
-        let wanted = || !self.orphaned() && wanted();
-        !self.orphaned() && self.agent.confirm(&self.sign(question), self.client.own, &wanted)
+        self.ask(question, false, wanted)
+    }
+
+    fn insist_while(&self, question: &str, wanted: &dyn Fn() -> bool) -> bool {
+        self.ask(question, true, wanted)
+    }
+
+    fn ours(&self) -> bool {
+        self.client.own
     }
 
     /// Ustawienie dotyczy naszego asystenta. Inne podłączone aplikacje pytają o wszystko.

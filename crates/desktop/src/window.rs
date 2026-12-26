@@ -615,9 +615,42 @@ unsafe fn token_integrity(process: HANDLE) -> Option<u32> {
     Some(*GetSidSubAuthority(sid, last))
 }
 
+/// Okna, których dotyczy polecenie dla wszystkich naraz. Każde to id, tytuł i program. Wyjątek, który do niczego nie pasuje,
+/// jest błędem: zamknęlibyśmy właśnie to okno, które miało zostać.
+pub fn all_but(open: &[(isize, String, String)], except: &[String]) -> Result<Vec<isize>, String> {
+    let spares = |wanted: &str, (id, title, program): &(isize, String, String)| {
+        let needle = fold(wanted.trim());
+        !needle.is_empty() && (needle == id.to_string() || fold(title).contains(&needle) || fold(program).contains(&needle))
+    };
+    if let Some(wanted) = except.iter().find(|wanted| !open.iter().any(|window| spares(wanted, window))) {
+        return Err(format!("nothing was done, because no open window matches \"{wanted}\" from \"except\""));
+    }
+    Ok(open.iter().filter(|window| !except.iter().any(|wanted| spares(wanted, window))).map(|(id, ..)| *id).collect())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn all_windows_but_the_named_ones() {
+        let open = [
+            (11, "Umowa – Word", "WINWORD.EXE"),
+            (12, "Żółta łódź - YouTube", "chrome.exe"),
+            (13, "Poczta", "chrome.exe"),
+            (14, "Kalkulator", "ApplicationFrameHost.exe"),
+        ]
+        .map(|(id, title, program)| (id, title.to_owned(), program.to_owned()));
+        let but = |except: &[&str]| all_but(&open, &except.iter().map(|one| (*one).to_owned()).collect::<Vec<_>>());
+        assert_eq!(but(&[]), Ok(vec![11, 12, 13, 14]));
+        assert_eq!(but(&["zolta lodz"]), Ok(vec![11, 13, 14]));
+        assert_eq!(but(&["Chrome", "14"]), Ok(vec![11]));
+        assert_eq!(but(&["word", "word"]), Ok(vec![12, 13, 14]));
+        // Literówka nie może zamknąć tego, co miało zostać.
+        assert!(but(&["chrome", "notatnik"]).unwrap_err().contains("notatnik"));
+        assert!(but(&[""]).is_err() && but(&["1"]).is_err());
+        assert_eq!(all_but(&[], &[]), Ok(vec![]));
+    }
 
     #[test]
     fn own_process_has_medium_or_higher_integrity() {

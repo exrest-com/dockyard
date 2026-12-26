@@ -17,8 +17,9 @@ use windows::{
             Variant::VARIANT,
         },
         UI::Shell::{
-            FOLDERID_Desktop, FOLDERID_Downloads, FOLDERID_PublicDesktop, IShellWindows, IWebBrowser2, PathCreateFromUrlW,
-            SHGetKnownFolderPath, SHGetSetSettings, ShellWindows, KF_FLAG_DEFAULT, SHELLSTATEA, SSF_DOUBLECLICKINWEBVIEW,
+            FOLDERID_Desktop, FOLDERID_Downloads, FOLDERID_PublicDesktop, FOLDERID_Screenshots, IShellWindows, IWebBrowser2,
+            PathCreateFromUrlW, SHGetKnownFolderPath, SHGetSetSettings, ShellWindows, KF_FLAG_DEFAULT, KF_FLAG_DONT_VERIFY,
+            KNOWN_FOLDER_FLAG, SHELLSTATEA, SSF_DOUBLECLICKINWEBVIEW,
         },
     },
 };
@@ -164,7 +165,7 @@ pub fn on_own_disk(path: &Path) -> Option<PathBuf> {
 pub fn is_from_outside(path: &Path) -> bool {
     let lower = fold(&path.to_string_lossy());
     let named = [r"\downloads\", r"\pobrane\", r"\temp\", r"\tmp\", r"\inetcache\", r"\content.outlook\", r"\attachments\"];
-    let downloads = known_folder(&FOLDERID_Downloads).is_none_or(|folder| lower.starts_with(&fold(&folder.to_string_lossy())));
+    let downloads = known_folder(&FOLDERID_Downloads, KF_FLAG_DEFAULT).is_none_or(|folder| lower.starts_with(&fold(&folder.to_string_lossy())));
     let mark = std::fs::read(format!("{}:Zone.Identifier", path.display())).map(|m| String::from_utf8_lossy(&m).into_owned());
     let marked = mark.is_ok_and(|mark| mark.contains("ZoneId=3") || mark.contains("ZoneId=4"));
     downloads || marked || named.iter().any(|folder| lower.contains(folder))
@@ -248,12 +249,17 @@ unsafe fn url_path(url: &str) -> Option<PathBuf> {
 
 /// Pulpit człowieka i wspólny dla wszystkich kont.
 pub fn desktop() -> Vec<PathBuf> {
-    [FOLDERID_Desktop, FOLDERID_PublicDesktop].iter().filter_map(known_folder).collect()
+    [FOLDERID_Desktop, FOLDERID_PublicDesktop].iter().filter_map(|id| known_folder(id, KF_FLAG_DEFAULT)).collect()
 }
 
-fn known_folder(id: &windows::core::GUID) -> Option<PathBuf> {
+/// Tu zapisuje zrzuty sam Windows. Folder powstaje dopiero przy pierwszym, więc może go jeszcze nie być.
+pub fn screenshots() -> Option<PathBuf> {
+    known_folder(&FOLDERID_Screenshots, KF_FLAG_DONT_VERIFY)
+}
+
+fn known_folder(id: &windows::core::GUID, how: KNOWN_FOLDER_FLAG) -> Option<PathBuf> {
     unsafe {
-        let raw = SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, None).ok()?;
+        let raw = SHGetKnownFolderPath(id, how, None).ok()?;
         let text = String::from_utf16_lossy(raw.as_wide());
         CoTaskMemFree(Some(raw.0 as *const _));
         Some(PathBuf::from(text))

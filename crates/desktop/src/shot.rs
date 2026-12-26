@@ -1,7 +1,14 @@
-//! Zrzut okna jako JPEG i przeliczanie jego pikseli z powrotem na ekran.
+//! Zrzut okna jako JPEG i przeliczanie jego pikseli z powrotem na ekran, a na życzenie także plik PNG w pełnym rozmiarze.
 
 use crate::window;
-use std::{ffi::c_void, mem::size_of, ptr};
+use std::{
+    ffi::c_void,
+    fs::{self, OpenOptions},
+    io::{self, Write},
+    mem::size_of,
+    path::{Path, PathBuf},
+    ptr,
+};
 use windows::{
     core::{Result, GUID},
     Win32::{
@@ -13,7 +20,7 @@ use windows::{
                 DIB_RGB_COLORS, HDC, MONITORINFO, MONITOR_DEFAULTTONEAREST, SRCCOPY,
             },
             Imaging::{
-                CLSID_WICImagingFactory, GUID_ContainerFormatJpeg, GUID_WICPixelFormat24bppBGR,
+                CLSID_WICImagingFactory, GUID_ContainerFormatJpeg, GUID_ContainerFormatPng, GUID_WICPixelFormat24bppBGR,
                 GUID_WICPixelFormat32bppBGR, IWICBitmapSource, IWICImagingFactory, WICBitmapDitherTypeNone,
                 WICBitmapEncoderNoCache, WICBitmapInterpolationModeFant, WICBitmapPaletteTypeCustom,
             },
@@ -29,6 +36,8 @@ use windows::{
 
 /// Dłuższy bok zwykłego zrzutu.
 pub const MAX_SIDE: i32 = 1280;
+/// Zamiast długości boku: bez zmniejszania i bez strat, do zapisania w pliku.
+pub const FULL: i32 = i32::MAX;
 /// Rysuje także okna używające karty graficznej, np. przeglądarki.
 const PW_RENDERFULLCONTENT: PRINT_WINDOW_FLAGS = PRINT_WINDOW_FLAGS(2);
 
@@ -40,12 +49,14 @@ pub struct Frame {
     pub area: RECT,
     pub width: i32,
     pub height: i32,
+    /// PNG zamiast JPEG.
+    exact: bool,
 }
 
 impl Frame {
     fn new(window: isize, area: RECT, side: i32) -> Self {
         let (width, height) = fit(area.right - area.left, area.bottom - area.top, side);
-        Frame { window, area, width, height }
+        Frame { window, area, width, height, exact: side == FULL }
     }
 
     /// Piksel obrazu → piksel ekranu. Okno mogło się od tego czasu przesunąć (`now`).
@@ -93,7 +104,7 @@ pub fn of_window(hwnd: HWND, side: i32, game: bool) -> Result<(Frame, Option<Vec
     let screen_first = game && window::in_front(hwnd);
     if screen_first {
         if let Some(canvas) = screen() {
-            return Ok((frame, Some(canvas.jpeg(0, 0, &frame)?)));
+            return Ok((frame, Some(canvas.image(0, 0, &frame)?)));
         }
     }
     let canvas = Canvas::new(outer.right - outer.left, outer.bottom - outer.top)?;
@@ -101,14 +112,14 @@ pub fn of_window(hwnd: HWND, side: i32, game: bool) -> Result<(Frame, Option<Vec
     // Programy nieznające skalowania rysują się mniejsze, więc piksele by się nie zgadzały.
     let scaled = window::scale_differs(hwnd, unsafe { GetDpiForWindow(hwnd) });
     let color = canvas.only_color(within(outer));
-    let print = || canvas.jpeg(area.left - outer.left, area.top - outer.top, &frame);
+    let print = || canvas.image(area.left - outer.left, area.top - outer.top, &frame);
     if drawn && !scaled && color.is_none() {
         return Ok((frame, Some(print()?)));
     }
     // Gry i część odtwarzaczy nie rysują się na żądanie; zostaje to, co widać na ekranie.
     if !screen_first && !is_covered(hwnd, area) {
         if let Some(canvas) = screen() {
-            return Ok((frame, Some(canvas.jpeg(0, 0, &frame)?)));
+            return Ok((frame, Some(canvas.image(0, 0, &frame)?)));
         }
     }
     // Zwykły program bywa jednobarwny, np. pusta kartka, ale czerń to zawsze brak obrazu.
@@ -138,12 +149,12 @@ fn is_covered(hwnd: HWND, area: RECT) -> bool {
 }
 
 /// Cały monitor, na którym leży okno.
-pub fn of_monitor(near: HWND) -> Result<(Frame, Vec<u8>)> {
+pub fn of_monitor(near: HWND, side: i32) -> Result<(Frame, Vec<u8>)> {
     let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
     unsafe { GetMonitorInfoW(MonitorFromWindow(near, MONITOR_DEFAULTTONEAREST), &mut info) }.ok()?;
-    let frame = Frame::new(0, info.rcMonitor, MAX_SIDE);
-    let jpeg = from_screen(info.rcMonitor)?.jpeg(0, 0, &frame)?;
-    Ok((frame, jpeg))
+    let frame = Frame::new(0, info.rcMonitor, side);
+    let image = from_screen(info.rcMonitor)?.image(0, 0, &frame)?;
+    Ok((frame, image))
 }
 
 fn from_screen(area: RECT) -> Result<Canvas> {
@@ -212,8 +223,8 @@ impl Canvas {
         rows.all(|y| row(y).iter().all(|p| color(p) == first)).then_some(first)
     }
 
-    /// Wycina fragment od (x, y), zmniejsza do rozmiaru z `frame` i pakuje do JPEG.
-    fn jpeg(&self, x: i32, y: i32, frame: &Frame) -> Result<Vec<u8>> {
+    /// Wycina fragment od (x, y), zmniejsza do rozmiaru z `frame` i pakuje do JPEG albo PNG.
+    fn image(&self, x: i32, y: i32, frame: &Frame) -> Result<Vec<u8>> {
         let stride = self.width as usize * 4;
         let start = y.max(0) as usize * stride + x.max(0) as usize * 4;
         let width = (frame.area.right - frame.area.left).min(self.width - x.max(0));
@@ -249,7 +260,8 @@ fn encode(pixels: &[u8], width: i32, height: i32, stride: usize, frame: &Frame) 
         plain.Initialize(&small, &kind, WICBitmapDitherTypeNone, None, 0.0, WICBitmapPaletteTypeCustom)?;
 
         let stream = CreateStreamOnHGlobal(HGLOBAL::default(), true)?;
-        let encoder = wic.CreateEncoder(&GUID_ContainerFormatJpeg, ptr::null())?;
+        let format = if frame.exact { &GUID_ContainerFormatPng } else { &GUID_ContainerFormatJpeg };
+        let encoder = wic.CreateEncoder(format, ptr::null())?;
         encoder.Initialize(&stream, WICBitmapEncoderNoCache)?;
         let mut image = None;
         encoder.CreateNewFrame(&mut image, ptr::null_mut())?;
@@ -271,6 +283,21 @@ fn encode(pixels: &[u8], width: i32, height: i32, stride: usize, frame: &Frame) 
         bytes.truncate(read as usize);
         Ok(bytes)
     }
+}
+
+/// Zapisuje obraz pod nową nazwą. Istniejącego pliku nie zastępuje, tylko dopisuje numer: „Zrzut (2).png”.
+pub fn save(folder: &Path, name: &str, png: &[u8]) -> io::Result<PathBuf> {
+    fs::create_dir_all(folder)?;
+    for number in 1..1000 {
+        let name = if number == 1 { format!("{name}.png") } else { format!("{name} ({number}).png") };
+        let path = folder.join(name);
+        match OpenOptions::new().write(true).create_new(true).open(&path) {
+            Ok(mut file) => return file.write_all(png).map(|()| path),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Err(io::ErrorKind::AlreadyExists.into())
 }
 
 #[cfg(test)]
@@ -318,7 +345,21 @@ mod tests {
         unsafe { *canvas.bits.add(4 * 2000 * 5 + 4) = 200 };
         assert_eq!(canvas.only_color(all), None);
         assert_eq!(canvas.only_color(rect(0, 30, 2000, 1000)), Some([0, 0, 0]));
-        let jpeg = canvas.jpeg(0, 0, &Frame::new(0, all, MAX_SIDE)).unwrap();
+        let jpeg = canvas.image(0, 0, &Frame::new(0, all, MAX_SIDE)).unwrap();
         assert!(jpeg.starts_with(&[0xff, 0xd8]) && jpeg.ends_with(&[0xff, 0xd9]));
+        // Rozmiar w PNG leży zawsze w tym samym miejscu, zapisany od najstarszego bajtu.
+        let png = canvas.image(0, 0, &Frame::new(0, all, FULL)).unwrap();
+        assert!(png.starts_with(b"\x89PNG"));
+        assert_eq!(png[16..24], [2000u32.to_be_bytes(), 1000u32.to_be_bytes()].concat());
+    }
+
+    #[test]
+    fn saved_pictures_never_replace_each_other() {
+        let folder = std::env::temp_dir().join(format!("dockyard-zrzuty-{}", std::process::id()));
+        let paths = [b"raz", b"dwa"].map(|image| save(&folder, "Zrzut", image).unwrap());
+        let read = paths.each_ref().map(|path| fs::read(path).unwrap());
+        let _ = fs::remove_dir_all(&folder);
+        assert_eq!(paths, [folder.join("Zrzut.png"), folder.join("Zrzut (2).png")]);
+        assert_eq!(read, [b"raz", b"dwa"]);
     }
 }
