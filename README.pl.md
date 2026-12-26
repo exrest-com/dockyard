@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/exrest-com/dockyard/releases/latest"><b>Pobierz</b></a> &nbsp;·&nbsp;
+  <a href="https://github.com/exrest-com/dockyard/releases"><b>Pobierz</b></a> &nbsp;·&nbsp;
   <a href="docs/architecture.md">Jak jest zbudowany</a> &nbsp;·&nbsp;
   <a href="docs/fans.md">Wentylatory</a> &nbsp;·&nbsp;
   <a href="docs/styles.md">Własny styl</a> &nbsp;·&nbsp;
@@ -27,14 +27,15 @@
 </table>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/center-dark.webp">
-  <img src="docs/images/center-light.webp" width="100%" alt="Centrum Dockyard: style, kolory i podgląd, na którym przesuwa się widgety">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/center-dark-pl.webp">
+  <img src="docs/images/center-light-pl.webp" width="100%" alt="Centrum Dockyard: style, kolory i podgląd, na którym przesuwa się widgety">
 </picture>
 
 ## Start
 
-Pobierz [Dockyard.exe](https://github.com/exrest-com/dockyard/releases/latest) i uruchom na Windows 11. Pierwszego publicznego wydania jeszcze nie ma: do tego czasu [zbuduj program](#budowanie).
+Pobierz Dockyard.exe z [wydań](https://github.com/exrest-com/dockyard/releases) i uruchom na Windows 11. Najnowsze, 0.3.0, to beta: u nas działa na co dzień, ale na innych komputerach mało kto ją sprawdzał.
 Centrum otworzysz z menu pod prawym przyciskiem na pasku. Po zamknięciu programu wraca pasek Windows.
+Program jest po polsku i po angielsku. Bierze język z Windows, a zmienia się go w Centrum, w dziale Program.
 Widget GitHuba i aktualizacje z Centrum potrzebują zalogowanego [GitHub CLI](https://cli.github.com).
 
 ## Budowanie

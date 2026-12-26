@@ -61,7 +61,7 @@ pub enum Event {
     Tool { name: String, input: Value },
     /// Zadanie, które Dockyard ma wykonać sam, z [`Claim::task`]. O wyniku mówi głosowi [`Live::hint`].
     Own(String),
-    /// Koniec rozmowy z powodu kłopotu, opisany po polsku dla użytkownika. `Closed` już po nim nie przyjdzie.
+    /// Koniec rozmowy z powodu kłopotu, opisany dla użytkownika w jego języku. `Closed` już po nim nie przyjdzie.
     Error { message: String, login: bool },
     /// Koniec rozmowy bez kłopotu.
     Closed,

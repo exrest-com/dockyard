@@ -10,8 +10,6 @@ use controls::{
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
-const SILENT: &str = "Ten odtwarzacz nie otworzył jeszcze dźwięku.";
-
 #[derive(Clone, PartialEq, Debug, Serialize)]
 pub struct Loudness {
     /// Numer programu w sterowaniu dźwiękiem.
@@ -90,7 +88,7 @@ pub async fn music_volume(app: AppHandle) -> Option<Loudness> {
 #[tauri::command]
 pub async fn music_turn(app: AppHandle, by: i8) -> Reply<()> {
     super::off_thread(move || {
-        let id = app.state::<Music>().shared.loudness().ok_or(SILENT)?.id;
+        let id = app.state::<Music>().shared.loudness().ok_or_else(|| words::pick("Ten odtwarzacz nie otworzył jeszcze dźwięku.", "This player has not opened its sound yet."))?.id;
         app.state::<Quick>().turn_app(id, by)
     })
     .await

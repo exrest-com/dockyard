@@ -283,7 +283,7 @@ pub async fn github_look(look: Look) -> Result<Found, Trouble> {
 #[tauri::command]
 pub async fn github_open(app: AppHandle, url: String) -> Reply<()> {
     if !page(&url) {
-        return Err("To nie jest adres strony.".into());
+        return Err(words::pick("To nie jest adres strony.", "This is not a page address.").into());
     }
     hide_popup(&app);
     let opened = spawn_blocking(move || shell::launch(&url)).await.map_err(|e| e.to_string())?;

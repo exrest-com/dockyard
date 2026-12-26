@@ -315,7 +315,7 @@ fn drain_messages() {
 fn create_panel(app: &AppHandle, index: usize) -> tauri::Result<Panel> {
     let label = format!("panel-{index}");
     let window = page::window(app, &label, "panel.html")
-        .title("Pasek")
+        .title(words::pick("Pasek", "Bar"))
         .decorations(false)
         .transparent(true)
         .shadow(false)
@@ -377,8 +377,8 @@ impl Tracker {
                 }
             };
             let group = groups.entry(app.target.clone()).or_insert_with(|| Group {
+                name: own::named(&app.target).map_or(app.name, |own| own.name().into()), // zapamiętana bywa w poprzednim języku
                 target: app.target,
-                name: app.name,
                 windows: Vec::new(),
                 active: false,
             });

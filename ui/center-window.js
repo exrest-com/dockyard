@@ -2,6 +2,7 @@
 import { followWallpaper, settle } from "./behind.js";
 import { invoke, onLook } from "./common.js";
 import "./lights.js";
+import { t } from "./words.js";
 
 const root = document.documentElement;
 const frame = document.getElementById("frame");
@@ -39,5 +40,5 @@ export function setFrame(leaving) {
 async function size() {
   const full = Boolean(await invoke("center_maximized").catch(() => false));
   root.classList.toggle("full", full);
-  button("maximize").title = button("maximize").ariaLabel = full ? "Przywróć rozmiar" : "Powiększ na cały ekran";
+  button("maximize").title = button("maximize").ariaLabel = full ? t("Przywróć rozmiar", "Restore size") : t("Powiększ na cały ekran", "Maximise to the full screen");
 }

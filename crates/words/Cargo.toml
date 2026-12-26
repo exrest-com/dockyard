@@ -1,0 +1,13 @@
+[package]
+name = "words"
+version = "0.1.0"
+description = "Język, w którym program mówi do człowieka"
+edition = "2021"
+license.workspace = true
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+
+[dependencies.windows]
+version = "0.61"
+features = ["Win32_Globalization"]

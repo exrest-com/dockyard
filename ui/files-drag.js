@@ -1,5 +1,6 @@
 /** Przeciąganie w obie strony. Wyciąganie prowadzi Windows (`files_drag`), a nad oknem działają zwykłe zdarzenia przeglądarki. */
 import { el, invoke, label, listen } from "./common.js";
+import { t } from "./words.js";
 import { isInside, put, say } from "./files-acts.js";
 import { chosen, go, isDrives, isKnown, listing, pick, state } from "./files-state.js";
 import { calmName, edge } from "./files-view.js";
@@ -91,7 +92,7 @@ function over(event) {
   }
   const how = next.to === BIN ? "bin" : mine ? wayOf(mine, next.to, keys) : keys.ctrl ? "copy" : keys.shift ? "move" : "";
   event.dataTransfer.dropEffect = outside || (how === "copy" ? "copy" : "move");
-  hint.textContent = { bin: "Do kosza", copy: `Kopiuj do ${quoted(titleOf(next.to))}`, move: `Przenieś do ${quoted(titleOf(next.to))}` }[how] ?? `Upuść w ${quoted(titleOf(next.to))}`;
+  hint.textContent = { bin: t("Do kosza", "Recycle Bin"), copy: t(`Kopiuj do ${quoted(titleOf(next.to))}`, `Copy to ${quoted(titleOf(next.to))}`), move: t(`Przenieś do ${quoted(titleOf(next.to))}`, `Move to ${quoted(titleOf(next.to))}`) }[how] ?? t(`Upuść w ${quoted(titleOf(next.to))}`, `Drop in ${quoted(titleOf(next.to))}`);
   hint.hidden = false;
   const { offsetWidth: w, offsetHeight: h } = hint;
   hint.style.translate = `${Math.min(event.clientX + 16, innerWidth - w - 6)}px ${Math.min(event.clientY + 20, innerHeight - h - 6)}px`;
@@ -106,7 +107,7 @@ function dropped(event) {
   if (!spot) return;
   if (mine) return void put(mine, spot.to, wayOf(mine, spot.to, keys));
   const { files } = event.dataTransfer;
-  if (!files.length || !window.chrome?.webview?.postMessageWithAdditionalObjects) return say("Tego nie da się tu upuścić.", { wrong: true });
+  if (!files.length || !window.chrome?.webview?.postMessageWithAdditionalObjects) return say(t("Tego nie da się tu upuścić.", "This cannot be dropped here."), { wrong: true });
   waiting.set(++turn, { to: spot.to, keys });
   window.chrome.webview.postMessageWithAdditionalObjects(`files-drop ${turn}`, files); // musi być napisem, zob. `dropped` w src/files.rs
 }
@@ -138,7 +139,7 @@ export function listenDrops() {
     const spot = waiting.get(payload.turn);
     waiting.delete(payload.turn);
     if (!spot) return;
-    if (!payload.paths.length) return say("Tego nie da się tu upuścić.", { wrong: true });
+    if (!payload.paths.length) return say(t("Tego nie da się tu upuścić.", "This cannot be dropped here."), { wrong: true });
     put(payload.paths, spot.to, wayOf(payload.paths, spot.to, spot.keys));
   }, here);
 }

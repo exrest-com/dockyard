@@ -111,8 +111,8 @@ fn folder_of_item(item: &IShellItem) -> Option<String> {
 }
 
 fn existing(path: &str) -> Reply<String> {
-    let path = path::normal(path).ok_or("To nie jest plik na dysku.")?;
-    if path::exists(&path) || path::is_root(&path) { Ok(path) } else { Err(format!("{} już nie ma.", quoted(&path))) }
+    let path = path::normal(path).ok_or_else(|| words::pick("To nie jest plik na dysku.", "This is not a file on a drive."))?;
+    if path::exists(&path) || path::is_root(&path) { Ok(path) } else { Err(words::say!("{} już nie ma.", "{} no longer exists.", quoted(&path))) }
 }
 
 fn window(owner: isize) -> Option<HWND> {
@@ -134,7 +134,7 @@ pub fn open_with(owner: isize, path: &str) -> Reply<()> {
 /// Okienko Windows „Właściwości”.
 pub fn properties(owner: isize, paths: &[String]) -> Reply<()> {
     let paths = paths.iter().map(|path| existing(path)).collect::<Reply<Vec<_>>>()?;
-    let failed = || "Windows nie pokazał właściwości.".to_owned();
+    let failed = || words::pick("Windows nie pokazał właściwości.", "Windows did not show the properties.").to_owned();
     match paths.as_slice() {
         [] => Ok(()),
         [one] => {

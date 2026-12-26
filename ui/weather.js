@@ -1,8 +1,9 @@
 import { el, invoke, onOpen } from "./common.js";
+import { locale, t } from "./words.js";
 import { degrees, describe, scene } from "./sky.js";
 
 const $ = (id) => document.getElementById(id);
-const weekday = new Intl.DateTimeFormat("pl", { weekday: "long" });
+const weekday = new Intl.DateTimeFormat(locale, { weekday: "long" });
 
 function say(text, blocked = false) {
   $("note").textContent = text;
@@ -29,11 +30,14 @@ function showReport({ place, show_place, data }) {
   const sight = describe(now.weather_code, now.is_day);
   const { icon, text } = sight;
   $("scene").replaceChildren(...scene(sight));
-  $("place-name").textContent = show_place ? place.name : "Pogoda";
+  $("place-name").textContent = show_place ? place.name : t("Pogoda", "Weather");
   $("icon").innerHTML = icon;
   $("temp").textContent = degrees(now.temperature_2m);
   $("text").textContent = text;
-  $("details").textContent = `Odczuwalna ${degrees(now.apparent_temperature)} · wiatr ${Math.round(now.wind_speed_10m)} km/h · wilgotność ${now.relative_humidity_2m}%`;
+  $("details").textContent = t(
+    `Odczuwalna ${degrees(now.apparent_temperature)} · wiatr ${Math.round(now.wind_speed_10m)} km/h · wilgotność ${now.relative_humidity_2m}%`,
+    `Feels like ${degrees(now.apparent_temperature)} · wind ${Math.round(now.wind_speed_10m)} km/h · humidity ${now.relative_humidity_2m}%`,
+  );
 
   // Co druga godzina z najbliższych dwunastu.
   $("hours").replaceChildren(...hourly.time.filter((_, i) => i % 2 === 0).map((time, n) => {
@@ -59,9 +63,9 @@ function showReport({ place, show_place, data }) {
     fill.style.setProperty("--span", `${((high - low) / width) * 100}%`);
     range.append(fill);
     item.append(
-      el("span", "", { textContent: i === 0 ? "dzisiaj" : weekday.format(new Date(`${date}T12:00`)) }),
+      el("span", "", { textContent: i === 0 ? t("dzisiaj", "today") : weekday.format(new Date(`${date}T12:00`)) }),
       sky(daily.weather_code[i], 1),
-      el("span", "wet", { textContent: wet >= 10 ? `${wet}%` : "", title: "Szansa opadów" }),
+      el("span", "wet", { textContent: wet >= 10 ? `${wet}%` : "", title: t("Szansa opadów", "Chance of rain") }),
       el("span", "low", { textContent: degrees(low) }),
       range,
       el("span", "high", { textContent: degrees(high) }),
@@ -83,7 +87,7 @@ function openFinder() {
   $("search").value = "";
   $("naming").hidden = !known;
   $("places").replaceChildren();
-  say(known ? "" : "Wpisz swoją miejscowość, a pokażę prognozę.");
+  say(known ? "" : t("Wpisz swoją miejscowość, a pokażę prognozę.", "Type your place and I will show the forecast."));
   $("search").focus();
 }
 
@@ -94,7 +98,7 @@ async function find() {
   try {
     const places = await invoke("find_place", { query });
     if (turn !== asked) return; // w międzyczasie wpisano coś innego
-    say(places.length ? "" : `Nie znam miejscowości „${query}”.`);
+    say(places.length ? "" : t(`Nie znam miejscowości „${query}”.`, `I do not know a place called “${query}”.`));
     $("places").replaceChildren(...places.map((place) => {
       const button = el("button", "", { type: "button" });
       button.append(place.name, el("small", "", { textContent: place.region }));
@@ -118,7 +122,7 @@ async function choose(place) {
 
 $("here").addEventListener("click", async () => {
   const turn = ++choice;
-  say("Ustalam położenie…");
+  say(t("Ustalam położenie…", "Finding your location…"));
   try {
     const place = await invoke("my_location");
     if (turn === choice) await choose(place);
@@ -160,7 +164,7 @@ async function load() {
 }
 
 async function refresh() {
-  say(drawn ? "" : "Pobieram prognozę…");
+  say(drawn ? "" : t("Pobieram prognozę…", "Getting the forecast…"));
   try {
     const weather = await invoke("weather");
     if (!$("finder").hidden) return; // tymczasem otwarto wybór miejscowości i to on teraz mówi

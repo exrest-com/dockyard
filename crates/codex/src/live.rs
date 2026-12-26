@@ -70,7 +70,7 @@ impl Live {
         if state.running.as_ref().is_none_or(|running| running.session.signed_out()) {
             launch(&self.0, &mut state)?;
         }
-        let Some(running) = state.running.as_mut() else { return Err(trouble::LOST.into()) };
+        let Some(running) = state.running.as_mut() else { return Err(trouble::lost().into()) };
         let (process, call) = (running.number, running.session.connect(offer, memory));
         self.0.perform(&mut state);
         drop(state);
@@ -121,7 +121,7 @@ impl Live {
 
     fn talk(&self, act: impl FnOnce(&mut Session) -> Result<(), String>) -> Result<(), String> {
         let mut state = self.0.state();
-        let running = state.running.as_mut().ok_or(trouble::NO_TALK)?;
+        let running = state.running.as_mut().ok_or_else(trouble::no_talk)?;
         let result = act(&mut running.session);
         self.0.perform(&mut state);
         result

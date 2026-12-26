@@ -35,9 +35,9 @@ pub enum Effect {
 /// Trwa, dopóki człowiek trzyma przycisk myszy. Wołane na wątku okna `owner`.
 pub fn drag(owner: isize, paths: &[String]) -> Reply<Effect> {
     let paths = clip::usable(paths)?;
-    let failed = |_| "Windows nie pozwolił przeciągnąć tych plików.".to_owned();
+    let failed = |_| words::pick("Windows nie pozwolił przeciągnąć tych plików.", "Windows did not allow these files to be dragged.").to_owned();
     let _ole = Ole::new().map_err(failed)?;
-    let data = com::data(&paths).map_err(|_| "Tych plików już nie ma.".to_owned())?;
+    let data = com::data(&paths).map_err(|_| words::pick("Tych plików już nie ma.", "These files no longer exist.").to_owned())?;
     // Prośba idzie ze strony, więc przycisk mógł już zostać puszczony. Wtedy Windows upuściłby pliki tam, gdzie stoi kursor.
     let held = |key: i32| unsafe { GetAsyncKeyState(key) } < 0;
     if !held(VK_LBUTTON.0 as i32) && !held(VK_RBUTTON.0 as i32) {

@@ -3,6 +3,7 @@ import { ago, count, face, SIGNS, TESTS } from "./changes.js";
 import { changes, log, source } from "./code.js";
 import { el } from "./common.js";
 import { markup } from "./markup.js";
+import { locale, t } from "./words.js";
 
 const draw = (inside) => `<svg viewBox="0 0 20 20" aria-hidden="true">${inside}</svg>`;
 const ICONS = {
@@ -16,12 +17,12 @@ const ICONS = {
   asset: draw('<path d="M10 3.5v8.5m-3.4-3.2L10 12.2l3.4-3.4M4 15.8h12"/>'),
 };
 
-export const TABS = { changes: "Zmiany", files: "Kod", pulls: "Pull requesty", issues: "Zgłoszenia", commits: "Commity", runs: "Testy", releases: "Wydania" };
+export const TABS = { changes: t("Zmiany", "Changes"), files: t("Kod", "Code"), pulls: t("Pull requesty", "Pull requests"), issues: t("Zgłoszenia", "Issues"), commits: t("Commity", "Commits"), runs: t("Testy", "Checks"), releases: t("Wydania", "Releases") };
 /** Zakładka, w której leży to, na co patrzymy. */
 export const tabOf = ({ what }) => ({ pull: "pulls", issue: "issues", commit: "commits", run: "runs", log: "runs" })[what] ?? what;
 export const isList = ({ what }) => what in TABS;
 
-const STATES = { pulls: { open: "Otwarte", merged: "Weszły", closed: "Odrzucone" }, issues: { open: "Otwarte", closed: "Zamknięte" } };
+const STATES = { pulls: { open: t("Otwarte", "Open"), merged: t("Weszły", "Merged"), closed: t("Odrzucone", "Closed") }, issues: { open: t("Otwarte", "Open"), closed: t("Zamknięte", "Closed") } };
 
 /** Od czego zaczyna się zakładka. */
 export const start = (tab, repo) => ({ what: tab, repo, ...(STATES[tab] ? { state: "open" } : {}), ...(tab === "files" ? { path: "" } : {}) });
@@ -33,12 +34,12 @@ export function placeOf({ id, kind, repo, number, count: n }) {
   return kind === "commit" && n > 1 ? start("commits", repo) : { what: "commit", repo, sha: id.split(":")[1] };
 }
 
-const seconds = (n) => (n === null || n === undefined ? "" : n < 60 ? `${n} s` : n < 3600 ? `${Math.floor(n / 60)} min ${n % 60} s` : `${Math.floor(n / 3600)} godz. ${Math.floor((n % 3600) / 60)} min`);
-const size = (n) => (n < 1024 ? `${n} B` : n < 1024 ** 2 ? `${Math.round(n / 1024)} KB` : `${(n / 1024 ** 2).toLocaleString("pl", { maximumFractionDigits: 1 })} MB`);
+const seconds = (n) => (n === null || n === undefined ? "" : n < 60 ? `${n} s` : n < 3600 ? `${Math.floor(n / 60)} min ${n % 60} s` : `${Math.floor(n / 3600)} ${t("godz.", "h")} ${Math.floor((n % 3600) / 60)} min`);
+const size = (n) => (n < 1024 ? `${n} B` : n < 1024 ** 2 ? `${Math.round(n / 1024)} KB` : `${(n / 1024 ** 2).toLocaleString(locale, { maximumFractionDigits: 1 })} MB`);
 const join = (...parts) => parts.filter(Boolean).join(" · ");
-const RESULT = { good: "przeszedł", bad: "nie przeszedł", busy: "trwa", skipped: "pominięty" };
-const PULL = { open: "Czeka na scalenie", draft: "Szkic", merged: "Weszło", closed: "Odrzucony" };
-const EVENTS = { push: "wysłanie", pull_request: "pull request", schedule: "harmonogram", workflow_dispatch: "ręcznie", release: "wydanie" };
+const RESULT = { good: t("przeszedł", "passed"), bad: t("nie przeszedł", "failed"), busy: t("trwa", "running"), skipped: t("pominięty", "skipped") };
+const PULL = { open: t("Czeka na scalenie", "Waiting to be merged"), draft: t("Szkic", "Draft"), merged: t("Weszło", "Merged"), closed: t("Odrzucony", "Closed") };
+const EVENTS = { push: t("wysłanie", "push"), pull_request: "pull request", schedule: t("harmonogram", "schedule"), workflow_dispatch: t("ręcznie", "by hand"), release: t("wydanie", "release") };
 
 /* ---- klocki ---- */
 
@@ -56,10 +57,10 @@ function line(sign, kind, title, about, action) {
   return node;
 }
 
-const time = (when) => el("time", "", { textContent: ago(when), title: when ? new Date(when).toLocaleString("pl") : "" });
+const time = (when) => el("time", "", { textContent: ago(when), title: when ? new Date(when).toLocaleString(locale) : "" });
 const heading = (text) => el("h2", "", { textContent: text });
 const quiet = (text) => el("p", "quiet", { textContent: text });
-const dot = (ci) => el("span", `tests ${ci}`, { title: TESTS[ci] ?? "Testy pominięte" });
+const dot = (ci) => el("span", `tests ${ci}`, { title: TESTS[ci] ?? t("Testy pominięte", "Checks skipped") });
 
 function label({ name, color }) {
   const chip = el("span", "chip label", { textContent: name });
@@ -76,7 +77,7 @@ function push(node, text, action) {
 
 /** Miejsce, z którego jest treść, dla odnośników i obrazków w niej. */
 const from = (tools, path = "", branch = null) => ({ ...tools, path, branch, picture: (file) => tools.picture(file, branch) });
-const written = (html, place) => (html?.trim() ? markup(html, place) : quiet("Bez opisu."));
+const written = (html, place) => (html?.trim() ? markup(html, place) : quiet(t("Bez opisu.", "No description.")));
 
 /* ---- pull requesty i zgłoszenia ---- */
 
@@ -84,11 +85,11 @@ const PULL_SIGN = { open: SIGNS.opened, draft: SIGNS.opened, merged: SIGNS.merge
 const PULL_KIND = { open: "opened", draft: "", merged: "merged", closed: "broken" };
 
 function pullRow(pull, tools) {
-  const about = join(`#${pull.number}`, pull.who, pull.comments ? count(pull.comments, "komentarz", "komentarze", "komentarzy") : "");
+  const about = join(`#${pull.number}`, pull.who, pull.comments ? count(pull.comments, "komentarz", "komentarze", "komentarzy", ["comment", "comments"]) : "");
   const node = line(PULL_SIGN[pull.state], PULL_KIND[pull.state], pull.title, about, () => tools.go({ what: "pull", repo: tools.repo, number: pull.number }));
   node.append(...pull.labels.slice(0, 2).map(label));
-  if (pull.state === "draft") node.append(el("span", "chip", { textContent: "szkic" }));
-  if (pull.approved !== null) node.append(el("span", `chip ${pull.approved ? "good" : "bad"}`, { textContent: pull.approved ? "zaakceptowany" : "do poprawy" }));
+  if (pull.state === "draft") node.append(el("span", "chip", { textContent: t("szkic", "draft") }));
+  if (pull.approved !== null) node.append(el("span", `chip ${pull.approved ? "good" : "bad"}`, { textContent: pull.approved ? t("zaakceptowany", "approved") : t("do poprawy", "needs changes") }));
   if (pull.ci) node.append(dot(pull.ci));
   node.append(time(pull.when));
   return node;
@@ -96,7 +97,7 @@ function pullRow(pull, tools) {
 
 function issueRow(issue, tools) {
   const open = issue.state === "open";
-  const about = join(`#${issue.number}`, issue.who, issue.comments ? count(issue.comments, "komentarz", "komentarze", "komentarzy") : "");
+  const about = join(`#${issue.number}`, issue.who, issue.comments ? count(issue.comments, "komentarz", "komentarze", "komentarzy", ["comment", "comments"]) : "");
   const node = line(open ? ICONS.issue : ICONS.done, open ? "fixed" : "merged", issue.title, about, () => tools.go({ what: "issue", repo: tools.repo, number: issue.number }));
   node.append(...issue.labels.slice(0, 3).map(label), time(issue.when));
   return node;
@@ -105,9 +106,9 @@ function issueRow(issue, tools) {
 function say({ who, face: picture, when, html, kind, verdict, path, line: at, solved }, tools) {
   const box = el("article", `say ${verdict ?? ""}`);
   const head = el("header", "");
-  const did = verdict ? { approved: "akceptuje zmiany", changes: "prosi o poprawki" }[verdict] : kind === "line" ? `${path}${at ? `, wiersz ${at}` : ""}` : "";
+  const did = verdict ? { approved: t("akceptuje zmiany", "approves the changes"), changes: t("prosi o poprawki", "asks for changes") }[verdict] : kind === "line" ? `${path}${at ? t(`, wiersz ${at}`, `, line ${at}`) : ""}` : "";
   head.append(face(who || "?", picture), el("b", "", { textContent: who }), el("small", "", { textContent: did, title: did }));
-  if (solved) head.append(el("span", "chip good", { textContent: "załatwione" }));
+  if (solved) head.append(el("span", "chip good", { textContent: t("załatwione", "resolved") }));
   head.append(time(when));
   box.append(head);
   if (html?.trim()) box.append(markup(html, from(tools)));
@@ -115,36 +116,36 @@ function say({ who, face: picture, when, html, kind, verdict, path, line: at, so
 }
 
 const conversation = (item, tools) => [
-  say({ ...item, kind: "comment", verdict: null, html: item.html?.trim() ? item.html : "<p><em>Bez opisu.</em></p>" }, tools),
-  ...(item.older ? [quiet("Starsze wypowiedzi są na GitHubie. Tutaj jest ostatnie sto.")] : []),
+  say({ ...item, kind: "comment", verdict: null, html: item.html?.trim() ? item.html : t("<p><em>Bez opisu.</em></p>", "<p><em>No description.</em></p>") }, tools),
+  ...(item.older ? [quiet(t("Starsze wypowiedzi są na GitHubie. Tutaj jest ostatnie sto.", "Older comments are on GitHub. Here are the last hundred."))] : []),
   ...item.talk.map((one) => say(one, tools)),
 ];
 /** GitHub daje najwyżej sto pozycji naraz. */
 const limited = (list, text) => (list.length < 100 ? [] : [quiet(text)]);
 
 export const PARTS = {
-  talk: ({ talk }) => `Rozmowa${talk.length ? ` ${talk.length}` : ""}`,
-  files: ({ files, more }) => `Pliki ${files.length + more}`,
-  commits: ({ commits }) => `Commity ${commits.length}`,
-  checks: ({ checks }) => `Testy ${checks.length}`,
+  talk: ({ talk }) => `${t("Rozmowa", "Conversation")}${talk.length ? ` ${talk.length}` : ""}`,
+  files: ({ files, more }) => `${t("Pliki", "Files")} ${files.length + more}`,
+  commits: ({ commits }) => `${t("Commity", "Commits")} ${commits.length}`,
+  checks: ({ checks }) => `${t("Testy", "Checks")} ${checks.length}`,
 };
 
 function pullPage(pull, tools) {
   const part = tools.part ?? "talk";
   if (part === "files") return files(pull, tools, pull.commits.at(-1)?.sha ?? pull.from);
-  if (part === "commits") return [...limited(pull.commits, "To ostatnie sto commitów. Całość jest na GitHubie."), ...pull.commits.map((commit) => commitRow(commit, tools))];
+  if (part === "commits") return [...limited(pull.commits, t("To ostatnie sto commitów. Całość jest na GitHubie.", "These are the last hundred commits. All of them are on GitHub.")), ...pull.commits.map((commit) => commitRow(commit, tools))];
   if (part === "checks") return checks(pull.checks, tools);
   const facts = el("div", "facts");
   facts.append(el("span", `chip ${pull.state === "merged" ? "violet" : pull.state === "closed" ? "bad" : ""}`, { textContent: PULL[pull.state] }), ...pull.labels.map(label));
   if (pull.ci) facts.append(dot(pull.ci), el("small", "", { textContent: TESTS[pull.ci] }));
   facts.append(el("small", "", { textContent: `${pull.from} → ${pull.into}` }), el("b", "plus", { textContent: `+${pull.added}` }), el("b", "minus", { textContent: `−${pull.removed}` }));
-  const ended = pull.ended ? [quiet(join(pull.state === "merged" ? "Scalone" : "Zamknięte bez scalenia", pull.ender, new Date(pull.ended).toLocaleString("pl")))] : [];
+  const ended = pull.ended ? [quiet(join(pull.state === "merged" ? t("Scalone", "Merged") : t("Zamknięte bez scalenia", "Closed without merging"), pull.ender, new Date(pull.ended).toLocaleString(locale)))] : [];
   return [facts, ...conversation(pull, tools), ...ended];
 }
 
 function issuePage(issue, tools) {
   const facts = el("div", "facts");
-  facts.append(el("span", `chip ${issue.state === "open" ? "good" : "violet"}`, { textContent: issue.state === "open" ? "Otwarte" : "Zamknięte" }), ...issue.labels.map(label));
+  facts.append(el("span", `chip ${issue.state === "open" ? "good" : "violet"}`, { textContent: issue.state === "open" ? t("Otwarte", "Open") : t("Zamknięte", "Closed") }), ...issue.labels.map(label));
   return [facts, ...conversation(issue, tools)];
 }
 
@@ -161,14 +162,14 @@ function commitRow(commit, tools) {
 function files(item, tools, branch) {
   const open = (path) => tools.go({ what: "files", repo: tools.repo, branch, path });
   const nodes = changes(item.files, item.kind === "gone" ? null : open);
-  if (item.more) nodes.push(quiet(`Jeszcze ${count(item.more, "plik", "pliki", "plików")}. Całość jest na GitHubie.`));
-  return nodes.length ? nodes : [quiet("Żaden plik się nie zmienił.")];
+  if (item.more) nodes.push(quiet(t(`Jeszcze ${count(item.more, "plik", "pliki", "plików")}. Całość jest na GitHubie.`, `${count(item.more, "", "", "", ["more file", "more files"])}. All of them are on GitHub.`)));
+  return nodes.length ? nodes : [quiet(t("Żaden plik się nie zmienił.", "No files changed."))];
 }
 
 const CHECK = { good: [ICONS.done, "fixed"], bad: [ICONS.closed, "broken"], busy: [ICONS.busy, "release busy-sign"], skipped: [ICONS.skipped, ""] };
 
 function checks(list, tools) {
-  if (!list.length) return [quiet("Ten commit nie ma testów.")];
+  if (!list.length) return [quiet(t("Ten commit nie ma testów.", "This commit has no checks."))];
   const rows = list.map((check) => {
     const [sign, kind] = CHECK[check.ci ?? "skipped"];
     const action = check.job ? () => tools.go({ what: "log", repo: tools.repo, job: check.job, title: check.name, url: check.url }) : () => tools.open(check.url);
@@ -177,22 +178,22 @@ function checks(list, tools) {
     node.append(el("time", "", { textContent: seconds(check.seconds) }));
     return node;
   });
-  return [...rows, ...limited(list, "To pierwsze sto testów. Reszta jest na GitHubie.")];
+  return [...rows, ...limited(list, t("To pierwsze sto testów. Reszta jest na GitHubie.", "These are the first hundred checks. The rest is on GitHub."))];
 }
 
 function commitPage(commit, tools) {
   const nodes = [];
   if (commit.text?.trim()) nodes.push(el("p", "message", { textContent: commit.text.trim() }));
   const facts = el("div", "facts");
-  facts.append(face(commit.who || "?", commit.face), el("small", "", { textContent: join(commit.who, new Date(commit.when).toLocaleString("pl")) }), el("b", "plus", { textContent: `+${commit.added}` }), el("b", "minus", { textContent: `−${commit.removed}` }));
+  facts.append(face(commit.who || "?", commit.face), el("small", "", { textContent: join(commit.who, new Date(commit.when).toLocaleString(locale)) }), el("b", "plus", { textContent: `+${commit.added}` }), el("b", "minus", { textContent: `−${commit.removed}` }));
   for (const pull of commit.pulls) push(facts, `#${pull.number}`, () => tools.go({ what: "pull", repo: tools.repo, number: pull.number })).title = pull.title;
   nodes.push(facts);
   if (commit.checks.length) {
     const box = el("details", "fold", { open: commit.ci === "bad" });
-    box.append(el("summary", "", { textContent: join(`Testy: ${commit.checks.length}`, TESTS[commit.ci]) }), ...checks(commit.checks, tools));
+    box.append(el("summary", "", { textContent: join(`${t("Testy", "Checks")}: ${commit.checks.length}`, TESTS[commit.ci]) }), ...checks(commit.checks, tools));
     nodes.push(box);
   }
-  return [...nodes, heading(count(commit.files.length + commit.more, "plik", "pliki", "plików")), ...files(commit, tools, commit.sha)];
+  return [...nodes, heading(count(commit.files.length + commit.more, "plik", "pliki", "plików", ["file", "files"])), ...files(commit, tools, commit.sha)];
 }
 
 function runRow(run, tools) {
@@ -204,9 +205,9 @@ function runRow(run, tools) {
 
 function runPage(run, tools) {
   const facts = el("div", "facts");
-  facts.append(el("span", `chip ${{ good: "good", bad: "bad" }[run.ci] ?? ""}`, { textContent: { good: "Przeszły", bad: "Nie przeszły", busy: "Trwają" }[run.ci] ?? "Bez wyniku" }));
+  facts.append(el("span", `chip ${{ good: "good", bad: "bad" }[run.ci] ?? ""}`, { textContent: { good: t("Przeszły", "Passed"), bad: t("Nie przeszły", "Failed"), busy: t("Trwają", "Running") }[run.ci] ?? t("Bez wyniku", "No result") }));
   facts.append(el("small", "", { textContent: join(run.name, run.branch, seconds(run.seconds), run.who) }));
-  push(facts, run.sha.slice(0, 7), () => tools.go({ what: "commit", repo: tools.repo, sha: run.sha })).title = "Pokaż commit";
+  push(facts, run.sha.slice(0, 7), () => tools.go({ what: "commit", repo: tools.repo, sha: run.sha })).title = t("Pokaż commit", "Show the commit");
   const jobs = run.jobs.map((job) => {
     const box = el("details", "job", { open: job.ci === "bad" || run.jobs.length === 1 });
     const head = el("summary", "");
@@ -226,11 +227,11 @@ function runPage(run, tools) {
     }
     return box;
   });
-  return [facts, ...(jobs.length ? jobs : [quiet("GitHub nie podał szczegółów tego przebiegu.")]), ...limited(jobs, "To pierwsze sto zadań. Reszta jest na GitHubie.")];
+  return [facts, ...(jobs.length ? jobs : [quiet(t("GitHub nie podał szczegółów tego przebiegu.", "GitHub gave no details of this run."))]), ...limited(jobs, t("To pierwsze sto zadań. Reszta jest na GitHubie.", "These are the first hundred jobs. The rest is on GitHub."))];
 }
 
 function logPage({ text, cut }) {
-  const nodes = cut ? [quiet("To koniec logu. Całość jest na GitHubie.")] : [];
+  const nodes = cut ? [quiet(t("To koniec logu. Całość jest na GitHubie.", "This is the end of the log. All of it is on GitHub."))] : [];
   const body = log(text);
   nodes.push(body);
   // Kto otwiera log, zwykle szuka błędu, a ten jest na końcu.
@@ -260,7 +261,7 @@ function folder(data, tools) {
     if (entry.size !== null) node.append(el("small", "", { textContent: size(entry.size) }));
     return node;
   });
-  if (!data.entries.length) return [crumbs(data, tools), quiet("Pusto tutaj.")];
+  if (!data.entries.length) return [crumbs(data, tools), quiet(t("Pusto tutaj.", "Nothing here."))];
   const nodes = [...(data.path ? [crumbs(data, tools)] : []), ...rows];
   const readme = data.entries.find(({ name, folder: inner }) => !inner && /^readme(\.(md|markdown|txt))?$/i.test(name));
   if (readme && tools.fits("")) {
@@ -281,43 +282,43 @@ function file(data, tools) {
     if (data.image && !raw) body.replaceChildren(el("img", "picture", { src: data.image, alt: data.path }));
     else if (data.html && !raw) body.replaceChildren(markup(data.html, from(tools, data.path, data.branch)));
     else if (data.text !== null) body.replaceChildren(source(data.text, data.path));
-    else body.replaceChildren(quiet("Tego pliku nie da się pokazać jako tekst."));
+    else body.replaceChildren(quiet(t("Tego pliku nie da się pokazać jako tekst.", "This file cannot be shown as text.")));
     body.className = data.html && !raw ? "readme" : "";
   };
-  head.append(el("small", "", { textContent: join(size(data.size ?? 0), data.text !== null ? count(data.text.split("\n").length, "wiersz", "wiersze", "wierszy") : "") }));
+  head.append(el("small", "", { textContent: join(size(data.size ?? 0), data.text !== null ? count(data.text.split("\n").length, "wiersz", "wiersze", "wierszy", ["line", "lines"]) : "") }));
   if ((data.html || data.image) && data.text !== null) {
     let raw = false;
-    const button = push(head, "Pokaż źródło", () => {
+    const button = push(head, t("Pokaż źródło", "Show source"), () => {
       raw = !raw;
-      button.textContent = raw ? "Pokaż gotowe" : "Pokaż źródło";
+      button.textContent = raw ? t("Pokaż gotowe", "Show rendered") : t("Pokaż źródło", "Show source");
       show(raw);
     });
   }
   if (data.text !== null) {
-    const copy = push(head, "Kopiuj", async () => {
+    const copy = push(head, t("Kopiuj", "Copy"), async () => {
       await navigator.clipboard.writeText(data.text);
-      copy.textContent = "Skopiowane";
-      setTimeout(() => (copy.textContent = "Kopiuj"), 1500);
+      copy.textContent = t("Skopiowane", "Copied");
+      setTimeout(() => (copy.textContent = t("Kopiuj", "Copy")), 1500);
     });
   }
-  push(head, "Historia", () => tools.go({ what: "commits", repo: tools.repo, branch: data.branch, path: data.path }));
+  push(head, t("Historia", "History"), () => tools.go({ what: "commits", repo: tools.repo, branch: data.branch, path: data.path }));
   show(false);
-  return [crumbs(data, tools), head, ...(data.cut ? [quiet("Plik jest długi, więc to tylko początek. Całość jest na GitHubie.")] : []), body];
+  return [crumbs(data, tools), head, ...(data.cut ? [quiet(t("Plik jest długi, więc to tylko początek. Całość jest na GitHubie.", "The file is long, so this is only the start. All of it is on GitHub."))] : []), body];
 }
 
 function release(item, tools) {
   const box = el("article", "say");
   const head = el("header", "");
   head.append(el("span", "sign release", { innerHTML: SIGNS.release }), el("b", "", { textContent: item.name || item.tag }), el("small", "", { textContent: join(item.name && item.name !== item.tag ? item.tag : "", item.who) }));
-  if (item.latest) head.append(el("span", "chip good", { textContent: "najnowsze" }));
-  if (item.pre) head.append(el("span", "chip", { textContent: "wstępne" }));
-  if (item.draft) head.append(el("span", "chip", { textContent: "szkic" }));
+  if (item.latest) head.append(el("span", "chip good", { textContent: t("najnowsze", "latest") }));
+  if (item.pre) head.append(el("span", "chip", { textContent: t("wstępne", "pre-release") }));
+  if (item.draft) head.append(el("span", "chip", { textContent: t("szkic", "draft") }));
   head.append(time(item.when));
   box.append(head, written(item.html, from(tools, "", item.tag)));
   for (const asset of item.assets) {
     const node = row("thin", () => tools.open(asset.url));
-    node.title = "Pobierz w przeglądarce";
-    node.append(el("span", "kind", { innerHTML: ICONS.asset }), el("span", "path", { textContent: asset.name }), el("small", "", { textContent: join(size(asset.size), count(asset.downloads, "pobranie", "pobrania", "pobrań")) }));
+    node.title = t("Pobierz w przeglądarce", "Download in the browser");
+    node.append(el("span", "kind", { innerHTML: ICONS.asset }), el("span", "path", { textContent: asset.name }), el("small", "", { textContent: join(size(asset.size), count(asset.downloads, "pobranie", "pobrania", "pobrań", ["download", "downloads"])) }));
     box.append(node);
   }
   return box;
@@ -326,11 +327,11 @@ function release(item, tools) {
 /* ---- całość ---- */
 
 const LISTS = {
-  pulls: [pullRow, ({ number, title, who }) => `#${number} ${title} ${who}`, { open: "Żaden pull request nie czeka.", merged: "Nic jeszcze nie weszło.", closed: "Nic nie odrzucono." }],
-  issues: [issueRow, ({ number, title, who }) => `#${number} ${title} ${who}`, { open: "Nie ma otwartych zgłoszeń.", closed: "Nie ma zamkniętych zgłoszeń." }],
-  commits: [commitRow, ({ sha, title, who }) => `${sha} ${title} ${who}`, "Nie ma tu żadnych commitów."],
-  runs: [runRow, ({ title, name, branch, who }) => `${title} ${name} ${branch} ${who}`, "To repozytorium nie ma testów na GitHubie."],
-  releases: [release, ({ tag, name }) => `${tag} ${name}`, "Nie ma jeszcze żadnego wydania."],
+  pulls: [pullRow, ({ number, title, who }) => `#${number} ${title} ${who}`, { open: t("Żaden pull request nie czeka.", "No pull requests are waiting."), merged: t("Nic jeszcze nie weszło.", "Nothing has been merged yet."), closed: t("Nic nie odrzucono.", "Nothing was closed.") }],
+  issues: [issueRow, ({ number, title, who }) => `#${number} ${title} ${who}`, { open: t("Nie ma otwartych zgłoszeń.", "No open issues."), closed: t("Nie ma zamkniętych zgłoszeń.", "No closed issues.") }],
+  commits: [commitRow, ({ sha, title, who }) => `${sha} ${title} ${who}`, t("Nie ma tu żadnych commitów.", "No commits here.")],
+  runs: [runRow, ({ title, name, branch, who }) => `${title} ${name} ${branch} ${who}`, t("To repozytorium nie ma testów na GitHubie.", "This repository has no checks on GitHub.")],
+  releases: [release, ({ tag, name }) => `${tag} ${name}`, t("Nie ma jeszcze żadnego wydania.", "No releases yet.")],
 };
 const PAGES = { pull: pullPage, issue: issuePage, commit: commitPage, run: runPage, log: logPage };
 
@@ -340,16 +341,16 @@ export function view(look, data, tools) {
   if (PAGES[look.what]) return PAGES[look.what](data, tools);
   const [make, words, empty] = LISTS[look.what];
   const nodes = data.items.filter((item) => tools.fits(words(item))).map((item) => make(item, tools));
-  if (look.path) nodes.unshift(quiet(`Historia pliku ${look.path}`));
+  if (look.path) nodes.unshift(quiet(t(`Historia pliku ${look.path}`, `History of ${look.path}`)));
   if (!data.items.length) return [quiet(empty[look.state] ?? empty)];
-  if (!nodes.length) nodes.push(quiet("Nic nie pasuje do szukanych słów."));
+  if (!nodes.length) nodes.push(quiet(t("Nic nie pasuje do szukanych słów.", "Nothing matches your search.")));
   if (data.next) {
-    const button = push(nodes[nodes.push(el("div", "more")) - 1], "Pokaż więcej", async () => {
+    const button = push(nodes[nodes.push(el("div", "more")) - 1], t("Pokaż więcej", "Show more"), async () => {
       button.disabled = true;
-      button.textContent = "Wczytuję…";
+      button.textContent = t("Wczytuję…", "Loading…");
       // Po udanej próbie lista rysuje się od nowa, razem z przyciskiem.
       const failed = await tools.more().then(() => false, () => true);
-      if (failed) button.textContent = "Nie udało się. Spróbuj jeszcze raz";
+      if (failed) button.textContent = t("Nie udało się. Spróbuj jeszcze raz", "It did not work. Try again");
       button.disabled = false;
     });
   }
@@ -360,10 +361,10 @@ export function view(look, data, tools) {
 export function caption(look, data) {
   const { what } = look;
   if (what === "pull") return [data?.title ?? `Pull request #${look.number}`, data ? join(`#${data.number}`, PULL[data.state], data.who, ago(data.when)) : ""];
-  if (what === "issue") return [data?.title ?? `Zgłoszenie #${look.number}`, data ? join(`#${data.number}`, data.who, ago(data.when)) : ""];
+  if (what === "issue") return [data?.title ?? `${t("Zgłoszenie", "Issue")} #${look.number}`, data ? join(`#${data.number}`, data.who, ago(data.when)) : ""];
   if (what === "commit") return [data?.title ?? `Commit ${look.sha.slice(0, 7)}`, data ? join(data.sha.slice(0, 7), data.who, ago(data.when), TESTS[data.ci]) : ""];
-  if (what === "run") return [data?.title ?? "Testy", data ? join(data.name, `#${data.number}`, ago(data.when)) : ""];
-  if (what === "log") return [look.title, "Log testu"];
+  if (what === "run") return [data?.title ?? t("Testy", "Checks"), data ? join(data.name, `#${data.number}`, ago(data.when)) : ""];
+  if (what === "log") return [look.title, t("Log testu", "Log of a check")];
   return null;
 }
 

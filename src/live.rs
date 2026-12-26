@@ -54,10 +54,22 @@ const OVER: Duration = Duration::from_secs(3);
 const GOODBYE: Duration = Duration::from_secs(2);
 /// Tyle pamiętamy, czy da się rozmawiać.
 const KNOWN: Duration = Duration::from_secs(5 * 60);
-const NO_WINDOW: &str = "Okno rozmowy nie jest jeszcze gotowe. Spróbuj za chwilę.";
-const SILENT_PAGE: &str = "Okno rozmowy nie odpowiada. Spróbuj jeszcze raz.";
-const NO_LINK: &str = "Nie udało się połączyć z rozmową. Spróbuj jeszcze raz.";
-const SIGN_IN: &str = "Zaloguj się w programie Codex kontem ChatGPT.";
+/// Teksty dla człowieka zależą od języka, więc są funkcjami, nie stałymi.
+fn no_window() -> &'static str {
+    words::pick("Okno rozmowy nie jest jeszcze gotowe. Spróbuj za chwilę.", "The conversation window is not ready yet. Try again in a moment.")
+}
+
+fn silent_page() -> &'static str {
+    words::pick("Okno rozmowy nie odpowiada. Spróbuj jeszcze raz.", "The conversation window is not responding. Try again.")
+}
+
+fn no_link() -> &'static str {
+    words::pick("Nie udało się połączyć z rozmową. Spróbuj jeszcze raz.", "Could not connect to the conversation. Try again.")
+}
+
+fn sign_in() -> &'static str {
+    words::pick("Zaloguj się w programie Codex kontem ChatGPT.", "Sign in to Codex with your ChatGPT account.")
+}
 
 /// Czy trwa rozmowa zaczęta przez człowieka; tylko wtedy strona dostaje mikrofon.
 static TALKING: AtomicBool = AtomicBool::new(false);
@@ -491,8 +503,8 @@ impl Session {
     pub fn expire(&mut self, now: Instant) -> Expired {
         if self.limit() <= now {
             return match self.stage {
-                Stage::Opening => Expired::Dead(SILENT_PAGE),
-                Stage::Connecting => Expired::Dead(NO_LINK),
+                Stage::Opening => Expired::Dead(silent_page()),
+                Stage::Connecting => Expired::Dead(no_link()),
                 Stage::Ready => Expired::End,
             };
         }
@@ -537,11 +549,11 @@ impl Link {
         voice: &str,
         sink: impl Fn(u64, Event) + Send + Sync + 'static,
     ) -> Result<(), Start> {
-        let agent = app.try_state::<Arc<Agent>>().ok_or_else(|| Start::NotYet(NO_WINDOW.into()))?;
+        let agent = app.try_state::<Arc<Agent>>().ok_or_else(|| Start::NotYet(no_window().into()))?;
         let key = agent.key().map_err(Start::NotYet)?;
         let exe = std::env::current_exe().map_err(|e| Start::Failed(e.to_string()))?;
         let dir = app.path().app_local_data_dir().map_err(|e| Start::Failed(e.to_string()))?.join("rozmowa");
-        std::fs::create_dir_all(&dir).map_err(|e| Start::Failed(format!("Nie udało się przygotować rozmowy: {e}")))?;
+        std::fs::create_dir_all(&dir).map_err(|e| Start::Failed(words::say!("Nie udało się przygotować rozmowy: {e}", "Could not prepare the conversation: {e}")))?;
         let setup = Setup { codex: None, exe, mcp_args: vec!["--mcp".into()], key, dir, voice: voice.into(), own: Box::new(wish::claim) };
         self.number += 1;
         let number = self.number;
@@ -569,7 +581,7 @@ impl Link {
                 // Zapisane przed utworzeniem okna, bo strona, która dopiero się wczyta, sama o to zapyta.
                 CALL.store(talk, SeqCst);
                 TALKING.store(true, SeqCst);
-                crate::island::host_talk(app).map_err(|_| NO_WINDOW)?;
+                crate::island::host_talk(app).map_err(|_| no_window())?;
                 tell(json!({ "kind": "open", "talk": talk }));
             }
             Do::Close => {
@@ -581,11 +593,11 @@ impl Link {
             Do::Mic(on) => tell(json!({ "kind": "mic", "on": on })),
             Do::Hush => tell(json!({ "kind": "hush" })),
             Do::Unhush => tell(json!({ "kind": "unhush" })),
-            Do::Offer(sdp) => process.ok_or(NO_LINK)?.connect(&sdp, &self.memory)?,
+            Do::Offer(sdp) => process.ok_or(no_link())?.connect(&sdp, &self.memory)?,
             Do::Write(text) => {
                 resume();
                 agent.iter().for_each(|agent| agent.live_user(&text));
-                process.ok_or(NO_LINK)?.write(&text)?;
+                process.ok_or(no_link())?.write(&text)?;
             }
             // Bez uwagi rozmowa toczy się dalej, więc błąd nie jest powodem, żeby ją kończyć.
             Do::Hint(text) => drop(process.map(|live| live.hint(&text))),
@@ -676,7 +688,7 @@ impl Info {
         match account {
             Ok(account) => Info {
                 ready: account.signed_in,
-                problem: (!account.signed_in).then(|| SIGN_IN.into()),
+                problem: (!account.signed_in).then(|| sign_in().into()),
                 login: !account.signed_in,
                 voices: account.voices,
             },
@@ -737,7 +749,7 @@ pub enum Page {
 /// `talk` to numer rozmowy: spóźnione wieści z poprzedniej przepadają.
 fn page(window: &WebviewWindow, talk: u32, page: Page) -> crate::Reply<()> {
     if window.label() != WINDOW {
-        return Err("To polecenie jest tylko dla okna rozmowy na żywo.".into());
+        return Err(words::pick("To polecenie jest tylko dla okna rozmowy na żywo.", "This command is only for the live conversation window.").into());
     }
     window.state::<Voice>().page(talk, page);
     Ok(())
@@ -795,11 +807,11 @@ mod tests {
         assert!(!session.ready(now), "bez oferty nie ma połączenia");
         assert_eq!(session.answer("o".into()), []);
         assert_eq!(session.expire(after(now, 9)), Expired::No);
-        assert_eq!(session.expire(after(now, 10)), Expired::Dead(SILENT_PAGE));
+        assert_eq!(session.expire(after(now, 10)), Expired::Dead(silent_page()));
         assert_eq!(session.offer(now, "oferta".into()), [Do::Offer("oferta".into())]);
         assert_eq!(session.offer(now, "druga".into()), []);
         assert_eq!(session.answer("o".into()), [Do::Answer(7, "o".into())]);
-        assert_eq!(session.expire(after(now, 30)), Expired::Dead(NO_LINK));
+        assert_eq!(session.expire(after(now, 30)), Expired::Dead(no_link()));
         assert!(session.take_over(now).is_empty(), "jeszcze nie ma połączenia");
         assert!(session.ready(now));
         assert_eq!(session.queue("głośniej".into()), [Do::Caption("user", "włącz muzykę głośniej".into())]);
@@ -1054,7 +1066,7 @@ mod tests {
         let info = Info::new(Ok(codex::Account { signed_in: false, voices: vec!["marin".into()] }));
         assert_eq!(
             tagged("voice-live", &info),
-            json!({ "kind": "voice-live", "ready": false, "problem": SIGN_IN, "login": true, "voices": ["marin"] })
+            json!({ "kind": "voice-live", "ready": false, "problem": sign_in(), "login": true, "voices": ["marin"] })
         );
     }
 }

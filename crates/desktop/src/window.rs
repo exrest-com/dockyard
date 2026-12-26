@@ -471,7 +471,7 @@ pub fn chosen_file(dialog: HWND) -> Option<String> {
 /// Okno służy do zapisania pliku, a nie do jego wybrania.
 pub fn saves_file(dialog: HWND) -> bool {
     let button = control(dialog, 1).and_then(control_text).map(|t| fold(&t).replace('&', "")).unwrap_or_default();
-    button.starts_with("zapisz") || button.starts_with("save")
+    button.starts_with("zapisz") || button.starts_with("save") // nazwy przycisków szukane w programie, bez tłumaczenia
 }
 
 /// Klasyczne pole na wiele wierszy.

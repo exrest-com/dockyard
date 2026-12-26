@@ -36,7 +36,7 @@ pub fn copy(paths: &[String], cut: bool) -> Reply<()> {
         give(RegisterClipboardFormatW(CFSTR_PREFERREDDROPEFFECT), &effect)?;
         give(CF_HDROP.0 as u32, &files)
     };
-    put().map_err(|_| "Schowek jest zajęty przez inny program. Spróbuj jeszcze raz.".into())
+    put().map_err(|_| words::pick("Schowek jest zajęty przez inny program. Spróbuj jeszcze raz.", "Another program is using the clipboard. Try again.").into())
 }
 
 /// Pliki w schowku, także te skopiowane w innym programie.
@@ -61,7 +61,7 @@ fn still_there(mut paths: Vec<String>, cut: bool) -> Option<Clip> {
 /// Tylko to, co leży na dysku i nie w Koszu: stamtąd wraca się przez „Przywróć”. Bez nazw, które Windows pomyliłby z innymi.
 pub fn usable(paths: &[String]) -> Reply<Vec<String>> {
     let clean = paths.iter().map(|path| path::normal(path).filter(|path| !path::in_bin(path) && path::slippery(path).is_none())).collect::<Option<Vec<_>>>();
-    clean.filter(|paths| !paths.is_empty()).ok_or_else(|| "Tego nie da się skopiować ani przeciągnąć.".into())
+    clean.filter(|paths| !paths.is_empty()).ok_or_else(|| words::pick("Tego nie da się skopiować ani przeciągnąć.", "This can't be copied or dragged.").into())
 }
 
 /// Lista plików w postaci `DROPFILES`: nagłówek, a po nim ścieżki zakończone zerami.

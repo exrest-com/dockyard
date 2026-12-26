@@ -1,6 +1,7 @@
 /** Rozmowa na żywo: mikrofon i głos asystenta płyną wprost między tą stroną a OpenAI (WebRTC), a przeglądarka
  *  usuwa echo głośników. Strona jest w oknie poświaty, bo ono nigdy nie zabiera fokusu. Kiedy rozmawiać, mówi src/live.rs. */
 import { invoke, listen } from "./common.js";
+import { t } from "./words.js";
 
 const { emit } = window.__TAURI__.event;
 const BEAT = 40; // ms między pomiarami głośności
@@ -16,11 +17,11 @@ const ASIDE = .12; // głośność asystenta, gdy człowiek mówi razem z nim
 const LOST = 5000; // ms; krótsze zaniki sieci połączenie naprawia samo
 
 const reasons = {
-  NotAllowedError: "Windows nie pozwala używać mikrofonu. Włącz go w Ustawieniach systemu: Prywatność i zabezpieczenia → Mikrofon.",
-  NotFoundError: "Nie znalazłem mikrofonu. Podłącz go i spróbuj jeszcze raz.",
-  NotReadableError: "Mikrofon jest zajęty albo nie odpowiada. Zamknij program, który go używa, i spróbuj jeszcze raz.",
+  NotAllowedError: t("Windows nie pozwala używać mikrofonu. Włącz go w Ustawieniach systemu: Prywatność i zabezpieczenia → Mikrofon.", "Windows does not allow the microphone. Turn it on in Settings: Privacy & security → Microphone."),
+  NotFoundError: t("Nie znalazłem mikrofonu. Podłącz go i spróbuj jeszcze raz.", "No microphone found. Connect one and try again."),
+  NotReadableError: t("Mikrofon jest zajęty albo nie odpowiada. Zamknij program, który go używa, i spróbuj jeszcze raz.", "The microphone is busy or not responding. Close the program using it and try again."),
 };
-const BROKEN = "Połączenie z OpenAI zostało przerwane. Sprawdź internet i spróbuj jeszcze raz.";
+const BROKEN = t("Połączenie z OpenAI zostało przerwane. Sprawdź internet i spróbuj jeszcze raz.", "The connection to OpenAI was lost. Check your internet and try again.");
 
 let call = null; // bieżąca rozmowa; spóźnione wieści od poprzedniej rozpoznajemy po tym, że to już nie ona
 
@@ -126,7 +127,7 @@ async function open({ talk }) {
   link.ontrack = ({ streams, track }) => {
     const stream = streams[0] ?? new MediaStream([track]);
     voice.srcObject = stream;
-    voice.play().catch(() => fail(mine, "Nie udało się odtworzyć głosu asystenta. Sprawdź głośniki i spróbuj jeszcze raz."));
+    voice.play().catch(() => fail(mine, t("Nie udało się odtworzyć głosu asystenta. Sprawdź głośniki i spróbuj jeszcze raz.", "The assistant's voice could not be played. Check the speakers and try again.")));
     mine.theirs = meter(sound, stream);
   };
   link.onconnectionstatechange = () => {
@@ -154,7 +155,7 @@ async function open({ talk }) {
     // Nie czekamy na własne adresy: OpenAI ma publiczny i to my nawiązujemy z nim połączenie.
     if (mine === call) await invoke("live_offer", { talk, sdp: link.localDescription.sdp });
   } catch (reason) {
-    fail(mine, reasons[reason?.name] ?? `Nie udało się zacząć rozmowy: ${reason?.message ?? reason}`);
+    fail(mine, reasons[reason?.name] ?? `${t("Nie udało się zacząć rozmowy", "The conversation could not start")}: ${reason?.message ?? reason}`);
   }
 }
 

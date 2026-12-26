@@ -3,6 +3,7 @@ import { invoke } from "./common.js";
 import { calculate } from "./calc.js";
 import { best, byName } from "./match.js";
 import { settings } from "./settings.js";
+import { t } from "./words.js";
 
 const SETTINGS_APP = "shell:AppsFolder\\windows.immersivecontrolpanel_cw5n1h2txyewy!microsoft.windows.immersivecontrolpanel";
 const draw = (path) => `<svg viewBox="0 0 20 20">${path}</svg>`;
@@ -30,7 +31,7 @@ function extras(query) {
   return {
     sums: result === null ? [] : [{
       name: result,
-      place: "Skopiuj wynik",
+      place: t("Skopiuj wynik", "Copy the result"),
       target: "calc",
       drawing: sum,
       fixed: true,
@@ -38,7 +39,7 @@ function extras(query) {
     }],
     more: [
       ...(assistant ? [{
-        name: `Zleć asystentowi: „${query}”`,
+        name: t(`Zleć asystentowi: „${query}”`, `Ask the assistant: “${query}”`),
         target: "assistant",
         drawing: spark,
         fixed: true,
@@ -46,7 +47,7 @@ function extras(query) {
         run: () => invoke("ask_assistant", { text: query }),
       }] : []),
       {
-        name: `Szukaj „${query}” w Google`,
+        name: t(`Szukaj „${query}” w Google`, `Search “${query}” on Google`),
         target: `https://www.google.com/search?q=${encodeURIComponent(query)}`,
         drawing: lens,
         fixed: true,

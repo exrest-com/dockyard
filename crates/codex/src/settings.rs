@@ -117,7 +117,7 @@ pub fn thread(setup: &Setup, name: &str, features: &[String], servers: &[String]
         "approvalPolicy": "never",
         "sandbox": "read-only",
         "environments": [], // żadnego komputera do dyspozycji, więc i powłoki, i plików
-        "baseInstructions": prompts::HELPER,
+        "baseInstructions": prompts::helper(),
         "developerInstructions": "",
         "config": {
             "model_reasoning_effort": EFFORT,
@@ -223,7 +223,7 @@ mod tests {
     fn talk_starts_with_the_date_and_what_was_said() {
         let prompt = |memory| talk("w", "", "o", memory)["prompt"].as_str().unwrap().to_owned();
         let fresh = prompt("");
-        assert!(fresh.starts_with(prompts::VOICE) && fresh.contains("It is now "), "{fresh}");
+        assert!(fresh.starts_with("You are the voice") && fresh.contains("Always speak Polish,") && !fresh.contains('{') && fresh.contains("It is now "), "{fresh}");
         assert!(!fresh.contains("Earlier conversation"));
         let next = prompt("Owner: Puść Queen");
         assert!(next.contains("not new requests") && next.ends_with("Owner: Puść Queen"), "{next}");

@@ -10,7 +10,7 @@ pub static WINDOW: Own = Own::new(
     "github-window",
     "github.html",
     "dockyard:github",
-    "GitHub",
+    ("GitHub", "GitHub"),
     include_bytes!("../icons/github.png"),
     (1280.0, 860.0),
     (760.0, 480.0),

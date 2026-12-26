@@ -79,7 +79,7 @@ const DISK: u64 = 1_400_000_000;
 
 pub fn package() -> Package {
     Package {
-        name: "Rozpoznawanie mowy (Parakeet TDT 0.6b v3, silero VAD, sherpa-onnx 2.0.4)",
+        name: words::pick("Rozpoznawanie mowy (Parakeet TDT 0.6b v3, silero VAD, sherpa-onnx 2.0.4)", "Speech recognition (Parakeet TDT 0.6b v3, silero VAD, sherpa-onnx 2.0.4)"),
         source: "github.com/k2-fsa/sherpa-onnx",
         download: FILES.iter().map(|file| file.size).sum(),
         disk: DISK,
@@ -124,7 +124,9 @@ const CHUNK: usize = 256 * 1024;
 /// Tyle dajemy antywirusowi na obejrzenie świeżych plików, zanim uznamy, że folderu nie da się przenieść.
 const BUSY: Duration = Duration::from_secs(10);
 
-const CANCELLED: &str = "Pobieranie przerwane.";
+fn cancelled() -> &'static str {
+    words::pick("Pobieranie przerwane.", "Download stopped.")
+}
 
 pub fn installed(dir: &Path) -> bool {
     let Ok(manifest) = fs::read_to_string(dir.join(MANIFEST)) else { return false };
@@ -151,7 +153,7 @@ pub fn download(dir: &Path, progress: &mut dyn FnMut(Progress), cancel: &AtomicB
 /// Usuwa pobrane pliki. Cudzych nie rusza.
 pub fn remove(dir: &Path) -> Result<(), String> {
     let _ = fs::remove_dir_all(beside(dir, ".part"));
-    clear(dir).map_err(|error| format!("Nie udało się usunąć rozpoznawania mowy: {error}"))
+    clear(dir).map_err(|error| words::say!("Nie udało się usunąć rozpoznawania mowy: {error}", "Could not delete speech recognition: {error}"))
 }
 
 fn beside(dir: &Path, ending: &str) -> PathBuf {
@@ -203,8 +205,9 @@ fn free_space(dir: &Path) -> Option<u64> {
 fn shortage(free: u64, needed: u64) -> Option<String> {
     let megabytes = |bytes: u64| bytes.div_ceil(1_000_000);
     (free < needed).then(|| {
-        format!(
+        words::say!(
             "Za mało miejsca na dysku: potrzeba {} MB, brakuje {} MB.",
+            "Not enough disk space: {} MB needed, {} MB missing.",
             megabytes(needed),
             megabytes(needed - free)
         )
@@ -229,9 +232,9 @@ fn install<R: Read>(
     }
     result.map_err(|error| {
         if cancel.load(Ordering::SeqCst) {
-            CANCELLED.into()
+            cancelled().into()
         } else {
-            format!("Nie udało się pobrać rozpoznawania mowy: {error}")
+            words::say!("Nie udało się pobrać rozpoznawania mowy: {error}", "Could not download speech recognition: {error}")
         }
     })
 }
@@ -280,14 +283,14 @@ fn fill<R: Read>(
         pump(&mut open(file.url)?, cancel, &mut |chunk| {
             size += chunk.len() as u64;
             if size > file.size {
-                return Err(io::Error::other(format!("plik {} ma zły rozmiar", file.name)));
+                return Err(io::Error::other(words::say!("plik {} ma zły rozmiar", "file {} has the wrong size", file.name)));
             }
             out.write_all(chunk)?;
             report(Stage::Downloading, done + size);
             Ok(())
         })?;
         if size != file.size {
-            return Err(io::Error::other(format!("plik {} ma zły rozmiar", file.name)));
+            return Err(io::Error::other(words::say!("plik {} ma zły rozmiar", "file {} has the wrong size", file.name)));
         }
         out.sync_all()?;
         done += size;
@@ -304,7 +307,7 @@ fn fill<R: Read>(
         })?;
         let digest: String = hash.finalize().iter().map(|byte| format!("{byte:02x}")).collect();
         if digest != file.sha256 {
-            return Err(io::Error::other(format!("plik {} jest uszkodzony (zła suma kontrolna)", file.name)));
+            return Err(io::Error::other(words::say!("plik {} jest uszkodzony (zła suma kontrolna)", "file {} is damaged (wrong checksum)", file.name)));
         }
     }
 
@@ -324,7 +327,7 @@ fn fill<R: Read>(
         match fs::metadata(staging.join(name)) {
             Ok(found) if found.len() > 0 => manifest.push_str(&format!("{name} {}\n", found.len())),
             _ if OPTIONAL.contains(name) => {}
-            _ => return Err(io::Error::other(format!("w pobranych plikach brakuje {name}"))),
+            _ => return Err(io::Error::other(words::say!("w pobranych plikach brakuje {name}", "the downloaded files have no {name}"))),
         }
     }
     fs::write(staging.join(MANIFEST), manifest)
@@ -366,7 +369,7 @@ fn unpack(archive: &Path, into: &Path, wanted: &[&str], cancel: &AtomicBool, pro
 
 fn check(cancel: &AtomicBool) -> io::Result<()> {
     if cancel.load(Ordering::SeqCst) {
-        return Err(io::Error::other(CANCELLED));
+        return Err(io::Error::other(cancelled()));
     }
     Ok(())
 }
@@ -388,7 +391,7 @@ macro_rules! wait {
             if $cancel.load(Ordering::SeqCst) || since.elapsed() > STALL {
                 let _ = operation.Cancel();
                 check($cancel)?;
-                return Err(io::Error::other("serwer przestał odpowiadać"));
+                return Err(io::Error::other(words::pick("serwer przestał odpowiadać", "the server stopped responding")));
             }
             thread::sleep(Duration::from_millis(5));
         }
@@ -397,7 +400,7 @@ macro_rules! wait {
 }
 
 fn network(error: windows::core::Error) -> io::Error {
-    io::Error::other(format!("brak połączenia ({})", error.message().trim_end()))
+    io::Error::other(words::say!("brak połączenia ({})", "no connection ({})", error.message().trim_end()))
 }
 
 impl<'a> Web<'a> {
@@ -410,7 +413,7 @@ impl<'a> Web<'a> {
         let response = wait!(client.GetWithOptionAsync(&uri, HttpCompletionOption::ResponseHeadersRead), cancel);
         if !response.IsSuccessStatusCode().map_err(network)? {
             let status = response.StatusCode().map_err(network)?.0;
-            return Err(io::Error::other(format!("serwer odpowiedział błędem {status}")));
+            return Err(io::Error::other(words::say!("serwer odpowiedział błędem {status}", "the server answered with an error {status}")));
         }
         let content = response.Content().map_err(network)?;
         let stream = wait!(content.ReadAsInputStreamAsync(), cancel);
@@ -501,7 +504,7 @@ mod tests {
         assert!(run(&wrong, false, &mut Vec::new()).unwrap_err().contains("suma"));
         wrong[1] = File { size: 2, ..files[1] };
         assert!(run(&wrong, false, &mut Vec::new()).unwrap_err().contains("rozmiar"));
-        assert_eq!(run(&files, true, &mut Vec::new()).unwrap_err(), CANCELLED);
+        assert_eq!(run(&files, true, &mut Vec::new()).unwrap_err(), cancelled());
         assert!(run(&files[..2], false, &mut Vec::new()).unwrap_err().contains("brakuje sherpa"));
         assert_eq!(fs::read_dir(&root).unwrap().count(), 0, "po błędzie nie zostaje nic");
 

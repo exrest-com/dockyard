@@ -197,20 +197,29 @@ static BUILT_IN: LazyLock<[(&str, Style); 2]> = LazyLock::new(|| {
 /// Styl, od którego program zaczyna i do którego wraca, gdy wybranego już nie ma.
 pub const FIRST: &str = "dockyard";
 
+/// Opis wbudowanego stylu w języku programu; w pliku jest po polsku.
+fn spoken(id: &str, style: &Style) -> Style {
+    let about = match id {
+        "dockyard" => "Bar at the bottom, shelf above it",
+        _ => "Thin bar at the top, dock at the bottom",
+    };
+    Style { about: words::pick(style.about.clone(), about.into()), ..style.clone() }
+}
+
 fn built_in(id: &str) -> Option<&'static Style> {
     BUILT_IN.iter().find(|(name, _)| *name == id).map(|(_, style)| style)
 }
 
 fn parse(text: &str) -> Result<Style, String> {
-    let value: Value = serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|e| format!("Plik nie jest poprawnym JSON-em (wiersz {}).", e.line()))?;
+    let value: Value = serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|e| words::say!("Plik nie jest poprawnym JSON-em (wiersz {}).", "The file is not valid JSON (line {}).", e.line()))?;
     if !value.is_object() {
-        return Err("W pliku nie ma opisu stylu.".into());
+        return Err(words::pick("W pliku nie ma opisu stylu.", "The file has no style description.").into());
     }
     if value["format"].as_u64().is_some_and(|format| format > u64::from(FORMAT)) {
-        return Err("Styl jest dla nowszej wersji Dockyard.".into());
+        return Err(words::pick("Styl jest dla nowszej wersji Dockyard.", "The style is for a newer version of Dockyard.").into());
     }
     // Komunikat biblioteki mówi, o które pole chodzi, choć po angielsku.
-    let style: Style = serde_json::from_value(value).map_err(|e| format!("Nie da się odczytać jednej z wartości: {e}."))?;
+    let style: Style = serde_json::from_value(value).map_err(|e| words::say!("Nie da się odczytać jednej z wartości: {e}.", "One of the values cannot be read: {e}."))?;
     Ok(style.tidy())
 }
 
@@ -390,7 +399,7 @@ impl Shelf {
             let id = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
             match load(&path) {
                 // Taki sam identyfikator jak wbudowany zasłaniałby tamten.
-                Ok(_) if built_in(&id).is_some() => broken.push(Broken { file: format!("{id}.json"), reason: "Tak nazywa się styl wbudowany. Zmień nazwę pliku.".into() }),
+                Ok(_) if built_in(&id).is_some() => broken.push(Broken { file: format!("{id}.json"), reason: words::pick("Tak nazywa się styl wbudowany. Zmień nazwę pliku.", "That is the name of a built-in style. Rename the file.").into() }),
                 Ok(style) => good.push(Entry { own: true, style: Style { name: if style.name.is_empty() { line(&id, 40) } else { style.name.clone() }, ..style }, id }),
                 Err(reason) => broken.push(Broken { file: path.file_name().unwrap_or_default().to_string_lossy().into_owned(), reason }),
             }
@@ -400,7 +409,7 @@ impl Shelf {
 
     fn all(&self) -> (Vec<Entry>, Vec<Broken>) {
         let (own, broken) = self.read();
-        let built_in = BUILT_IN.iter().map(|(id, style)| Entry { id: (*id).into(), own: false, style: style.clone() });
+        let built_in = BUILT_IN.iter().map(|(id, style)| Entry { id: (*id).into(), own: false, style: spoken(id, style) });
         (built_in.chain(own).collect(), broken)
     }
 
@@ -415,7 +424,7 @@ impl Shelf {
     /// Styl o tym identyfikatorze, przeczytany na nowo z pliku.
     pub fn find(&self, id: &str) -> Result<Choice, String> {
         let (styles, _) = self.all();
-        let entry = styles.into_iter().find(|entry| entry.id == id).ok_or("Nie ma już takiego stylu.")?;
+        let entry = styles.into_iter().find(|entry| entry.id == id).ok_or(words::pick("Nie ma już takiego stylu.", "There is no such style any more."))?;
         Ok(Choice::new(id, entry.style))
     }
 
@@ -435,7 +444,7 @@ impl Shelf {
     pub fn save(&self, choice: &Choice, name: &str) -> Result<Choice, String> {
         let name = line(name, 40);
         if name.is_empty() {
-            return Err("Wpisz nazwę stylu.".into());
+            return Err(words::pick("Wpisz nazwę stylu.", "Type a name for the style.").into());
         }
         let (styles, _) = self.all();
         let stem = file_name(&name);
@@ -455,23 +464,23 @@ impl Shelf {
             fs::write(&draft, serde_json::to_vec_pretty(&style)?)?;
             fs::rename(draft, path)
         };
-        write().map_err(|e: std::io::Error| format!("Nie udało się zapisać stylu: {e}"))?;
+        write().map_err(|e: std::io::Error| words::say!("Nie udało się zapisać stylu: {e}", "The style could not be saved: {e}"))?;
         Ok(Choice::new(&id, style))
     }
 
     pub fn remove(&self, id: &str) -> Result<(), String> {
         let (own, _) = self.read();
-        let entry = own.into_iter().find(|entry| entry.id == id).ok_or("Tego stylu nie da się usunąć.")?;
-        fs::remove_file(self.0.join(format!("{}.json", entry.id))).map_err(|e| format!("Nie udało się usunąć stylu: {e}"))
+        let entry = own.into_iter().find(|entry| entry.id == id).ok_or(words::pick("Tego stylu nie da się usunąć.", "This style cannot be removed."))?;
+        fs::remove_file(self.0.join(format!("{}.json", entry.id))).map_err(|e| words::say!("Nie udało się usunąć stylu: {e}", "The style could not be removed: {e}"))
     }
 }
 
 fn load(path: &Path) -> Result<Style, String> {
-    let size = fs::metadata(path).map_err(|e| format!("Nie da się otworzyć pliku: {e}"))?.len();
+    let size = fs::metadata(path).map_err(|e| words::say!("Nie da się otworzyć pliku: {e}", "The file cannot be opened: {e}"))?.len();
     if size > LARGEST {
-        return Err("Plik jest za duży na styl.".into());
+        return Err(words::pick("Plik jest za duży na styl.", "The file is too large for a style.").into());
     }
-    let bytes = fs::read(path).map_err(|e| format!("Nie da się otworzyć pliku: {e}"))?;
+    let bytes = fs::read(path).map_err(|e| words::say!("Nie da się otworzyć pliku: {e}", "The file cannot be opened: {e}"))?;
     parse(&String::from_utf8_lossy(&bytes))
 }
 

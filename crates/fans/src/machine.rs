@@ -164,7 +164,7 @@ impl Lookout {
         let since = self.since?;
         if !wanted {
             let late = !self.is_clear() && since.elapsed() > LATE;
-            return late.then(|| Machine { trouble: Some("Gniazda płyty nie chcą wrócić do BIOS-u. Dockyard próbuje dalej.".into()), ..Machine::default() });
+            return late.then(|| Machine { trouble: Some("Gniazda płyty nie chcą wrócić do BIOS-u. Dockyard próbuje dalej.".into()), ..Machine::default() }); // bez tłumaczenia
         }
         let wait = if turned { FIRST } else { Duration::ZERO };
         let last = self.seen.last.lock().unwrap();
@@ -172,7 +172,7 @@ impl Lookout {
         Some(match &*last {
             Some((machine, when)) if when.elapsed() < self.stale => machine.clone(),
             None if since.elapsed() < self.stale => Machine::default(), // dopiero otwiera
-            _ => Machine { trouble: Some("Sterownik płyty głównej nie odpowiada.".into()), ..Machine::default() },
+            _ => Machine { trouble: Some("Sterownik płyty głównej nie odpowiada.".into()), ..Machine::default() }, // bez tłumaczenia
         })
     }
 
@@ -493,7 +493,7 @@ impl Sockets {
 
     fn opened(&self) -> Result<&dyn Hardware, String> {
         self.beat.store(awake(), Relaxed);
-        self.board.as_deref().ok_or_else(|| "Płyta główna nie odpowiada.".into())
+        self.board.as_deref().ok_or_else(|| "Płyta główna nie odpowiada.".into()) // bez tłumaczenia
     }
 }
 
@@ -516,7 +516,7 @@ impl Source for Sockets {
         let fans: Vec<Fan> = now.fans.iter().filter(|fan| fan.can).map(|fan| Fan {
             id: fan.id.clone(),
             name: fan.name.clone(),
-            device: "Płyta główna".into(),
+            device: "Płyta główna".into(), // bez tłumaczenia
             pump: fan.pump,
             min: if fan.pump { PUMP } else if fan.known && self.spun.contains(&fan.id) { SEEN } else { UNSEEN },
             max: 100,
@@ -631,7 +631,7 @@ impl Origins {
         self.rebooted = false;
         self.save().map_err(|e| {
             self.known.remove(fan);
-            format!("Nie udało się zapisać, co zmieniamy: {e}")
+            format!("Nie udało się zapisać, co zmieniamy: {e}") // bez tłumaczenia
         })
     }
 
@@ -749,9 +749,9 @@ pub(crate) mod tests {
         fn answering(&self, fan: &str) -> Result<std::sync::MutexGuard<'_, State>, String> {
             let now = self.0.now();
             if now.busy {
-                return Err("zajęta".into());
+                return Err("zajęta".into()); // bez tłumaczenia
             }
-            if now.reading.fans.iter().any(|one| one.id == fan) { Ok(now) } else { Err("nie odpowiada".into()) }
+            if now.reading.fans.iter().any(|one| one.id == fan) { Ok(now) } else { Err("nie odpowiada".into()) } // bez tłumaczenia
         }
     }
 
@@ -792,7 +792,7 @@ pub(crate) mod tests {
         /// Jak układy z bankami: z ręcznego gniazda nie da się odczytać, jak wyglądało przedtem.
         fn origin(&self, fan: &str) -> Result<Origin, String> {
             match self.answering(fan)?.manual.contains_key(fan) {
-                true => Err("trzyma je inny program".into()),
+                true => Err("trzyma je inny program".into()), // bez tłumaczenia
                 false => Ok(Origin { mode: 7, command: 90 }),
             }
         }
@@ -816,7 +816,7 @@ pub(crate) mod tests {
             let mut now = self.answering(fan)?;
             now.log.push(format!("{fan} wolny {}", origin.command));
             if now.deny_release {
-                return Err("nie wraca".into());
+                return Err("nie wraca".into()); // bez tłumaczenia
             }
             match origin.mode {
                 MANUAL => now.manual.insert(fan.into(), origin.command),
@@ -881,7 +881,7 @@ pub(crate) mod tests {
     fn a_case_fan_can_follow_the_graphics_card() {
         let fake = Fake::with_fans(45);
         let (mut keeper, now) = (fake.keeper(), Instant::now());
-        let card = |heat| vec![Sensor { id: "nvidia/0/core".into(), name: "Karta".into(), heat, hot: 88 }];
+        let card = |heat| vec![Sensor { id: "nvidia/0/core".into(), name: "Karta".into(), heat, hot: 88 }]; // bez tłumaczenia
         let rules = wanted(&[follow("fan2", "nvidia/0/core")]);
         keeper.look(&rules, card(Some(70)), now);
         assert_eq!(fake.manual("fan2"), Some(75));

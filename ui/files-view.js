@@ -1,5 +1,6 @@
 /** Widoki: kafelki i siatka Dockyard, ikony, lista, kolumny i galeria. Każdy to układ dla files-pane.js i wygląd pozycji. */
 import { el } from "./common.js";
+import { t } from "./words.js";
 import { icon, MEDIA, paint, facts } from "./files-art.js";
 import { open, rename, startNaming } from "./files-acts.js";
 import { createInfo } from "./files-info.js";
@@ -29,9 +30,9 @@ const fit = (width, least, gap) => Math.max(1, Math.floor((width + gap) / (least
 function parts(entries) {
   const files = entries.findIndex((entry) => !entry.folder);
   const cut = files < 0 ? entries.length : files;
-  const list = cut ? [{ title: isDrives() ? "Dyski" : "Foldery", from: 0, to: cut, tiles: true }] : [];
+  const list = cut ? [{ title: isDrives() ? t("Dyski", "Drives") : t("Foldery", "Folders"), from: 0, to: cut, tiles: true }] : [];
   if (cut === entries.length) return list;
-  if (orderOf().sort !== "changed") return [...list, { title: cut ? "Pliki" : "", from: cut, to: entries.length }];
+  if (orderOf().sort !== "changed") return [...list, { title: cut ? t("Pliki", "Files") : "", from: cut, to: entries.length }];
   const now = new Date();
   for (let i = cut; i < entries.length; i++) {
     const title = group(entries[i].changed, now);
@@ -99,7 +100,7 @@ const driveOf = (path) => state.places.drives.find((drive) => same(drive.path, p
 function under(entry) {
   if (!entry.folder) return bytes(entry.size);
   const drive = isDrives() && driveOf(entry.path);
-  return drive?.total ? `${bytes(drive.free)} wolne z ${bytes(drive.total)}` : "";
+  return drive?.total ? t(`${bytes(drive.free)} wolne z ${bytes(drive.total)}`, `${bytes(drive.free)} free of ${bytes(drive.total)}`) : "";
 }
 
 /** Czego lista nie wie, dopisuje się samo: ile rzeczy jest w folderze i jak długie jest nagranie. */
@@ -108,7 +109,7 @@ function complete(node, entry, small) {
   if (isDrives() || state.path === BIN || !(entry.folder || MEDIA.has(ending(entry)))) return;
   node.stops.push(facts(entry, (info) => {
     if (!info) return;
-    if (entry.folder && info.items !== null) small.textContent = info.items ? things(info.items) : "Pusty";
+    if (entry.folder && info.items !== null) small.textContent = info.items ? things(info.items) : t("Pusty", "Empty");
     else if (info.duration) small.textContent = length(info.duration);
   }));
 }
@@ -176,7 +177,7 @@ function mark(node, entry, view) {
 
 let moving = false; // przebudowa widoku zabiera polu fokus, a to nie znaczy, że nazwa jest gotowa
 function nameField(naming, entry) {
-  const field = el("input", "", { type: "text", value: naming.text, ariaLabel: `Nowa nazwa: ${entry.name}`, spellcheck: false, autocomplete: "off", draggable: false });
+  const field = el("input", "", { type: "text", value: naming.text, ariaLabel: t(`Nowa nazwa: ${entry.name}`, `New name: ${entry.name}`), spellcheck: false, autocomplete: "off", draggable: false });
   field.addEventListener("input", () => (naming.text = field.value));
   field.addEventListener("select", () => ([naming.from, naming.to] = [field.selectionStart, field.selectionEnd]));
   field.addEventListener("keydown", (event) => {
@@ -204,14 +205,14 @@ function nameField(naming, entry) {
 
 /* ---- widok jednego folderu ---- */
 
-const LABELS = { name: "Nazwa", changed: "Data", kind: "Rodzaj", size: "Rozmiar" };
+const LABELS = { name: t("Nazwa", "Name"), changed: t("Data", "Date"), kind: t("Rodzaj", "Type"), size: t("Rozmiar", "Size") };
 
 let made = 0; // każda pozycja ma swój numer, bo wskazuje na nią aria-activedescendant
 
 function createView(path, kind) {
   const node = el("section", `view ${kind}`);
   const view = { path, kind, node, next: null, pane: null, heads: null };
-  if (kind === "list") node.append((view.heads = el("div", "heads", { role: "group", ariaLabel: "Kolejność" })));
+  if (kind === "list") node.append((view.heads = el("div", "heads", { role: "group", ariaLabel: t("Kolejność", "Order") })));
   const roll = el("div", "roll", { tabIndex: 0, role: "listbox", ariaMultiSelectable: "true" });
   roll.drop = () => view.path;
   const note = (view.note = el("div", "note", { hidden: true, role: "status" }));
@@ -245,9 +246,9 @@ function drawHeads(view) {
   view.heads.key = key;
   const focused = [...view.heads.children].indexOf(document.activeElement);
   view.heads.replaceChildren(...["name", "changed", "kind", "size"].map((id) => {
-    const text = id === "kind" && placed ? "Miejsce" : LABELS[id];
+    const text = id === "kind" && placed ? t("Miejsce", "Place") : LABELS[id];
     const button = el("button", `${id} ${sort === id ? (down ? "down" : "up") : ""}`, { textContent: text, disabled: id === "kind" && placed });
-    button.ariaLabel = sort === id ? `${text}, ${down ? "malejąco" : "rosnąco"}` : text;
+    button.ariaLabel = sort === id ? `${text}, ${down ? t("malejąco", "descending") : t("rosnąco", "ascending")}` : text;
     button.addEventListener("click", () => setOrder(id));
     return button;
   }));
@@ -376,7 +377,7 @@ let shape = "";
 let info = null; // podgląd obok kolumn albo nad galerią
 export const active = () => views.find((view) => same(view.path, state.path)) ?? null;
 
-const EMPTY = { [BIN]: "Kosz jest pusty.", [RECENT]: "Nie ma tu jeszcze żadnych plików.", [COMPUTER]: "Nie widać żadnych dysków." };
+const EMPTY = { [BIN]: t("Kosz jest pusty.", "The Recycle Bin is empty."), [RECENT]: t("Nie ma tu jeszcze żadnych plików.", "There are no files here yet."), [COMPUTER]: t("Nie widać żadnych dysków.", "No drives are visible.") };
 
 /** Zdanie zamiast listy: wczytywanie, kłopot albo pusty folder. */
 function drawNote(view) {
@@ -387,12 +388,12 @@ function drawNote(view) {
   view.pane.roll.classList.toggle("bare", Boolean(wrong));
   if (view.note.hidden) return;
   const [text, button, action] = hunting && !wrong
-    ? [state.find.done ? "Nic takiego tu nie ma." : "Szukam…"]
+    ? [state.find.done ? t("Nic takiego tu nie ma.", "Nothing like that is here.") : t("Szukam…", "Searching…")]
     : wrong
-      ? view.path === COMPUTER ? [wrong, "Spróbuj ponownie", () => load(view.path).then(() => tell("list"))] : [wrong, "Wróć wyżej", climb]
+      ? view.path === COMPUTER ? [wrong, t("Spróbuj ponownie", "Try again"), () => load(view.path).then(() => tell("list"))] : [wrong, t("Wróć wyżej", "Go up"), climb]
       : !listing(view.path)
-        ? ["Wczytuję…"]
-        : [listing(view.path).entries.length ? "Są tu tylko ukryte pliki." : EMPTY[view.path] ?? "Ten folder jest pusty."];
+        ? [t("Wczytuję…", "Loading…")]
+        : [listing(view.path).entries.length ? t("Są tu tylko ukryte pliki.", "There are only hidden files here.") : EMPTY[view.path] ?? t("Ten folder jest pusty.", "This folder is empty.")];
   const key = `${text}|${button}`;
   if (view.note.key === key) return;
   view.note.key = key;
@@ -457,7 +458,7 @@ function arrange(fresh) {
       else main.insertBefore(view.node, info?.node ?? null);
     }
     view.next = paths[i + 1] ?? null;
-    view.pane.roll.ariaLabel = state.find ? `Wyniki szukania: ${state.find.query}` : listing(path)?.name ?? path;
+    view.pane.roll.ariaLabel = state.find ? t(`Wyniki szukania: ${state.find.query}`, `Search results: ${state.find.query}`) : listing(path)?.name ?? path;
     if (!isKnown(path) && !same(path, state.path)) load(path).then(() => tell("list"));
   });
   views.sort((a, b) => paths.findIndex((path) => same(path, a.path)) - paths.findIndex((path) => same(path, b.path)));

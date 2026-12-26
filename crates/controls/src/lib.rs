@@ -38,7 +38,7 @@ impl Drop for Com {
     }
 }
 
-/// Człowiek dostaje zdanie po polsku, a szczegóły systemowe trafiają do dziennika.
+/// Człowiek dostaje zdanie w języku programu, a szczegóły systemowe trafiają do dziennika.
 fn explain(message: &str) -> impl Fn(windows::core::Error) -> String + '_ {
     move |e| {
         eprintln!("{message} {e:?}");

@@ -37,7 +37,7 @@ pub struct Voice {
 
 #[derive(Clone, Debug)]
 pub struct SpeakOptions {
-    /// Nazwa głosu albo jej część; `None` = pierwszy polski.
+    /// Nazwa głosu albo jej część; `None` = pierwszy w języku programu.
     pub voice: Option<String>,
     /// 1.0 to zwykłe tempo, od 0.5 do 6.0.
     pub rate: f64,
@@ -86,7 +86,7 @@ pub fn synthesize(text: &str, options: &SpeakOptions) -> Result<Pcm, String> {
 }
 
 fn failed(error: windows::core::Error) -> String {
-    format!("Nie udało się przygotować głosu: {}", error.message().trim_end())
+    words::say!("Nie udało się przygotować głosu: {}", "Could not prepare the voice: {}", error.message().trim_end())
 }
 
 fn describe(voice: &VoiceInformation) -> windows::core::Result<Voice> {
@@ -105,7 +105,7 @@ fn apply(synthesizer: &SpeechSynthesizer, options: &SpeakOptions) -> Result<(), 
     let found = all.into_iter().find(|voice| {
         describe(voice).is_ok_and(|voice| match &wanted {
             Some(wanted) => voice.name.to_lowercase().contains(wanted),
-            None => voice.language.starts_with("pl"),
+            None => voice.language.starts_with(words::code()),
         })
     });
     // Głos, który zniknął z systemu, nie może odebrać mowy: zostaje domyślny.
@@ -135,7 +135,7 @@ fn render(synthesizer: &SpeechSynthesizer, text: &str, cancelled: &dyn Fn() -> b
         Ok(bytes)
     };
     let wave = read().map_err(failed)?;
-    parse_wave(&wave).map(Some).ok_or_else(|| "Nie udało się przygotować głosu: nieznany format dźwięku.".into())
+    parse_wave(&wave).map(Some).ok_or_else(|| words::pick("Nie udało się przygotować głosu: nieznany format dźwięku.", "Could not prepare the voice: unknown audio format.").into())
 }
 
 /// Windows oddaje WAV. Ciszę z początku obcinamy, żeby głos odezwał się od razu.
@@ -221,9 +221,9 @@ impl Speaker {
         thread::spawn(move || produce(synthesizer, queue, parts, &state, &out));
         let (state, out) = (shared.clone(), events.clone());
         let player = thread::Builder::new()
-            .name("głos".into())
+            .name("głos".into()) // nazwa wątku, bez tłumaczenia
             .spawn(move || play(ready, &state, &out))
-            .map_err(|error| format!("Nie udało się uruchomić głosu: {error}"))?;
+            .map_err(|error| words::say!("Nie udało się uruchomić głosu: {error}", "Could not start the voice: {error}"))?;
         Ok(Speaker { shared, jobs, sounds, events, player: Some(player) })
     }
 
@@ -430,7 +430,7 @@ fn play(sounds: Receiver<Sound>, shared: &Shared, events: &Events<SpeakerEvent>)
                 queue.clear();
                 at = 0;
                 quiet(&mut output);
-                let message = format!("Nie udało się odtworzyć głosu: {}", error.message().trim_end());
+                let message = words::say!("Nie udało się odtworzyć głosu: {}", "Could not play the voice: {}", error.message().trim_end());
                 events.send(SpeakerEvent::Error { message });
             }
         }

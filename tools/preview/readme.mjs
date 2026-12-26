@@ -1,5 +1,5 @@
 // Images for the README: the header and Dockyard Center in both themes. Run it after changing the look; it writes to docs/images.
-// The header is drawn to look like the bar, in English and in Polish. Dockyard Center is the real page with a fake program. The tile icons lie next to them as SVG.
+// The header is drawn to look like the bar, in English and in Polish. Dockyard Center is the real page with a fake program. The tile icons lie next to them as SVG. Both are made in English and in Polish.
 import fs from "node:fs"; import { look, end } from "./preview.mjs"; import { answers, all, centre } from "./computer.mjs";
 const OUT = "docs/images"; fs.mkdirSync(OUT, { recursive: true });
 /** A screenshot at double density, with transparent corners. WebP, because it is several times lighter than PNG. */
@@ -54,10 +54,11 @@ for (const [name, words] of [
 
 /* ---- Dockyard Center ---- */
 const wall = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="960" height="540"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1d3b46"/><stop offset=".55" stop-color="#3f7f7a"/><stop offset="1" stop-color="#e0a95a"/></linearGradient></defs><rect width="960" height="540" fill="url(#g)"/></svg>');
-const more = { backdrop: { image: wall, stretch: true }, github_news: { on: true, ready: true, latest: { repo: "exrest-com/dockyard" } }, music_state: { ...answers(all).music_state, track: { title: "Nocny kurs", artist: "Zespół" } } };
+const more = (lang) => ({ backdrop: { image: wall, stretch: true }, github_news: { on: true, ready: true, latest: { repo: "exrest-com/dockyard" } }, music_state: { ...answers(all).music_state, track: lang === "pl" ? { title: "Nocny kurs", artist: "Zespół" } : { title: "Night Drive", artist: "The Band" } } });
 const logs = [...head.log];
-for (const [scheme, name, solid] of [["dark", "center-dark", "#17181b"], ["light", "center-light", "#f6f6f7"]]) {
-  const page = await centre(undefined, { scheme, more }); await size(page, 1096, 630);
+for (const [scheme, name, solid, lang] of [["dark", "center-dark", "#17181b", "en"], ["light", "center-light", "#f6f6f7", "en"], ["dark", "center-dark-pl", "#17181b", "pl"], ["light", "center-light-pl", "#f6f6f7", "pl"]]) {
+  process.env.PREVIEW_LANG = lang;
+  const page = await centre(undefined, { scheme, more: more(lang) }); await size(page, 1096, 630);
   // The background on `html` keeps the window background inside; without it, it would spill over the whole page and leave a square frame.
   const box = await page.run(`const s = document.createElement("style"); s.textContent = ":root { color-scheme: normal !important; } html { background: linear-gradient(transparent, transparent) !important; } body.glass { background: ${solid} !important; box-shadow: none !important; }"; document.head.append(s);
     document.querySelector("#time").textContent = "19:27";

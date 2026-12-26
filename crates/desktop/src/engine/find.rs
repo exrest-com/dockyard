@@ -88,7 +88,7 @@ impl Engine {
                 return Err(Halt::Failed(format!("nothing suitable is named \"{}\"", clip(name, 80))));
             }
             if !told {
-                link.step(format!("Szukam „{}”", clip(name, 60)))?;
+                link.step(words::say!("Szukam „{}”", "Looking for “{}”", clip(name, 60)))?;
                 told = true;
             }
             link.sleep(POLL)?;

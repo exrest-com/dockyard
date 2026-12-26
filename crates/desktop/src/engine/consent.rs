@@ -57,7 +57,7 @@ impl Engine {
         self.agreed.take();
         let opened = if menu { self.opened_on() } else { None };
         if let Some((_, name)) = &opened {
-            question += &format!(" Menu otwarto na „{}”.", clip(name, 80));
+            question += &words::say!(" Menu otwarto na „{}”.", " The menu was opened on “{}”.", clip(name, 80));
         }
         // Bez miejsca, na którym otwarto menu, nie wiadomo, czego dotyczy powtórka, więc zapytamy znowu.
         let mut now = opened.and_then(|(on, _)| self.promise_for(&question, weight, on));
@@ -143,7 +143,7 @@ impl Engine {
             known.1 = Instant::now();
             return Ok(());
         }
-        link.confirm(format!("Pozwolić sterować zdalnym komputerem „{}”?", self.place(hwnd)), Weight::Serious)?;
+        link.confirm(words::say!("Pozwolić sterować zdalnym komputerem „{}”?", "Let the assistant control the remote computer “{}”?", self.place(hwnd)), Weight::Serious)?;
         remotes.push((computer, Instant::now()));
         Ok(())
     }
@@ -158,8 +158,9 @@ impl Engine {
         let sequence = names.join(" ");
         let place = self.place(focus.window);
         let keys = shortened(&sequence, 120);
-        let question = format!(
-            "Nacisnąć „{keys}” w oknie „{place}”? To skrót ze wstążki i nie widać, jakie polecenie wybierze."
+        let question = words::say!(
+            "Nacisnąć „{keys}” w oknie „{place}”? To skrót ze wstążki i nie widać, jakie polecenie wybierze.",
+            "Press “{keys}” in the window “{place}”? It is a shortcut from the ribbon, and you cannot see which command it will choose."
         );
         self.agree(question, Weight::Serious, false, link)?;
         Ok(names.len())

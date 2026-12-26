@@ -54,7 +54,7 @@ fn town(latitude: f64, longitude: f64) -> Option<&'static str> {
 }
 
 pub fn here(latitude: f64, longitude: f64) -> Place {
-    let name = town(latitude, longitude).unwrap_or("Moja lokalizacja").into();
+    let name = town(latitude, longitude).unwrap_or(words::pick("Moja lokalizacja", "My location")).into();
     Place { name, region: String::new(), latitude, longitude, auto: true }
 }
 
@@ -92,9 +92,9 @@ fn position() -> Result<Place, String> {
     let position = find()
         .map_err(|e: windows::core::Error| {
             eprintln!("lokalizacja: {e:?}");
-            "Windows nie ustalił położenia. Spróbuj ponownie albo wpisz miejscowość.".to_string()
+            words::pick("Windows nie ustalił położenia. Spróbuj ponownie albo wpisz miejscowość.", "Windows could not find your location. Try again or type a place.").to_string()
         })?
-        .ok_or("Lokalizacja jest wyłączona w Windows. Włącz ją w ustawieniach prywatności albo wpisz miejscowość.")?;
+        .ok_or(words::pick("Lokalizacja jest wyłączona w Windows. Włącz ją w ustawieniach prywatności albo wpisz miejscowość.", "Location is turned off in Windows. Turn it on in the privacy settings or type a place."))?;
     Ok(here(position.Latitude, position.Longitude))
 }
 
@@ -113,9 +113,9 @@ fn get(url: &str) -> Result<Value, String> {
     };
     let text = fetch().map_err(|e| {
         eprintln!("pogoda: {e:?}");
-        "Brak połączenia z serwisem pogodowym".to_string()
+        words::pick("Brak połączenia z serwisem pogodowym", "No connection to the weather service").to_string()
     })?;
-    serde_json::from_str(&text.to_string()).map_err(|_| "Serwis pogodowy odpowiedział błędnie".into())
+    serde_json::from_str(&text.to_string()).map_err(|_| words::pick("Serwis pogodowy odpowiedział błędnie", "The weather service replied wrongly").into())
 }
 
 pub fn search(query: &str) -> Result<Vec<Place>, String> {
@@ -125,7 +125,7 @@ pub fn search(query: &str) -> Result<Vec<Place>, String> {
     }
     let name = Uri::EscapeComponent(&HSTRING::from(query)).map_err(|e| e.message())?;
     let url = format!(
-        "https://geocoding-api.open-meteo.com/v1/search?name={name}&count=6&language=pl&format=json"
+        "https://geocoding-api.open-meteo.com/v1/search?name={name}&count=6&language={}&format=json", words::code()
     );
     Ok(places(&get(&url)?))
 }
@@ -166,7 +166,7 @@ pub fn forecast(cache: &Cache, place: &Place) -> Result<Value, String> {
     );
     let data = get(&url)?;
     if !data["current"]["temperature_2m"].is_number() {
-        return Err("Serwis pogodowy odpowiedział błędnie".into());
+        return Err(words::pick("Serwis pogodowy odpowiedział błędnie", "The weather service replied wrongly").into());
     }
     *cached = Some((Instant::now(), place.clone(), data.clone()));
     Ok(data)

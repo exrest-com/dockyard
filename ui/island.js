@@ -2,6 +2,7 @@
 import { el, invoke, listen, warms } from "./common.js";
 import { clock, drawing, glyph, halted, orb, roll, short, tick } from "./agent.js";
 import { moodOf, sphere } from "./sphere.js";
+import { t } from "./words.js";
 
 const $ = (id) => document.getElementById(id);
 const [island, body] = [$("island"), document.body];
@@ -107,14 +108,14 @@ function clean(by, ear) {
   $("steps").replaceChildren();
   $("answer").hidden = true;
   $("ring").replaceChildren();
-  $("who").textContent = by ?? "Asystent";
+  $("who").textContent = by ?? t("Asystent", "Assistant");
   body.classList.toggle("outside", Boolean(by));
   spin(!ear);
 }
 
 function begin(by = null) {
   clean(by, false);
-  tell("Myślę");
+  tell(t("Myślę", "Thinking"));
   countUp();
   reshape();
   refresh();
@@ -156,7 +157,7 @@ function finish(text, good = true) {
   const answer = plain(text);
   showAnswer(answer);
   if (island.classList.contains("expanded")) $("steps").replaceChildren(); // jest miejsce na odpowiedź
-  tell(work.stopped ? "Zatrzymano" : answer || "Gotowe");
+  tell(work.stopped ? t("Zatrzymano", "Stopped") : answer || t("Gotowe", "Done"));
   reshape();
   rest();
 }
@@ -167,7 +168,7 @@ const talking = () => ["connecting", "listening", "thinking", "speaking"].includ
 /** Teraz wyspa należy do rozmowy, więc kroki innych aplikacji jej nie zabierają. */
 const taken = () => ["connecting", "listening", "speaking"].includes(phase);
 
-function hearken(words = "Słucham…") {
+function hearken(words = t("Słucham…", "Listening…")) {
   clean(null, true);
   $("time").textContent = "";
   tell(words);
@@ -209,16 +210,16 @@ const on = {
     ball.level(0);
     if (next === "listening" && before !== next) hearken();
     if (next === "connecting" && before !== next) {
-      hearken("Łączę…");
+      hearken(t("Łączę…", "Connecting…"));
       $("line").classList.add("shimmer");
     }
     if (next === "thinking" && work?.ear) {
       spin(true);
-      tell("Myślę");
+      tell(t("Myślę", "Thinking"));
     }
     if (next === "thinking" && before === "speaking" && work && !work.over) {
       $("line").classList.add("shimmer");
-      tell("Myślę");
+      tell(t("Myślę", "Thinking"));
     }
     if (next === "speaking") speak();
     if (problem && (wasTalking || talking())) complain(problem);
@@ -241,7 +242,7 @@ const on = {
     while ($("steps").childElementCount > 3) $("steps").firstChild.remove();
     if (phase !== "speaking") tell(what);
   },
-  think: () => work && !work.over && phase !== "speaking" && tell("Myślę"),
+  think: () => work && !work.over && phase !== "speaking" && tell(t("Myślę", "Thinking")),
   text({ delta, fresh }) {
     if (fresh && (!work || work.over || work.ear)) begin(); // odpowiedź wyprzedziła zapis pytania
     if (!work || work.over) return;
@@ -249,7 +250,7 @@ const on = {
     work.writing = true;
     work.answer += delta;
     if (phase === "speaking") speak();
-    else tell("Piszę odpowiedź");
+    else tell(t("Piszę odpowiedź", "Writing the answer"));
   },
   say({ text }) {
     if (work) [work.answer, work.writing] = [text, false];

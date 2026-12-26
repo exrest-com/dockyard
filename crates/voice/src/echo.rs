@@ -8,11 +8,14 @@ const START: usize = 6;
 /// Liczby czytane z cyfr wracają słowami. Początki liczebników, a `=` to tylko całe słowo.
 const NUMERALS: &[&str] = &[
     "zero", "jeden", "jedna", "jedno", "pierwsz", "dwa", "dwie", "dwu", "drug", "trzy", "trzej", "trzec", "czter", "czwar",
-    "pięć", "piąt", "pięt", "sześć", "szóst", "szesn", "siedem", "siedm", "siódm", "osiem", "ośm", "ósm", "dziewięć",
-    "dziewiąt", "dziewięt", "dziesięć", "dziesiąt", "=sto", "=stu", "=sta", "=set", "tysiąc", "tysięc", "milion", "=pół",
+    "pięć", "piąt", "pięt", "sześć", "szóst", "szesn", "siedem", "siedm", "siódm", "osiem", "ośm", "ósm", "dziewięć", // bez tłumaczenia
+    "dziewiąt", "dziewięt", "dziesięć", "dziesiąt", "=sto", "=stu", "=sta", "=set", "tysiąc", "tysięc", "milion", "=pół", // bez tłumaczenia
+    // angielskie liczby, tylko całe słowa
+    "=zero", "=one", "=two", "=three", "=four", "=five", "=six", "=seven", "=eight", "=nine", "=ten", "=eleven", "=twelve",
+    "=twenty", "=thirty", "=hundred", "=thousand", "=million", "=half", "=first", "=second", "=third",
 ];
 /// Znaki, które głos czyta słowem.
-const SIGNS: &[(char, &str)] = &[('%', "procent"), ('°', "stopn"), ('°', "celsj"), ('€', "euro"), ('$', "dolar")];
+const SIGNS: &[(char, &str)] = &[('%', "procent"), ('°', "stopn"), ('°', "celsj"), ('€', "euro"), ('$', "dolar"), ('%', "percent"), ('°', "degree"), ('$', "dollar")];
 
 /// `said` to tekst czytany na głos, `heard` cała wypowiedź z mikrofonu, razem z hasłem.
 pub fn echoes(heard: &str, said: &str) -> bool {

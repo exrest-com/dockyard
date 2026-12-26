@@ -12,7 +12,7 @@ Name it after your branch, with `-` instead of `/`: `changelog.d/dock-after-slee
 ```
 
 - One item is one change. Write what a person will see, not what changed in the code. For a fix, say what it was like before.
-- Both languages have the same number of items. **If you do not speak Polish, leave the Polish part out.** We will add it before the release: Dockyard Center shows the Polish one.
+- Both languages have the same number of items. **If you do not speak Polish, leave the Polish part out.** We will add it before the release: Dockyard Center shows it to people who use it in Polish.
 - A longer item goes on in the next line, after two spaces.
 - Nobody will notice the change? Then no file is needed, and a maintainer adds the `no-changelog` label.
 

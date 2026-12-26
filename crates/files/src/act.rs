@@ -25,6 +25,7 @@ use windows::{
         UI::Shell::{FILEOPERATION_FLAGS, FOFX_RECYCLEONDELETE, FOF_ALLOWUNDO, FOF_RENAMEONCOLLISION, FOF_WANTNUKEWARNING},
     },
 };
+use words::{pick, say};
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(tag = "what", rename_all = "lowercase")]
@@ -46,10 +47,12 @@ pub enum Act {
 pub struct Done {
     /// Gdzie teraz leży to, co powstało albo zmieniło miejsce. Strona to zaznacza.
     pub made: Vec<String>,
-    /// Co się stało, krótko i po polsku, gdy da się to cofnąć: „Przeniesiono do Kosza: 3”.
+    /// Co się stało, krótko i w języku programu, gdy da się to cofnąć: „Przeniesiono do Kosza: 3”.
     pub undo: Option<String>,
     /// Człowiek przerwał albo część plików została pominięta.
     pub stopped: bool,
+    /// `undo` już mówi, co zostawiono, bo nie mieści się w Koszu (zdanie z „bez …”).
+    pub skipped: bool,
 }
 
 /// Pamięta zmiany, żeby dało się je cofnąć. Jedna na cały program.
@@ -68,7 +71,7 @@ struct Change {
     steps: Vec<Step>,
     /// Zmiana, której nie da się cofnąć w całości, też zajmuje miejsce na stosie. Bez niej „Cofnij” ruszyłoby coś
     /// starszego, o czym człowiek już nie myśli.
-    lost: Option<&'static str>,
+    lost: Option<Lost>,
 }
 
 #[derive(Clone, Debug)]
@@ -100,10 +103,26 @@ enum Block {
     Busy(String),
 }
 
-const REPLACED: &str = "Tej zmiany nie da się cofnąć, bo zastąpiła inne pliki.";
-const HALFWAY: &str = "Tej zmiany nie da się cofnąć, bo zatrzymała się w połowie.";
-const TOO_MANY: &str = "Tej zmiany nie da się cofnąć, bo objęła za dużo plików, żeby sprawdzić, co się w nich później zmieniło.";
-const NOT_IN_BIN: &str = "Tego nie da się cofnąć, bo Windows usunął to na stałe.";
+/// Dlaczego zmiany nie da się cofnąć w całości. Słowa dobieramy dopiero przy pokazaniu, bo język mógł się zmienić.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Lost {
+    Replaced,
+    Halfway,
+    TooMany,
+    NotInBin,
+}
+
+impl Lost {
+    fn words(self) -> &'static str {
+        match self {
+            Lost::Replaced => pick("Tej zmiany nie da się cofnąć, bo zastąpiła inne pliki.", "This change can't be undone, because it replaced other files."),
+            Lost::Halfway => pick("Tej zmiany nie da się cofnąć, bo zatrzymała się w połowie.", "This change can't be undone, because it stopped halfway."),
+            Lost::TooMany => pick("Tej zmiany nie da się cofnąć, bo objęła za dużo plików, żeby sprawdzić, co się w nich później zmieniło.", "This change can't be undone, because it covered too many files to check what changed in them later."),
+            Lost::NotInBin => pick("Tego nie da się cofnąć, bo Windows usunął to na stałe.", "This can't be undone, because Windows deleted it permanently."),
+        }
+    }
+}
+
 /// Zwykłe pytania zostają włączone: gdyby Windows mimo wszystko chciał usunąć coś na stałe, najpierw o to zapyta.
 const TO_BIN: FILEOPERATION_FLAGS = FILEOPERATION_FLAGS(FOF_ALLOWUNDO.0 | FOFX_RECYCLEONDELETE.0 | FOF_WANTNUKEWARNING.0);
 
@@ -153,7 +172,7 @@ impl Acts {
         for path in paths {
             let own = path::real_place(&path);
             if is_real_folder(&path) && path::inside(&goal, &own) {
-                return Err(format!("Folder {} nie może trafić sam do siebie.", quoted(&path)));
+                return Err(say!("Folder {} nie może trafić sam do siebie.", "The folder {} can't go into itself.", quoted(&path)));
             }
             match path::parent(&own).is_some_and(|up| path::same(&up, &goal)) {
                 true if copy => beside.push(path),
@@ -211,11 +230,11 @@ impl Acts {
         };
         let fresh = fresh.len();
         let made: Vec<String> = unique(landed.into_iter().map(|(_, now)| now));
-        let undo = told(if copy { "Skopiowano" } else { "Przeniesiono" }, &made, steps.len());
+        let undo = told(if copy { pick("Skopiowano", "Copied") } else { pick("Przeniesiono", "Moved") }, &made, steps.len());
         self.remember(Change { lost: lost(fresh < made.len() || halfway && onto, steps.len() < fresh, halfway), steps });
         match trouble {
             Some(words) if made.is_empty() => Err(words),
-            _ => Ok(Done { made, undo, stopped: stopped || trouble.is_some() }),
+            _ => Ok(Done { made, undo, stopped: stopped || trouble.is_some(), skipped: false }),
         }
     }
 
@@ -224,18 +243,19 @@ impl Acts {
         let outcome = to_bin(ops, &paths)?;
         let gone: Vec<String> = outcome.landed.iter().map(|landed| landed.from.clone()).collect();
         let steps: Vec<Step> = outcome.landed.iter().filter_map(|landed| Some(Step::Revive { bin: landed.to.clone()?, was: landed.from.clone() })).collect();
-        let mut undo = told("Przeniesiono do Kosza", &gone, steps.len());
+        let mut undo = told(pick("Przeniesiono do Kosza", "Moved to the Recycle Bin"), &gone, steps.len());
         // Przed sprawdzeniem błędów, bo i po nieudanej operacji mogło coś zniknąć ze środka folderu.
-        self.remember(Change { lost: (steps.len() < gone.len()).then_some(NOT_IN_BIN).or(outcome.halfway.then_some(HALFWAY)), steps });
+        self.remember(Change { lost: (steps.len() < gone.len()).then_some(Lost::NotInBin).or(outcome.halfway.then_some(Lost::Halfway)), steps });
         let outcome = outcome.check()?;
         if let Some(refused) = outcome.refused.as_ref().filter(|_| outcome.landed.is_empty()) {
             return Err(will_not_fit(refused));
         }
         if let (Some(undo), Some(refused)) = (&mut undo, &outcome.refused) {
-            undo.push_str(&format!(", bez {}, bo nie zmieści się w Koszu", quoted(refused)));
+            undo.push_str(&say!(", bez {}, bo nie zmieści się w Koszu", ", without {}, because it won't fit in the Recycle Bin", quoted(refused)));
         }
         let stopped = missing || outcome.stopped || outcome.failed.is_some() || outcome.refused.is_some();
-        Ok(Done { made: Vec::new(), undo, stopped })
+        let skipped = undo.is_some() && outcome.refused.is_some();
+        Ok(Done { made: Vec::new(), undo, stopped, skipped })
     }
 
     fn rename(&self, ops: &Ops, path: &str, name: &str) -> Reply<Done> {
@@ -254,7 +274,7 @@ impl Acts {
         if name == old || is_real_folder(&path) && name == list::name_of(&path) {
             return Ok(Done { made: vec![path], ..Default::default() });
         }
-        let up = path::parent(&path).ok_or(NOT_THIS)?;
+        let up = path::parent(&path).ok_or_else(not_this)?;
         if !path::same(&name, old) && path::exists(&path::join(&up, &name)) {
             return Err(taken_name(&name));
         }
@@ -262,9 +282,9 @@ impl Acts {
         let Some(now) = outcome.landed.into_iter().find_map(|landed| landed.to) else {
             return Ok(Done { stopped: true, ..Default::default() });
         };
-        let undo = Some(format!("Zmieniono nazwę na {}", quoted(&now)));
+        let undo = Some(say!("Zmieniono nazwę na {}", "Renamed to {}", quoted(&now)));
         self.remember(Change { steps: vec![Step::Back { born: born(&now), now: now.clone(), was: path }], lost: None });
-        Ok(Done { made: vec![now], undo, stopped: false })
+        Ok(Done { made: vec![now], undo, stopped: false, skipped: false })
     }
 
     fn folder(&self, ops: &Ops, at: &str, name: Option<String>) -> Reply<Done> {
@@ -272,10 +292,10 @@ impl Acts {
         let free = |name: &str| !path::exists(&path::join(&at, name));
         let name = match name {
             Some(name) => check_name(&name).and_then(|name| if free(&name) { Ok(name) } else { Err(taken_name(&name)) })?,
-            None => iter::once("Nowy folder".to_owned())
-                .chain((2..10_000).map(|i| format!("Nowy folder ({i})")))
+            None => iter::once(pick("Nowy folder", "New folder").to_owned())
+                .chain((2..10_000).map(|i| say!("Nowy folder ({i})", "New folder ({i})")))
                 .find(|name| free(name))
-                .ok_or("Za dużo tu nowych folderów. Nadaj nazwę któremuś z nich.")?,
+                .ok_or_else(|| pick("Za dużo tu nowych folderów. Nadaj nazwę któremuś z nich.", "There are too many new folders here. Give one of them a name."))?,
         };
         let outcome = ops
             .perform(FOF_ALLOWUNDO, &[], |operation| unsafe { operation.NewItem(&com::item(&at)?, FILE_ATTRIBUTE_DIRECTORY.0, &HSTRING::from(&name), PCWSTR::null(), None) })?
@@ -284,7 +304,7 @@ impl Acts {
             return Ok(Done { stopped: true, ..Default::default() });
         };
         self.remember(Change { steps: vec![Step::Scrap { now: now.clone(), born: born(&now), print: Print::default() }], lost: None });
-        Ok(Done { undo: Some(format!("Utworzono folder {}", quoted(&now))), made: vec![now], stopped: false })
+        Ok(Done { undo: Some(say!("Utworzono folder {}", "Created the folder {}", quoted(&now))), made: vec![now], stopped: false, skipped: false })
     }
 
     fn restore(&self, ops: &Ops, paths: &[String]) -> Reply<Done> {
@@ -296,7 +316,7 @@ impl Acts {
             }
         }
         if pairs.is_empty() {
-            return Err("Tego już nie ma w Koszu.".into());
+            return Err(pick("Tego już nie ma w Koszu.", "This is no longer in the Recycle Bin.").into());
         }
         let mut stopped = pairs.len() < paths.len();
         let mut taken: HashSet<String> = pairs.iter().filter(|(_, home)| path::exists(home)).map(|(_, home)| home.to_lowercase()).collect();
@@ -305,16 +325,16 @@ impl Acts {
         let made = unique(outcome.landed.iter().filter_map(|landed| landed.to.clone()));
         let fresh: Vec<_> = made.iter().filter(|now| taken.insert(now.to_lowercase())).collect();
         let steps = scraps(fresh.iter().copied());
-        let undo = told("Przywrócono", &made, steps.len());
+        let undo = told(pick("Przywrócono", "Restored"), &made, steps.len());
         self.remember(Change { lost: lost(fresh.len() < made.len() || outcome.halfway && onto, steps.len() < fresh.len(), outcome.halfway), steps });
         let outcome = outcome.check()?;
         stopped |= outcome.stopped || outcome.failed.is_some();
-        Ok(Done { made, undo, stopped })
+        Ok(Done { made, undo, stopped, skipped: false })
     }
 
     fn undo(&self, ops: &Ops) -> Reply<Done> {
         // Zdejmujemy od razu: okno Windows może stać długo, a drugie „Cofnij” nie może robić tego samego naraz.
-        let change = self.changes().pop().ok_or("Nie ma już czego cofnąć.")?;
+        let change = self.changes().pop().ok_or_else(|| pick("Nie ma już czego cofnąć.", "There is nothing left to undo."))?;
         let (mut ready, mut gone, mut busy) = (Vec::new(), None, None);
         for step in change.steps {
             match step.blocked() {
@@ -332,7 +352,7 @@ impl Acts {
                 self.remember(Change { steps: left.unwrap_or_default(), lost: change.lost });
                 return Err(words);
             }
-            return Err(gone.or(change.lost.map(str::to_owned)).unwrap_or_else(|| "Nie ma już czego cofnąć.".into()));
+            return Err(gone.or(change.lost.map(|lost| lost.words().to_owned())).unwrap_or_else(|| pick("Nie ma już czego cofnąć.", "There is nothing left to undo.").into()));
         }
 
         let mut made = Vec::new();
@@ -360,7 +380,7 @@ impl Acts {
         self.remember(Change { steps: ready, lost: None });
         match trouble {
             Some(words) if finished.is_empty() => Err(words),
-            _ => Ok(Done { made: unique(made), undo: None, stopped: stopped || trouble.is_some() }),
+            _ => Ok(Done { made: unique(made), undo: None, stopped: stopped || trouble.is_some(), skipped: false }),
         }
     }
 }
@@ -388,26 +408,26 @@ impl Step {
     /// Od tamtej pory ktoś mógł te pliki ruszyć. Wtedy nie zgadujemy, tylko mówimy, co stoi na drodze.
     fn blocked(&self) -> Option<Block> {
         let changed = |now: &str, then: &Option<u64>| !path::exists(now) || born(now) != *then;
-        let busy = |was: &str| Block::Busy(format!("Na dawnym miejscu jest już inne {}. Przenieś je albo zmień mu nazwę i cofnij jeszcze raz.", quoted(was)));
+        let busy = |was: &str| Block::Busy(say!("Na dawnym miejscu jest już inne {}. Przenieś je albo zmień mu nazwę i cofnij jeszcze raz.", "There is already another {} in the old place. Move or rename it, then undo again.", quoted(was)));
         match self {
             Step::Back { now, was, born } => {
                 let up = path::parent(was)?;
                 if changed(now, born) {
-                    Some(Block::Gone(format!("Nie da się tego cofnąć, bo {} nie ma już tam, gdzie trafiło.", quoted(now))))
+                    Some(Block::Gone(say!("Nie da się tego cofnąć, bo {} nie ma już tam, gdzie trafiło.", "This can't be undone, because {} is no longer where it was put.", quoted(now))))
                 } else if !path::exists(&up) {
-                    Some(Block::Gone(format!("Nie da się tego cofnąć, bo nie ma już folderu {}.", quoted(&up))))
+                    Some(Block::Gone(say!("Nie da się tego cofnąć, bo nie ma już folderu {}.", "This can't be undone, because the folder {} no longer exists.", quoted(&up))))
                 } else {
                     (!path::same(now, was) && path::exists(was)).then(|| busy(was))
                 }
             }
             Step::Scrap { now, born, print } => {
                 if changed(now, born) {
-                    Some(Block::Gone(format!("Nie da się tego cofnąć, bo {} nie ma już tam, gdzie było.", quoted(now))))
+                    Some(Block::Gone(say!("Nie da się tego cofnąć, bo {} nie ma już tam, gdzie było.", "This can't be undone, because {} is no longer where it was.", quoted(now))))
                 } else if self::print(now, print.count).as_ref() != Some(print) {
                     let now = quoted(now);
                     Some(Block::Gone(match print.count {
-                        0 => format!("Folder {now} nie jest już pusty, więc zostaje."),
-                        _ => format!("{now} ma już nowsze zmiany, więc zostaje."),
+                        0 => say!("Folder {now} nie jest już pusty, więc zostaje.", "The folder {now} is no longer empty, so it stays."),
+                        _ => say!("{now} ma już nowsze zmiany, więc zostaje.", "{now} has newer changes, so it stays."),
                     }))
                 } else {
                     bin::refuses(slice::from_ref(now)).map(Block::Busy)
@@ -415,7 +435,7 @@ impl Step {
             }
             Step::Revive { bin, was } => {
                 if !path::exists(bin) {
-                    Some(Block::Gone(format!("W Koszu nie ma już {}.", quoted(was))))
+                    Some(Block::Gone(say!("W Koszu nie ma już {}.", "{} is no longer in the Recycle Bin.", quoted(was))))
                 } else {
                     path::exists(was).then(|| busy(was))
                 }
@@ -433,7 +453,7 @@ fn reverse(ops: &Ops, steps: &[&Step]) -> Reply<Outcome> {
     if steps.iter().any(|step| step.is_revive()) {
         let homes: HashMap<String, &String> = steps.iter().filter_map(|step| if let Step::Revive { bin, was } = step { Some((bin.to_lowercase(), was)) } else { None }).collect();
         let pairs: Vec<_> = bin::find(&from)?.into_iter().filter_map(|binned| Some((homes.get(&binned.path.to_lowercase())?.to_string(), binned))).map(|(home, binned)| (binned, home)).collect();
-        return if pairs.is_empty() { Err("Tego już nie ma w Koszu.".into()) } else { from_bin(ops, &pairs) };
+        return if pairs.is_empty() { Err(pick("Tego już nie ma w Koszu.", "This is no longer in the Recycle Bin.").into()) } else { from_bin(ops, &pairs) };
     }
     ops.perform(FOF_ALLOWUNDO, &from, |operation| {
         for step in steps {
@@ -469,8 +489,8 @@ fn from_bin(ops: &Ops, pairs: &[(bin::Binned, String)]) -> Reply<Outcome> {
     let paths: Vec<String> = pairs.iter().map(|(binned, _)| binned.path.clone()).collect();
     for (_, home) in pairs {
         // Folder, w którym leżały, też mógł zniknąć. Windows odtwarza go tak samo.
-        let up = path::parent(home).ok_or(NOT_THIS)?;
-        fs::create_dir_all(path::raw(&up)).map_err(|_| format!("Nie da się odtworzyć folderu {}, z którego to usunięto.", quoted(&up)))?;
+        let up = path::parent(home).ok_or_else(not_this)?;
+        fs::create_dir_all(path::raw(&up)).map_err(|_| say!("Nie da się odtworzyć folderu {}, z którego to usunięto.", "Could not recreate the folder {} this was deleted from.", quoted(&up)))?;
     }
     let outcome = ops.perform(FOF_ALLOWUNDO, &paths, |operation| {
         for (binned, home) in pairs {
@@ -487,39 +507,41 @@ fn change_name(ops: &Ops, path: &str, name: &str) -> Reply<Outcome> {
     ops.perform(FOF_ALLOWUNDO, &[path.to_owned()], |operation| unsafe { operation.RenameItem(&com::item(path)?, &HSTRING::from(name), None) })
 }
 
-const NOT_THIS: &str = "Tego nie da się zmienić.";
+fn not_this() -> &'static str {
+    pick("Tego nie da się zmienić.", "This can't be changed.")
+}
 
 fn gone(path: &str) -> String {
-    format!("{} już nie ma.", quoted(path))
+    say!("{} już nie ma.", "{} no longer exists.", quoted(path))
 }
 
 fn taken_name(name: &str) -> String {
-    format!("Nazwa „{name}” jest już tu zajęta. Wybierz inną.")
+    say!("Nazwa „{name}” jest już tu zajęta. Wybierz inną.", "The name “{name}” is already taken here. Choose another one.")
 }
 
 fn will_not_fit(path: &str) -> String {
-    format!("{} nie trafi do Kosza, tylko zniknie na stałe, więc zostaje na miejscu.", quoted(path))
+    say!("{} nie trafi do Kosza, tylko zniknie na stałe, więc zostaje na miejscu.", "{} would be deleted permanently instead of going to the Recycle Bin, so it stays in place.", quoted(path))
 }
 
 /// Folder, do którego coś trafi.
 fn target_folder(path: &str) -> Reply<String> {
-    let path = path::normal(path).ok_or("Tu nie da się nic włożyć.")?;
+    let path = path::normal(path).ok_or_else(|| pick("Tu nie da się nic włożyć.", "Nothing can be put here."))?;
     if path::in_bin(&path) {
-        return Err("Tu nie da się nic włożyć.".into());
+        return Err(pick("Tu nie da się nic włożyć.", "Nothing can be put here.").into());
     }
     firm(&path)?;
     let path = path::long(&path);
     match fs::metadata(path::raw(&path)) {
         Ok(about) if about.is_dir() => Ok(path),
-        Ok(_) => Err(format!("{} to nie folder.", quoted(&path))),
+        Ok(_) => Err(say!("{} to nie folder.", "{} is not a folder.", quoted(&path))),
         Err(e) => Err(list::trouble(&path, &e)),
     }
 }
 
 fn source(path: &str) -> Reply<String> {
-    let path = path::normal(path).filter(|path| !path::is_root(path)).ok_or(NOT_THIS)?;
+    let path = path::normal(path).filter(|path| !path::is_root(path)).ok_or_else(not_this)?;
     if path::in_bin(&path) {
-        return Err(format!("{} leży w Koszu. Najpierw przywróć.", quoted(&path)));
+        return Err(say!("{} leży w Koszu. Najpierw przywróć.", "{} is in the Recycle Bin. Restore it first.", quoted(&path)));
     }
     firm(&path)?;
     Ok(path::long(&path))
@@ -528,7 +550,7 @@ fn source(path: &str) -> Reply<String> {
 /// Odmawia, gdy Windows wziąłby tę ścieżkę za inną.
 fn firm(path: &str) -> Reply<()> {
     path::slippery(path).map_or(Ok(()), |name| {
-        Err(format!("Nazwa „{name}” kończy się kropką albo spacją. Windows gubi taką końcówkę i mógłby ruszyć inny plik, więc nic nie zostało zmienione."))
+        Err(say!("Nazwa „{name}” kończy się kropką albo spacją. Windows gubi taką końcówkę i mógłby ruszyć inny plik, więc nic nie zostało zmienione.", "The name “{name}” ends with a dot or a space. Windows drops such an ending and could touch another file, so nothing was changed."))
     })
 }
 
@@ -537,7 +559,7 @@ fn sources(paths: &[String]) -> Reply<(Vec<String>, bool)> {
     let paths = unique(paths.iter().map(|path| source(path)).collect::<Reply<Vec<_>>>()?);
     let (there, missing): (Vec<_>, Vec<_>) = paths.into_iter().partition(|path| path::exists(path));
     match missing.first() {
-        Some(first) if there.is_empty() => Err(if missing.len() == 1 { gone(first) } else { "Tych plików już nie ma.".into() }),
+        Some(first) if there.is_empty() => Err(if missing.len() == 1 { gone(first) } else { pick("Tych plików już nie ma.", "These files no longer exist.").into() }),
         first => Ok((tops(there), first.is_some())),
     }
 }
@@ -601,11 +623,11 @@ fn scraps<'a>(fresh: impl Iterator<Item = &'a String>) -> Vec<Step> {
 }
 
 /// Dlaczego zmiany nie da się cofnąć w całości.
-fn lost(replaced: bool, uncounted: bool, halfway: bool) -> Option<&'static str> {
+fn lost(replaced: bool, uncounted: bool, halfway: bool) -> Option<Lost> {
     match (replaced, uncounted) {
-        (true, _) => Some(REPLACED),
-        (_, true) => Some(TOO_MANY),
-        _ => halfway.then_some(HALFWAY),
+        (true, _) => Some(Lost::Replaced),
+        (_, true) => Some(Lost::TooMany),
+        _ => halfway.then_some(Lost::Halfway),
     }
 }
 
@@ -616,7 +638,7 @@ fn told(what: &str, paths: &[String], undoable: usize) -> Option<String> {
     };
     match undoable {
         0 => None,
-        n if n < paths.len() => Some(format!("{all}, da się cofnąć {n}")),
+        n if n < paths.len() => Some(say!("{all}, da się cofnąć {n}", "{all}, {n} can be undone")),
         _ => Some(all),
     }
 }
@@ -625,18 +647,18 @@ fn told(what: &str, paths: &[String], undoable: usize) -> Option<String> {
 fn check_name(name: &str) -> Reply<String> {
     let name = name.trim_start().trim_end_matches(|c: char| c.is_whitespace() || c == '.');
     if name.is_empty() {
-        return Err("Nazwa nie może być pusta.".into());
+        return Err(pick("Nazwa nie może być pusta.", "The name can't be empty.").into());
     }
     if name.contains(|c: char| c < ' ' || r#"\/:*?"<>|"#.contains(c)) {
-        return Err(r#"Nazwa nie może zawierać znaków \ / : * ? " < > |"#.into());
+        return Err(pick(r#"Nazwa nie może zawierać znaków \ / : * ? " < > |"#, r#"The name can't contain the characters \ / : * ? " < > |"#).into());
     }
     if name.encode_utf16().count() > 255 {
-        return Err("Ta nazwa jest za długa.".into());
+        return Err(pick("Ta nazwa jest za długa.", "This name is too long.").into());
     }
     let start = name.split('.').next().unwrap_or_default().trim_end().to_uppercase();
     let port = |kind| start.strip_prefix(kind).is_some_and(|n: &str| ["1", "2", "3", "4", "5", "6", "7", "8", "9", "¹", "²", "³"].contains(&n));
     if ["CON", "PRN", "AUX", "NUL"].contains(&start.as_str()) || port("COM") || port("LPT") {
-        return Err(format!("Nazwę „{name}” Windows trzyma dla siebie. Wybierz inną."));
+        return Err(say!("Nazwę „{name}” Windows trzyma dla siebie. Wybierz inną.", "Windows keeps the name “{name}” for itself. Choose another one."));
     }
     Ok(name.to_owned())
 }
@@ -732,7 +754,7 @@ mod tests {
         shift(&acts, &[&c], &to).unwrap();
         let again = temp.file("a.txt", "jeszcze nowszy");
         assert_eq!(copy(&acts, &[&again], &to).unwrap().undo, None);
-        assert_eq!(acts.run(0, Act::Undo).unwrap_err(), REPLACED);
+        assert_eq!(acts.run(0, Act::Undo).unwrap_err(), Lost::Replaced.words());
         assert!(path::exists(&temp.at(r"cel\c.txt")));
         acts.run(0, Act::Undo).unwrap();
         assert_eq!(read(&c), "c");
@@ -972,7 +994,7 @@ mod tests {
         }
         assert_eq!(print(&temp.at("f"), 3).unwrap().count, 3);
         assert_eq!((print(&temp.at("f"), 2), print(&temp.at(r"f\1.txt"), 0), print(&temp.at("nie ma"), 9)), (None, None, None));
-        assert_eq!((lost(false, true, true), lost(true, true, false), lost(false, false, false)), (Some(TOO_MANY), Some(REPLACED), None));
+        assert_eq!((lost(false, true, true), lost(true, true, false), lost(false, false, false)), (Some(Lost::TooMany), Some(Lost::Replaced), None));
     }
 
     /// Windows nie melduje wtedy przeniesienia całego folderu, a pliki z niego są już gdzie indziej.
@@ -985,7 +1007,7 @@ mod tests {
         temp.file(r"cel\f\g\stary.txt", "s");
         assert!(!shift(&acts, &[&temp.at("f")], &to).unwrap().stopped); // połączone w całości
         assert_eq!(read(&temp.at(r"cel\f\g\nowy.txt")), "n");
-        assert_eq!(acts.run(0, Act::Undo).unwrap_err(), REPLACED);
+        assert_eq!(acts.run(0, Act::Undo).unwrap_err(), Lost::Replaced.words());
         assert!(path::exists(&temp.at(r"cel\a.txt")));
 
         // Plików z kropką Windows nie umie skopiować, więc folder zostaje skopiowany do połowy.
@@ -997,7 +1019,7 @@ mod tests {
         assert!(path::exists(&temp.at(r"cel\g\a.txt")) && !path::exists(&temp.at(r"cel\g\b.")));
         // Najpierw to, bo inaczej „Cofnij” użyłoby prawdziwego Kosza.
         assert!(acts.changes().last().is_some_and(|change| change.steps.is_empty()));
-        assert_eq!(acts.run(0, Act::Undo).unwrap_err(), HALFWAY);
+        assert_eq!(acts.run(0, Act::Undo).unwrap_err(), Lost::Halfway.words());
         assert!(path::exists(&temp.at(r"cel\a.txt")) && path::exists(&temp.at(r"cel\g\a.txt")));
 
         // Gdy nic się nie zmieniło, nie ma czego pamiętać.

@@ -171,7 +171,7 @@ impl Engine {
         let hwnd = pick(&args["window"])?;
         let find = args["find"].as_str().map(str::trim).filter(|f| !f.is_empty());
         let all = args["all"].as_bool().unwrap_or(false) || find.is_some();
-        link.step(format!("Czytam okno „{}”", short_title(hwnd)))?;
+        link.step(words::say!("Czytam okno „{}”", "Reading the window “{}”", short_title(hwnd)))?;
         let tree = self.read_ready(hwnd, all, link)?;
         Ok(Output::text(self.show(hwnd, tree, find, all)))
     }
@@ -286,7 +286,7 @@ impl Engine {
         let steps = if args["then"].is_null() { Vec::new() } else { steps::parse(&args["then"], "then")? };
         self.check_steps(&steps)?;
         let target = launch::classify(what)?;
-        link.step(format!("Otwieram „{}”", clip(what, 80)))?;
+        link.step(words::say!("Otwieram „{}”", "Opening “{}”", clip(what, 80)))?;
         if let Some(reason) = window::blocked(None) {
             return Err(Halt::Failed(reason));
         }
@@ -411,7 +411,7 @@ impl Engine {
         let found = link.detached(Apartment::Single, Duration::from_secs(10), work)?;
         let exe = found.flatten().ok_or_else(|| format!("\"{name}\" cannot be used to open files; open it without \"with\""))?;
         if risk::runs_files(&exe.file_name().unwrap_or_default().to_string_lossy()) {
-            link.confirm(format!("Uruchomić „{path}” w programie „{name}”?"), Weight::Serious)?;
+            link.confirm(words::say!("Uruchomić „{path}” w programie „{name}”?", "Run “{path}” in “{name}”?"), Weight::Serious)?;
         }
         Ok(Start::Program { exe, args: vec![path] })
     }
@@ -495,7 +495,7 @@ impl Engine {
     fn windows(&mut self, args: &Value, link: &Link) -> Done<Output> {
         let action = args["do"].as_str().unwrap_or("list");
         if action == "list" {
-            link.step("Sprawdzam otwarte okna".into())?;
+            link.step(words::pick("Sprawdzam otwarte okna", "Checking the open windows").into())?;
             return Ok(Output::text(window::listing()));
         }
         if args["id"].is_null() {
@@ -508,13 +508,13 @@ impl Engine {
         }
         match action {
             "minimize" => {
-                link.step(format!("Minimalizuję „{title}”"))?;
+                link.step(words::say!("Minimalizuję „{title}”", "Minimising “{title}”"))?;
                 window::show(hwnd, SW_MINIMIZE);
                 window::within(Duration::from_millis(400), || window::is_minimized(hwnd));
                 Ok(Output::text(window::listing()))
             }
             "close" => {
-                link.step(format!("Zamykam „{title}”"))?;
+                link.step(words::say!("Zamykam „{title}”", "Closing “{title}”"))?;
                 window::close(hwnd);
                 if window::within(Duration::from_secs(1), || !window::is_visible(hwnd)) {
                     return Ok(Output::text(format!("Closed. Open windows:\n{}", window::listing())));
@@ -523,7 +523,7 @@ impl Engine {
                 Ok(Output::text(format!("Still open, it may be asking something:\n{view}")))
             }
             "activate" | "maximize" | "restore" => {
-                link.step(format!("Przełączam na „{title}”"))?;
+                link.step(words::say!("Przełączam na „{title}”", "Switching to “{title}”"))?;
                 match action {
                     "maximize" => window::show(hwnd, SW_MAXIMIZE),
                     "restore" => window::show(hwnd, SW_RESTORE),
@@ -547,8 +547,8 @@ impl Engine {
         if !screen && window::is_minimized(hwnd) {
             return Err("the window is minimized; restore it first with `windows`".into());
         }
-        let subject = if screen { "ekranu".into() } else { format!("okna „{}”", short_title(hwnd)) };
-        link.step(format!("Robię zrzut {subject}"))?;
+        let subject = if screen { words::pick("ekranu", "the screen").into() } else { words::say!("okna „{}”", "the window “{}”", short_title(hwnd)) };
+        link.step(words::say!("Robię zrzut {subject}", "Taking a screenshot of {subject}"))?;
         let id = window::id(hwnd);
         let monitor = move || {
             crate::use_real_pixels();
@@ -577,7 +577,7 @@ impl Engine {
             return Err("\"at\" must be an element number".into());
         };
         let live = self.live(number)?;
-        link.step(format!("Czytam „{}”", clip(&live.label, 60)))?;
+        link.step(words::say!("Czytam „{}”", "Reading “{}”", clip(&live.label, 60)))?;
         if live.node.password {
             return Err("this is a password field; its content is never read".into());
         }

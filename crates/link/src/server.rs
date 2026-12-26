@@ -42,7 +42,7 @@ type Clients = Arc<Mutex<Vec<(Weak<Session>, Weak<Pipe>)>>>;
 /// skorzystać. Tekst odmowy dostaje model. Ma odpowiadać od razu, bo wstrzymuje kolejkę.
 pub fn serve(name: &str, toolbox: Arc<dyn Toolbox>, open: Open, gate: Gate) -> io::Result<Server> {
     let mut listener = Listener::new(name).map_err(|e| match e.kind() {
-        io::ErrorKind::AddrInUse => io::Error::new(e.kind(), "Agent działa już w innym oknie Dockyard."),
+        io::ErrorKind::AddrInUse => io::Error::new(e.kind(), words::pick("Agent działa już w innym oknie Dockyard.", "The agent is already running in another Dockyard window.")),
         _ => e,
     })?;
     let stop = Arc::new(Event::new()?);

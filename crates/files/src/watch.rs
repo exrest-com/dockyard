@@ -120,7 +120,7 @@ impl Watch {
         let shared = Arc::new(Shared { signal, state: Mutex::default(), applied: Condvar::new() });
         let thread = (!shared.signal.0.is_invalid()).then(|| {
             let shared = shared.clone();
-            thread::Builder::new().name("pliki: zmiany".into()).spawn(move || Eyes::default().run(&shared, &changed)).ok()
+            thread::Builder::new().name("pliki: zmiany".into()).spawn(move || Eyes::default().run(&shared, &changed)).ok() // bez tłumaczenia
         });
         let thread = thread.flatten();
         if thread.is_some() {

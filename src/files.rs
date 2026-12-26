@@ -37,7 +37,7 @@ pub static WINDOW: Own = Own::new(
     "files",
     "files.html",
     "dockyard:files",
-    "Pliki",
+    ("Pliki", "Files"), // bez tłumaczenia, wybiera `Own::name`
     include_bytes!("../icons/files.png"),
     (1180.0, 760.0),
     (760.0, 480.0),
@@ -135,7 +135,7 @@ impl Drop for Busy {
 pub fn finished() -> Reply<()> {
     match WORKING.load(SeqCst) {
         0 => Ok(()),
-        _ => Err("Trwa praca na plikach. Poczekaj, aż się skończy, albo ją przerwij, i spróbuj jeszcze raz.".into()),
+        _ => Err(words::pick("Trwa praca na plikach. Poczekaj, aż się skończy, albo ją przerwij, i spróbuj jeszcze raz.", "Files are still being copied or moved. Wait until it is done or stop it, and try again.").into()),
     }
 }
 
@@ -371,7 +371,7 @@ pub async fn files_act(window: WebviewWindow, act: Act) -> Reply<Done> {
         app.state::<Files>().acts.run(owner, act)
     };
     // Osobny wątek, bo Windows trzyma na nim swoje okno z postępem, czasem przez wiele minut.
-    away(|| thread::spawn(run).join()).await?.map_err(|_| "Nie udało się wykonać tej zmiany.".to_owned())?
+    away(|| thread::spawn(run).join()).await?.map_err(|_| words::pick("Nie udało się wykonać tej zmiany.", "This change could not be made.").to_owned())?
 }
 
 #[tauri::command]
@@ -441,7 +441,7 @@ pub async fn files_reveal(path: String) -> Reply<()> {
 /// Okienko udostępniania z Windows.
 #[tauri::command]
 pub async fn files_share(window: WebviewWindow, paths: Vec<String>) -> Reply<()> {
-    let failed = |e: windows::core::Error| format!("Nie udało się otworzyć udostępniania: {}", e.message());
+    let failed = |e: windows::core::Error| words::say!("Nie udało się otworzyć udostępniania: {}", "Sharing could not be opened: {}", e.message());
     let (name, items) = away(move || {
         let name = Path::new(paths.first().map_or("", String::as_str)).file_name().unwrap_or_default().to_string_lossy().into_owned();
         paths.iter().map(|path| shared(path)).collect::<windows::core::Result<Vec<_>>>().map(|items| (name, items))

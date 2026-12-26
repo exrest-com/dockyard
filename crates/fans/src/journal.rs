@@ -79,7 +79,7 @@ pub(crate) fn store(path: &Path, text: Option<Vec<u8>>) -> io::Result<()> {
             _ => Ok(()),
         };
     };
-    let fresh = path.with_extension("nowe");
+    let fresh = path.with_extension("nowe"); // bez tłumaczenia
     let mut file = fs::File::create(&fresh)?;
     file.write_all(&text)?;
     file.sync_all()?;

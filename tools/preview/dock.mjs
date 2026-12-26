@@ -231,7 +231,7 @@ const targets = (list) => list.map(({ target }) => target);
 const BIN = "shell:RecycleBinFolder";
 /** The shelf on a screen 1920 px wide. `window.refusal` is what the program answers instead of taking the files. */
 async function shelfOf({ docked, items, trash = { shown: true, full: false }, scheme = "dark", width = 1100 }) {
-  const answers = { items, groups: docked ? groups.slice(2) : [], look: { style: style(docked ? "macos" : "dockyard"), docked }, trash_state: trash, trash_take: { made: [], undo: "Przeniesiono do Kosza: 1", stopped: false }, add_paths: [] };
+  const answers = { items, groups: docked ? groups.slice(2) : [], look: { style: style(docked ? "macos" : "dockyard"), docked }, trash_state: trash, trash_take: { made: [], undo: "Przeniesiono do Kosza: 1", stopped: false, skipped: false }, add_paths: [] };
   const P = await look("bar.html", answers, "bar", width, 200, scheme);
   await P.send("Emulation.setDeviceMetricsOverride", { width, height: 200, deviceScaleFactor: 1, mobile: false, screenWidth: 1920, screenHeight: 1080 });
   await P.send("Page.addScriptToEvaluateOnNewDocument", { source: `{ const { core } = window.__TAURI__, plain = core.invoke; core.invoke = async (name, args) => { const answer = await plain(name, args); if (name === "trash_take" && window.refusal) throw window.refusal; return answer; }; }` });

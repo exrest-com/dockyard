@@ -6,6 +6,7 @@ edition = "2021"
 license.workspace = true
 
 [dependencies]
+words = { path = "../words" }
 board = { path = "../board" }
 pipe = { path = "../pipe" }
 serde = { version = "1", features = ["derive"] }

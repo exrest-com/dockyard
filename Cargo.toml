@@ -34,6 +34,7 @@ files = { path = "crates/files" }
 github = { path = "crates/github" }
 link = { path = "crates/link" }
 voice = { path = "crates/voice" }
+words = { path = "crates/words" }
 windows-registry = "0.6"
 windows-collections = "0.2" # lista plików dla okienka udostępniania
 windows-core = "0.61" # wymaga go makro `implement`

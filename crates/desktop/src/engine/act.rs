@@ -276,29 +276,29 @@ impl Engine {
         let name = |at: &At| match at {
             At::Element(number) => {
                 let label = self.seen(*number).map(|s| clip(&s.label, 60)).unwrap_or_default();
-                if label.is_empty() { "element bez nazwy".into() } else { format!("„{label}”") }
+                if label.is_empty() { words::pick("element bez nazwy", "an unnamed item").into() } else { words::say!("„{label}”", "“{label}”") }
             }
-            At::Point(x, y) => format!("punkt {x}, {y}"),
-            At::Named(name) => format!("„{}”", clip(name, 60)),
+            At::Point(x, y) => words::say!("punkt {x}, {y}", "the point {x}, {y}"),
+            At::Named(name) => words::say!("„{}”", "“{}”", clip(name, 60)),
         };
         match step {
-            Step::Click(at) => format!("Klikam {}", name(at)),
-            Step::Double(at) => format!("Klikam dwa razy {}", name(at)),
-            Step::Right(at) => format!("Klikam prawym {}", name(at)),
-            Step::Hover(at) => format!("Najeżdżam na {}", name(at)),
-            Step::Drag { at, to, .. } => format!("Przeciągam {} na {}", name(at), name(to)),
-            Step::Set { at, .. } => format!("Wypełniam {}", name(at)),
-            Step::Type { at: Some(at), .. } => format!("Piszę w {}", name(at)),
-            Step::Type { .. } => "Piszę tekst".into(),
-            Step::Key { text, .. } => format!("Naciskam {text}"),
-            Step::Press { at, .. } => format!("Przytrzymuję {}", name(at)),
-            Step::Hold { text, .. } => format!("Trzymam {text}"),
-            Step::Repeat { times, .. } => format!("Powtarzam {times} razy"),
-            Step::Scroll { by, .. } => format!("Przewijam w {}", if *by > 0.0 { "dół" } else { "górę" }),
-            Step::Focus(at) => format!("Przechodzę do {}", name(at)),
-            Step::Select { at, option } => format!("Wybieram „{option}” w {}", name(at)),
-            Step::Pause(_) => "Czekam chwilę".into(),
-            Step::WaitFor { text, .. } => format!("Czekam na „{}”", clip(text, 60)),
+            Step::Click(at) => words::say!("Klikam {}", "Clicking {}", name(at)),
+            Step::Double(at) => words::say!("Klikam dwa razy {}", "Double-clicking {}", name(at)),
+            Step::Right(at) => words::say!("Klikam prawym {}", "Right-clicking {}", name(at)),
+            Step::Hover(at) => words::say!("Najeżdżam na {}", "Hovering over {}", name(at)),
+            Step::Drag { at, to, .. } => words::say!("Przeciągam {} na {}", "Dragging {} to {}", name(at), name(to)),
+            Step::Set { at, .. } => words::say!("Wypełniam {}", "Filling in {}", name(at)),
+            Step::Type { at: Some(at), .. } => words::say!("Piszę w {}", "Typing in {}", name(at)),
+            Step::Type { .. } => words::pick("Piszę tekst", "Typing text").into(),
+            Step::Key { text, .. } => words::say!("Naciskam {text}", "Pressing {text}"),
+            Step::Press { at, .. } => words::say!("Przytrzymuję {}", "Holding down {}", name(at)),
+            Step::Hold { text, .. } => words::say!("Trzymam {text}", "Holding {text}"),
+            Step::Repeat { times, .. } => words::say!("Powtarzam {times} razy", "Repeating {times} times"),
+            Step::Scroll { by, .. } => words::say!("Przewijam w {}", "Scrolling {}", if *by > 0.0 { words::pick("dół", "down") } else { words::pick("górę", "up") }),
+            Step::Focus(at) => words::say!("Przechodzę do {}", "Moving to {}", name(at)),
+            Step::Select { at, option } => words::say!("Wybieram „{option}” w {}", "Choosing “{option}” in {}", name(at)),
+            Step::Pause(_) => words::pick("Czekam chwilę", "Waiting a moment").into(),
+            Step::WaitFor { text, .. } => words::say!("Czekam na „{}”", "Waiting for “{}”", clip(text, 60)),
         }
     }
 
@@ -570,7 +570,7 @@ impl Engine {
         let (mut spot, mut hit) = aim()?;
         if matches!(hit, Hit::Unknown) {
             let place = self.place(hwnd);
-            self.agree(format!("Kliknąć w oknie „{place}”? Nie widać, co leży w tym miejscu."), Weight::Serious, false, link)?;
+            self.agree(words::say!("Kliknąć w oknie „{place}”? Nie widać, co leży w tym miejscu.", "Click in the window “{place}”? You cannot see what is in that spot."), Weight::Serious, false, link)?;
             // Ta zgoda nie obejmuje przycisku, który tymczasem dało się odczytać.
             (spot, hit) = aim()?;
         }
@@ -657,13 +657,13 @@ impl Engine {
                 if risk::is_trash(&name_of(onto_node)) {
                     let easy = self.in_file_list(onto) && self.in_file_list(from) && self.recycles(before.2, link);
                     let weight = if easy { Weight::Basic } else { Weight::Serious };
-                    questions.push(("Przenieść do kosza przez upuszczenie na nim?".to_owned(), weight));
+                    questions.push((words::pick("Przenieść do kosza przez upuszczenie na nim?", "Move to the Recycle Bin by dropping it on it?").to_owned(), weight));
                 }
                 let drop = self.drop_question((from, from_node), (onto, onto_node, before.3), link)?;
                 questions.extend(drop.map(|question| (question, Weight::Serious)));
             }
             _ => questions.push((
-                format!("Przeciągnąć w oknie „{}”? Nie widać, co leży w jednym z tych miejsc.", self.place(before.2)),
+                words::say!("Przeciągnąć w oknie „{}”? Nie widać, co leży w jednym z tych miejsc.", "Drag in the window “{}”? You cannot see what is in one of these places.", self.place(before.2)),
                 Weight::Serious,
             )),
         }

@@ -3,20 +3,21 @@
 import { createStart } from "./center-start.js";
 import { el, iconFor, invoke, onLook, stands } from "./common.js";
 import { trashIcon } from "./trash.js";
+import { locale, t } from "./words.js";
 
 const AREAS = ["left", "center", "right"];
 const EDGES = { weather: [64, 360], music: [150, 480], github: [150, 480], limits: [130, 360] }; // tyle pozwala src/style.rs
 const PICTURE = 42; // muzyka, GitHub i limity zwinięte do samego obrazka
 const NAMES = {
-  start: "Start", search: "Szukajka", assistant: "Asystent", apps: "Otwarte programy", weather: "Pogoda", music: "Muzyka", github: "GitHub",
-  meters: "Obciążenie", limits: "Limity Claude", tray: "Ukryte ikony", status: "Dźwięk i sieć", clock: "Zegar", title: "Nazwa programu", desktop: "Pokaż pulpit",
+  start: "Start", search: t("Szukajka", "Search"), assistant: t("Asystent", "Assistant"), apps: t("Otwarte programy", "Open programs"), weather: t("Pogoda", "Weather"), music: t("Muzyka", "Music"), github: "GitHub",
+  meters: t("Obciążenie", "Load"), limits: t("Limity Claude", "Claude limits"), tray: t("Ukryte ikony", "Hidden icons"), status: t("Dźwięk i sieć", "Sound and network"), clock: t("Zegar", "Clock"), title: t("Nazwa programu", "Program name"), desktop: t("Pokaż pulpit", "Show desktop"),
 };
 /** Czego styl nie podaje. To samo jest w theme.css i look.js. */
 const PLAIN = { dark: { accent: "#4fb0fe", tint: "#141417", glass: 76 }, light: { accent: "#0f6fd0", tint: "#fafafb", glass: 80 } };
 /** Akcenty do wyboru: ten sam odcień na ciemne i na jasne okna. */
 const ACCENTS = [
-  ["Błękit", "#4fb0fe", "#0f6fd0"], ["Fiolet", "#a99bff", "#5b49c8"], ["Róż", "#f29ac4", "#b23a78"], ["Zieleń", "#7dcf9f", "#1c7f49"],
-  ["Morski", "#62cbc9", "#0f7480"], ["Piasek", "#dcbf92", "#86632a"], ["Grafit", "#c9ccd3", "#54575e"],
+  [t("Błękit", "Blue"), "#4fb0fe", "#0f6fd0"], [t("Fiolet", "Violet"), "#a99bff", "#5b49c8"], [t("Róż", "Pink"), "#f29ac4", "#b23a78"], [t("Zieleń", "Green"), "#7dcf9f", "#1c7f49"],
+  [t("Morski", "Sea"), "#62cbc9", "#0f7480"], [t("Piasek", "Sand"), "#dcbf92", "#86632a"], [t("Grafit", "Graphite"), "#c9ccd3", "#54575e"],
 ];
 
 const bright = matchMedia("(prefers-color-scheme: light)");
@@ -324,11 +325,11 @@ export function createStyles({ stage, on, say, tell, grows = false }) {
     if (together) for (const name of ["--x", "--w"]) apps.style.removeProperty(name);
     apps.replaceChildren(...(running.length ? running.map(iconFor) : together ? [] : [el("i"), el("i"), el("i")]));
     apps.classList.toggle("none", together && !running.length);
-    shelf.replaceChildren(...(icons.length || together ? icons : [el("small", "", { textContent: "Pusta półka" })]));
+    shelf.replaceChildren(...(icons.length || together ? icons : [el("small", "", { textContent: t("Pusta półka", "Empty shelf") })]));
     if (together) shelf.append(apps);
     else if (apps.parentNode !== bar) bar.insertBefore(apps, landing);
     if (bin) shelf.append(el("i", "gap"), trashIcon(content.full));
-    pieces.get("title").querySelector("b").textContent = groups.find(({ active }) => active)?.name ?? "Program";
+    pieces.get("title").querySelector("b").textContent = groups.find(({ active }) => active)?.name ?? t("Program", "Program");
   }
 
   /** Okienko na podglądzie otwiera się przy swoim elemencie, tak jak na pulpicie. */
@@ -361,7 +362,7 @@ export function createStyles({ stage, on, say, tell, grows = false }) {
     if (!on("bar") || !name || gone().includes(name)) return null;
     const wide = name in EDGES;
     const keys = keyed && !pointed;
-    const text = keys ? `strzałki przesuwają${wide ? ", a z Shiftem zmieniają szerokość" : ""}` : `złap i przesuń${wide ? ", a za brzeg zmień szerokość" : ""}`;
+    const text = keys ? `${t("strzałki przesuwają", "arrow keys move")}${wide ? t(", a z Shiftem zmieniają szerokość", ", and Shift changes the width") : ""}` : `${t("złap i przesuń", "grab and drag")}${wide ? t(", a za brzeg zmień szerokość", ", and the edge changes the width") : ""}`;
     return { name: NAMES[name], text, keys };
   }
 
@@ -424,7 +425,7 @@ export function createStyles({ stage, on, say, tell, grows = false }) {
   /** Szerokość przy zmienianym elemencie. `brief`: zniknie sama. */
   function measure(name, value, brief = false) {
     clearTimeout(fading);
-    size.textContent = value === null ? "dopasowana" : value === PICTURE && name !== "weather" ? `${value} px, sam obrazek` : `${value} px`;
+    size.textContent = value === null ? t("dopasowana", "fitted") : value === PICTURE && name !== "weather" ? `${value} px, ${t("sam obrazek", "picture only")}` : `${value} px`;
     const { x, w } = layout.at.get(name);
     size.classList.add("shown");
     size.style.setProperty("--x", `${clamp(x + w / 2, size.offsetWidth / 2 + 6, room() - size.offsetWidth / 2 - 6)}px`);
@@ -508,7 +509,7 @@ export function createStyles({ stage, on, say, tell, grows = false }) {
   const flaws = el("ul", "flaws");
   const mend = el("div", "mend");
   const title = el("div", "heading");
-  const tabs = el("div", "chips", { role: "group", ariaLabel: "Część wyglądu" });
+  const tabs = el("div", "chips", { role: "group", ariaLabel: t("Część wyglądu", "Part of the look") });
   title.append(tabs, mend);
 
   const press = (text, look, run) => {
@@ -517,12 +518,12 @@ export function createStyles({ stage, on, say, tell, grows = false }) {
     return button;
   };
   const note = el("small");
-  const field = el("input", "", { type: "text", maxLength: 40, placeholder: "Nazwa stylu", ariaLabel: "Nazwa stylu", spellcheck: false });
-  const keep = el("button", "act main", { textContent: "Zapisz" });
+  const field = el("input", "", { type: "text", maxLength: 40, placeholder: t("Nazwa stylu", "Style name"), ariaLabel: t("Nazwa stylu", "Style name"), spellcheck: false });
+  const keep = el("button", "act main", { textContent: t("Zapisz", "Save") });
   const form = el("form");
-  form.append(field, keep, press("Anuluj", "quiet", () => label(false)));
+  form.append(field, keep, press(t("Anuluj", "Cancel"), "quiet", () => label(false)));
   const changed = el("div");
-  changed.append(note, press("Przywróć", "quiet", () => use(known.base)), press("Zapisz jako własny", "quiet", () => label(true)));
+  changed.append(note, press(t("Przywróć", "Restore"), "quiet", () => use(known.base)), press(t("Zapisz jako własny", "Save as own"), "quiet", () => label(true)));
   mend.append(changed, form);
   let naming = false;
 
@@ -565,18 +566,18 @@ export function createStyles({ stage, on, say, tell, grows = false }) {
     const thumb = el("span", "thumb", { innerHTML: sketch(look) });
     paint(thumb, look);
     const words = el("span", "about-style");
-    words.append(el("b", "", { textContent: look.name }), el("small", "by", { textContent: own ? look.author || "własny" : `od ${look.author}` }), el("small", "", { textContent: look.about || (own ? "Zapisany na tym komputerze" : "") }));
+    words.append(el("b", "", { textContent: look.name }), el("small", "by", { textContent: own ? look.author || t("własny", "own") : `${t("od", "from")} ${look.author}` }), el("small", "", { textContent: look.about || (own ? t("Zapisany na tym komputerze", "Saved on this computer") : "") }));
     button.append(thumb, words);
     button.addEventListener("click", () => use(id));
     button.dataset.id = id;
     tile.append(button);
     if (own) {
-      const remove = el("button", "extra", { title: "Usuń styl", ariaLabel: `Usuń styl ${look.name}`, innerHTML: cross });
+      const remove = el("button", "extra", { title: t("Usuń styl", "Delete style"), ariaLabel: `${t("Usuń styl", "Delete style")} ${look.name}`, innerHTML: cross });
       remove.addEventListener("click", () => doubt(tile, true));
       const sure = el("div", "sure");
       const buttons = el("span");
-      buttons.append(press("Usuń", "act main", () => order("styles_remove", { id })), press("Zostaw", "quiet", () => doubt(tile, false)));
-      sure.append(el("b", "", { textContent: `Usunąć styl ${look.name}?` }), buttons);
+      buttons.append(press(t("Usuń", "Delete"), "act main", () => order("styles_remove", { id })), press(t("Zostaw", "Keep"), "quiet", () => doubt(tile, false)));
+      sure.append(el("b", "", { textContent: `${t("Usunąć styl", "Delete style")} ${look.name}?` }), buttons);
       tile.append(remove, sure);
     }
     return tile;
@@ -589,7 +590,7 @@ export function createStyles({ stage, on, say, tell, grows = false }) {
 
   const folder = el("button", "folder", { innerHTML: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6.2c0-1 .7-1.7 1.7-1.7h3l1.8 2h5.8c1 0 1.7.7 1.7 1.7v5.6c0 1-.7 1.7-1.7 1.7H4.7c-1 0-1.7-.7-1.7-1.7Z"/><path d="M10 9.2v3.6M8.2 11h3.6"/></svg>' });
   const words = el("span");
-  words.append(el("b", "", { textContent: "Otwórz folder ze stylami" }), el("small", "", { textContent: "Styl to plik: możesz go komuś wysłać, a od kogoś wrzucić tutaj." }));
+  words.append(el("b", "", { textContent: t("Otwórz folder ze stylami", "Open the styles folder") }), el("small", "", { textContent: t("Styl to plik: możesz go komuś wysłać, a od kogoś wrzucić tutaj.", "A style is a file: you can send it to someone, and put one from someone here.") }));
   folder.append(words);
   folder.addEventListener("click", () => invoke("styles_folder").catch((reason) => say(String(reason))));
 
@@ -636,7 +637,7 @@ export function createStyles({ stage, on, say, tell, grows = false }) {
   const percent = (value) => `${value}%`;
   const px = (value) => `${value} px`;
 
-  const own = el("input", "own", { type: "color", title: "Własny kolor", ariaLabel: "Własny kolor akcentu" });
+  const own = el("input", "own", { type: "color", title: t("Własny kolor", "Own colour"), ariaLabel: t("Własny kolor akcentu", "Own accent colour") });
   const swatches = ACCENTS.map(([name, dark, light]) => {
     const swatch = el("button", "swatch", { title: name, ariaLabel: name });
     swatch.addEventListener("click", () => tinted(dark, light));
@@ -644,9 +645,9 @@ export function createStyles({ stage, on, say, tell, grows = false }) {
   });
   const tinted = (dark, light) => change({ ...style, colors: { dark: { ...style.colors.dark, accent: dark }, light: { ...style.colors.light, accent: light } } });
   own.addEventListener("input", () => tinted(...["dark", "light"].map((one) => (one === theme() ? own.value : readable(own.value, one)))));
-  const palette = el("div", "palette", { role: "group", ariaLabel: "Kolor akcentu" });
+  const palette = el("div", "palette", { role: "group", ariaLabel: t("Kolor akcentu", "Accent colour") });
   palette.append(...swatches, own);
-  const accents = knob("Akcent", palette, () => {
+  const accents = knob(t("Akcent", "Accent"), palette, () => {
     const now = style.colors[theme()].accent ?? PLAIN[theme()].accent;
     const at = ACCENTS.findIndex((accent) => accent[bright.matches ? 2 : 1] === now);
     swatches.forEach((swatch, index) => {
@@ -665,34 +666,35 @@ export function createStyles({ stage, on, say, tell, grows = false }) {
   };
   const [paints, layouts, rest] = [el("div", "pair"), el("div", "pair"), el("div")];
   paints.append(
-    panel("Kolor", [accents]),
-    panel("Szkło i rogi", [
-      slide("Szkło", [0, 100, 1], percent, ({ glass }) => glass ?? PLAIN[theme()].glass, (glass) => ({ ...style, glass })),
-      slide("Zaokrąglenia", [0, 20, 1], px, ({ corners }) => corners, (corners) => ({ ...style, corners })),
+    panel(t("Kolor", "Colour"), [accents]),
+    panel(t("Szkło i rogi", "Glass and corners"), [
+      slide(t("Szkło", "Glass"), [0, 100, 1], percent, ({ glass }) => glass ?? PLAIN[theme()].glass, (glass) => ({ ...style, glass })),
+      slide(t("Zaokrąglenia", "Rounding"), [0, 20, 1], px, ({ corners }) => corners, (corners) => ({ ...style, corners })),
     ]),
   );
+  const zoomRow = slide(t("Powiększenie", "Zoom"), [1, 2, 0.05], (zoom) => `${zoom.toLocaleString(locale)}×`, ({ dock: { zoom } }) => zoom, (zoom) => onDock({ zoom }), () => on("shelf"));
   rest.append(
-    panel("Półka", [
-      slide("Ikony na półce", [24, 64, 1], px, ({ dock: { icon } }) => icon, (icon) => onDock({ icon }), () => on("shelf")),
-      slide("Powiększenie", [1, 2, 0.05], (zoom) => `${zoom.toLocaleString("pl")}×`, ({ dock: { zoom } }) => zoom, (zoom) => onDock({ zoom }), () => on("shelf")),
+    panel(t("Półka", "Shelf"), [
+      slide(t("Ikony na półce", "Icons on the shelf"), [24, 64, 1], px, ({ dock: { icon } }) => icon, (icon) => onDock({ icon }), () => on("shelf")),
+      zoomRow,
     ]),
-    panel("Menu i okna", [
-      choice("Menu programów", [["menu", "Start"], ["launchpad", "Launchpad"]], ({ launcher }) => launcher, (launcher) => ({ ...style, launcher }), () => on("bar") && on("launchpad")),
-      choice("Wygląd okien", [["tiles", "Dockyard"], ["columns", "macOS"]], ({ files }) => files, (files) => ({ ...style, files })), // Pliki, Centrum sterowania i Centrum Dockyard
+    panel(t("Menu i okna", "Menu and windows"), [
+      choice(t("Menu programów", "Program menu"), [["menu", "Start"], ["launchpad", "Launchpad"]], ({ launcher }) => launcher, (launcher) => ({ ...style, launcher }), () => on("bar") && on("launchpad")),
+      choice(t("Wygląd okien", "Window look"), [["tiles", "Dockyard"], ["columns", "macOS"]], ({ files }) => files, (files) => ({ ...style, files })), // Pliki, Centrum sterowania i Centrum Dockyard
     ]),
   );
   layouts.append(
-    panel("Pasek", [
-      choice("Miejsce", [["bottom", "Na dole"], ["top", "U góry"]], ({ bar: { edge } }) => edge, (edge) => ({ ...onBar({ edge }), dock: { ...style.dock, apps: style.dock.apps && edge === "top" } })),
-      choice("Szkło paska", [["islands", "Wyspy"], ["strip", "Jeden pas"]], ({ bar: { look } }) => look, (look) => onBar({ look })),
-      choice("Otwarte programy", [[false, "Na pasku"], [true, "Na półce"]], ({ dock: { apps } }) => apps, (apps) => onDock({ apps }), () => style.bar.edge === "top" && on("shelf")),
-      slide("Wysokość paska", [28, 48, 1], px, ({ bar: { height } }) => height, (height) => onBar({ height })),
-      knob("Przycisk Start", createStart({ bit: pieces.get("start"), say }), () => on("bar")),
+    panel(t("Pasek", "Bar"), [
+      choice(t("Miejsce", "Position"), [["bottom", t("Na dole", "At the bottom")], ["top", t("U góry", "At the top")]], ({ bar: { edge } }) => edge, (edge) => ({ ...onBar({ edge }), dock: { ...style.dock, apps: style.dock.apps && edge === "top" } })),
+      choice(t("Szkło paska", "Bar glass"), [["islands", t("Wyspy", "Islands")], ["strip", t("Jeden pas", "One strip")]], ({ bar: { look } }) => look, (look) => onBar({ look })),
+      choice(t("Otwarte programy", "Open programs"), [[false, t("Na pasku", "On the bar")], [true, t("Na półce", "On the shelf")]], ({ dock: { apps } }) => apps, (apps) => onDock({ apps }), () => style.bar.edge === "top" && on("shelf")),
+      slide(t("Wysokość paska", "Bar height"), [28, 48, 1], px, ({ bar: { height } }) => height, (height) => onBar({ height })),
+      knob(t("Przycisk Start", "Start button"), createStart({ bit: pieces.get("start"), say }), () => on("bar")),
     ]),
     rest,
   );
   // Powiększenie widać dopiero pod kursorem, więc na czas zmiany podgląd pokazuje je sam.
-  const zoom = rest.querySelector('[aria-label="Powiększenie"]');
+  const zoom = zoomRow.querySelector("input");
   let showing = 0;
   zoom.addEventListener("input", () => {
     stage.classList.add("zooming");
@@ -703,7 +705,7 @@ export function createStyles({ stage, on, say, tell, grows = false }) {
   /* Style, kolory i układ to osobne części, żeby wybór stylu nie mieszał się z jego zmienianiem. Zmiany zapisuje się z każdej. */
   const looks = el("div");
   looks.append(box, flaws);
-  const faces = [["Style", looks], ["Kolory i szkło", paints], ["Układ", layouts]].map(([text, node]) => {
+  const faces = [[t("Style", "Styles"), looks], [t("Kolory i szkło", "Colours and glass"), paints], [t("Układ", "Layout"), layouts]].map(([text, node]) => {
     const tab = press(text, "quiet", () => face(node));
     tabs.append(tab);
     return { tab, node };
@@ -730,7 +732,7 @@ export function createStyles({ stage, on, say, tell, grows = false }) {
     }
     for (const button of box.querySelectorAll(".use")) button.ariaPressed = String(button.dataset.id === id);
     naming &&= known.changed;
-    note.textContent = `Zmieniono styl ${base()?.style.name ?? ""}`;
+    note.textContent = `${t("Zmieniono styl", "Changed style")} ${base()?.style.name ?? ""}`;
     changed.hidden = !known.changed || naming;
     form.hidden = !naming;
     flaws.hidden = !broken.length;

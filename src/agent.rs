@@ -42,8 +42,10 @@ const PATIENCE: Duration = Duration::from_secs(120);
 const HALT: Duration = Duration::from_secs(10);
 /// Po tym model poznaje, że mówiono do niego i że odpowiedź zostanie przeczytana; patrz instrukcja w crate `chat`.
 const SPOKEN: &str = "[voice] ";
-const NOT_ALLOWED: &str = "The user has not allowed other apps to control this computer. \
-    They can turn it on in Dockyard Center, section “Asystent”.";
+/// Zdanie dla modelu, po angielsku; nazwa działu idzie z języka programu.
+fn not_allowed() -> String {
+    format!("The user has not allowed other apps to control this computer. They can turn it on in Dockyard Center, section “{}”.", words::pick("Asystent", "Assistant"))
+}
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -101,6 +103,8 @@ pub struct Agent {
     talk: Mutex<Talk>,
     answered: Condvar,
     chat: Mutex<Option<Chat>>,
+    /// Czy w tej rozmowie asystent ma teraz odpowiadać po angielsku.
+    english: AtomicBool,
     server: Mutex<Result<Server, String>>,
     /// Te same narzędzia, których używa model, dla zadań, które wykonujemy bez niego.
     tools: OnceLock<Arc<Tools>>,
@@ -125,7 +129,8 @@ pub fn start(app: &AppHandle) {
         talk: Default::default(),
         answered: Condvar::new(),
         chat: Default::default(),
-        server: Mutex::new(Err("Sterowanie komputerem jeszcze się uruchamia. Spróbuj za chwilę.".into())),
+        english: Default::default(),
+        server: Mutex::new(Err(words::pick("Sterowanie komputerem jeszcze się uruchamia. Spróbuj za chwilę.", "Computer control is still starting. Try again in a moment.").into())),
         tools: OnceLock::new(),
         newest: AtomicU64::new(0),
         shown: AtomicBool::new(false),
@@ -141,7 +146,7 @@ pub fn start(app: &AppHandle) {
 
 impl Agent {
     fn serve(self: &Arc<Self>) -> Result<Server, String> {
-        let desktop = Desktop::new().map_err(|e| format!("Sterowanie komputerem nie działa: {}", e.message()))?;
+        let desktop = Desktop::new().map_err(|e| words::say!("Sterowanie komputerem nie działa: {}", "Computer control does not work: {}", e.message()))?;
         let tools = Arc::new(Tools::new(self.app.clone(), desktop));
         let _ = self.tools.set(tools.clone());
         let (host, gate) = (self.clone(), self.clone());
@@ -151,10 +156,10 @@ impl Agent {
             Box::new(move |client| Arc::new(Person { agent: host.clone(), client, task: None })),
             Box::new(move |client| match client.own || gate.options().allow_others {
                 true => Ok(()),
-                false => Err(NOT_ALLOWED.into()),
+                false => Err(not_allowed()),
             }),
         )
-        .map_err(|e| format!("Sterowanie komputerem nie działa: {e}"))
+        .map_err(|e| words::say!("Sterowanie komputerem nie działa: {e}", "Computer control does not work: {e}"))
     }
 
     fn options(&self) -> Options {
@@ -195,6 +200,7 @@ impl Agent {
             };
             let agent = Arc::downgrade(self);
             let listen = move |event| agent.upgrade().into_iter().for_each(|agent| agent.heard(&event));
+            self.english.store(words::english(), Relaxed);
             *chat = Some(Chat::start(setup, Box::new(listen))?);
         }
         Ok(chat)
@@ -206,8 +212,8 @@ impl Agent {
 
     /// Pusty folder roboczy, żeby Claude nie wczytał cudzych plików i ustawień.
     fn folder(&self) -> Result<PathBuf, String> {
-        let dir = self.data()?.join("asystent");
-        std::fs::create_dir_all(&dir).map_err(|e| format!("Nie udało się przygotować asystenta: {e}"))?;
+        let dir = self.data()?.join("asystent"); // nazwa folderu na dysku, bez tłumaczenia
+        std::fs::create_dir_all(&dir).map_err(|e| words::say!("Nie udało się przygotować asystenta: {e}", "Could not prepare the assistant: {e}"))?;
         Ok(dir)
     }
 
@@ -223,7 +229,7 @@ impl Agent {
             "" => Ok(None),
             // Nazwy nadajemy sami i są liczbami, więc nic innego nie może wskazać katalogu.
             _ if name.bytes().all(|b| b.is_ascii_digit()) => Ok(Some(self.accounts()?.join(name))),
-            _ => Err("Nie ma takiego konta.".into()),
+            _ => Err(words::pick("Nie ma takiego konta.", "There is no such account.").into()),
         }
     }
 
@@ -250,7 +256,7 @@ impl Agent {
         let wait = {
             let mut current = self.login.lock().unwrap();
             if current.is_some() {
-                return Err("Logowanie już trwa. Dokończ je w przeglądarce albo anuluj.".into());
+                return Err(words::pick("Logowanie już trwa. Dokończ je w przeglądarce albo anuluj.", "Sign-in is already under way. Finish it in the browser or cancel it.").into());
             }
             let agent = self.clone();
             let on_link = move |link: &str| {
@@ -279,7 +285,7 @@ impl Agent {
         match result {
             _ if cancelled => Ok(()),
             Err(reason) => Err(reason),
-            Ok(()) => Err("Logowanie się nie udało. Spróbuj jeszcze raz.".into()),
+            Ok(()) => Err(words::pick("Logowanie się nie udało. Spróbuj jeszcze raz.", "Sign-in failed. Try again.").into()),
         }
     }
 
@@ -294,7 +300,7 @@ impl Agent {
     }
 
     fn forget_account(self: &Arc<Self>, name: &str) -> Result<(), String> {
-        let dir = self.account_dir(name)?.ok_or("Konto z Claude Code można wylogować tylko tam.")?;
+        let dir = self.account_dir(name)?.ok_or(words::pick("Konto z Claude Code można wylogować tylko tam.", "A Claude Code account can only be signed out there."))?;
         if self.options().account == name {
             self.use_account("")?;
         }
@@ -451,8 +457,16 @@ impl Agent {
             self.tell(Work::Sent { spoken });
         }
         self.emit(json!({ "kind": "user", "text": text }));
-        let message = if spoken { format!("{SPOKEN}{text}") } else { text.into() };
-        let sent = self.chat().and_then(|chat| chat.as_ref().map_or(Ok(()), |chat| chat.send(&message)));
+        let sent = self.chat().and_then(|chat| {
+            // Język odpowiedzi jest w instrukcji z początku rozmowy. Po jego zmianie rozmowa trwa dalej, więc trzeba o tym powiedzieć.
+            let now = words::english();
+            let turned = self.english.load(Relaxed) != now;
+            let hint = if turned { words::pick("(From now on reply in Polish.) ", "(From now on reply in English.) ") } else { "" };
+            let message = format!("{}{hint}{text}", if spoken { SPOKEN } else { "" });
+            chat.as_ref().map_or(Ok(()), |chat| chat.send(&message))?;
+            self.english.store(now, Relaxed);
+            Ok(())
+        });
         sent.inspect_err(|message| {
             {
                 let mut talk = self.talk();
@@ -577,7 +591,7 @@ impl Agent {
             return Ok(window);
         }
         let window = crate::page::window(&self.app, LABEL, "assistant.html")
-            .title("Asystent")
+            .title(words::pick("Asystent", "Assistant"))
             .inner_size(SIZE.0 + 2.0 * Popup::ROOM.0, SIZE.1 + 2.0 * Popup::ROOM.1)
             .decorations(false)
             .resizable(false)
@@ -716,7 +730,7 @@ impl Talk {
                 match correction(&line.text) {
                     Some(text) if text == line.text.trim() => return None,
                     Some(text) => text.to_owned(),
-                    None => "Gotowe.".into(), // samo „ok” to umówiony znak, a nie odpowiedź
+                    None => words::pick("Gotowe.", "Done.").into(), // samo „ok” to umówiony znak, a nie odpowiedź
                 }
             }
         };
@@ -780,8 +794,8 @@ impl Person {
     fn name(&self) -> &str {
         match self.client.name.as_str() {
             "claude-code" => "Claude Code",
-            "claude-ai" => "Aplikacja Claude",
-            "" => "Inna aplikacja",
+            "claude-ai" => words::pick("Aplikacja Claude", "Claude app"),
+            "" => words::pick("Inna aplikacja", "Another app"),
             name => name,
         }
     }
@@ -924,7 +938,7 @@ pub async fn toggle_assistant(window: WebviewWindow) -> Reply<()> {
 /// Wyłączonego w centrum nie da się obudzić ani tekstem, ani głosem, ani z innej aplikacji.
 pub fn awake(app: &AppHandle) -> Reply<()> {
     let on = center::is_on(app, Part::Assistant);
-    on.then_some(()).ok_or_else(|| "Asystent jest wyłączony. Włączysz go w centrum Dockyard.".into())
+    on.then_some(()).ok_or_else(|| words::pick("Asystent jest wyłączony. Włączysz go w centrum Dockyard.", "The assistant is off. Turn it on in Dockyard Center.").into())
 }
 
 /// Wyłączony asystent nie słucha, nie mówi, nie ma okna i zwalnia pamięć. Sterowanie z innych aplikacji
@@ -1008,7 +1022,7 @@ pub async fn agent_accounts(app: AppHandle) -> Reply<Vec<AccountView>> {
             })
             .collect::<Reply<_>>()?;
         let view = |(name, answer): (String, thread::JoinHandle<Result<Account, String>>)| {
-            let account = answer.join().map_err(|_| "Nie udało się sprawdzić kont.")??;
+            let account = answer.join().map_err(|_| words::pick("Nie udało się sprawdzić kont.", "Could not check the accounts."))??;
             Ok(AccountView {
                 current: name == current,
                 name,
@@ -1070,7 +1084,7 @@ pub async fn agent_connections() -> Reply<Vec<Link>> {
     let describe = |c: connect::Connection| {
         let (app, name) = match c.app {
             App::ClaudeCode => ("code", "Claude Code"),
-            App::ClaudeDesktop => ("desktop", "Aplikacja Claude"),
+            App::ClaudeDesktop => ("desktop", words::pick("Aplikacja Claude", "Claude app")),
         };
         Link { app, name, installed: c.installed, connected: c.connected, detail: c.detail }
     };
@@ -1084,7 +1098,7 @@ pub async fn agent_connect(app_handle: AppHandle, window: WebviewWindow, app: St
     let target = match app.as_str() {
         "code" => App::ClaudeCode,
         "desktop" => App::ClaudeDesktop,
-        _ => return Err("Nieznana aplikacja.".into()),
+        _ => return Err(words::pick("Nieznana aplikacja.", "Unknown app.").into()),
     };
     let exe = exe()?;
     let change = move || -> Reply<bool> {

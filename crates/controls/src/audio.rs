@@ -45,9 +45,24 @@ const AUDIO_ENGINE: &str = r"\system32\audiodg.exe";
 const RETRY: Duration = Duration::from_secs(3);
 const PATIENCE: u32 = 10;
 const SYSTEM_SOUNDS: &str = "system";
-const LOST: &str = "Nie udało się zmienić głośności. Urządzenie mogło zostać odłączone.";
-const FELL_SILENT: &str = "Ten program przestał już odtwarzać dźwięk.";
-const NOT_SWITCHED: &str = "Nie udało się przełączyć urządzenia. Mogło zostać odłączone.";
+fn lost() -> &'static str {
+    words::pick(
+        "Nie udało się zmienić głośności. Urządzenie mogło zostać odłączone.",
+        "Could not change the volume. The device may have been disconnected.",
+    )
+}
+fn fell_silent() -> &'static str {
+    words::pick(
+        "Ten program przestał już odtwarzać dźwięk.",
+        "This program is no longer playing sound.",
+    )
+}
+fn not_switched() -> &'static str {
+    words::pick(
+        "Nie udało się przełączyć urządzenia. Mogło zostać odłączone.",
+        "Could not switch the device. It may have been disconnected.",
+    )
+}
 
 #[derive(Clone, PartialEq, Debug, Default, Serialize)]
 pub struct Sound {
@@ -129,7 +144,7 @@ impl Audio {
     pub fn order(&self, order: Order) -> Reply<()> {
         let (answer, reply) = sync_channel(1);
         let _ = self.0.send(Event::Do(order, answer));
-        reply.recv().unwrap_or_else(|_| Err("Sterowanie dźwiękiem przestało działać.".into()))
+        reply.recv().unwrap_or_else(|_| Err(words::pick("Sterowanie dźwiękiem przestało działać.", "Sound control has stopped working.").into()))
     }
 }
 
@@ -237,16 +252,16 @@ impl Board {
     }
 
     fn speakers(&self) -> Reply<&Endpoint> {
-        self.output.as_ref().ok_or_else(|| "Nie ma podłączonych głośników ani słuchawek.".into())
+        self.output.as_ref().ok_or_else(|| words::pick("Nie ma podłączonych głośników ani słuchawek.", "No speakers or headphones are connected.").into())
     }
 
     /// Jeden program miewa kilka strumieni dźwięku, a dla człowieka ma jedną głośność.
     fn each(&self, id: &str, change: impl Fn(&Session) -> Result<()>) -> Reply<()> {
         let mut found = self.sessions.iter().filter(|session| session.id == id).peekable();
         if found.peek().is_none() {
-            return Err(FELL_SILENT.into());
+            return Err(fell_silent().into());
         }
-        found.try_for_each(change).map_err(explain("Nie udało się zmienić głośności tego programu."))
+        found.try_for_each(change).map_err(explain(words::pick("Nie udało się zmienić głośności tego programu.", "Could not change the volume of this program.")))
     }
 }
 
@@ -270,27 +285,27 @@ impl Desk for Board {
 
     fn carry_out(&self, order: &Order) -> Reply<()> {
         match order {
-            Order::Level { input: false, level } => self.speakers()?.raise(*level).map_err(explain(LOST)),
+            Order::Level { input: false, level } => self.speakers()?.raise(*level).map_err(explain(lost())),
             // Wyciszony mikrofon zostaje wyciszony: samo ruszenie suwaka nie może zacząć nadawać.
             Order::Level { input: true, level } => {
-                let mic = self.input.first().ok_or("Nie ma podłączonego mikrofonu.")?;
-                mic.set_level(*level).map_err(explain("Nie udało się zmienić głośności mikrofonu."))
+                let mic = self.input.first().ok_or_else(|| words::pick("Nie ma podłączonego mikrofonu.", "No microphone is connected."))?;
+                mic.set_level(*level).map_err(explain(words::pick("Nie udało się zmienić głośności mikrofonu.", "Could not change the microphone volume.")))
             }
             Order::Turn(by) => {
                 let speakers = self.speakers()?;
-                let now = speakers.read().map_err(explain(LOST))?;
-                turned(now, *by).map_or(Ok(()), |level| speakers.raise(level)).map_err(explain(LOST))
+                let now = speakers.read().map_err(explain(lost()))?;
+                turned(now, *by).map_or(Ok(()), |level| speakers.raise(level)).map_err(explain(lost()))
             }
-            Order::Mute { input: false, muted } => self.speakers()?.mute(*muted).map_err(explain(LOST)),
+            Order::Mute { input: false, muted } => self.speakers()?.mute(*muted).map_err(explain(lost())),
             Order::Mute { input: true, muted } => {
                 let result = self.input.iter().try_for_each(|mic| mic.mute(*muted));
-                result.map_err(explain("Nie udało się zmienić wyciszenia mikrofonu."))
+                result.map_err(explain(words::pick("Nie udało się zmienić wyciszenia mikrofonu.", "Could not mute or unmute the microphone.")))
             }
-            Order::Device(id) => switch(id).map_err(explain(NOT_SWITCHED)),
+            Order::Device(id) => switch(id).map_err(explain(not_switched())),
             Order::AppLevel { id, level } => self.each(id, |session| session.set_level(*level)),
             Order::AppTurn { id, by } => {
                 let parts = self.sessions.iter().filter(|session| session.id == *id);
-                let now = group(parts.filter_map(|session| session.read().ok())).pop().ok_or(FELL_SILENT)?.volume;
+                let now = group(parts.filter_map(|session| session.read().ok())).pop().ok_or_else(fell_silent)?.volume;
                 turned(now, *by).map_or(Ok(()), |level| self.each(id, |session| session.set_level(level)))
             }
             Order::AppMute { id, muted } => self.each(id, |session| session.mute(*muted)),
@@ -347,7 +362,7 @@ fn list(devices: &IMMDeviceEnumerator, flow: EDataFlow) -> Vec<Device> {
         let store = unsafe { device.OpenPropertyStore(STGM_READ) }?;
         let read = |key: &PROPERTYKEY| unsafe { store.GetValue(key) }.map(|v| v.to_string()).unwrap_or_default();
         let (name, adapter) = (read(&DEVICE_NAME), read(&ADAPTER_NAME));
-        let name = if name.is_empty() { "Urządzenie bez nazwy".into() } else { name };
+        let name = if name.is_empty() { words::pick("Urządzenie bez nazwy", "Unnamed device").into() } else { name };
         Ok(Device { current: current.as_ref() == Some(&id), id, name, adapter })
     };
     active(devices, flow).iter().filter_map(|device| describe(device).ok()).collect()

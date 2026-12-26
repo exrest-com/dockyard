@@ -3,6 +3,7 @@
  *  albo gauge (tylko odczyt), `runs`, czyli czy człowiek oddał go Dockyardowi, `edited`, gdy zmiany nie zna jeszcze Rust,
  *  `silent`, gdy gniazdo nie dało dotąd sygnału obrotów, i `quieted`, gdy dawało, a przestało. */
 import { el } from "./common.js";
+import { locale, t } from "./words.js";
 
 /* ---- strona ---- */
 
@@ -83,36 +84,36 @@ export function hottest(fan, now) {
   // Wyłączone sterowanie może nie mierzyć. Wtedy tę samą kartę zna też Windows.
   const spare = own && !now.on && now.gpu?.name === fan.device ? now.gpu.heat : null;
   const heat = top?.heat ?? spare;
-  const about = now.old ? "brak świeżego odczytu" : !top ? "wybranego czujnika teraz nie ma" : heat === null ? "nie podaje temperatury"
-    : heard.length > 1 ? "najwyższa z wybranych" : own ? fan.device : "według niej działa krzywa";
-  return { name: top?.name ?? "Temperatura", heat, about };
+  const about = now.old ? t("brak świeżego odczytu", "no fresh reading") : !top ? t("wybranego czujnika teraz nie ma", "the chosen sensor is not there now") : heat === null ? t("nie podaje temperatury", "does not report a temperature")
+    : heard.length > 1 ? t("najwyższa z wybranych", "the highest of the chosen") : own ? fan.device : t("według niej działa krzywa", "the curve follows it");
+  return { name: top?.name ?? t("Temperatura", "Temperature"), heat, about };
 }
 
 /** Inny program, który trzyma gniazdo. Z nazwy znamy tylko kilka. */
-export const stranger = (now) => now.machine?.rival ?? "inny program";
+export const stranger = (now) => now.machine?.rival ?? t("inny program", "another program");
 
 /** Kto teraz steruje wentylatorem. Kafelek, przełącznik i podpis pod liczbą biorą to stąd, więc zawsze mówią to samo.
  *  `who`: us, own (BIOS albo sama karta), other, full, trial, wait, gauge, unknown; `name` to jego nazwa na kafelku. */
 export function holder(fan, now) {
   const is = (who, name) => ({ who, name });
-  if (fan.kind === "gauge") return is("gauge", "tylko odczyt");
-  if (now.old) return is("unknown", "nie wiadomo");
+  if (fan.kind === "gauge") return is("gauge", t("tylko odczyt", "read only"));
+  if (now.old) return is("unknown", t("nie wiadomo", "unknown"));
   if (fan.kind === "socket") {
     // Dopóki usługa go nie wzięła, na próbę też się nie kręci.
-    if (fan.spinning && fan.driven && fan.driven !== "other") return is("trial", "na próbę");
+    if (fan.spinning && fan.driven && fan.driven !== "other") return is("trial", t("na próbę", "trial run"));
     // Sam tryb ręczny nikogo nie zdradza: niektóre płyty mają w nim gniazda od startu.
     if (fan.driven === "other" || (!fan.runs && !fan.driven && fan.manual === true && now.machine.rival)) return is("other", stranger(now));
     if (!fan.runs) return is("own", "BIOS");
   } else if (!fan.runs) {
     // Tryb ręczny karty zaraz po wyłączeniu to jeszcze ślad po nas.
-    if (fan.hands === "manual") return now.leaving ? is("wait", "oddaję karcie…") : is("other", "inny program");
-    return fan.hands === "auto" ? is("own", "karta") : is("unknown", "nie wiadomo");
+    if (fan.hands === "manual") return now.leaving ? is("wait", t("oddaję karcie…", "handing back to the card…")) : is("other", t("inny program", "another program"));
+    return fan.hands === "auto" ? is("own", t("karta", "card")) : is("unknown", t("nie wiadomo", "unknown"));
   }
-  if (fan.driven === "full") return is("full", "pełne obroty, dla bezpieczeństwa");
-  if (fan.driven === "other") return is("other", "inny program");
-  if (fan.driven === "auto") return is("own", "karta");
+  if (fan.driven === "full") return is("full", t("pełne obroty, dla bezpieczeństwa", "full speed, for safety"));
+  if (fan.driven === "other") return is("other", t("inny program", "another program"));
+  if (fan.driven === "auto") return is("own", t("karta", "card"));
   if (fan.driven) return is("us", "Dockyard");
-  return (fan.kind === "socket" ? now.machine.trouble : now.trouble) ? is("unknown", "nie wiadomo") : is("wait", "przejmuję…");
+  return (fan.kind === "socket" ? now.machine.trouble : now.trouble) ? is("unknown", t("nie wiadomo", "unknown")) : is("wait", t("przejmuję…", "taking over…"));
 }
 
 /** Czego chce krzywa. `speed` liczy usługa, o ile zna już tę krzywą, a `at` to miejsce na wykresie przy obecnej temperaturze.
@@ -127,22 +128,22 @@ export function asks(fan, now) {
 /** Czemu wentylator kręci się tak, a nie według krzywej; bez powodu mówi, skąd wzięła się liczba. */
 export function reason(fan, now) {
   const [{ who, name }, { heat, at, speed }] = [holder(fan, now), asks(fan, now)];
-  if (who === "trial") return "teraz rozkręcony na próbę";
-  if (who === "full") return "teraz pełne obroty, dla bezpieczeństwa";
-  if (who === "other" || (who === "own" && !fan.runs)) return `teraz steruje ${name}`;
-  if (who === "own") return "karta decyduje sama";
-  if (who === "wait") return fan.runs ? "Dockyard jeszcze nie steruje" : "Dockyard oddaje wentylator karcie";
-  if (who === "unknown") return now.old ? "" : "nie wiadomo, kto teraz steruje";
-  if (rests(fan) && speed !== null && speed < fan.min) return fan.edited ? "karta decyduje sama" : "za chwilę zdecyduje sama karta";
-  if (heat === null) return speed === null ? "" : "według ostatniej znanej temperatury";
-  return speed === at ? `obrotów przy ${heat}°C` : "Dockyard pomija drobne wahania";
+  if (who === "trial") return t("teraz rozkręcony na próbę", "now spinning up on a trial run");
+  if (who === "full") return t("teraz pełne obroty, dla bezpieczeństwa", "now at full speed, for safety");
+  if (who === "other" || (who === "own" && !fan.runs)) return `${t("teraz steruje", "now controlled by")} ${name}`;
+  if (who === "own") return t("karta decyduje sama", "the card decides itself");
+  if (who === "wait") return fan.runs ? t("Dockyard jeszcze nie steruje", "Dockyard does not control it yet") : t("Dockyard oddaje wentylator karcie", "Dockyard hands the fan back to the card");
+  if (who === "unknown") return now.old ? "" : t("nie wiadomo, kto teraz steruje", "not known who controls it now");
+  if (rests(fan) && speed !== null && speed < fan.min) return fan.edited ? t("karta decyduje sama", "the card decides itself") : t("za chwilę zdecyduje sama karta", "the card will decide in a moment");
+  if (heat === null) return speed === null ? "" : t("według ostatniej znanej temperatury", "by the last known temperature");
+  return speed === at ? `${t("obrotów przy", "speed at")} ${heat}°C` : t("Dockyard pomija drobne wahania", "Dockyard ignores small swings");
 }
 
 /** Kilka wentylatorów naraz: jedna liczba, gdy jest wspólna, a inaczej od najmniejszej do największej. */
 export function span(values, unit = "") {
   const known = values.filter((value) => value !== null).sort((a, b) => a - b);
   if (!known.length || known.length < values.length) return "–"; // z jednej nie wynika, co robią pozostałe
-  const [low, high] = [known[0], known.at(-1)].map((value) => value.toLocaleString("pl"));
+  const [low, high] = [known[0], known.at(-1)].map((value) => value.toLocaleString(locale));
   return `${low === high ? low : `${low}–${high}`}${unit}`;
 }
 
@@ -151,10 +152,10 @@ export function span(values, unit = "") {
 export function turning(list, now) {
   const [rpms, speeds] = [list.map(({ rpm }) => rpm), list.map(({ speed }) => speed)];
   const [rpm, speed] = [span(rpms), span(speeds, "%")];
-  const set = speed === "–" ? "" : ` · ustawione ${speed}`;
-  if (now.old) return ["–", "brak świeżego odczytu"];
-  if (list[0].kind === "socket" && list[0].rpm === 0) return [speed, list[0].quieted ? "ustawione, a sygnał obrotów zniknął" : "ustawione, bez sygnału obrotów"];
-  if (rpm === "–") return speed === "–" ? ["–", "nie podaje obrotów"] : [speed, "ustawione, obrotów nie podaje"];
-  if (rpms.every((one) => one === 0)) return [list.length > 1 ? "Stoją" : "Stoi", `0 obrotów na minutę${speeds.some(Boolean) ? set : ""}`];
-  return [rpm, `obrotów na minutę${set}`];
+  const set = speed === "–" ? "" : ` · ${t("ustawione", "set to")} ${speed}`;
+  if (now.old) return ["–", t("brak świeżego odczytu", "no fresh reading")];
+  if (list[0].kind === "socket" && list[0].rpm === 0) return [speed, list[0].quieted ? t("ustawione, a sygnał obrotów zniknął", "set, but the speed signal is gone") : t("ustawione, bez sygnału obrotów", "set, no speed signal")];
+  if (rpm === "–") return speed === "–" ? ["–", t("nie podaje obrotów", "does not report speed")] : [speed, t("ustawione, obrotów nie podaje", "set, does not report speed")];
+  if (rpms.every((one) => one === 0)) return [t(list.length > 1 ? "Stoją" : "Stoi", "Stopped"), `${t("0 obrotów na minutę", "0 rpm")}${speeds.some(Boolean) ? set : ""}`];
+  return [rpm, `${t("obrotów na minutę", "rpm")}${set}`];
 }

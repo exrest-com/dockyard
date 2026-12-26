@@ -1,7 +1,7 @@
 //! Nasze strony w oknach. Przeglądarka domyślnie daje każdemu oknu osobny proces, a okien mamy kilkanaście,
 //! prawie zawsze schowanych. Wszystkie pokazują tę samą, naszą witrynę, więc wystarcza im jeden.
 
-use crate::{live, voice::Voice};
+use crate::{language, live, voice::Voice};
 use std::{
     collections::VecDeque,
     sync::Mutex,
@@ -30,7 +30,7 @@ const TRIES: usize = 4;
 const WITHIN: Duration = Duration::from_secs(60);
 
 pub fn window<'a>(app: &'a AppHandle, label: &str, file: &str) -> WebviewWindowBuilder<'a, Wry, AppHandle> {
-    let page = WebviewWindowBuilder::new(app, label, WebviewUrl::App(file.into())).additional_browser_args(SETTINGS);
+    let page = WebviewWindowBuilder::new(app, label, WebviewUrl::App(file.into())).additional_browser_args(SETTINGS).initialization_script(language::script());
     page.browser_accelerator_keys(false) // F5, Ctrl+F i Ctrl+P należą do przeglądarki, a to jest program
 }
 

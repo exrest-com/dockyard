@@ -1,5 +1,6 @@
 import { el, invoke, label, listen, onOpen, reconcile } from "./common.js";
 import { createMeters } from "./meters.js";
+import { t } from "./words.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -21,7 +22,7 @@ function createIcon({ target }) {
 
 function updateIcon(button, { tip, image }) {
   button.title = tip;
-  button.ariaLabel = tip || "Ikona zasobnika";
+  button.ariaLabel = tip || t("Ikona zasobnika", "Tray icon");
   if (button.firstChild.src !== image) button.firstChild.src = image;
 }
 
@@ -35,7 +36,7 @@ const showEmpty = () => ($("empty").hidden = !(outside && $("icons").hidden));
 
 /* ---- kółka ---- */
 
-const meters = createMeters(["Procesor", "Pamięć", "Dysk", "Procesor", "Grafika"], {
+const meters = createMeters([t("Procesor", "Processor"), t("Pamięć", "Memory"), t("Dysk", "Disk"), t("Procesor", "Processor"), t("Grafika", "Graphics")], {
   every: 1500,
   open: (target) => invoke("open_from_popup", { target }),
 });

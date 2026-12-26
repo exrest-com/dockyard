@@ -1,5 +1,6 @@
 /** Ruchome ikony i nazwy pogody według kodów WMO, których używa Open-Meteo. */
 import { LAZY, pace } from "./pace.js";
+import { t } from "./words.js";
 
 // Każda warstwa to osobny obrazek, bo wtedy ruch liczy karta graficzna i ikona może żyć na pasku cały dzień.
 const layer = (name, body) => `<svg class="${name}" viewBox="0 0 24 24">${body}</svg>`;
@@ -29,16 +30,16 @@ const kinds = {
 
 // Ostatnia liczba to siła opadu od 1 do 3.
 const codes = [
-  [[0], "clear", "Bezchmurnie"], [[1], "partly", "Pogodnie"], [[2], "partly", "Częściowe zachmurzenie"],
-  [[3], "cloudy", "Pochmurno"], [[45, 48], "fog", "Mgła"], [[51, 53, 55], "rain", "Mżawka", 1],
-  [[56, 57, 66, 67], "rain", "Marznący deszcz", 2], [[61], "rain", "Słaby deszcz", 1], [[63], "rain", "Deszcz", 2],
-  [[65], "rain", "Ulewny deszcz", 3], [[71], "snow", "Słaby śnieg", 1], [[73], "snow", "Śnieg", 2],
-  [[75, 77], "snow", "Intensywny śnieg", 3], [[80, 81, 82], "rain", "Przelotny deszcz", 2],
-  [[85, 86], "snow", "Przelotny śnieg", 2], [[95], "storm", "Burza", 3], [[96, 99], "storm", "Burza z gradem", 3],
+  [[0], "clear", t("Bezchmurnie", "Clear")], [[1], "partly", t("Pogodnie", "Fair")], [[2], "partly", t("Częściowe zachmurzenie", "Partly cloudy")],
+  [[3], "cloudy", t("Pochmurno", "Cloudy")], [[45, 48], "fog", t("Mgła", "Fog")], [[51, 53, 55], "rain", t("Mżawka", "Drizzle"), 1],
+  [[56, 57, 66, 67], "rain", t("Marznący deszcz", "Freezing rain"), 2], [[61], "rain", t("Słaby deszcz", "Light rain"), 1], [[63], "rain", t("Deszcz", "Rain"), 2],
+  [[65], "rain", t("Ulewny deszcz", "Heavy rain"), 3], [[71], "snow", t("Słaby śnieg", "Light snow"), 1], [[73], "snow", t("Śnieg", "Snow"), 2],
+  [[75, 77], "snow", t("Intensywny śnieg", "Heavy snow"), 3], [[80, 81, 82], "rain", t("Przelotny deszcz", "Showers"), 2],
+  [[85, 86], "snow", t("Przelotny śnieg", "Snow showers"), 2], [[95], "storm", t("Burza", "Storm"), 3], [[96, 99], "storm", t("Burza z gradem", "Storm with hail"), 3],
 ];
 
 export function describe(code, day = 1) {
-  const [, kind, text, force = 0] = codes.find(([list]) => list.includes(code)) ?? [[], "cloudy", "Brak opisu"];
+  const [, kind, text, force = 0] = codes.find(([list]) => list.includes(code)) ?? [[], "cloudy", t("Brak opisu", "No description")];
   return { text, kind, force, day: Boolean(day), icon: `<span class="sky force-${force}" aria-hidden="true">${kinds[kind](Boolean(day))}</span>` };
 }
 

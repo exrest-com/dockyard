@@ -124,8 +124,8 @@ pub async fn trash_menu(window: WebviewWindow) -> Reply<()> {
     let app = window.app_handle();
     let full = look(app);
     let menu = || {
-        let empty = MenuItemBuilder::with_id(format!("trash-empty:{}", window.label()), "Opróżnij Kosz…").enabled(full).build(app)?;
-        MenuBuilder::new(app).text(format!("open:{PLACE}"), "Otwórz Kosz").item(&empty).separator().text("trash-hide", "Ukryj Kosz").build()
+        let empty = MenuItemBuilder::with_id(format!("trash-empty:{}", window.label()), words::pick("Opróżnij Kosz…", "Empty Recycle Bin…")).enabled(full).build(app)?;
+        MenuBuilder::new(app).text(format!("open:{PLACE}"), words::pick("Otwórz Kosz", "Open Recycle Bin")).item(&empty).separator().text("trash-hide", words::pick("Ukryj Kosz", "Hide Recycle Bin")).build()
     };
     popup(&window, menu()).map_err(|e| e.to_string())
 }
@@ -156,7 +156,7 @@ pub fn empty(app: &AppHandle, label: &str) {
         // „Nie” w pytaniu i pusty Kosz to nie kłopoty. O zajętych plikach mówi sam Windows.
         let quiet = [ERROR_CANCELLED.to_hresult(), E_UNEXPECTED, E_ABORT];
         if let Some(e) = done.err().filter(|e| !quiet.contains(&e.code())) {
-            report(&app, format!("Nie udało się opróżnić Kosza: {}", e.message()));
+            report(&app, words::say!("Nie udało się opróżnić Kosza: {}", "The Recycle Bin could not be emptied: {}", e.message()));
         }
     });
 }
@@ -180,7 +180,7 @@ static REBORN: AtomicU32 = AtomicU32::new(0);
 /// Woła `heard` na początku i po każdej zmianie w Koszu, także zrobionej przez inny program. Oddaje okno, które słucha.
 fn listen(heard: impl Fn() + Send + 'static) -> Option<isize> {
     let (ready, made) = channel();
-    thread::Builder::new().name("kosz".into()).spawn(move || {
+    thread::Builder::new().name("kosz".into()).spawn(move || { // bez tłumaczenia
         if let Err(e) = unsafe { host(ready, &heard) } {
             eprintln!("kosz: {e}");
         }

@@ -1,6 +1,7 @@
 /** Okienko z limitami Claude: ile poszło, kiedy się odnowi i co zrobić, gdy nie ma liczb. */
 import { el, invoke, label, listen, onOpen } from "./common.js";
 import { moment, renewal, SAND, TROUBLES, used } from "./limits-words.js";
+import { t } from "./words.js";
 
 const $ = (id) => document.getElementById(id);
 $("sign").innerHTML = SAND;
@@ -11,7 +12,7 @@ const rows = new Map(); // nazwa limitu → wiersz, żeby pasek mógł płynnie 
 function row(name) {
   if (!rows.has(name)) {
     const node = el("div", "limit meter");
-    node.innerHTML = '<div><b></b><span>zużyte<strong></strong></span></div><i role="progressbar" aria-valuemin="0" aria-valuemax="100"></i><small></small>';
+    node.innerHTML = `<div><b></b><span>${t("zużyte", "used")}<strong></strong></span></div><i role="progressbar" aria-valuemin="0" aria-valuemax="100"></i><small></small>`;
     node.querySelector("b").textContent = name;
     node.querySelector("i").ariaLabel = name;
     rows.set(name, node);
@@ -44,20 +45,20 @@ function draw() {
 
   $("list").hidden = !usage;
   if (usage) {
-    const all = [["5 godzin", usage.session], ["Tydzień", usage.week], ...usage.models.map((model) => [`Tydzień, tylko ${model.name}`, model])];
+    const all = [[t("5 godzin", "5 hours"), usage.session], [t("Tydzień", "Week"), usage.week], ...usage.models.map((model) => [t(`Tydzień, tylko ${model.name}`, `Week, ${model.name} only`), model])];
     const list = all.map(([name, window]) => limit(name, window, usage, now));
     if (list.length !== $("list").childElementCount || list.some((node, index) => $("list").children[index] !== node)) $("list").replaceChildren(...list);
   }
 
   $("empty").hidden = Boolean(usage);
-  const [title, text] = trouble ? TROUBLES[trouble] : ["Sprawdzam limity…", "To potrwa kilka sekund."];
+  const [title, text] = trouble ? TROUBLES[trouble] : [t("Sprawdzam limity…", "Checking the limits…"), t("To potrwa kilka sekund.", "This will take a few seconds.")];
   $("empty").querySelector("b").textContent = title;
   $("empty").querySelector("p").textContent = text;
   $("get").hidden = trouble !== "missing";
 
   $("trouble").hidden = !(usage && trouble);
   $("trouble").textContent = usage && trouble ? `${title}. ${text}` : "";
-  $("seen").textContent = busy ? "Sprawdzam…" : !seen ? "" : now / 1000 - seen < 60 ? "Sprawdzono przed chwilą" : `Sprawdzono ${moment(seen, now)}`;
+  $("seen").textContent = busy ? t("Sprawdzam…", "Checking…") : !seen ? "" : now / 1000 - seen < 60 ? t("Sprawdzono przed chwilą", "Checked just now") : `${t("Sprawdzono", "Checked")} ${moment(seen, now)}`;
   $("check").disabled = busy;
 }
 

@@ -26,6 +26,7 @@ use windows::{
         },
     },
 };
+use words::{pick, say};
 
 /// Najnowszy `codex.exe` z aplikacji Codex albo ten z PATH.
 pub fn find_codex() -> Option<PathBuf> {
@@ -59,8 +60,8 @@ pub struct Output {
 impl Process {
     /// `key` widzi tylko nasz serwer MCP, patrz [`settings::thread`].
     pub fn start(codex: Option<&Path>, dir: &Path, key: &str) -> Result<(Self, Output), String> {
-        let failed = |reason: String| format!("Nie udało się uruchomić Codexa: {reason}");
-        let codex = codex.map(Path::to_owned).or_else(find_codex).filter(|exe| exe.is_file()).ok_or(trouble::MISSING)?;
+        let failed = |reason: String| say!("Nie udało się uruchomić Codexa: {reason}", "Could not start Codex: {reason}");
+        let codex = codex.map(Path::to_owned).or_else(find_codex).filter(|exe| exe.is_file()).ok_or_else(trouble::missing)?;
         fs::create_dir_all(dir).map_err(|e| failed(e.to_string()))?;
 
         let mut command = Command::new(codex);
@@ -84,7 +85,7 @@ impl Process {
 
         let (mut stdin, stdout, stderr) = match (child.stdin.take(), child.stdout.take(), child.stderr.take()) {
             (Some(stdin), Some(stdout), Some(stderr)) => (stdin, stdout, stderr),
-            _ => return Err(failed("brak potoków".into())),
+            _ => return Err(failed(pick("brak potoków", "no pipes").into())),
         };
         // Osobny wątek, bo zapis do pełnego potoku czeka, a nadawcy czekać nie mogą.
         let (input, lines) = channel::<String>();

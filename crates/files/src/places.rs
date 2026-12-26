@@ -20,6 +20,7 @@ use windows::{
         },
     },
 };
+use words::{pick, say};
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Place {
@@ -57,14 +58,14 @@ pub struct Places {
 /// Dysk sieciowy, który nie odpowiada, nie może zatrzymać reszty.
 pub fn places() -> Places {
     let folders = [
-        ("desktop", "Pulpit", FOLDERID_Desktop),
-        ("documents", "Dokumenty", FOLDERID_Documents),
-        ("downloads", "Pobrane", FOLDERID_Downloads),
-        ("pictures", "Obrazy", FOLDERID_Pictures),
-        ("music", "Muzyka", FOLDERID_Music),
-        ("videos", "Wideo", FOLDERID_Videos),
+        ("desktop", pick("Pulpit", "Desktop"), FOLDERID_Desktop),
+        ("documents", pick("Dokumenty", "Documents"), FOLDERID_Documents),
+        ("downloads", pick("Pobrane", "Downloads"), FOLDERID_Downloads),
+        ("pictures", pick("Obrazy", "Pictures"), FOLDERID_Pictures),
+        ("music", pick("Muzyka", "Music"), FOLDERID_Music),
+        ("videos", pick("Wideo", "Videos"), FOLDERID_Videos),
     ];
-    let recent = Place { id: "recent", name: list::RECENT_NAME.into(), path: RECENT.into() };
+    let recent = Place { id: "recent", name: list::recent_name().into(), path: RECENT.into() };
     let known = folders.into_iter().filter_map(|(id, name, folder)| {
         let path = known(&folder)?;
         // O folder przeniesiony do sieci nie pytamy, bo odpowiedź mogłaby nie przyjść.
@@ -83,10 +84,10 @@ pub fn known(folder: &GUID) -> Option<String> {
 impl DriveKind {
     pub fn words(self) -> &'static str {
         match self {
-            DriveKind::Fixed => "Dysk lokalny",
-            DriveKind::Removable => "Dysk wymienny",
-            DriveKind::Network => "Dysk sieciowy",
-            DriveKind::Disc => "Napęd płyt",
+            DriveKind::Fixed => pick("Dysk lokalny", "Local drive"),
+            DriveKind::Removable => pick("Dysk wymienny", "Removable drive"),
+            DriveKind::Network => pick("Dysk sieciowy", "Network drive"),
+            DriveKind::Disc => pick("Napęd płyt", "Disc drive"),
         }
     }
 }
@@ -154,7 +155,7 @@ pub fn drives() -> Vec<Drive> {
 fn plain_name(root: &str) -> String {
     match root.strip_prefix(r"\\").and_then(|net| net.split_once('\\')) {
         Some((server, share)) => format!("{share} ({server})"),
-        None => format!("Dysk {}", root.trim_end_matches('\\')),
+        None => say!("Dysk {}", "Drive {}", root.trim_end_matches('\\')),
     }
 }
 

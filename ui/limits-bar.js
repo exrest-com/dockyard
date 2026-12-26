@@ -2,8 +2,9 @@
 import { invoke, listen } from "./common.js";
 import { brief, renewal, SAND, TROUBLES, used } from "./limits-words.js";
 import { meter } from "./meters.js";
+import { t } from "./words.js";
 
-const NAMES = [["session", "5 godz.", "Okno 5 godzin"], ["week", "Tydzień", "Tydzień"]];
+const NAMES = [["session", t("5 godz.", "5 h"), t("Okno 5 godzin", "5-hour window")], ["week", t("Tydzień", "Week"), t("Tydzień", "Week")]];
 
 /** `resized` woła, gdy zmienił się podpis, a z nim szerokość. */
 export function createLimits(box, resized) {
@@ -36,10 +37,10 @@ export function createLimits(box, resized) {
     box.classList.toggle("stale", Boolean(usage && trouble));
 
     const lines = usage
-      ? gauges.map(({ key, full }, index) => `${full}: ${values[index] === null ? "nie wiadomo" : `${Math.round(values[index])}%`}. ${renewal(usage[key], now)}`)
-      : [trouble ? TROUBLES[trouble][0] : busy ? "Sprawdzam…" : "Jeszcze nie sprawdzone"];
+      ? gauges.map(({ key, full }, index) => `${full}: ${values[index] === null ? t("nie wiadomo", "unknown") : `${Math.round(values[index])}%`}. ${renewal(usage[key], now)}`)
+      : [trouble ? TROUBLES[trouble][0] : busy ? t("Sprawdzam…", "Checking…") : t("Jeszcze nie sprawdzone", "Not checked yet")];
     if (usage && trouble) lines.push(TROUBLES[trouble][0]);
-    const title = ["Limity Claude", ...lines].join("\n");
+    const title = [t("Limity Claude", "Claude limits"), ...lines].join("\n");
     if (box.title !== title) [box.title, box.ariaLabel] = [title, title.replaceAll("\n", ". ")];
     if (moved) resized();
   }

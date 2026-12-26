@@ -20,7 +20,10 @@ use windows::Win32::{
 /// Świeży plik ogląda antywirus i przez chwilę nie daje go ruszyć.
 const BUSY: Duration = Duration::from_secs(3);
 
-const DAMAGED: &str = "Pobrany plik jest uszkodzony, więc nic się nie zmieniło. Spróbuj jeszcze raz.";
+// Tekst wybieramy w chwili błędu, bo język może się zmienić w czasie działania.
+fn damaged() -> &'static str {
+    words::pick("Pobrany plik jest uszkodzony, więc nic się nie zmieniło. Spróbuj jeszcze raz.", "The downloaded file is damaged, so nothing has changed. Try again.")
+}
 
 /// Miejsce programu na dysku.
 pub struct Place {
@@ -70,7 +73,7 @@ impl Place {
         let mut hash = Sha256::new();
         let read = io::copy(&mut file, &mut hash).map_err(explain)?;
         let found: String = hash.finalize().iter().map(|byte| format!("{byte:02x}")).collect();
-        if read == size && found.eq_ignore_ascii_case(sum) { Ok(()) } else { Err(DAMAGED.into()) }
+        if read == size && found.eq_ignore_ascii_case(sum) { Ok(()) } else { Err(damaged().into()) }
     }
 
     /// Stawia nowy plik na miejscu działającego i mówi, gdzie leży stary. Po błędzie wszystko jest jak przedtem.
@@ -89,7 +92,7 @@ impl Place {
 
     /// Stary plik wraca na swoje miejsce, także wtedy, gdy stoi tam już nowy.
     pub fn restore(&self, old: &Path) -> Reply<()> {
-        let lost = |_| format!("Nie udało się przywrócić programu. Jego plik nazywa się teraz {}.", old.display());
+        let lost = |_| words::say!("Nie udało się przywrócić programu. Jego plik nazywa się teraz {}.", "The program could not be restored. Its file is now called {}.", old.display());
         patiently(|| fs::rename(old, &self.exe)).map_err(lost)
     }
 
@@ -158,10 +161,10 @@ fn patiently(attempt: impl Fn() -> io::Result<()>) -> io::Result<()> {
 pub fn explain(e: io::Error) -> String {
     let busy = [ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION].iter().any(|code| e.raw_os_error() == Some(code.0 as i32));
     match e.kind() {
-        _ if busy => "Plik programu jest zajęty przez inną aplikację. Spróbuj za chwilę.".into(),
-        io::ErrorKind::PermissionDenied => "Dockyard nie może nic zmienić w swoim folderze. Przenieś go w inne miejsce i spróbuj jeszcze raz.".into(),
-        io::ErrorKind::StorageFull => "Za mało miejsca na dysku.".into(),
-        _ => format!("Nie udało się podmienić programu: {e}"),
+        _ if busy => words::pick("Plik programu jest zajęty przez inną aplikację. Spróbuj za chwilę.", "The program file is in use by another app. Try again in a moment.").into(),
+        io::ErrorKind::PermissionDenied => words::pick("Dockyard nie może nic zmienić w swoim folderze. Przenieś go w inne miejsce i spróbuj jeszcze raz.", "Dockyard cannot change anything in its folder. Move it somewhere else and try again.").into(),
+        io::ErrorKind::StorageFull => words::pick("Za mało miejsca na dysku.", "Not enough space on the disk.").into(),
+        _ => words::say!("Nie udało się podmienić programu: {e}", "The program could not be replaced: {e}"),
     }
 }
 

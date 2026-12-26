@@ -47,7 +47,7 @@ fn file(app: &AppHandle) -> PathBuf {
 fn picture(uri: &str) -> Reply<Vec<u8>> {
     let png = shell::from_data_uri(uri);
     let good = png.len() <= LIMIT && shell::window_icon(&png).is_some_and(|image| image.width() <= SIDE && image.height() <= SIDE);
-    good.then_some(png).ok_or_else(|| "Nie udało się odczytać tego obrazka.".into())
+    good.then_some(png).ok_or_else(|| words::pick("Nie udało się odczytać tego obrazka.", "This picture could not be read.").into())
 }
 
 fn put(app: &AppHandle, change: impl FnOnce(&mut Sign)) -> Reply<()> {
@@ -59,7 +59,7 @@ fn put(app: &AppHandle, change: impl FnOnce(&mut Sign)) -> Reply<()> {
 #[tauri::command]
 pub async fn start_sign(app: AppHandle, mark: Mark) -> Reply<()> {
     if mark == Mark::Own && !file(&app).exists() {
-        return Err("Najpierw wybierz obrazek z dysku.".into());
+        return Err(words::pick("Najpierw wybierz obrazek z dysku.", "First choose a picture from the disk.").into());
     }
     spawn_blocking(move || put(&app, |sign| sign.mark = mark)).await.map_err(|e| e.to_string())?
 }
@@ -75,7 +75,7 @@ pub async fn start_own(app: AppHandle, image: String) -> Reply<()> {
             fs::write(&draft, png)?;
             fs::rename(&draft, &to)
         };
-        write().map_err(|e: std::io::Error| format!("Nie udało się zapisać obrazka: {e}"))?;
+        write().map_err(|e: std::io::Error| words::say!("Nie udało się zapisać obrazka: {e}", "The picture could not be saved: {e}"))?;
         put(&app, |sign| *sign = Sign { mark: Mark::Own, stamp: sign.stamp.wrapping_add(1) })
     };
     spawn_blocking(work).await.map_err(|e| e.to_string())?

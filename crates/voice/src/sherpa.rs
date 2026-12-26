@@ -30,16 +30,18 @@ use windows::{
 /// Więcej wątków nie skraca już wyraźnie krótkich wypowiedzi, a zabiera procesor reszcie.
 const THREADS: i32 = 4;
 
-const BROKEN: &str = "Nie udało się wczytać rozpoznawania mowy. Usuń jego pliki i pobierz je jeszcze raz.";
+fn broken() -> &'static str {
+    words::pick("Nie udało się wczytać rozpoznawania mowy. Usuń jego pliki i pobierz je jeszcze raz.", "Could not load speech recognition. Delete its files and download them again.")
+}
 
 /// Raz wczytana biblioteka zostaje do końca programu: zwalnianie onnxruntime grozi wywrotką.
 static LOADED: Mutex<Option<(PathBuf, Arc<Api>)>> = Mutex::new(None);
 
 pub(crate) fn load(dir: &Path) -> Result<Engine, String> {
     if !crate::models::installed(dir) {
-        return Err("Brakuje plików rozpoznawania mowy. Pobierz je w ustawieniach.".into());
+        return Err(words::pick("Brakuje plików rozpoznawania mowy. Pobierz je w ustawieniach.", "Speech recognition files are missing. Download them in the settings.").into());
     }
-    let dir = std::path::absolute(dir).map_err(|_| BROKEN)?;
+    let dir = std::path::absolute(dir).map_err(|_| broken())?;
     let mut loaded = LOADED.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let api = match loaded.as_ref() {
         Some((from, api)) if *from == dir => api.clone(),
@@ -57,7 +59,7 @@ fn open(dir: &Path) -> Result<Api, String> {
     // ścieżce, a jeśli jakiś inny już siedzi w programie, to z nim by się powiązało sherpa.
     let runtime = dir.join("onnxruntime.dll");
     let foreign = || loaded_elsewhere("onnxruntime.dll", &runtime);
-    let conflict = |other: PathBuf| format!("W programie działa już inny onnxruntime ({}). Uruchom Dockyard ponownie.", other.display());
+    let conflict = |other: PathBuf| words::say!("W programie działa już inny onnxruntime ({}). Uruchom Dockyard ponownie.", "Another onnxruntime is already running in the program ({}). Restart Dockyard.", other.display());
     if let Some(other) = foreign() {
         return Err(conflict(other));
     }
@@ -88,13 +90,13 @@ fn library(path: &Path) -> Result<HMODULE, String> {
     };
     loaded.map_err(|error| {
         if !path.is_file() {
-            format!("Brakuje pliku {name}. Pobierz rozpoznawanie mowy jeszcze raz.")
+            words::say!("Brakuje pliku {name}. Pobierz rozpoznawanie mowy jeszcze raz.", "The file {name} is missing. Download speech recognition again.")
         } else if error.code() == ERROR_BAD_EXE_FORMAT.to_hresult() {
-            format!("Plik {name} jest uszkodzony. Usuń rozpoznawanie mowy i pobierz je jeszcze raz.")
+            words::say!("Plik {name} jest uszkodzony. Usuń rozpoznawanie mowy i pobierz je jeszcze raz.", "The file {name} is damaged. Delete speech recognition and download it again.")
         } else if error.code() == ERROR_MOD_NOT_FOUND.to_hresult() {
-            format!("Nie da się wczytać {name}, bo brakuje biblioteki systemowej. Zainstaluj „Microsoft Visual C++ Redistributable (x64)” i spróbuj ponownie.")
+            words::say!("Nie da się wczytać {name}, bo brakuje biblioteki systemowej. Zainstaluj „Microsoft Visual C++ Redistributable (x64)” i spróbuj ponownie.", "{name} cannot be loaded because a system library is missing. Install “Microsoft Visual C++ Redistributable (x64)” and try again.")
         } else {
-            format!("Nie da się wczytać {name} (kod 0x{:08X}).", error.code().0)
+            words::say!("Nie da się wczytać {name} (kod 0x{:08X}).", "{name} cannot be loaded (code 0x{:08X}).", error.code().0)
         }
     })
 }
@@ -118,14 +120,15 @@ fn loaded_elsewhere(name: &str, ours: &Path) -> Option<PathBuf> {
 fn engine(api: Arc<Api>, dir: &Path) -> Result<Engine, String> {
     let version = api.version();
     if version.trim_start_matches('v') != VERSION {
-        return Err(format!(
-            "Biblioteka rozpoznawania mowy jest w wersji {version}, a potrzebna jest {VERSION}. Usuń ją i pobierz jeszcze raz."
+        return Err(words::say!(
+            "Biblioteka rozpoznawania mowy jest w wersji {version}, a potrzebna jest {VERSION}. Usuń ją i pobierz jeszcze raz.",
+            "The speech recognition library is version {version}, but {VERSION} is needed. Delete it and download it again."
         ));
     }
     let path = |name: &str| {
         let path = dir.join(name);
-        let text = path.to_str().ok_or("Ścieżka do plików rozpoznawania ma nieobsługiwane znaki.")?;
-        CString::new(text).map_err(|_| BROKEN)
+        let text = path.to_str().ok_or(words::pick("Ścieżka do plików rozpoznawania ma nieobsługiwane znaki.", "The path to the speech recognition files has characters that are not supported."))?;
+        CString::new(text).map_err(|_| broken())
     };
     let vad_model = path("silero_vad.onnx")?;
     let config = VadConfig {
@@ -145,7 +148,7 @@ fn engine(api: Arc<Api>, dir: &Path) -> Result<Engine, String> {
     // SAFETY: konfiguracja i napisy żyją przez całe wywołanie, biblioteka robi sobie kopie.
     let vad = unsafe { (api.create_vad)(&config, 60.0) };
     if vad.is_null() {
-        return Err(BROKEN.into());
+        return Err(broken().into());
     }
     let detector = Box::new(Vad { api: api.clone(), vad });
 
@@ -212,7 +215,7 @@ impl Parakeet {
         // SAFETY: konfiguracja i napisy żyją przez całe wywołanie.
         let model = unsafe { (api.create_recognizer)(&config) };
         if model.is_null() {
-            return Err(BROKEN.into());
+            return Err(broken().into());
         }
         Ok(Box::new(Parakeet { api, model }))
     }

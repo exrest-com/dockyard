@@ -11,6 +11,7 @@ use crate::{
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{cmp::Reverse, thread};
+use words::pick;
 
 /// Dłuższego pliku i tak nikt nie przeczyta w małym okienku, a rysowałby się długo.
 const TEXT: usize = 512 * 1024;
@@ -85,7 +86,7 @@ pub fn look(source: &dyn Ask, look: &Look) -> Result<Found, Trouble> {
     | Look::Log { repo, .. }
     | Look::Releases { repo, .. }) = look;
     if !plain(repo) {
-        return Err(other("Nieznane repozytorium."));
+        return Err(other(pick("Nieznane repozytorium.", "Unknown repository.")));
     }
     let hub = Hub { source, repo };
     match look {
@@ -128,7 +129,7 @@ impl Hub<'_> {
     }
 
     fn json(&self, path: &str) -> Result<Option<Value>, Trouble> {
-        let understand = |bytes: Vec<u8>| serde_json::from_slice(&bytes).map_err(|_| other("GitHub odpowiedział niezrozumiale."));
+        let understand = |bytes: Vec<u8>| serde_json::from_slice(&bytes).map_err(|_| other(pick("GitHub odpowiedział niezrozumiale.", "GitHub gave an unclear answer.")));
         self.read(path, JSON)?.map(understand).transpose()
     }
 
@@ -183,7 +184,7 @@ impl Hub<'_> {
             return Ok(with(base, json!({ "entries": entries(&object["entries"]) })));
         }
         if object["__typename"] != "Blob" {
-            return Err(other("Nie ma takiego pliku na tej gałęzi."));
+            return Err(other(pick("Nie ma takiego pliku na tej gałęzi.", "There is no such file on this branch.")));
         }
         let size = object["byteSize"].as_u64().unwrap_or(0);
         let shown = object["text"].as_str().map(|text| start(text, TEXT));
@@ -236,7 +237,7 @@ impl Hub<'_> {
         let (found, changed) = both(main, || self.json(&format!("pulls/{number}/files?per_page=100")));
         let found = &found?["pull"];
         if found.is_null() {
-            return Err(other("Nie ma takiej prośby o scalenie."));
+            return Err(other(pick("Nie ma takiej prośby o scalenie.", "There is no such pull request.")));
         }
         let ended = found["mergedAt"].as_str().or(found["closedAt"].as_str());
         let closer = &found["closing"]["nodes"][0]["actor"]["login"];
@@ -263,7 +264,7 @@ impl Hub<'_> {
         let (states, order) = match state {
             State::Open => ("OPEN", "CREATED_AT"),
             State::Closed => ("CLOSED", "UPDATED_AT"),
-            State::Merged => return Err(other("Zgłoszeń się nie scala.")),
+            State::Merged => return Err(other(pick("Zgłoszeń się nie scala.", "Issues are not merged."))),
         };
         let fields = format!(
             "list: issues(states: {states}, first: 30, after: $after, orderBy: {{ field: {order}, direction: DESC }}) {{
@@ -281,7 +282,7 @@ impl Hub<'_> {
         );
         let found = &self.ask(", $number: Int!", &fields, json!({ "number": number }))?["issue"];
         if found.is_null() {
-            return Err(other("Nie ma takiego zgłoszenia."));
+            return Err(other(pick("Nie ma takiego zgłoszenia.", "There is no such issue.")));
         }
         Ok(with(issue(found), json!({ "html": text(&found["bodyHTML"]), "ended": found["closedAt"], "talk": talk(found), "older": older(found) })))
     }
@@ -299,12 +300,12 @@ impl Hub<'_> {
                 return Ok(list(&found["object"]["history"], commit));
             }
         }
-        Err(other("Nie ma takiej gałęzi."))
+        Err(other(pick("Nie ma takiej gałęzi.", "There is no such branch.")))
     }
 
     fn commit(&self, sha: &str) -> Result<Found, Trouble> {
         if !is_sha(sha) {
-            return Err(other("To nie jest numer zapisu."));
+            return Err(other(pick("To nie jest numer zapisu.", "This is not a commit number.")));
         }
         let fields = format!(
             "object(expression: $sha) {{ ... on Commit {{ {COMMIT} {CHECKS} additions deletions changedFilesIfAvailable
@@ -314,7 +315,7 @@ impl Hub<'_> {
         let (found, changed) = both(main, || self.json(&format!("commits/{sha}?per_page=100")));
         let found = &found?["object"];
         if found["oid"].is_null() {
-            return Err(other("Nie ma takiego zapisu."));
+            return Err(other(pick("Nie ma takiego zapisu.", "There is no such commit.")));
         }
         let changed = changed.ok().flatten().unwrap_or_default();
         let (files, more) = files(&changed["files"], found["changedFilesIfAvailable"].as_u64());
@@ -331,7 +332,7 @@ impl Hub<'_> {
     }
 
     fn runs(&self, after: Option<&str>) -> Result<Found, Trouble> {
-        let page: u32 = after.map_or(Ok(1), str::parse).map_err(|_| other("Nieznana strona listy."))?;
+        let page: u32 = after.map_or(Ok(1), str::parse).map_err(|_| other(pick("Nieznana strona listy.", "Unknown page of the list.")))?;
         let Some(found) = self.json(&format!("actions/runs?per_page={PAGE}&page={page}"))? else {
             // Testy są wyłączone, chyba że nie ma całego repozytorium.
             self.exists()?;
@@ -364,7 +365,7 @@ impl Hub<'_> {
 
     fn log(&self, job: u64) -> Result<Found, Trouble> {
         let log = self.source.log(&format!("repos/{}/actions/jobs/{job}/logs", self.repo))?;
-        let log = log.ok_or_else(|| other("Nie ma logu. Pojawia się, gdy test się skończy, a po pewnym czasie GitHub go usuwa."))?;
+        let log = log.ok_or_else(|| other(pick("Nie ma logu. Pojawia się, gdy test się skończy, a po pewnym czasie GitHub go usuwa.", "There is no log. It appears when the check ends, and GitHub deletes it after some time.")))?;
         let (text, cut) = tail(&String::from_utf8_lossy(&log));
         Ok(json!({ "text": text, "cut": cut }))
     }
@@ -388,7 +389,7 @@ fn both<A, B: Send>(
 ) -> (Result<A, Trouble>, Result<B, Trouble>) {
     thread::scope(|scope| {
         let aside = scope.spawn(aside);
-        (main(), aside.join().unwrap_or_else(|_| Err(other("Błąd odczytu"))))
+        (main(), aside.join().unwrap_or_else(|_| Err(other(pick("Błąd odczytu", "Could not read")))))
     })
 }
 
@@ -401,7 +402,7 @@ fn is_sha(text: &str) -> bool {
 fn places(branch: Option<&str>, path: &str) -> Result<Vec<String>, Trouble> {
     let clean = |text: &str| text.split('/').all(|part| !["", ".", ".."].contains(&part)) && !text.contains(char::is_control);
     if !path.is_empty() && !clean(path) {
-        return Err(other("Nieprawidłowa ścieżka."));
+        return Err(other(pick("Nieprawidłowa ścieżka.", "This path is not valid.")));
     }
     let Some(branch) = branch else { return Ok(vec!["HEAD".into()]) };
     if branch.len() == 40 && is_sha(branch) {
@@ -409,7 +410,7 @@ fn places(branch: Option<&str>, path: &str) -> Result<Vec<String>, Trouble> {
     }
     // Tych znaków git w nazwach nie dopuszcza, a w wyrażeniu znaczą co innego niż nazwa.
     if !clean(branch) || branch.contains([' ', '~', '^', ':', '?', '*', '[', '\\']) || branch.contains("..") || branch.contains("@{") {
-        return Err(other("Nieprawidłowa gałąź."));
+        return Err(other(pick("Nieprawidłowa gałąź.", "This branch name is not valid.")));
     }
     let second = if is_sha(branch) { branch.into() } else { format!("refs/tags/{branch}") };
     Ok(vec![format!("refs/heads/{branch}"), second])

@@ -70,12 +70,12 @@ fn key_name(code: VIRTUAL_KEY) -> String {
         VK_SHIFT => "Shift".into(),
         VK_LWIN => "Win".into(),
         VK_RETURN => "Enter".into(),
-        VK_SPACE => "Spacja".into(),
+        VK_SPACE => words::pick("Spacja", "Space").into(),
         VK_DELETE => "Delete".into(),
         VK_INSERT => "Insert".into(),
         VIRTUAL_KEY(c @ 0x30..=0x5a) => (c as u8 as char).to_string(),
         VIRTUAL_KEY(c @ 0x70..=0x87) => format!("F{}", c - 0x6f),
-        VIRTUAL_KEY(c) => format!("klawisz {c}"),
+        VIRTUAL_KEY(c) => words::say!("klawisz {c}", "key {c}"),
     }
 }
 

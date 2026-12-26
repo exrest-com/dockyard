@@ -60,7 +60,7 @@ impl Progress {
                 self.open = true;
                 if !tools {
                     self.stale = true;
-                    self.failure = Some(Event::Error { message: protocol::NO_TOOLS.into(), login: false });
+                    self.failure = Some(Event::Error { message: protocol::no_tools().into(), login: false });
                 }
             }
             Signal::Queued => self.confirms = true,
@@ -208,7 +208,7 @@ mod tests {
         let result = r#"{"type":"result","is_error":false,"terminal_reason":"completed","result":"Nie mogę."}"#;
         let events: Vec<_> =
             [init, result].into_iter().flat_map(protocol::parse).filter_map(|s| progress.take(s)).collect();
-        assert_eq!(events, [Event::Error { message: protocol::NO_TOOLS.into(), login: false }]);
+        assert_eq!(events, [Event::Error { message: protocol::no_tools().into(), login: false }]);
         assert!(progress.outdated());
     }
 }

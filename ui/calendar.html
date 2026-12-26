@@ -1,17 +1,17 @@
 <!doctype html>
 <html lang="pl">
 <meta charset="utf-8">
-<title>Kalendarz</title>
+<title data-en="Calendar">Kalendarz</title>
 <link rel="stylesheet" href="theme.css">
 <link rel="stylesheet" href="popup.css">
 <link rel="stylesheet" href="calendar.css">
 <body class="glass">
   <main id="calendar">
     <p id="today"></p>
-    <header><h1 id="month" title="Wróć do dzisiaj"></h1><button id="back" aria-label="Poprzedni miesiąc">‹</button><button id="forward" aria-label="Następny miesiąc">›</button></header>
+    <header><h1 id="month" title="Wróć do dzisiaj" data-en-title="Back to today"></h1><button id="back" aria-label="Poprzedni miesiąc" data-en-aria-label="Previous month">‹</button><button id="forward" aria-label="Następny miesiąc" data-en-aria-label="Next month">›</button></header>
     <div id="dates"></div>
   </main>
-  <footer><button id="notifications">Powiadomienia Windows</button></footer>
+  <footer><button id="notifications" data-en="Windows notifications">Powiadomienia Windows</button></footer>
   <script type="module" src="calendar.js"></script>
 </body>
 </html>

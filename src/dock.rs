@@ -182,7 +182,7 @@ impl Shelf {
     fn create(app: &AppHandle, index: usize) -> tauri::Result<Self> {
         let label = if index == 0 { FIRST.to_owned() } else { format!("{FIRST}-{index}") };
         let window = page::window(app, &label, "bar.html")
-            .title("Półka")
+            .title(words::pick("Półka", "Shelf"))
             .inner_size(400.0, 108.0)
             .decorations(false)
             .transparent(true)

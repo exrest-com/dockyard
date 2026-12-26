@@ -7,9 +7,20 @@ use windows::{
     Foundation::TypedEventHandler,
 };
 
-const NOT_CHANGED: &str = "Windows nie zmienił tego ustawienia. Spróbuj jeszcze raz.";
-const NOT_ALLOWED: &str = "Windows nie pozwala programom włączać i wyłączać Wi-Fi ani Bluetooth. \
-     Zezwól na to w Ustawieniach: Prywatność i zabezpieczenia, Sygnały radiowe.";
+fn not_changed() -> &'static str {
+    words::pick(
+        "Windows nie zmienił tego ustawienia. Spróbuj jeszcze raz.",
+        "Windows did not change this setting. Try again.",
+    )
+}
+fn not_allowed() -> &'static str {
+    words::pick(
+        "Windows nie pozwala programom włączać i wyłączać Wi-Fi ani Bluetooth. \
+         Zezwól na to w Ustawieniach: Prywatność i zabezpieczenia, Sygnały radiowe.",
+        "Windows does not let programs turn Wi-Fi and Bluetooth on or off. \
+         Allow it in Settings: Privacy & security, Radios.",
+    )
+}
 
 pub fn find(kind: RadioKind) -> Option<Radio> {
     let find = || -> Result<Option<Radio>> {
@@ -24,9 +35,18 @@ pub fn is_on(radio: &Radio) -> bool {
 }
 
 pub fn switch(kind: RadioKind, on: bool) -> Reply<()> {
-    let radio = find(kind).ok_or("Nie znaleziono tego urządzenia. Mogło zostać odłączone.")?;
+    let radio = find(kind).ok_or_else(|| {
+        words::pick(
+            "Nie znaleziono tego urządzenia. Mogło zostać odłączone.",
+            "This device was not found. It may have been disconnected.",
+        )
+    })?;
     if radio.State().is_ok_and(|state| state == RadioState::Disabled) {
-        return Err("To urządzenie jest wyłączone w systemie. Włącz je w Menedżerze urządzeń.".into());
+        return Err(words::pick(
+            "To urządzenie jest wyłączone w systemie. Włącz je w Menedżerze urządzeń.",
+            "This device is disabled in Windows. Enable it in Device Manager.",
+        )
+        .into());
     }
     let change = || {
         let access = Radio::RequestAccessAsync()?.get()?;
@@ -35,10 +55,10 @@ pub fn switch(kind: RadioKind, on: bool) -> Reply<()> {
         }
         radio.SetStateAsync(if on { RadioState::On } else { RadioState::Off })?.get()
     };
-    match change().map_err(crate::explain(NOT_CHANGED))? {
+    match change().map_err(crate::explain(not_changed()))? {
         RadioAccessStatus::Allowed => Ok(()),
-        RadioAccessStatus::DeniedByUser | RadioAccessStatus::DeniedBySystem => Err(NOT_ALLOWED.into()),
-        _ => Err(NOT_CHANGED.into()),
+        RadioAccessStatus::DeniedByUser | RadioAccessStatus::DeniedBySystem => Err(not_allowed().into()),
+        _ => Err(not_changed().into()),
     }
 }
 

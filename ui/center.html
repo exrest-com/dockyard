@@ -15,11 +15,11 @@
 <link rel="stylesheet" href="center-window.css">
 <link rel="stylesheet" href="launchpad-grid.css">
 <body class="glass">
-  <nav aria-label="Działy">
+  <nav aria-label="Działy" data-en-aria-label="Sections">
     <header>
       <svg id="logo" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="5" height="9" rx="1.6"/><rect x="9.5" y="3.5" width="5" height="12.5" rx="1.6"/><rect x="16" y="9" width="5" height="7" rx="1.6"/><rect x="1.5" y="18.2" width="21" height="3" rx="1.5"/></svg>
       <h1>Dockyard</h1>
-      <button id="enlarge" class="round" title="Otwórz w dużym oknie" aria-label="Otwórz w dużym oknie"><svg viewBox="0 0 20 20"><path class="up" d="M11.5 4H16v4.5M16 4l-5.2 5.2"/><path class="down" d="M8.5 16H4v-4.5M4 16l5.2-5.2"/></svg></button>
+      <button id="enlarge" class="round" title="Otwórz w dużym oknie" data-en-title="Open in a large window" aria-label="Otwórz w dużym oknie" data-en-aria-label="Open in a large window"><svg viewBox="0 0 20 20"><path class="up" d="M11.5 4H16v4.5M16 4l-5.2 5.2"/><path class="down" d="M8.5 16H4v-4.5M4 16l5.2-5.2"/></svg></button>
     </header>
     <div id="sections"></div>
   </nav>
@@ -29,9 +29,9 @@
     <header id="top" hidden>
       <h2 id="title"></h2>
       <div id="frame">
-        <button class="round" data-button="minimize" title="Minimalizuj" aria-label="Minimalizuj"><svg viewBox="0 0 20 20"><path class="sink" d="M5 10.5h10"/></svg></button>
-        <button class="round" data-button="maximize"><svg viewBox="0 0 20 20"><rect class="grow" x="5" y="5" width="10" height="10" rx="2.2"/></svg><svg viewBox="0 0 20 20"><path class="up" d="M8 5.5V5.2A1.7 1.7 0 0 1 9.7 3.5h5.1a1.7 1.7 0 0 1 1.7 1.7v5.1a1.7 1.7 0 0 1-1.7 1.7h-.3"/><rect class="down" x="3.5" y="7.5" width="9" height="9" rx="1.9"/></svg></button>
-        <button class="round" data-button="close" title="Zamknij" aria-label="Zamknij"><svg viewBox="0 0 20 20"><path d="m5.5 5.5 9 9m0-9-9 9"/></svg></button>
+        <button class="round" data-button="minimize" title="Minimalizuj" data-en-title="Minimise" aria-label="Minimalizuj" data-en-aria-label="Minimise"><svg viewBox="0 0 20 20"><path class="sink" d="M5 10.5h10"/></svg></button>
+        <button class="round" data-button="maximize" title="Maksymalizuj" data-en-title="Maximise" aria-label="Maksymalizuj" data-en-aria-label="Maximise"><svg viewBox="0 0 20 20"><rect class="grow" x="5" y="5" width="10" height="10" rx="2.2"/></svg><svg viewBox="0 0 20 20"><path class="up" d="M8 5.5V5.2A1.7 1.7 0 0 1 9.7 3.5h5.1a1.7 1.7 0 0 1 1.7 1.7v5.1a1.7 1.7 0 0 1-1.7 1.7h-.3"/><rect class="down" x="3.5" y="7.5" width="9" height="9" rx="1.9"/></svg></button>
+        <button class="round" data-button="close" title="Zamknij" data-en-title="Close" aria-label="Zamknij" data-en-aria-label="Close"><svg viewBox="0 0 20 20"><path d="m5.5 5.5 9 9m0-9-9 9"/></svg></button>
       </div>
     </header>
     <!-- Podgląd pulpitu. To samo robią przełączniki niżej, więc czytnik ekranu go pomija; w dziale „Wygląd” układa się na nim pasek. -->

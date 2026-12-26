@@ -32,7 +32,7 @@ impl Engine {
         if self.in_file_list(&live.element) {
             return Err(Halt::Failed("this is a list of files; use \"click\" or \"double\" on the file".into()));
         }
-        self.approve("Wybrać", option, None, window::hwnd(live.window), link)?;
+        self.approve(words::pick("Wybrać", "Choose"), option, None, window::hwnd(live.window), link)?;
         link.touch(live.node.rect);
         if let Some((i, name)) = known.as_ref().and_then(|names| pick_option(names, option).map(|i| (i, &names[i]))) {
             self.approve_option(option, name, &live, link)?;
@@ -93,7 +93,7 @@ impl Engine {
     /// Model mógł podać tylko kawałek nazwy, np. „konto” zamiast „Usuń konto”, a pytanie pokazało tylko ten kawałek.
     fn approve_option(&self, asked: &str, name: &str, item: &Live, link: &Link) -> Done<()> {
         if !risk::is_risky(asked) || tidy(asked).to_lowercase() != tidy(name).to_lowercase() {
-            self.approve("Wybrać", name, Some((&item.element, &item.node)), window::hwnd(item.window), link)?;
+            self.approve(words::pick("Wybrać", "Choose"), name, Some((&item.element, &item.node)), window::hwnd(item.window), link)?;
         }
         Ok(())
     }

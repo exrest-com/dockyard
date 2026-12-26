@@ -124,8 +124,9 @@ pub fn list_schema() -> Value {
 pub fn say_schema() -> Value {
     json!({
         "type": "string",
-        "description": "Your final reply to the user, shown immediately if every step succeeds. Use it when these steps \
-            finish the task. Say what you are doing (\"Włączam…\"), not that it is confirmed."
+        "description": words::pick("Your final reply to the user, shown immediately if every step succeeds. Use it when these steps \
+            finish the task. Say what you are doing (\"Włączam…\"), not that it is confirmed.", "Your final reply to the user, shown immediately if every step succeeds. Use it when these steps \
+            finish the task. Say what you are doing (\"Turning on…\"), not that it is confirmed.")
     })
 }
 

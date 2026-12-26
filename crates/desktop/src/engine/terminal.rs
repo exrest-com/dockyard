@@ -166,9 +166,10 @@ impl Engine {
     pub(super) fn shortcut_question(&self, chord: &Chord, focus: &Focus, link: &Link) -> Done<String> {
         let (text, _) = self.waiting_line(focus, "", link)?;
         let text = flat(&text);
-        let line = if text.is_empty() { "Nie widać wiersza.".into() } else { format!("Wiersz: „{text}”.") };
-        Ok(format!(
+        let line = if text.is_empty() { words::pick("Nie widać wiersza.", "You cannot see the line.").into() } else { words::say!("Wiersz: „{text}”.", "Line: “{text}”.") };
+        Ok(words::say!(
             "Nacisnąć „{}” w oknie „{}”? W terminalu ten skrót może wykonać polecenie albo zamknąć powłokę. {line}",
+            "Press “{}” in the window “{}”? In a terminal this shortcut may run a command or close the shell. {line}",
             chord.name(),
             self.place(focus.window)
         ))
@@ -221,10 +222,11 @@ pub(super) fn run_question(place: &str, text: &str, whole: bool) -> Done<String>
     }
     let place = clip(place, 60);
     Ok(match (text.is_empty(), whole) {
-        (true, _) => format!("Wykonać polecenie wpisane w oknie „{place}”? Nie widać jego treści."),
-        (false, true) => format!("Wykonać w oknie „{place}” polecenie: „{text}”?"),
-        (false, false) => format!(
-            "Wykonać w oknie „{place}” polecenie: „{text}”? Nie widać całego wiersza, więc może wykonać się coś więcej."
+        (true, _) => words::say!("Wykonać polecenie wpisane w oknie „{place}”? Nie widać jego treści.", "Run the command typed in the window “{place}”? You cannot see its contents."),
+        (false, true) => words::say!("Wykonać w oknie „{place}” polecenie: „{text}”?", "Run the command “{text}” in the window “{place}”?"),
+        (false, false) => words::say!(
+            "Wykonać w oknie „{place}” polecenie: „{text}”? Nie widać całego wiersza, więc może wykonać się coś więcej.",
+            "Run the command “{text}” in the window “{place}”? You cannot see the whole line, so more may run."
         ),
     })
 }

@@ -102,19 +102,19 @@ impl Places {
         let entry = self.code_entry();
         let connected = installed && matches!(&entry, Ok(Some(e)) if points_to(e, exe));
         let detail = match entry {
-            _ if !installed => "Nie znaleziono Claude Code na tym komputerze.".into(),
+            _ if !installed => words::pick("Nie znaleziono Claude Code na tym komputerze.", "Claude Code was not found on this computer.").into(),
             Err(why) => why,
             Ok(_) if connected => {
-                "Połączono. Narzędzia pojawią się w nowej sesji Claude Code.".into()
+                words::pick("Połączono. Narzędzia pojawią się w nowej sesji Claude Code.", "Connected. The tools will appear in a new Claude Code session.").into()
             }
-            Ok(Some(_)) => OUTDATED.into(),
-            Ok(None) => "Nie połączono.".into(),
+            Ok(Some(_)) => outdated().into(),
+            Ok(None) => words::pick("Nie połączono.", "Not connected.").into(),
         };
         Connection { app: App::ClaudeCode, installed, connected, detail }
     }
 
     fn connect_code(&self, exe: &Path) -> Result<(), String> {
-        let claude = self.claude().ok_or(NO_CODE)?;
+        let claude = self.claude().ok_or(no_code())?;
         match self.code_entry()? {
             Some(entry) if points_to(&entry, exe) => return Ok(()),
             // `claude mcp add` nie nadpisuje istniejącego wpisu.
@@ -128,7 +128,7 @@ impl Places {
         if self.code_entry()?.is_none() {
             return Ok(());
         }
-        self.run(&self.claude().ok_or(NO_CODE)?, remove_args())
+        self.run(&self.claude().ok_or(no_code())?, remove_args())
     }
 
     fn run(&self, claude: &Path, args: Vec<String>) -> Result<(), String> {
@@ -163,16 +163,16 @@ impl Places {
         let file = self.desktop_file();
         let installed = file.is_some();
         let (connected, detail) = match file.map(|file| read_json(&file)) {
-            None => (false, "Nie znaleziono Claude Desktop na tym komputerze.".into()),
+            None => (false, words::pick("Nie znaleziono Claude Desktop na tym komputerze.", "Claude Desktop was not found on this computer.").into()),
             Some(Err(why)) => (false, why),
             Some(Ok(all)) => match all.as_ref().and_then(entry) {
                 Some(entry) if points_to(entry, exe) => (
                     true,
-                    "Połączono. Jeśli narzędzi nie widać, zamknij Claude całkiem i otwórz ponownie."
+                    words::pick("Połączono. Jeśli narzędzi nie widać, zamknij Claude całkiem i otwórz ponownie.", "Connected. If you cannot see the tools, close Claude completely and open it again.")
                         .into(),
                 ),
-                Some(_) => (false, OUTDATED.into()),
-                None => (false, "Nie połączono.".into()),
+                Some(_) => (false, outdated().into()),
+                None => (false, words::pick("Nie połączono.", "Not connected.").into()),
             },
         };
         Connection { app: App::ClaudeDesktop, installed, connected, detail }
@@ -181,7 +181,7 @@ impl Places {
     fn connect_desktop(&self, exe: &Path) -> Result<(), String> {
         let file = self
             .desktop_file()
-            .ok_or("Nie znaleziono Claude Desktop. Zainstaluj go i uruchom choć raz.")?;
+            .ok_or(words::pick("Nie znaleziono Claude Desktop. Zainstaluj go i uruchom choć raz.", "Claude Desktop was not found. Install it and run it at least once."))?;
         let command = text(exe)?;
         edit(&file, |all| {
             let servers = all.entry("mcpServers").or_insert_with(|| json!({}));
@@ -206,8 +206,14 @@ impl Places {
     }
 }
 
-const NO_CODE: &str = "Nie znaleziono Claude Code. Zainstaluj go i spróbuj ponownie.";
-const OUTDATED: &str = "Claude uruchamia inną kopię Dockyard. Połącz ponownie, żeby to naprawić.";
+/// Teksty dla człowieka zależą od języka, więc są funkcjami, nie stałymi.
+fn no_code() -> &'static str {
+    words::pick("Nie znaleziono Claude Code. Zainstaluj go i spróbuj ponownie.", "Claude Code was not found. Install it and try again.")
+}
+
+fn outdated() -> &'static str {
+    words::pick("Claude uruchamia inną kopię Dockyard. Połącz ponownie, żeby to naprawić.", "Claude is running another copy of Dockyard. Connect again to fix it.")
+}
 
 fn add_args(exe: &Path) -> Result<Vec<String>, String> {
     Ok(["mcp", "add", "--scope", "user", NAME, "--", text(exe)?, FLAG].map(String::from).into())
@@ -218,7 +224,7 @@ fn remove_args() -> Vec<String> {
 }
 
 fn text(exe: &Path) -> Result<&str, String> {
-    exe.to_str().ok_or_else(|| "Ścieżka do Dockyard ma znaki, których Claude nie odczyta.".into())
+    exe.to_str().ok_or_else(|| words::pick("Ścieżka do Dockyard ma znaki, których Claude nie odczyta.", "The path to Dockyard has characters that Claude cannot read.").into())
 }
 
 fn entry(all: &Value) -> Option<&Value> {
@@ -267,13 +273,14 @@ fn read(file: &Path) -> Result<Option<Vec<u8>>, String> {
     match patiently(|| fs::read(file)) {
         Ok(bytes) => Ok(Some(bytes)),
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(format!("Nie udało się odczytać ustawień Claude: {e}")),
+        Err(e) => Err(words::say!("Nie udało się odczytać ustawień Claude: {e}", "Could not read Claude's settings: {e}")),
     }
 }
 
 fn broken(file: &Path) -> String {
-    format!(
+    words::say!(
         "Plik ustawień Claude jest uszkodzony, więc go nie zmieniam. Popraw go lub usuń: {}",
+        "Claude's settings file is damaged, so I will not change it. Fix it or delete it: {}",
         file.display()
     )
 }
@@ -283,7 +290,7 @@ fn edit(
     file: &Path,
     change: impl Fn(&mut Map<String, Value>) -> Result<(), String>,
 ) -> Result<(), String> {
-    let failed = |e: io::Error| format!("Nie udało się zapisać ustawień Claude: {e}");
+    let failed = |e: io::Error| words::say!("Nie udało się zapisać ustawień Claude: {e}", "Could not save Claude's settings: {e}");
     for _ in 0..5 {
         let before = read(file)?;
         let old = before.as_deref().map_or_else(|| Ok(json!({})), |bytes| parse(bytes, file))?;
@@ -312,7 +319,7 @@ fn edit(
         });
     }
     let _ = fs::remove_file(beside(file, ".dockyard.tmp"));
-    Err("Claude właśnie zapisuje swoje ustawienia. Spróbuj ponownie za chwilę.".into())
+    Err(words::pick("Claude właśnie zapisuje swoje ustawienia. Spróbuj ponownie za chwilę.", "Claude is saving its settings right now. Try again in a moment.").into())
 }
 
 fn beside(file: &Path, suffix: &str) -> PathBuf {
@@ -342,7 +349,7 @@ fn run(program: &Path, args: &[String], dir: &Path, limit: Duration) -> Result<(
         .stderr(Stdio::piped())
         .creation_flags(CREATE_NO_WINDOW.0)
         .spawn()
-        .map_err(|e| format!("Nie udało się uruchomić Claude Code: {e}"))?;
+        .map_err(|e| words::say!("Nie udało się uruchomić Claude Code: {e}", "Could not start Claude Code: {e}"))?;
     let errors = collect(child.stderr.take());
     let texts = collect(child.stdout.take());
 
@@ -354,7 +361,7 @@ fn run(program: &Path, args: &[String], dir: &Path, limit: Duration) -> Result<(
             _ => {
                 let _ = child.kill();
                 let _ = child.wait();
-                return Err("Claude Code nie odpowiada. Spróbuj ponownie za chwilę.".into());
+                return Err(words::pick("Claude Code nie odpowiada. Spróbuj ponownie za chwilę.", "Claude Code is not responding. Try again in a moment.").into());
             }
         }
     };
@@ -365,8 +372,8 @@ fn run(program: &Path, args: &[String], dir: &Path, limit: Duration) -> Result<(
     let read =
         |from: Receiver<String>| from.recv_timeout(Duration::from_secs(1)).unwrap_or_default();
     let said = format!("{}\n{}", read(errors), read(texts));
-    let why = said.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("nie podał przyczyny");
-    Err(format!("Claude Code zgłosił błąd: {why}"))
+    let why = said.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or(words::pick("nie podał przyczyny", "no reason given"));
+    Err(words::say!("Claude Code zgłosił błąd: {why}", "Claude Code reported an error: {why}"))
 }
 
 fn collect(stream: Option<impl Read + Send + 'static>) -> Receiver<String> {
@@ -432,7 +439,7 @@ mod tests {
         let exe = Path::new(EXE);
         assert!(!places.code(exe).installed);
         assert!(!places.desktop(exe).installed);
-        assert_eq!(places.connect_code(exe).unwrap_err(), NO_CODE);
+        assert_eq!(places.connect_code(exe).unwrap_err(), no_code());
         assert!(places.connect_desktop(exe).is_err());
         places.disconnect_code().unwrap();
         places.disconnect_desktop().unwrap();

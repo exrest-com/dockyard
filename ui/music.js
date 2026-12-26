@@ -1,5 +1,6 @@
 import { el, invoke, onOpen } from "./common.js";
 import { follow, NEXT, NOTE, paintCover, position, press, PREVIOUS, TOGGLE } from "./player.js";
+import { t } from "./words.js";
 
 const $ = (id) => document.getElementById(id);
 $("cover").innerHTML = NOTE;
@@ -44,8 +45,8 @@ function showTime() {
 
 /** Gdzie zalogować się na konto, jeśli to nieoczywiste. */
 const HINTS = {
-  aeri: "Do konta zalogujesz się w ustawieniach Aeri.",
-  own: "Do konta Google zalogujesz się tylko w przeglądarce.",
+  aeri: t("Do konta zalogujesz się w ustawieniach Aeri.", "Sign in to your account in the Aeri settings."),
+  own: t("Do konta Google zalogujesz się tylko w przeglądarce.", "Sign in to your Google account only in the browser."),
 };
 
 /** Gdzie otwierać YouTube Music: Aeri, przeglądarki z tego komputera i osobne okno. */
@@ -72,9 +73,9 @@ function show(next) {
   $("now").hidden = !track;
   $("play").hidden = Boolean(track);
   $("play").disabled = starting;
-  $("play").querySelector("b").textContent = starting ? "Uruchamiam…" : "Puść muzykę";
+  $("play").querySelector("b").textContent = starting ? t("Uruchamiam…", "Starting…") : t("Puść muzykę", "Play music");
   $("quit").hidden = !player || Boolean(track && !["own", "aeri"].includes(track.source));
-  $("open").textContent = { spotify: "Otwórz Spotify", aeri: "Otwórz Aeri" }[track?.source] ?? "Otwórz YouTube Music";
+  $("open").textContent = { spotify: t("Otwórz Spotify", "Open Spotify"), aeri: t("Otwórz Aeri", "Open Aeri") }[track?.source] ?? t("Otwórz YouTube Music", "Open YouTube Music");
   $("others").checked = others;
   showPlaces(state);
   if (!track) return;
@@ -85,7 +86,7 @@ function show(next) {
   $("cover").title = $("open").textContent;
   paintCover($("cover"), cover);
   $("now").classList.toggle("playing", playing);
-  $("toggle").title = $("toggle").ariaLabel = playing ? "Pauza" : "Graj";
+  $("toggle").title = $("toggle").ariaLabel = playing ? t("Pauza", "Pause") : t("Graj", "Play");
   $("toggle").disabled = !(playing ? can.pause : can.play);
   $("previous").disabled = !can.previous;
   $("next").disabled = !can.next;

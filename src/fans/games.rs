@@ -4,14 +4,14 @@
 use std::time::{Duration, Instant};
 
 /// Program, małymi literami, i nazwa dla człowieka.
-const GAMES: [(&str, &str); 5] = [
-    ("bf6.exe", "Battlefield 6"),
-    ("bf2042.exe", "Battlefield 2042"),
-    ("bfv.exe", "Battlefield V"),
+const GAMES: [(&str, (&str, &str)); 5] = [
+    ("bf6.exe", ("Battlefield 6", "Battlefield 6")),
+    ("bf2042.exe", ("Battlefield 2042", "Battlefield 2042")),
+    ("bfv.exe", ("Battlefield V", "Battlefield V")),
     // Rusza przed każdą grą z ochroną EA, więc zdążymy się odłączyć.
-    ("eaanticheat.gameservicelauncher.exe", "gra z ochroną EA"),
+    ("eaanticheat.gameservicelauncher.exe", ("gra z ochroną EA", "a game with EA anti-cheat")), // klucz po polsku, bez tłumaczenia
     // Bez potwierdzonych kłopotów, na wszelki wypadek.
-    ("valorant-win64-shipping.exe", "Valorant"),
+    ("valorant-win64-shipping.exe", ("Valorant", "Valorant")),
 ];
 /// Między programem startowym a samą grą bywa przerwa, a po grze jej ochrona jeszcze chwilę działa.
 const CALM: Duration = Duration::from_secs(20);
@@ -26,7 +26,7 @@ impl Truce {
     pub fn with(&mut self, running: &[String], now: Instant) -> Option<&'static str> {
         let found = GAMES.iter().find(|(file, _)| running.iter().any(|name| name.eq_ignore_ascii_case(file)));
         match found {
-            Some((_, name)) => self.seen = Some((name, now)),
+            Some((_, (polish, english))) => self.seen = Some((words::pick(*polish, *english), now)),
             None => self.seen = self.seen.filter(|(_, when)| now.duration_since(*when) < CALM),
         }
         self.seen.map(|(name, _)| name)

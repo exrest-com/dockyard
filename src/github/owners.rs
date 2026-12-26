@@ -76,7 +76,7 @@ impl Options {
             return Ok(());
         }
         if self.added.len() == MOST {
-            return Err(Trouble::Other(format!("Na liście jest już {MOST} dodanych. Usuń którąś, żeby zrobić miejsce.")));
+            return Err(Trouble::Other(words::say!("Na liście jest już {MOST} dodanych. Usuń którąś, żeby zrobić miejsce.", "{MOST} are already on the list. Remove one to make room.")));
         }
         self.added.push(account);
         Ok(())
@@ -103,7 +103,7 @@ impl Options {
         let pins = self.pins.entry(owner).or_default();
         let other = |known: &String| !same(known, &name) && !same(known, &saved);
         if on && pins.added.iter().filter(|known| other(known)).count() >= MOST {
-            return Err(Trouble::Other(format!("Można przypiąć najwyżej {MOST} repozytoriów.")));
+            return Err(Trouble::Other(words::say!("Można przypiąć najwyżej {MOST} repozytoriów.", "At most {MOST} repositories can be pinned.")));
         }
         pins.added.retain(other);
         pins.removed.retain(other);
@@ -151,7 +151,7 @@ pub async fn github_visit(login: String) -> Result<Visit, Trouble> {
 #[tauri::command]
 pub async fn github_add_owner(app: AppHandle, text: String) -> Result<Visit, Trouble> {
     aside(move || {
-        let login = github::owner_in(&text).ok_or_else(|| Trouble::Other("Wpisz nazwę organizacji albo wklej adres jej strony na GitHubie.".into()))?;
+        let login = github::owner_in(&text).ok_or_else(|| Trouble::Other(words::pick("Wpisz nazwę organizacji albo wklej adres jej strony na GitHubie.", "Type the name of an organization or paste the address of its GitHub page.").into()))?;
         let (account, repos) = github::visit(&Gh::find()?, login)?;
         let listed = {
             let state = app.state::<Github>();

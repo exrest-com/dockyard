@@ -153,7 +153,7 @@ pub fn reveal(path: &str) -> std::result::Result<(), String> {
         .raw_arg(format!("/select,\"{path}\""))
         .spawn()
         .map(drop)
-        .map_err(|e| format!("Nie udało się otworzyć folderu: {e}"))
+        .map_err(|e| words::say!("Nie udało się otworzyć folderu: {e}", "The folder could not be opened: {e}"))
 }
 
 pub fn icon_png(target: &str, size: i32) -> Result<Vec<u8>> {

@@ -84,7 +84,7 @@ fn link(line: &str) -> Option<&str> {
 }
 
 fn failed(reason: impl ToString) -> String {
-    format!("Konto Claude: {}", reason.to_string())
+    words::say!("Konto Claude: {}", "Claude account: {}", reason.to_string())
 }
 
 #[cfg(test)]

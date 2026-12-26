@@ -82,9 +82,9 @@ impl Listener {
 
         let (out, stopped, wakeup) = (events.clone(), stop.clone(), signal.clone());
         let thread = thread::Builder::new()
-            .name("mikrofon".into())
+            .name("mikrofon".into()) // bez tłumaczenia
             .spawn(move || mic::run(&mut ears, &out, &stopped, &wakeup))
-            .map_err(|error| format!("Nie udało się uruchomić słuchania: {error}"))?;
+            .map_err(|error| words::say!("Nie udało się uruchomić słuchania: {error}", "Could not start listening: {error}"))?;
         Ok(Listener { control, events, stop, signal, thread: Some(thread) })
     }
 

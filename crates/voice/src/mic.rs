@@ -39,7 +39,7 @@ unsafe impl Sync for Signal {}
 impl Signal {
     pub fn new() -> Result<Self, String> {
         let handle = unsafe { CreateEventW(None, false, false, None) };
-        handle.map(Signal).map_err(|error| format!("Nie udało się uruchomić słuchania: {}", error.message()))
+        handle.map(Signal).map_err(|error| words::say!("Nie udało się uruchomić słuchania: {}", "Could not start listening: {}", error.message()))
     }
 
     pub fn set(&self) {
@@ -205,13 +205,13 @@ impl Drop for Mic {
 
 fn explain(code: HRESULT) -> String {
     if code == E_ACCESSDENIED {
-        "Windows nie pozwala Dockyard korzystać z mikrofonu. Otwórz Ustawienia > Prywatność i zabezpieczenia > Mikrofon i włącz dostęp, także dla aplikacji klasycznych.".into()
+        words::pick("Windows nie pozwala Dockyard korzystać z mikrofonu. Otwórz Ustawienia > Prywatność i zabezpieczenia > Mikrofon i włącz dostęp, także dla aplikacji klasycznych.", "Windows does not let Dockyard use the microphone. Open Settings > Privacy & security > Microphone and turn on access, also for desktop apps.").into()
     } else if code == NOT_FOUND {
-        "Nie widzę żadnego mikrofonu. Podłącz mikrofon albo włącz go w ustawieniach dźwięku.".into()
+        words::pick("Nie widzę żadnego mikrofonu. Podłącz mikrofon albo włącz go w ustawieniach dźwięku.", "I cannot see any microphone. Connect a microphone or turn it on in the sound settings.").into()
     } else if code == AUDCLNT_E_DEVICE_IN_USE || code == AUDCLNT_E_EXCLUSIVE_MODE_NOT_ALLOWED {
-        "Mikrofon zajął na wyłączność inny program. Zamknij go, a zacznę słuchać sama.".into()
+        words::pick("Mikrofon zajął na wyłączność inny program. Zamknij go, a zacznę słuchać sama.", "Another program has taken the microphone for itself. Close it, and I will start listening by myself.").into()
     } else {
-        format!("Nie udało się włączyć mikrofonu (kod 0x{:08X}). Spróbuję jeszcze raz.", code.0)
+        words::say!("Nie udało się włączyć mikrofonu (kod 0x{:08X}). Spróbuję jeszcze raz.", "Could not turn on the microphone (code 0x{:08X}). I will try again.", code.0)
     }
 }
 

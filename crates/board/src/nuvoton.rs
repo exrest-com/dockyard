@@ -257,7 +257,7 @@ fn layout(id: u16, maker: &Maker) -> Option<Layout> {
 
 fn sensors(peci: u8) -> Vec<(u8, Input)> {
     let named =
-        [(peci, "peci0", "Procesor według płyty"), (CPUTIN, "cputin", "Gniazdo procesora"), (SYSTIN, "systin", "Płyta główna")];
+        [(peci, "peci0", "Procesor według płyty"), (CPUTIN, "cputin", "Gniazdo procesora"), (SYSTIN, "systin", "Płyta główna")]; // bez tłumaczenia
     let others = [(AUXTIN0, "auxtin0"), (AUXTIN1, "auxtin1"), (AUXTIN2, "auxtin2"), (AUXTIN3, "auxtin3"), (AUXTIN4, "auxtin4")];
     let named = named.map(|(number, key, name)| (number, Input::named(key, name)));
     named.into_iter().chain(others.map(|(number, key)| (number, Input::plain(key)))).collect()
@@ -300,10 +300,10 @@ fn new(name: &'static str, locks: bool, mask: u8, routes: &'static [Route], coun
 
 fn nct610x() -> Layout {
     let sensors = [
-        Input::named("peci0", "Procesor według płyty"),
+        Input::named("peci0", "Procesor według płyty"), // bez tłumaczenia
         Input::plain("auxtin"),
-        Input::named("cputin", "Gniazdo procesora"),
-        Input::named("systin0", "Płyta główna"),
+        Input::named("cputin", "Gniazdo procesora"), // bez tłumaczenia
+        Input::named("systin0", "Płyta główna"), // bez tłumaczenia
         Input::plain("systin1"),
         Input::plain("systin2"),
         Input::plain("systin3"),
@@ -324,26 +324,26 @@ fn nct610x() -> Layout {
 fn nct5585() -> Layout {
     let all = new("nct5585d", true, 0x1F, NCT5585, 7, PWM_6797);
     let sensors = vec![
-        (CPUTIN, Input::named("cputin", "Sekcja zasilania")),
+        (CPUTIN, Input::named("cputin", "Sekcja zasilania")), // bez tłumaczenia
         (AUXTIN1, Input::plain("auxtin1")),
         (AUXTIN3, Input::plain("auxtin3")),
     ];
     let mut fans = all.fans;
     fans.swap(0, 1);
     fans.truncate(1);
-    fans[0].input.name = Some("Wentylator sekcji zasilania");
+    fans[0].input.name = Some("Wentylator sekcji zasilania"); // bez tłumaczenia
     Layout { heats: Heats::Routed(0x1F, NCT5585, SPARE_5585), sensors, fans, ..all }
 }
 
 const PAGED_HEATS: &[u16] = &[0x100, 0x102, 0x104, 0x106, 0x108, 0x10A, 0x10C];
-const CPU_FAN: &str = "Wentylator procesora";
+const CPU_FAN: &str = "Wentylator procesora"; // bez tłumaczenia
 
 /// NCT6683D, NCT6686D i NCT6687D. Co jest gdzie podłączone, wiadomo tylko na płytach MSI: ASRock ma na tych
 /// samych układach inne kolejności, na przykład pompkę na pierwszym wejściu.
 fn paged(name: &'static str, known: bool) -> Layout {
     let heats =
-        ["Procesor według płyty", "Płyta główna", "Sekcja zasilania", "Chipset", "Gniazdo procesora", "Gniazdo PCIe", "Dysk M.2"];
-    let cases = ["Obudowa 1", "Obudowa 2", "Obudowa 3", "Obudowa 4", "Obudowa 5", "Obudowa 6"];
+        ["Procesor według płyty", "Płyta główna", "Sekcja zasilania", "Chipset", "Gniazdo procesora", "Gniazdo PCIe", "Dysk M.2"]; // bez tłumaczenia
+    let cases = ["Obudowa 1", "Obudowa 2", "Obudowa 3", "Obudowa 4", "Obudowa 5", "Obudowa 6"]; // bez tłumaczenia
     // Ostatnie, siedemnaste wejście jest gdzie indziej i liczy czas obrotu.
     let tachs = (0..16).map(|i| Tach::Rpm(0x140 + 2 * i, 0)).chain([Tach::Count(0x852)]);
     let mut fans = fans(tachs, &[0x160, 0x161, 0x162, 0x163, 0x164, 0x165, 0x166, 0x167], &[]);
@@ -374,16 +374,16 @@ fn nct6687dr() -> Layout {
     // Obroty, wypełnienie, tryb z numerem bitu i polecenie.
     let fans = [
         (0, 0x140, 0x160, (0xA00, 0), 0xA28, CPU_FAN),
-        (1, 0x142, 0x161, (0xA00, 1), 0xA29, "Pompka"),
-        (2, 0x144, 0x162, (0xA00, 2), 0xA2A, "Wentylator chipsetu"),
-        (3, 0x146, 0x163, (0xA00, 3), 0xA2B, "Złącze EZ-Connect"),
-        (10, 0x15E, 0xE05, (0x80F, 7), 0x265, "Obudowa 1"),
-        (11, 0x15C, 0xE04, (0x80F, 6), 0x264, "Obudowa 2"),
-        (12, 0x15A, 0xE03, (0x80F, 5), 0x263, "Obudowa 3"),
-        (13, 0x158, 0xE02, (0x80F, 4), 0x262, "Obudowa 4"),
-        (14, 0x156, 0xE01, (0x80F, 3), 0x261, "Obudowa 5"),
-        (15, 0x154, 0xE00, (0x80F, 2), 0x260, "Obudowa 6"),
-        (9, 0x152, 0xC93, (0x80F, 1), 0x8E9, "Obudowa 7"),
+        (1, 0x142, 0x161, (0xA00, 1), 0xA29, "Pompka"), // bez tłumaczenia
+        (2, 0x144, 0x162, (0xA00, 2), 0xA2A, "Wentylator chipsetu"), // bez tłumaczenia
+        (3, 0x146, 0x163, (0xA00, 3), 0xA2B, "Złącze EZ-Connect"), // bez tłumaczenia
+        (10, 0x15E, 0xE05, (0x80F, 7), 0x265, "Obudowa 1"), // bez tłumaczenia
+        (11, 0x15C, 0xE04, (0x80F, 6), 0x264, "Obudowa 2"), // bez tłumaczenia
+        (12, 0x15A, 0xE03, (0x80F, 5), 0x263, "Obudowa 3"), // bez tłumaczenia
+        (13, 0x158, 0xE02, (0x80F, 4), 0x262, "Obudowa 4"), // bez tłumaczenia
+        (14, 0x156, 0xE01, (0x80F, 3), 0x261, "Obudowa 5"), // bez tłumaczenia
+        (15, 0x154, 0xE00, (0x80F, 2), 0x260, "Obudowa 6"), // bez tłumaczenia
+        (9, 0x152, 0xC93, (0x80F, 1), 0x8E9, "Obudowa 7"), // bez tłumaczenia
     ];
     let mut layout = Layout { drive: Drive::Guarded, ..paged("nct6687dr", true) };
     // Dalsze trzy na każdej płycie mierzą co innego.

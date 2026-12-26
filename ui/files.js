@@ -1,6 +1,7 @@
 /** Okno „Pliki”: jedna strona, dwa wyglądy. Tu jest rama okna, panel boczny, ścieżka i klawiatura; resztę robią pliki files-*.js. */
 import { followWallpaper, settle } from "./behind.js";
 import { el, invoke, label, listen, onLook } from "./common.js";
+import { t } from "./words.js";
 import { plain } from "./match.js";
 import { checkCut, copy, copyPath, newFolder, open, paste, properties, say, share, startNaming, toggleHidden, trash, undo } from "./files-acts.js";
 import { icon } from "./files-art.js";
@@ -44,14 +45,14 @@ function drawPlaces() {
   const { favorites, drives } = state.places;
   const tiles = state.look === "tiles";
   const title = (textContent) => el("h2", "", { textContent });
-  const room = (drive) => tiles && drive.total ? [el("small", "", { textContent: bytes(drive.free), title: "Wolne miejsce" }), meter(drive)] : null;
-  const bin = placeButton({ name: "Kosz", path: BIN }, "bin");
+  const room = (drive) => tiles && drive.total ? [el("small", "", { textContent: bytes(drive.free), title: t("Wolne miejsce", "Free space") }), meter(drive)] : null;
+  const bin = placeButton({ name: t("Kosz", "Recycle Bin"), path: BIN }, "bin");
   $("places").replaceChildren(
-    title(tiles ? "Miejsca" : "Ulubione"),
+    title(tiles ? t("Miejsca", "Places") : t("Ulubione", "Favourites")),
     ...favorites.map((place) => placeButton(place, place.id)),
-    title("Dyski"),
+    title(t("Dyski", "Drives")),
     ...drives.map((drive) => placeButton(drive, DRIVES[drive.kind] ?? "drive", room(drive))),
-    ...(tiles ? [el("span", "fill")] : [title("Inne"), placeButton({ name: "Ten komputer", path: COMPUTER }, "computer")]),
+    ...(tiles ? [el("span", "fill")] : [title(t("Inne", "Other")), placeButton({ name: t("Ten komputer", "This PC"), path: COMPUTER }, "computer")]),
     bin,
   );
 }
@@ -71,7 +72,7 @@ function crumbs() {
   if (isSpecial(state.path)) return [{ name: place?.name ?? nameOf(state.path), path: state.path }];
   const full = place?.crumbs ?? steps(state.path).map((step) => ({ ...step, name: state.places.drives.find((drive) => same(drive.path, step.path))?.name ?? step.name })); // folderu bez dostępu program nie opisze
   if (state.look === "columns") return full;
-  const computer = { name: "Ten komputer", path: COMPUTER };
+  const computer = { name: t("Ten komputer", "This PC"), path: COMPUTER };
   const near = state.places.favorites.filter((each) => under(each.path, state.path)).sort((a, b) => b.path.length - a.path.length)[0];
   const from = near ? full.findIndex((crumb) => same(crumb.path, near.path)) : -1;
   return [computer, ...(from < 0 ? full : [{ ...full[from], name: near.name }, ...full.slice(from + 1)])];
@@ -95,7 +96,7 @@ function drawPath() {
     list.forEach((crumb, i) => {
       if (i > 0 && i <= hidden) {
         if (i > 1) return;
-        const more = el("button", "crumb more", { innerHTML: icon("dots"), title: "Foldery pomiędzy", ariaLabel: "Foldery pomiędzy" });
+        const more = el("button", "crumb more", { innerHTML: icon("dots"), title: t("Foldery pomiędzy", "Folders in between"), ariaLabel: t("Foldery pomiędzy", "Folders in between") });
         more.addEventListener("click", () => {
           const box = more.getBoundingClientRect();
           showMenu(list.slice(1, hidden + 1).map(({ name, path }) => ({ text: name, run: () => go(path) })), box.left, state.look === "tiles" ? box.bottom + 6 : box.top - 6 - hidden * 32);
@@ -193,11 +194,11 @@ function drawHeader() {
   const place = listing();
   const name = place?.name ?? nameOf(state.path);
   $("title").textContent = $("title").title = name;
-  document.title = name ? `${name} – Pliki` : "Pliki";
+  document.title = name ? t(`${name} – Pliki`, `${name} – Files`) : t("Pliki", "Files");
   $("back").disabled = !canBack() && !state.find;
   $("next").disabled = !canNext();
   $("up").disabled = !upper();
-  $("search").placeholder = `Szukaj: ${name}`;
+  $("search").placeholder = t(`Szukaj: ${name}`, `Search ${name}`);
   if (!state.find && document.activeElement !== $("search")) $("search").value = "";
   drawFind();
   drawPath();
@@ -212,9 +213,9 @@ function drawFind() {
   $("notice").hidden = !find;
   if (!find) return;
   const many = find.fresh ? 0 : find.entries.length;
-  const words = [`Wyniki dla ${quoted(find.query)}`];
-  if (!find.done) words.push(many ? `na razie ${many}, szukam dalej…` : "szukam…");
-  else words.push(find.all ? String(many) : `pierwsze ${many}. Dopisz coś, żeby zawęzić`);
+  const words = [t(`Wyniki dla ${quoted(find.query)}`, `Results for ${quoted(find.query)}`)];
+  if (!find.done) words.push(many ? t(`na razie ${many}, szukam dalej…`, `${many} so far, still searching…`) : t("szukam…", "searching…"));
+  else words.push(find.all ? String(many) : t(`pierwsze ${many}. Dopisz coś, żeby zawęzić`, `first ${many}. Add more to narrow it down`));
   $("notice").textContent = words.join(": ");
 }
 
@@ -227,8 +228,8 @@ function drawStatus() {
   const all = entriesOf().length;
   const size = some.reduce((sum, entry) => sum + (entry.size ?? 0), 0);
   const words = some.length > 1 || (some.length && !some[0].folder)
-    ? [`Zaznaczono ${some.length} z ${all}`, size && bytes(size)]
-    : [things(all), place.free !== null && `${bytes(place.free)} wolne`];
+    ? [t(`Zaznaczono ${some.length} z ${all}`, `${some.length} of ${all} selected`), size && bytes(size)]
+    : [things(all), place.free !== null && t(`${bytes(place.free)} wolne`, `${bytes(place.free)} free`)];
   $("status").textContent = words.filter(Boolean).join(", ");
 }
 
@@ -280,7 +281,7 @@ async function frame() {
   root.classList.toggle("full", Boolean(full));
   const button = document.querySelector('[data-button="maximize"]');
   button.innerHTML = icon(full ? "restore" : "maximize");
-  button.title = button.ariaLabel = full ? "Przywróć rozmiar" : "Powiększ na cały ekran";
+  button.title = button.ariaLabel = full ? t("Przywróć rozmiar", "Restore size") : t("Powiększ na cały ekran", "Maximise to full screen");
 }
 document.querySelector('[data-button="minimize"]').innerHTML = icon("minimize");
 document.querySelector('[data-button="close"]').innerHTML = icon("close");
@@ -468,7 +469,9 @@ try {
   state.places = start.places;
   drawLook();
   const downloads = state.places.favorites.find((place) => place.id === "downloads");
-  await go(start.place ?? downloads?.path ?? COMPUTER, { select: start.select ? [start.select] : null });
+  const left = sessionStorage.getItem("place"); // zmiana języka wczytuje stronę od nowa, a folder ma zostać ten sam
+  addEventListener("pagehide", () => sessionStorage.setItem("place", state.path));
+  await go(start.place ?? left ?? downloads?.path ?? COMPUTER, { select: start.select ? [start.select] : null });
 } catch (reason) {
   say(said(reason), { wrong: true });
 }

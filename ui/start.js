@@ -1,8 +1,11 @@
 import { el, invoke, onOpen, warms } from "./common.js";
+import { english, t } from "./words.js";
 import { follow, loadApps } from "./find.js";
 import { control, createList, open } from "./list.js";
 
 const $ = (id) => document.getElementById(id);
+for (const node of document.querySelectorAll("[data-en-tip]")) if (english) node.dataset.tip = node.dataset.enTip;
+const ask = (button) => (english ? button.dataset.enAsk : button.dataset.ask);
 const search = $("search");
 const content = $("content");
 const list = createList(content);
@@ -22,9 +25,9 @@ function showHome() {
   const letters = [...Map.groupBy(apps, letterOf)];
   const groups = letters.map(([letter, some]) => list.section(letter, "rows columns", some));
   list.show([
-    ...list.section("Często używane", "tiles", frequent),
-    ...list.section("Ostatnie pliki", "rows columns", recent.slice(0, 6).map(({ place, ...file }) => file)),
-    el("h2", "title", { textContent: apps.length ? "Wszystkie aplikacje" : "Wczytuję aplikacje…" }),
+    ...list.section(t("Często używane", "Often used"), "tiles", frequent),
+    ...list.section(t("Ostatnie pliki", "Recent files"), "rows columns", recent.slice(0, 6).map(({ place, ...file }) => file)),
+    el("h2", "title", { textContent: apps.length ? t("Wszystkie aplikacje", "All apps") : t("Wczytuję aplikacje…", "Loading apps…") }),
     ...groups.flat(),
   ]);
   $("letters").replaceChildren(...letters.map(([letter], index) => {
@@ -44,11 +47,11 @@ follow(search, (query, groups, fresh) => {
   if (!query) return showHome();
   if (fresh) list.forget();
   list.show([
-    ...list.section("Wynik", "rows", groups.sums),
-    ...list.section("Aplikacje", "rows", groups.apps),
-    ...list.section("Ustawienia", "rows", groups.pages),
-    ...list.section("Pliki i foldery", "rows", groups.files),
-    ...list.section("Więcej", "rows", groups.more),
+    ...list.section(t("Wynik", "Result"), "rows", groups.sums),
+    ...list.section(t("Aplikacje", "Apps"), "rows", groups.apps),
+    ...list.section(t("Ustawienia", "Settings"), "rows", groups.pages),
+    ...list.section(t("Pliki i foldery", "Files and folders"), "rows", groups.files),
+    ...list.section(t("Więcej", "More"), "rows", groups.more),
   ], ([first]) => first);
   if (fresh) content.scrollTop = 0;
 });
@@ -73,8 +76,8 @@ function arm(button) {
   armed = button;
   armedAt = performance.now();
   armed?.classList.add("armed");
-  if (armed) armed.dataset.tip = `${button.dataset.ask} Kliknij jeszcze raz.`;
-  $("armed").textContent = button ? `${button.dataset.ask} Kliknij jeszcze raz.` : "";
+  if (armed) armed.dataset.tip = `${ask(button)} ${t("Kliknij jeszcze raz.", "Click again.")}`;
+  $("armed").textContent = button ? `${ask(button)} ${t("Kliknij jeszcze raz.", "Click again.")}` : "";
 }
 for (const button of document.querySelectorAll("[data-power]")) {
   button.addEventListener("click", () => {

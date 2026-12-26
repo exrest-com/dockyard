@@ -1,5 +1,6 @@
 /** Działania na plikach: kopiowanie, przenoszenie, Kosz, nazwy, półka i pasek „Cofnij”. */
 import { el, invoke } from "./common.js";
+import { t } from "./words.js";
 import { choose, chosen, entriesOf, go, isDrives, listing, moves, readPlaces, refresh, seek, setOptions, state, tell } from "./files-state.js";
 import { reveal } from "./files-view.js";
 import { above, BIN, isSpecial, quoted, said, same, things, under } from "./files-words.js";
@@ -57,8 +58,8 @@ async function change(act, since = moves()) {
     choose(paths);
     reveal();
   }
-  const rest = !done.stopped ? "" : act.what === "undo" ? "Cofnięto tylko część zmian." : "Część została na swoim miejscu.";
-  if (done.undo) say([done.undo, rest].filter(Boolean).join(". "), { button: "Cofnij", action: undo });
+  const rest = !done.stopped ? "" : act.what === "undo" ? t("Cofnięto tylko część zmian.", "Only some of the changes were undone.") : t("Część została na swoim miejscu.", "Some stayed where they were.");
+  if (done.undo) say([done.undo, rest].filter(Boolean).join(". "), { button: t("Cofnij", "Undo"), action: undo });
   else if (rest) say(rest);
   readPlaces(); // zmieniło się wolne miejsce
   return done;
@@ -75,7 +76,7 @@ function mend({ what, paths, path, name }, { made: [made], stopped }) {
 
 export async function undo() {
   const done = await change({ what: "undo" });
-  if (done && !done.undo && !done.stopped) say("Cofnięto.");
+  if (done && !done.undo && !done.stopped) say(t("Cofnięto.", "Undone."));
 }
 
 /** Folder nie może trafić do siebie samego ani do czegoś, co w nim leży. */
@@ -85,12 +86,12 @@ export const isInside = (paths, to) => paths.some((path) => under(path, to));
 export async function put(paths, to, how, since = moves()) {
   if (to === BIN) return trashPaths(paths);
   if (how === "move" && paths.every((path) => same(above(path), to))) return; // już tam jest
-  if (isInside(paths, to)) return say("Folderu nie da się włożyć do niego samego.", { wrong: true });
+  if (isInside(paths, to)) return say(t("Folderu nie da się włożyć do niego samego.", "A folder cannot be put inside itself."), { wrong: true });
   return change({ what: how, paths, to }, since);
 }
 
 export function trash(entries = chosen()) {
-  if (state.path === BIN) return say("To już jest w Koszu.");
+  if (state.path === BIN) return say(t("To już jest w Koszu.", "It is already in the Recycle Bin."));
   if (!isDrives()) trashPaths(entries.map((entry) => entry.path));
 }
 
@@ -98,7 +99,7 @@ let binning = false;
 /** Zawsze do Kosza i bez pytania, bo można to cofnąć. Jedno naraz, bo do końca pierwszego lista jest nieaktualna. */
 async function trashPaths(paths) {
   if (!paths.length) return;
-  if (binning) return say("Poprzednie usuwanie jeszcze trwa.");
+  if (binning) return say(t("Poprzednie usuwanie jeszcze trwa.", "The previous delete is still running."));
   binning = true;
   try {
     await toBin(paths);
@@ -152,7 +153,7 @@ export async function rename(entry, name, stay) {
   const since = stay ? moves() : -1;
   const again = () => since === moves() && startNaming(entry.path, name);
   if (FORBIDDEN.test(name)) {
-    say('W nazwie nie może być znaków \\ / : * ? " < > |', { wrong: true });
+    say(t('W nazwie nie może być znaków \\ / : * ? " < > |', 'A name cannot contain \\ / : * ? " < > |'), { wrong: true });
     return again();
   }
   const done = await change({ what: "rename", path: entry.path, name }, since);
@@ -187,10 +188,10 @@ export async function copy(entries = chosen(), cut = false) {
 export const clipboard = () => invoke("files_clipboard").catch(() => null);
 
 export async function paste(to = state.path) {
-  if (isSpecial(to) || (same(to, state.path) && !canPut())) return say("Tutaj nie da się nic wkleić.");
+  if (isSpecial(to) || (same(to, state.path) && !canPut())) return say(t("Tutaj nie da się nic wkleić.", "Nothing can be pasted here."));
   const [since, { cut }] = [moves(), state];
   const clip = await clipboard();
-  if (!clip?.paths.length) return say("W schowku nie ma plików.");
+  if (!clip?.paths.length) return say(t("W schowku nie ma plików.", "There are no files in the clipboard."));
   await put(clip.paths, to, clip.cut ? "move" : "copy", since);
   if (clip.cut && cut === state.cut) forgetCut(); // w tym czasie można było wyciąć coś innego
 }
@@ -218,7 +219,7 @@ export async function copyPath(paths) {
     document.execCommand("copy");
     field.remove();
   }
-  say(paths.length === 1 ? "Skopiowano ścieżkę." : `Skopiowano ścieżki: ${paths.length}.`);
+  say(paths.length === 1 ? t("Skopiowano ścieżkę.", "Path copied.") : t(`Skopiowano ścieżki: ${paths.length}.`, `${paths.length} paths copied.`));
 }
 
 /* ---- otwieranie i reszta ---- */
@@ -227,10 +228,10 @@ const MANY = 12; // tyle programów naraz nikt nie chce uruchomić przez pomyłk
 
 export async function open(entries = chosen()) {
   if (!entries.length) return;
-  if (state.path === BIN) return say("Pliki z Kosza otworzysz po przywróceniu.", { button: "Przywróć", action: () => restore(entries) });
+  if (state.path === BIN) return say(t("Pliki z Kosza otworzysz po przywróceniu.", "You can open files from the Recycle Bin after restoring them."), { button: t("Przywróć", "Restore"), action: () => restore(entries) });
   const [first] = entries;
   if (entries.length === 1 && first.folder && !first.link) return go(first.path);
-  if (entries.length > MANY) return say(`Zaznaczono ${things(entries.length)}. Naraz otworzę najwyżej ${MANY}.`);
+  if (entries.length > MANY) return say(t(`Zaznaczono ${things(entries.length)}. Naraz otworzę najwyżej ${MANY}.`, `${things(entries.length)} selected. I can open at most ${MANY} at once.`));
   const since = moves();
   for (const entry of entries) {
     if (entry.folder && entries.length > 1) continue;
@@ -241,7 +242,7 @@ export async function open(entries = chosen()) {
 
 export const share = (entries = chosen()) => {
   const files = entries.filter((entry) => !entry.folder);
-  if (!files.length) return say("Udostępnić można pliki, a nie całe foldery.");
+  if (!files.length) return say(t("Udostępnić można pliki, a nie całe foldery.", "Only files can be shared, not whole folders."));
   ask("files_share", { paths: files.map((entry) => entry.path) });
 };
 export const openWith = (entry) => ask("files_with", { path: entry.path });
@@ -252,7 +253,7 @@ export const showPlace = (entry) => go(above(entry.path), { select: [entry.path]
 export async function pin({ path, name }, on) {
   try {
     await invoke("files_pin", { path, name });
-    say(on ? `Dodano do półki: ${quoted(name)}.` : `Zdjęto z półki: ${quoted(name)}.`);
+    say(on ? t(`Dodano do półki: ${quoted(name)}.`, `Added to the shelf: ${quoted(name)}.`) : t(`Zdjęto z półki: ${quoted(name)}.`, `Removed from the shelf: ${quoted(name)}.`));
   } catch (reason) {
     wrong(reason);
   }
@@ -261,5 +262,5 @@ export async function pin({ path, name }, on) {
 export function toggleHidden() {
   setOptions({ hidden: !state.options.hidden });
   if (state.find) seek(state.find.query, true);
-  say(state.options.hidden ? "Widać też ukryte pliki." : "Ukryte pliki są schowane.");
+  say(state.options.hidden ? t("Widać też ukryte pliki.", "Hidden files are shown too.") : t("Ukryte pliki są schowane.", "Hidden files are hidden."));
 }

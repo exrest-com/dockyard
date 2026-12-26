@@ -72,8 +72,9 @@ macro_rules! api {
             pub unsafe fn resolve(find: &dyn Fn(&CStr) -> Option<*const c_void>) -> Result<Self, String> {
                 Ok(Api {$(
                     $field: {
-                        let address = find($symbol).ok_or_else(|| format!(
+                        let address = find($symbol).ok_or_else(|| words::say!(
                             "Biblioteka rozpoznawania mowy jest w złej wersji: nie ma funkcji {}. Usuń ją i pobierz jeszcze raz.",
+                            "The speech recognition library is the wrong version: there is no {} function. Delete it and download it again.",
                             $symbol.to_string_lossy()
                         ))?;
                         std::mem::transmute::<*const c_void, unsafe extern "C" fn($($argument),*) $(-> $result)?>(address)

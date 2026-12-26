@@ -1,11 +1,12 @@
 /** Konto w oknie GitHuba: menu pod nazwą konta na dole i logowanie kodem. Konta trzyma program `gh`, my znamy tylko ich nazwy. */
 import { face } from "./changes.js";
 import { el, invoke } from "./common.js";
+import { t } from "./words.js";
 
 const $ = (id) => document.getElementById(id);
 const DEVICE = "https://github.com/login/device";
 const picture = (login) => `https://avatars.githubusercontent.com/${encodeURIComponent(login)}?size=64`;
-const words = (reason) => reason?.message ?? { offline: "Brak połączenia z GitHubem.", missing: "Nie ma programu GitHub CLI." }[reason?.kind] ?? "Nie udało się. Spróbuj jeszcze raz.";
+const words = (reason) => reason?.message ?? { offline: t("Brak połączenia z GitHubem.", "No connection to GitHub."), missing: t("Nie ma programu GitHub CLI.", "GitHub CLI is not installed.") }[reason?.kind] ?? t("Nie udało się. Spróbuj jeszcze raz.", "It did not work. Try again.");
 
 /* ---- menu ---- */
 
@@ -16,7 +17,7 @@ export function drawAccount(me) {
   if (!me || $("account").dataset.login === me.login) return;
   $("account").dataset.login = me.login;
   $("account").replaceChildren(face(me.login, me.avatar), el("span", "name", { textContent: me.login }), el("span", "", { innerHTML: '<svg viewBox="0 0 20 20" aria-hidden="true"><path class="up" d="m6.5 8 3.5-3.5L13.5 8"/><path class="down" d="m6.5 12 3.5 3.5 3.5-3.5"/></svg>' }));
-  $("account").title = `Konto ${me.login}`;
+  $("account").title = t(`Konto ${me.login}`, `Account ${me.login}`);
   close();
 }
 
@@ -41,7 +42,7 @@ const PLUS = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4.5v11M4.
 
 function accountItem({ login, active, fine }) {
   const about = el("span", "name", { textContent: login });
-  if (!fine) about.append(el("small", "", { textContent: "Zaloguj się na nim ponownie" }));
+  if (!fine) about.append(el("small", "", { textContent: t("Zaloguj się na nim ponownie", "Sign in to it again") }));
   const node = item("", [face(login, picture(login)), about], () => {
     if (active && fine) return close();
     if (!fine) return signIn();
@@ -54,11 +55,11 @@ function accountItem({ login, active, fine }) {
 }
 
 const say = (text) => ($("accounts-note").textContent = text);
-const NOTE = "Zmiana konta działa w całym komputerze: także w gicie i w poleceniach gh.";
+const NOTE = t("Zmiana konta działa w całym komputerze: także w gicie i w poleceniach gh.", "This changes the account on the whole computer: also in git and in gh commands.");
 
 async function open() {
   const mine = ++turn;
-  const add = item("add", [el("span", "face", { innerHTML: PLUS }), el("span", "name", { textContent: "Dodaj konto" })], () => signIn());
+  const add = item("add", [el("span", "face", { innerHTML: PLUS }), el("span", "name", { textContent: t("Dodaj konto", "Add an account") })], () => signIn());
   $("accounts-list").replaceChildren(el("div", "wait"), add);
   say(NOTE);
   $("accounts").hidden = false;
@@ -98,8 +99,8 @@ export function showSigning(step) {
   $("signing").classList.toggle("waiting", Boolean(on && !code));
   $("code").textContent = code ?? "";
   $("code").hidden = Boolean(trouble);
-  $("signing-text").textContent = trouble ? words(trouble) : "Otwórz stronę GitHuba, przepisz tam ten kod i zaloguj się na konto, które chcesz dodać. Reszta zrobi się sama.";
-  $("signing-go").textContent = trouble ? "Spróbuj jeszcze raz" : "Skopiuj kod i otwórz GitHuba";
+  $("signing-text").textContent = trouble ? words(trouble) : t("Otwórz stronę GitHuba, przepisz tam ten kod i zaloguj się na konto, które chcesz dodać. Reszta zrobi się sama.", "Open the GitHub page, type this code there and sign in to the account you want to add. The rest happens by itself.");
+  $("signing-go").textContent = trouble ? t("Spróbuj jeszcze raz", "Try again") : t("Skopiuj kod i otwórz GitHuba", "Copy the code and open GitHub");
   $("signing-go").disabled = Boolean(on && !code);
 }
 

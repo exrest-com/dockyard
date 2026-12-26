@@ -6,6 +6,7 @@ edition = "2021"
 license.workspace = true
 
 [dependencies]
+words = { path = "../words" }
 serde = { version = "1", features = ["derive"] }
 windows-collections = "0.2" # lista właściwości w pytaniu o urządzenia Bluetooth
 windows-future = "0.2" # czekanie na odtwarzacze z limitem czasu

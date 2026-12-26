@@ -49,8 +49,18 @@ const COVER_SIDE: u32 = 480;
 const COVER_LIMIT: u64 = 12 * 1024 * 1024;
 /// Od początku kalendarza Windows (rok 1601) do uniksowego, w setkach nanosekund.
 const EPOCH: i64 = 116_444_736_000_000_000;
-const REFUSED: &str = "Odtwarzacz nie przyjął polecenia. Spróbuj jeszcze raz.";
-const GONE: &str = "Ten odtwarzacz został już zamknięty.";
+fn refused() -> &'static str {
+    words::pick(
+        "Odtwarzacz nie przyjął polecenia. Spróbuj jeszcze raz.",
+        "The player did not accept the command. Try again.",
+    )
+}
+fn gone() -> &'static str {
+    words::pick(
+        "Ten odtwarzacz został już zamknięty.",
+        "This player has already been closed.",
+    )
+}
 
 /// Jeden odtwarzacz zgłoszony w Windows.
 #[derive(Clone, Debug)]
@@ -158,7 +168,7 @@ impl Media {
     pub fn order(&self, id: &str, action: Action) -> Reply<()> {
         let (answer, reply) = sync_channel(1);
         let _ = self.0.send(Event::Do(id.to_owned(), action, answer));
-        reply.recv().unwrap_or_else(|_| Err("Sterowanie muzyką przestało działać. Uruchom Dockyard ponownie.".into()))
+        reply.recv().unwrap_or_else(|_| Err(words::pick("Sterowanie muzyką przestało działać. Uruchom Dockyard ponownie.", "Music control has stopped working. Restart Dockyard.").into()))
     }
 }
 
@@ -207,7 +217,7 @@ fn run(sender: &Sender<Event>, events: &Receiver<Event>, mut publish: impl FnMut
                 Event::Changed => {}
                 Event::Track(id) => board.iter_mut().for_each(|board| board.touch(&id)),
                 Event::Do(id, action, answer) => {
-                    let done = board.as_ref().map_or_else(|| Err(GONE.into()), |board| board.carry_out(&id, action));
+                    let done = board.as_ref().map_or_else(|| Err(gone().into()), |board| board.carry_out(&id, action));
                     rewired |= done.is_err();
                     let _ = answer.send(done);
                 }
@@ -291,7 +301,7 @@ impl Board {
     }
 
     fn carry_out(&self, id: &str, action: Action) -> Reply<()> {
-        let player = self.players.iter().find(|player| player.id == id).ok_or(GONE)?;
+        let player = self.players.iter().find(|player| player.id == id).ok_or_else(gone)?;
         let order = || {
             let remote = &player.remote;
             wait(&match action {
@@ -302,9 +312,9 @@ impl Board {
                 Action::Seek(at) => remote.TryChangePlaybackPositionAsync(i64::try_from(at).unwrap_or(0).saturating_mul(10_000)),
             }?)
         };
-        match order().map_err(explain(REFUSED))? {
+        match order().map_err(explain(refused()))? {
             true => Ok(()),
-            false => Err(REFUSED.into()),
+            false => Err(refused().into()),
         }
     }
 }

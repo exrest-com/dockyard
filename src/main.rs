@@ -17,6 +17,7 @@ mod github_window;
 mod glass;
 mod island;
 mod keys;
+mod language;
 mod launchpad;
 mod limits;
 mod live;
@@ -116,19 +117,19 @@ impl Popup {
     /// Etykieta okna, tytuł i rozmiar tego, co widać.
     fn shape(self) -> (&'static str, &'static str, (f64, f64)) {
         match self {
-            Popup::Picker => ("picker", "Dodaj aplikację", (380.0, 480.0)),
+            Popup::Picker => ("picker", words::pick("Dodaj aplikację", "Add app"), (380.0, 480.0)),
             Popup::Start => ("start", "Start", (780.0, 660.0)),
-            Popup::Search => ("search", "Szukaj", (660.0, 620.0)),
-            Popup::Weather => ("weather", "Pogoda", (360.0, 464.0)),
-            Popup::Calendar => ("calendar", "Kalendarz", (340.0, 384.0)),
+            Popup::Search => ("search", words::pick("Szukaj", "Search"), (660.0, 620.0)),
+            Popup::Weather => ("weather", words::pick("Pogoda", "Weather"), (360.0, 464.0)),
+            Popup::Calendar => ("calendar", words::pick("Kalendarz", "Calendar"), (340.0, 384.0)),
             // Najwyższe, na ile pozwalamy; do treści przycina je `quick::quick_fit`.
-            Popup::Quick => ("quick", "Centrum sterowania", (360.0, 760.0)),
+            Popup::Quick => ("quick", words::pick("Centrum sterowania", "Control center"), (360.0, 760.0)),
             // Tak samo: karta zajmuje tyle, ile trzeba.
-            Popup::Music => ("music", "Muzyka", (320.0, 640.0)),
-            Popup::Tray => ("tray", "Ukryte ikony", (384.0, 440.0)),
+            Popup::Music => ("music", words::pick("Muzyka", "Music"), (320.0, 640.0)),
+            Popup::Tray => ("tray", words::pick("Ukryte ikony", "Hidden icons"), (384.0, 440.0)),
             Popup::Github => ("github", "GitHub", (1000.0, 700.0)),
             // Najwyższe, na ile pozwalamy, jak muzyka.
-            Popup::Limits => ("limits", "Limity Claude", (340.0, 560.0)),
+            Popup::Limits => ("limits", words::pick("Limity Claude", "Claude limits"), (340.0, 560.0)),
             Popup::Center => ("center", "Dockyard", (1080.0, 610.0)),
             // Zajmuje cały ekran, a ile dokładnie, mówi `launchpad::area`.
             Popup::Launchpad => ("launchpad", "Launchpad", (0.0, 0.0)),
@@ -683,12 +684,12 @@ async fn entry_menu(window: WebviewWindow, item: Item) -> Reply<()> {
     let pinned = app.state::<Store>().get().items.iter().any(|i| i.target == item.target);
     let build = || {
         let toggle = serde_json::to_string(&item)?;
-        let mut menu = MenuBuilder::new(app).text(format!("open:{}", item.target), "Otwórz").text(
+        let mut menu = MenuBuilder::new(app).text(format!("open:{}", item.target), words::pick("Otwórz", "Open")).text(
             format!("toggle:{toggle}"),
-            if pinned { "Usuń z półki" } else { "Dodaj do półki" },
+            if pinned { words::pick("Usuń z półki", "Remove from shelf") } else { words::pick("Dodaj do półki", "Add to shelf") },
         );
         if PathBuf::from(&item.target).is_absolute() {
-            menu = menu.text(format!("reveal:{}", item.target), "Pokaż w folderze");
+            menu = menu.text(format!("reveal:{}", item.target), words::pick("Pokaż w folderze", "Show in folder"));
         }
         menu.build()
     };
@@ -867,18 +868,18 @@ async fn app_menu(window: WebviewWindow, target: Option<String>, item: Option<St
     let target = &group.target;
     let pinned = item.map_or_else(|| pins::standing_for(app, target), |id| app.state::<Store>().get().items.into_iter().find(|i| i.target == id));
     let build = || {
-        let open = if target == music::TARGET || own::named(target).is_some() { "Pokaż okno" } else { "Nowe okno" };
+        let open = if target == music::TARGET || own::named(target).is_some() { words::pick("Pokaż okno", "Show window") } else { words::pick("Nowe okno", "New window") };
         let mut menu = MenuBuilder::new(app).text(format!("open:{target}"), open);
         match &pinned {
             Some(item) if dock::is_shelf(window.label()) => {
-                menu = menu.text(format!("remove:{}", item.target), "Usuń z półki").text(format!("gap:{}", item.target), GAP_AFTER);
+                menu = menu.text(format!("remove:{}", item.target), words::pick("Usuń z półki", "Remove from shelf")).text(format!("gap:{}", item.target), gap_after());
             }
             Some(_) => {}
-            None => menu = menu.text(format!("pin:{target}"), "Dodaj do półki"),
+            None => menu = menu.text(format!("pin:{target}"), words::pick("Dodaj do półki", "Add to shelf")),
         }
         let close = match group.windows.len() {
-            1 => "Zamknij okno".to_string(),
-            n => format!("Zamknij wszystkie okna ({n})"),
+            1 => words::pick("Zamknij okno", "Close window").to_string(),
+            n => words::say!("Zamknij wszystkie okna ({n})", "Close all windows ({n})"),
         };
         menu.separator().text(format!("close:{target}"), close).build()
     };
@@ -919,7 +920,10 @@ fn escape(text: &str) -> String {
     text.replace('&', "&&")
 }
 
-const GAP_AFTER: &str = "Dodaj separator za tą ikoną";
+// Wybór języka w chwili otwarcia menu, nie w stałej.
+fn gap_after() -> &'static str {
+    words::pick("Dodaj separator za tą ikoną", "Add a separator after this icon")
+}
 
 /// `shelf`: menu otwarto na półce, a nie na pasku.
 fn main_menu(app: &AppHandle, target: Option<String>, shelf: bool) -> tauri::Result<Menu<Wry>> {
@@ -928,27 +932,27 @@ fn main_menu(app: &AppHandle, target: Option<String>, shelf: bool) -> tauri::Res
     let item = config.items.iter().find(|i| Some(&i.target) == target.as_ref());
     if let Some(item) = item {
         let gap = pins::is_gap(&item.target);
-        let label = if gap { "Usuń separator".into() } else { format!("Usuń „{}” z półki", escape(&item.name)) };
+        let label = if gap { words::pick("Usuń separator", "Remove separator").into() } else { words::say!("Usuń „{}” z półki", "Remove “{}” from shelf", escape(&item.name)) };
         let remove = MenuItemBuilder::with_id(format!("remove:{}", item.target), label);
         menu = menu.item(&remove.build(app)?);
         if !gap {
-            menu = menu.text(format!("gap:{}", item.target), GAP_AFTER);
+            menu = menu.text(format!("gap:{}", item.target), gap_after());
         }
         menu = menu.separator();
     }
-    menu = menu.text("center", "Centrum Dockyard…").separator();
+    menu = menu.text("center", words::pick("Centrum Dockyard…", "Dockyard Center…")).separator();
     if config.parts.shelf {
-        menu = menu.text("add", "Dodaj aplikację do półki…");
+        menu = menu.text("add", words::pick("Dodaj aplikację do półki…", "Add app to shelf…"));
     }
     if shelf && item.is_none() {
-        menu = menu.text("gap:", "Dodaj separator");
+        menu = menu.text("gap:", words::pick("Dodaj separator", "Add separator"));
     }
-    let bar = CheckMenuItemBuilder::with_id("bar", "Własny pasek zamiast windowsowego").checked(config.replace_taskbar).build(app)?;
-    menu.text("open:taskmgr.exe", "Menedżer zadań")
+    let bar = CheckMenuItemBuilder::with_id("bar", words::pick("Własny pasek zamiast windowsowego", "Own bar instead of the Windows one")).checked(config.replace_taskbar).build(app)?;
+    menu.text("open:taskmgr.exe", words::pick("Menedżer zadań", "Task Manager"))
         .separator()
         .item(&bar)
         .separator()
-        .text("quit", "Zamknij i przywróć pasek Windows")
+        .text("quit", words::pick("Zamknij i przywróć pasek Windows", "Close and restore the Windows bar"))
         .build()
 }
 
@@ -1129,6 +1133,8 @@ fn main() {
             panel_ready,
             center::center_state,
             center::center_set,
+            language::language_state,
+            language::language_set,
             center_window::center_window,
             own::own_spot,
             center_window::center_button,
@@ -1265,7 +1271,9 @@ fn main() {
         .on_menu_event(on_menu)
         .on_window_event(on_window_event)
         .setup(|app| {
+            words::set(words::Language::System); // ustawienia z pierwszego uruchomienia mają w sobie słowa, na przykład zwrot wywołujący asystenta
             app.manage(Store::open(app.path().app_config_dir()?));
+            language::start(app.handle());
             // Kopie do prób nie ruszają autostartu prawdziwego programu.
             if !cfg!(debug_assertions) {
                 center::carry_autostart(app.handle());

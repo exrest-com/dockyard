@@ -1,5 +1,6 @@
 import { el, iconFor, invoke, listen, onOpen } from "./common.js";
 import { byName, plain } from "./match.js";
+import { t } from "./words.js";
 
 const search = document.getElementById("search");
 const list = document.getElementById("apps");
@@ -46,7 +47,7 @@ function markPinned(items) {
   for (const { node, item } of rows) {
     const on = pinned.has(item.target);
     node.ariaSelected = String(on);
-    node.lastChild.textContent = on ? "Na półce" : "Dodaj";
+    node.lastChild.textContent = on ? t("Na półce", "On the shelf") : t("Dodaj", "Add");
   }
 }
 
@@ -62,7 +63,7 @@ function filter() {
   const words = plain(search.value).split(/\s+/).filter(Boolean);
   for (const row of rows) row.node.hidden = !words.every((word) => row.key.includes(word));
   const found = visible();
-  showNote(found.length ? "" : `Nic nie pasuje do „${search.value.trim()}”.`);
+  showNote(found.length ? "" : t(`Nic nie pasuje do „${search.value.trim()}”.`, `Nothing matches “${search.value.trim()}”.`));
   list.scrollTop = 0;
   setCurrent(found[0]);
 }
@@ -96,5 +97,5 @@ try {
   filter();
   rows.forEach((row) => lazy.observe(row.node));
 } catch (reason) {
-  showNote(`Nie udało się wczytać listy aplikacji: ${reason}`);
+  showNote(t(`Nie udało się wczytać listy aplikacji: ${reason}`, `Could not load the list of apps: ${reason}`));
 }

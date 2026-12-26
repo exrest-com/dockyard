@@ -26,7 +26,9 @@ pub const NAME: &str = "Aeri";
 const NAMES: [&str; 2] = ["aeri", "ytm-rs"];
 /// Wpis instalatora; zna folder także wtedy, gdy człowiek wybrał własny.
 const SETUP: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\{6E0B7C4A-2D1F-4C8E-9B3A-7F5D1E2A9C40}_is1";
-const NOT_OPENED: &str = "Nie udało się otworzyć Aeri. Spróbuj jeszcze raz.";
+fn not_opened() -> &'static str {
+    words::pick("Nie udało się otworzyć Aeri. Spróbuj jeszcze raz.", "Aeri could not be opened. Try again.")
+}
 /// Tyle ma na pokazanie okna i tyle na schowanie go po krzyżyku.
 const SHOWING: Duration = Duration::from_secs(10);
 const CLOSING: Duration = Duration::from_secs(3);
@@ -101,13 +103,13 @@ pub fn open(stopped: &dyn Fn() -> bool) -> Reply<bool> {
         return Ok(true);
     }
     let running = is_running();
-    let path = path().ok_or(NOT_OPENED)?;
+    let path = path().ok_or(not_opened())?;
     win::claim_foreground();
     // Z zasobnika wyciąga je ponowne uruchomienie: druga kopia tylko prosi pierwszą o pokazanie okna i znika.
     let mut command = Command::new(&path);
     command.current_dir(path.parent().unwrap_or(&path)).spawn().map_err(|e| {
         eprintln!("Aeri: {e}");
-        NOT_OPENED
+        not_opened()
     })?;
     let since = Instant::now();
     while since.elapsed() < SHOWING && !stopped() {

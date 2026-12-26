@@ -2,23 +2,89 @@
 
 use serde_json::Value;
 use std::time::{SystemTime, UNIX_EPOCH};
+use words::{pick, say};
 
-pub const MISSING: &str =
-    "Nie znalazłem programu Codex. Zainstaluj aplikację Codex od OpenAI i zaloguj się w niej kontem ChatGPT.";
-pub const SIGN_IN: &str = "Codex nie jest zalogowany. Zaloguj się w aplikacji Codex kontem ChatGPT.";
-pub const OUTDATED: &str = "Ta wersja Codexa nie obsługuje rozmowy głosowej. Zaktualizuj aplikację Codex.";
-pub const OFFLINE: &str = "Nie ma połączenia z OpenAI. Sprawdź internet.";
-pub const NO_TOOLS: &str =
-    "Narzędzia Dockyard nie odpowiadają, więc asystent nie może sterować komputerem. Spróbuj jeszcze raz.";
-pub const LOST: &str = "Codex niespodziewanie zakończył pracę. Zacznij rozmowę jeszcze raz.";
-pub const BROKEN: &str = "Rozmowa z OpenAI została przerwana. Zacznij ją jeszcze raz.";
-pub const NO_TALK: &str = "Nie trwa żadna rozmowa.";
-const BUSY: &str = "OpenAI jest teraz przeciążone. Spróbuj ponownie za chwilę.";
-const NO_ACCESS: &str = "To konto ChatGPT nie ma dostępu do rozmowy głosowej w Codexie.";
-const BAD_OFFER: &str = "Nie udało się zestawić dźwięku rozmowy. Spróbuj jeszcze raz.";
+// Język może się zmienić w trakcie pracy programu, więc to funkcje, a nie stałe.
+
+pub fn missing() -> &'static str {
+    pick(
+        "Nie znalazłem programu Codex. Zainstaluj aplikację Codex od OpenAI i zaloguj się w niej kontem ChatGPT.",
+        "I could not find Codex. Install the Codex app from OpenAI and sign in to it with your ChatGPT account.",
+    )
+}
+
+pub fn sign_in() -> &'static str {
+    pick(
+        "Codex nie jest zalogowany. Zaloguj się w aplikacji Codex kontem ChatGPT.",
+        "Codex is not signed in. Sign in to the Codex app with your ChatGPT account.",
+    )
+}
+
+pub fn outdated() -> &'static str {
+    pick(
+        "Ta wersja Codexa nie obsługuje rozmowy głosowej. Zaktualizuj aplikację Codex.",
+        "This version of Codex does not support voice conversations. Update the Codex app.",
+    )
+}
+
+pub fn offline() -> &'static str {
+    pick(
+        "Nie ma połączenia z OpenAI. Sprawdź internet.",
+        "No connection to OpenAI. Check your internet.",
+    )
+}
+
+pub fn no_tools() -> &'static str {
+    pick(
+        "Narzędzia Dockyard nie odpowiadają, więc asystent nie może sterować komputerem. Spróbuj jeszcze raz.",
+        "Dockyard's tools are not responding, so the assistant cannot control the computer. Try again.",
+    )
+}
+
+pub fn lost() -> &'static str {
+    pick(
+        "Codex niespodziewanie zakończył pracę. Zacznij rozmowę jeszcze raz.",
+        "Codex stopped unexpectedly. Start the conversation again.",
+    )
+}
+
+pub fn broken() -> &'static str {
+    pick(
+        "Rozmowa z OpenAI została przerwana. Zacznij ją jeszcze raz.",
+        "The conversation with OpenAI was cut off. Start it again.",
+    )
+}
+
+pub fn no_talk() -> &'static str {
+    pick(
+        "Nie trwa żadna rozmowa.",
+        "There is no conversation right now.",
+    )
+}
+
+fn busy() -> &'static str {
+    pick(
+        "OpenAI jest teraz przeciążone. Spróbuj ponownie za chwilę.",
+        "OpenAI is overloaded right now. Try again in a moment.",
+    )
+}
+
+fn no_access() -> &'static str {
+    pick(
+        "To konto ChatGPT nie ma dostępu do rozmowy głosowej w Codexie.",
+        "This ChatGPT account has no access to voice conversations in Codex.",
+    )
+}
+
+fn bad_offer() -> &'static str {
+    pick(
+        "Nie udało się zestawić dźwięku rozmowy. Spróbuj jeszcze raz.",
+        "Could not set up the sound of the conversation. Try again.",
+    )
+}
 
 pub fn foreign(what: &str) -> String {
-    format!("Codex ma włączone obce narzędzie ({what}), więc dla bezpieczeństwa nie zaczynam rozmowy.")
+    say!("Codex ma włączone obce narzędzie ({what}), więc dla bezpieczeństwa nie zaczynam rozmowy.", "Codex has a tool from someone else turned on ({what}), so to be safe I am not starting the conversation.")
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -35,7 +101,7 @@ impl Trouble {
     }
 
     pub fn sign_in() -> Self {
-        Trouble { login: true, ..Self::new(SIGN_IN) }
+        Trouble { login: true, ..Self::new(sign_in()) }
     }
 
     fn passing(message: impl Into<String>) -> Self {
@@ -63,28 +129,28 @@ pub fn explain(kind: &Value, reason: &str, resets: Option<u64>) -> Trouble {
         return Trouble::sign_in();
     }
     if says(&["status 403", "forbidden"]) {
-        return Trouble::new(NO_ACCESS);
+        return Trouble::new(no_access());
     }
     if says(&["unknown variant", "experimentalapi", "unknown field", "missing field", "unexpected argument"]) {
-        return Trouble::new(OUTDATED);
+        return Trouble::new(outdated());
     }
     if says(&["invalid_offer", "failed to parse offer"]) {
-        return Trouble::new(BAD_OFFER);
+        return Trouble::new(bad_offer());
     }
     if matches!(name, "serverOverloaded" | "rateLimitExceeded" | "internalServerError")
         || says(&["status 429", "status 500", "status 502", "status 503", "overloaded"])
     {
-        return Trouble::passing(BUSY);
+        return Trouble::passing(busy());
     }
     if matches!(name, "httpConnectionFailed" | "responseStreamConnectionFailed" | "responseStreamDisconnected")
         || name == "responseTooManyFailedAttempts"
         || says(&["connection failed", "error sending request", "timed out", "dns error", "routing discovery failed"])
     {
-        return Trouble::passing(OFFLINE);
+        return Trouble::passing(offline());
     }
     match reason.trim() {
-        "" => Trouble::passing("Codex nie dokończył zadania. Spróbuj ponownie."),
-        reason => Trouble::passing(format!("Codex zgłosił błąd: {}", reason.chars().take(200).collect::<String>())),
+        "" => Trouble::passing(pick("Codex nie dokończył zadania. Spróbuj ponownie.", "Codex did not finish the task. Try again.")),
+        reason => Trouble::passing(say!("Codex zgłosił błąd: {}", "Codex reported an error: {}", reason.chars().take(200).collect::<String>())),
     }
 }
 
@@ -114,19 +180,19 @@ pub fn resets(limits: &Value) -> Option<u64> {
 pub fn limit(resets: Option<u64>) -> String {
     let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |now| now.as_secs());
     match resets.and_then(|at| at.checked_sub(now)).filter(|left| *left > 0) {
-        Some(left) => format!("Limit konta ChatGPT się skończył. Odnowi się {}.", after(left)),
-        None => "Limit konta ChatGPT się skończył. Spróbuj później.".into(),
+        Some(left) => say!("Limit konta ChatGPT się skończył. Odnowi się {}.", "Your ChatGPT limit is used up. It renews {}.", after(left)),
+        None => pick("Limit konta ChatGPT się skończył. Spróbuj później.", "Your ChatGPT limit is used up. Try again later.").into(),
     }
 }
 
 fn after(seconds: u64) -> String {
     let minutes = seconds.div_ceil(60);
     match (minutes / (24 * 60), minutes / 60) {
-        (1, _) => "za mniej więcej dzień".into(),
-        (days @ 2.., _) => format!("za {days} dni"),
-        (0, 0) => format!("za {minutes} min"),
-        (0, hours) if minutes.is_multiple_of(60) => format!("za {hours} godz."),
-        (0, hours) => format!("za {hours} godz. i {} min", minutes % 60),
+        (1, _) => pick("za mniej więcej dzień", "in about a day").into(),
+        (days @ 2.., _) => say!("za {days} dni", "in {days} days"),
+        (0, 0) => say!("za {minutes} min", "in {minutes} min"),
+        (0, hours) if minutes.is_multiple_of(60) => say!("za {hours} godz.", "in {hours} h"),
+        (0, hours) => say!("za {hours} godz. i {} min", "in {hours} h {} min", minutes % 60),
     }
 }
 
@@ -142,12 +208,12 @@ mod tests {
         let no_key = "unexpected status 401 Unauthorized: You didn't provide an API key. You need to provide your API key";
         assert_eq!(said(Value::Null, no_key), Trouble::sign_in());
         assert_eq!(said(json!("unauthorized"), ""), Trouble::sign_in());
-        assert_eq!(said(Value::Null, "Connection failed: error sending request").message, OFFLINE);
-        assert_eq!(said(json!({ "responseStreamDisconnected": { "httpStatusCode": null } }), "x").message, OFFLINE);
-        assert_eq!(said(Value::Null, "Invalid request: unknown variant `thread/realtime/start`, expected").message, OUTDATED);
-        assert_eq!(said(Value::Null, "error: unexpected argument '--x' found").message, OUTDATED);
+        assert_eq!(said(Value::Null, "Connection failed: error sending request").message, offline());
+        assert_eq!(said(json!({ "responseStreamDisconnected": { "httpStatusCode": null } }), "x").message, offline());
+        assert_eq!(said(Value::Null, "Invalid request: unknown variant `thread/realtime/start`, expected").message, outdated());
+        assert_eq!(said(Value::Null, "error: unexpected argument '--x' found").message, outdated());
         let offer = "{\n \"error\": { \"message\": \"Failed to parse offer: syntax error\", \"code\": \"invalid_offer\" } }";
-        assert_eq!(said(Value::Null, offer).message, BAD_OFFER);
+        assert_eq!(said(Value::Null, offer).message, bad_offer());
         assert!(!said(json!("serverOverloaded"), "").fatal);
         assert!(said(json!("other"), "Coś nowego").message.ends_with("Coś nowego"));
     }

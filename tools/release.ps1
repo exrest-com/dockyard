@@ -3,7 +3,7 @@
 # Everything happens in a separate copy made from main, so changes saved in the project during the build
 # neither get into the release nor get lost.
 param(
-  [Parameter(Mandatory)][string]$Version,  # for example 0.2.0
+  [Parameter(Mandatory)][string]$Version,  # for example 0.2.0, or 0.3.0-beta for a trial one
   [switch]$Check                           # only say what would happen
 )
 $ErrorActionPreference = 'Stop'
@@ -15,8 +15,16 @@ Push-Location $folder
 try {
   [Console]::OutputEncoding = $utf8        # the Polish part of the notes has Polish letters
 
-  if ($Version -notmatch '^\d+\.\d+\.\d+$') { 'The version has to look like this: 0.2.0'; exit 1 }
-  if ([IO.File]::ReadAllText("$folder\Cargo.toml") -notmatch '(?s)\A\[package\][^\[]*?\nversion = "(\d+\.\d+\.\d+)"') { 'No version found in Cargo.toml.'; exit 1 }
+  # 0.3.0-beta, 0.3.0-beta.2 and only then 0.3.0. src/update.rs orders them in the same way.
+  $form = '\d+\.\d+\.\d+(?:-beta(?:\.[1-9]\d*)?)?'
+  function Get-Rank([string]$text) {
+    $plain, $trial = $text -split '-beta', 2
+    $last = if ($null -eq $trial) { [int]::MaxValue } elseif ($trial) { [int]$trial.Substring(1) } else { 0 }
+    [version]"$plain.$last"
+  }
+  if ($Version -cnotmatch "^$form$") { 'The version has to look like this: 0.2.0, 0.3.0-beta or 0.3.0-beta.2'; exit 1 }
+  $isTrial = $Version -match '-beta'
+  if ([IO.File]::ReadAllText("$folder\Cargo.toml") -notmatch ('(?s)\A\[package\][^\[]*?\nversion = "(' + $form + ')"')) { 'No version found in Cargo.toml.'; exit 1 }
   $current = $Matches[1]
   $tag = "v$Version"
 
@@ -34,7 +42,7 @@ try {
     $after[$file] = [regex]::Replace($before, $patterns[$file], "`${1}$Version`${2}")
   }
 
-  if ([version]$Version -le [version]$current) { $problems += "version $Version is not higher than the current $current" }
+  if ((Get-Rank $Version) -le (Get-Rank $current)) { $problems += "version $Version is not higher than the current $current" }
   $branch = git rev-parse --abbrev-ref HEAD
   if ($branch -ne 'main') { $problems += "this is branch $branch, and releases come from main" }
   if (git status --porcelain) { $problems += 'there are uncommitted changes (git status)' }
@@ -54,12 +62,12 @@ try {
     $ErrorActionPreference = 'Stop'
   }
 
-  $previous = git tag --list 'v*' --merged HEAD --sort=-v:refname | Select-Object -First 1
+  $previous = git -c versionsort.suffix=-beta tag --list 'v*' --merged HEAD --sort=-v:refname | Select-Object -First 1
   $range = if ($previous) { "$previous..HEAD" } else { 'HEAD' }
   $changes = @(git log --no-merges '--format=- %s' $range)
   if (-not $changes) { $problems += "there are no changes since $previous" }
 
-  # Release notes: English on top, Polish under its heading. Dockyard Center shows only the Polish part (polish in src/update.rs).
+  # Release notes: English on top, Polish under its heading. Dockyard Center shows the one in its own language (src/update.rs).
   $notes = ''
   $notesFile = "docs/releases/$Version.md"
   if (Test-Path -LiteralPath "$folder\$notesFile") {
@@ -84,7 +92,7 @@ try {
     ,@('git', 'commit', '-q', '-m', "Version $Version", '--', 'Cargo.toml', 'Cargo.lock', 'tauri.conf.json')
     ,@('git', 'tag', '-a', $tag, '-m', "Dockyard $Version")
     ,($git + @('push', '--atomic', 'origin', 'HEAD:refs/heads/main', "refs/tags/$tag"))
-    ,@('gh', 'release', 'create', $tag, $exe, $licences, '--repo', $repo, '--title', "Dockyard $Version", '--notes-file', $body, '--verify-tag', '--latest')
+    ,@('gh', 'release', 'create', $tag, $exe, $licences, '--repo', $repo, '--title', "Dockyard $Version", '--notes-file', $body, '--verify-tag', $(if ($isTrial) { '--prerelease' } else { '--latest' }))
   )
   function Format-Step($step) { ($step | ForEach-Object { if ($_ -match '\s') { "`"$_`"" } else { $_ } }) -join ' ' }
   function Invoke-Step($step) {
@@ -94,6 +102,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "Failed: $(Format-Step $step)" }
   }
 
+  if ($isTrial) { 'a trial version: GitHub marks it as a pre-release, and only Dockyards that are trial versions themselves find it' }
   "version: $current -> $Version in: $($patterns.Keys -join ', ')"
   "changes since: $(if ($previous) { $previous } else { 'the beginning, because there is no tag yet' })"
   $changes | ForEach-Object { "  $_" }

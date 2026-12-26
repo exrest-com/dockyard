@@ -1,7 +1,7 @@
 //! Pozycje na półce i to, które otwarte programy każda z nich oznacza. Skrót z pulpitu i okno tego samego programu
 //! mają różne adresy, a w doku mają być jedną ikoną.
 
-use crate::{config::{Config, Item, Store}, launchpad, shell::{Com, APPS_FOLDER}};
+use crate::{config::{Config, Item, Store}, launchpad, own, shell::{Com, APPS_FOLDER}};
 use serde::Serialize;
 use std::{collections::HashMap, ffi::c_void, sync::Mutex, thread};
 use tauri::{AppHandle, Emitter, Manager};
@@ -109,7 +109,9 @@ pub fn list(app: &AppHandle) -> Vec<Pin> {
         let app = app.clone();
         thread::spawn(move || learn(app, new));
     }
-    items.into_iter().map(|item| Pin { also: known.get(&item.target).cloned().unwrap_or_default(), item }).collect()
+    // Nazwa naszego okna zależy od języka, a w pliku została taka, jaka była przy dodaniu.
+    let named = |item: Item| own::named(&item.target).map_or(item, |own| own.item());
+    items.into_iter().map(named).map(|item| Pin { also: known.get(&item.target).cloned().unwrap_or_default(), item }).collect()
 }
 
 fn learn(app: AppHandle, targets: Vec<String>) {

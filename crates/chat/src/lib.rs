@@ -22,7 +22,12 @@ use std::{
 /// Tyle czekamy, aż Claude sam przerwie turę; potem zastępuje go nowy proces.
 const STOP_LIMIT: Duration = Duration::from_secs(3);
 
-const LOST: &str = "Claude niespodziewanie zakończył pracę. Wyślij polecenie jeszcze raz.";
+fn lost() -> &'static str {
+    words::pick(
+        "Claude niespodziewanie zakończył pracę. Wyślij polecenie jeszcze raz.",
+        "Claude stopped unexpectedly. Send your message again.",
+    )
+}
 
 pub struct Setup {
     /// `None` = poszukaj samodzielnie, patrz [`find_claude`].
@@ -93,7 +98,7 @@ impl Chat {
             launch(&self.0, &mut state)?;
         }
         let id = protocol::message_id(state.next());
-        let live = state.live.as_mut().ok_or(LOST)?;
+        let live = state.live.as_mut().ok_or_else(lost)?;
         live.process.write(protocol::message(&id, text));
         live.progress.sent(id);
         Ok(())
@@ -205,8 +210,8 @@ fn launch(inner: &Arc<Inner>, state: &mut State) -> Result<(), String> {
         drop(live); // razem z procesem potomnym, który mógłby jeszcze trzymać wyjście błędów
         if interrupted {
             let message = match output.complaint() {
-                Some(reason) => format!("Claude nie działa: {reason}"),
-                None => LOST.into(),
+                Some(reason) => words::say!("Claude nie działa: {reason}", "Claude is not working: {reason}"),
+                None => lost().into(),
             };
             inner.emit(Event::Error { message, login: false });
         }

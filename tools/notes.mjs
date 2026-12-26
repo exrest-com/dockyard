@@ -65,7 +65,7 @@ function check(since) {
 }
 
 function collect(version) {
-  if (!/^\d+\.\d+\.\d+$/.test(version ?? "")) stop("The version has to look like this: 0.3.0");
+  if (!/^\d+\.\d+\.\d+(-beta(\.[1-9]\d*)?)?$/.test(version ?? "")) stop("The version has to look like this: 0.3.0, 0.3.0-beta or 0.3.0-beta.2");
   if (git("tag", "--list", `v${version}`)) stop(`${version} is already out. Give the number of the next release.`);
   const files = waiting(), target = `${RELEASES}/${version}.md`, lost = strays();
   if (lost.length) stop(...lost);

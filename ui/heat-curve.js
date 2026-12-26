@@ -1,6 +1,7 @@
 /** Krzywa wentylatora: wykres do przeciągania, te same punkty jako liczby do wpisania i jej mały obrazek na kafelek. */
 import { el } from "./common.js";
 import { clamp, put, speedAt } from "./heat-common.js";
+import { t } from "./words.js";
 
 const GAP = 3; // tyle stopni zostaje między punktami, żeby dało się każdy złapać
 const [COOL, HOT] = [20, 100]; // zakres stopni, ten sam w crates/fans/src/curve.rs
@@ -117,7 +118,7 @@ export function createCurve({ read, change, soon, drop, hold }) {
     area.setAttribute("d", `${path}V${bottom()}H${LEFT}Z`);
     for (const [name, value] of Object.entries({ x: LEFT, y: y(border), width: right() - LEFT, height: bottom() - y(border) })) low.firstElementChild.setAttribute(name, value);
     low.lastElementChild.setAttribute("d", `M${LEFT} ${y(border)}H${right()}`);
-    put(why, !border ? "" : floor ? `Najmniej ${border}%` : "Karta decyduje sama");
+    put(why, !border ? "" : floor ? t(`Najmniej ${border}%`, `At least ${border}%`) : t("Karta decyduje sama", "The card decides"));
     why.setAttribute("x", right() - 12);
     why.setAttribute("y", bottom() - 10);
 
@@ -133,7 +134,7 @@ export function createCurve({ read, change, soon, drop, hold }) {
       back.setAttribute("x", middle - 38);
       back.setAttribute("width", 76);
       label.setAttribute("x", middle);
-      put(label, `teraz ${heat}°C`);
+      put(label, `${t("teraz", "now")} ${heat}°C`);
       pill = around(middle, 12.5, 80, 22);
     }
 
@@ -146,8 +147,8 @@ export function createCurve({ read, change, soon, drop, hold }) {
     places = arrange(points.map(([at, speed]) => [x(at), y(speed)]), { left: LEFT + 2, right: width - 1, top: 1, bottom: bottom() - 1 }, [pill, note].filter(Boolean), places);
     points.forEach(([at, speed], i) => {
       const node = handles.children[i];
-      const auto = speed < border ? ", karta decyduje sama" : "";
-      const looks = { transform: `translate(${x(at)} ${y(speed)})`, "aria-valuemin": floor, "aria-valuemax": roof, "aria-valuenow": speed, "aria-valuetext": `${at}°C: ${speed}% obrotów${auto}` };
+      const auto = speed < border ? t(", karta decyduje sama", ", the card decides itself") : "";
+      const looks = { transform: `translate(${x(at)} ${y(speed)})`, "aria-valuemin": floor, "aria-valuemax": roof, "aria-valuenow": speed, "aria-valuetext": t(`${at}°C: ${speed}% obrotów${auto}`, `${at}°C: ${speed}% speed${auto}`) };
       for (const [name, value] of Object.entries(looks)) node.setAttribute(name, value);
       const [dx, dy] = SPOTS[places[i]];
       const [lead, label] = [node.querySelector(".lead"), node.querySelector("text")];
@@ -170,7 +171,7 @@ export function createCurve({ read, change, soon, drop, hold }) {
   function handle(index) {
     const node = document.createElementNS("http://www.w3.org/2000/svg", "g");
     node.innerHTML = '<path class="lead"/><circle class="grip" r="17"/><circle r="6"/><text text-anchor="middle"><tspan x="0" y="-1"></tspan><tspan x="0" y="11"></tspan></text>';
-    for (const [name, value] of Object.entries({ tabindex: 0, role: "slider", "aria-label": `Punkt ${index + 1}` })) node.setAttribute(name, value);
+    for (const [name, value] of Object.entries({ tabindex: 0, role: "slider", "aria-label": t(`Punkt ${index + 1}`, `Point ${index + 1}`) })) node.setAttribute(name, value);
     light(node, index);
 
     node.addEventListener("pointerdown", (event) => {
@@ -208,12 +209,12 @@ export function createCurve({ read, change, soon, drop, hold }) {
   }
 
   /* Te same punkty jako liczby. */
-  const numbers = el("div", "numbers", { role: "group", ariaLabel: "Punkty krzywej" });
+  const numbers = el("div", "numbers", { role: "group", ariaLabel: t("Punkty krzywej", "Points of the curve") });
 
   /** Pole z liczbą. Strzałki działają od razu, a wpisywana liczba dopiero po Enterze albo po wyjściu z pola: „7” na drodze do „75” to jeszcze nie zmiana. */
   function field(index, part, name, unit) {
     const box = el("label", "entry", { title: name });
-    const input = el("input", "", { type: "number", step: 1, ariaLabel: `Punkt ${index + 1}: ${name.toLowerCase()}` });
+    const input = el("input", "", { type: "number", step: 1, ariaLabel: t(`Punkt ${index + 1}: ${name.toLowerCase()}`, `Point ${index + 1}: ${name.toLowerCase()}`) });
     let typed = false;
     const take = () => {
       const [value, now] = [input.valueAsNumber, seen.points[index]];
@@ -250,7 +251,7 @@ export function createCurve({ read, change, soon, drop, hold }) {
 
   function cell(index) {
     const node = el("div", "cell");
-    const [heat, speed] = [field(index, 0, "Temperatura", "°C"), field(index, 1, "Obroty", "%")];
+    const [heat, speed] = [field(index, 0, t("Temperatura", "Temperature"), "°C"), field(index, 1, t("Obroty", "Speed"), "%")];
     node.append(heat.box, speed.box);
     light(node, index);
     node.fields = [heat, speed];

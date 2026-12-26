@@ -110,10 +110,10 @@ pub fn set(app: &AppHandle, part: Part, on: bool) -> Reply<()> {
     if part == Part::Autostart {
         let auto = app.autolaunch();
         let change = if on { auto.enable() } else { auto.disable() };
-        change.map_err(|e| format!("Nie udało się zmienić autostartu: {e}"))?;
+        change.map_err(|e| words::say!("Nie udało się zmienić autostartu: {e}", "Starting with Windows could not be changed: {e}"))?;
         // Wpis zrobiony przez administratora zostaje, a system nie zgłasza błędu.
         if auto.is_enabled().is_ok_and(|now| now != on) {
-            return Err("Autostart ustawił administrator. Zmień go w Menedżerze zadań, na karcie Aplikacje autostartu.".into());
+            return Err(words::pick("Autostart ustawił administrator. Zmień go w Menedżerze zadań, na karcie Aplikacje autostartu.", "An administrator set this. Change it in Task Manager, under Startup apps.").into());
         }
     } else {
         app.state::<Store>().update(|config| {
@@ -266,7 +266,7 @@ mod tests {
     fn the_assistant_has_its_place_in_the_menu() {
         let page = include_str!("../ui/center.js");
         let menu = page.split_once("const SECTIONS = [").unwrap().1.split_once("\n];").unwrap().0;
-        let names: Vec<_> = menu.lines().filter_map(|line| line.trim().strip_prefix("{ name: \"")?.split('"').next()).collect();
+        let names: Vec<_> = menu.lines().filter_map(|line| line.trim().strip_prefix("{ name: t(\"")?.split('"').next()).collect();
         assert_eq!(names, ["Wygląd", "Nakładki", "Widgety", "Wentylatory", "Asystent", "Program"]);
         assert_eq!(names[ASSISTANT], "Asystent");
     }

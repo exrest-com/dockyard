@@ -39,7 +39,7 @@ cargo test --workspace
 cargo build --release
 ```
 
-`target\release\dockyard.exe` replaces your taskbar while it runs. “Zamknij Dockyard” in the menu under the right mouse button brings the Windows one back.
+`target\release\dockyard.exe` replaces your taskbar while it runs. “Quit Dockyard” in the menu under the right mouse button brings the Windows one back.
 Where things are is described in [docs/architecture.md](docs/architecture.md). [AGENTS.md](AGENTS.md) lists the pitfalls. Both are worth reading before a larger change, whether or not you work with a coding agent.
 
 ## Making a change
@@ -69,9 +69,10 @@ GitHub runs the same checks. When they pass and the review is done, a maintainer
 
 ## Languages
 
-The program and the comments in the code are in Polish. Documentation and commits are in English.
+The interface is in English and Polish, the comments in the code are in Polish, and documentation and commits are in English.
+Every text a person sees needs both languages, next to each other: `t("Zamknij", "Close")` in `ui`, `say!("Zapisano {name}", "Saved {name}")` in Rust. `node tools/words.mjs` finds those with only the Polish one.
 An issue or a pull request can be in Polish. We will translate its title before merging.
-If you do not speak Polish, write the texts and comments in English. We will translate them during the review.
+If you do not speak Polish, write the texts and comments in English, also in the Polish place. We will translate them during the review.
 
 ## Work with AI tools
 

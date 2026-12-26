@@ -106,15 +106,15 @@ fn expand(path: &str) -> String {
 /// Pytanie do człowieka, gdy otwarcie ścieżki uruchamia kod albo łączy się z cudzym serwerem.
 pub fn question(path: &str) -> Option<String> {
     if path.starts_with(r"\\") {
-        return Some(format!("Otworzyć zasób sieciowy „{path}”?"));
+        return Some(words::say!("Otworzyć zasób sieciowy „{path}”?", "Open the network resource “{path}”?"));
     }
     if Path::new(path).is_dir() {
         return None;
     }
     match files::by_extension(path) {
         Kind::Folder | Kind::Document => None,
-        Kind::Program => Some(format!("Uruchomić „{path}”?")),
-        Kind::Unknown => Some(format!("Otworzyć „{path}”? Nie wiadomo, jaki to rodzaj pliku.")),
+        Kind::Program => Some(words::say!("Uruchomić „{path}”?", "Run “{path}”?")),
+        Kind::Unknown => Some(words::say!("Otworzyć „{path}”? Nie wiadomo, jaki to rodzaj pliku.", "Open “{path}”? It is not known what kind of file this is.")),
     }
 }
 
@@ -257,7 +257,7 @@ fn ranked<'a>(apps: &'a [App], wanted: &str) -> Option<(u8, &'a App)> {
 
 /// Sama nazwa: bez słów „program” czy „gra” na początku i bez rozszerzenia pliku.
 fn bare(wanted: &str) -> String {
-    const FILLERS: &[&str] = &["program", "programu", "aplikacja", "aplikacje", "gra", "gre", "app", "the"];
+    const FILLERS: &[&str] = &["program", "programu", "aplikacja", "aplikacje", "gra", "gre", "app", "the"]; // bez tłumaczenia
     let folded = fold(wanted.trim());
     let name = [".exe", ".lnk", ".url"].iter().find_map(|end| folded.strip_suffix(end)).unwrap_or(&folded);
     match name.split_once(' ') {
@@ -385,7 +385,7 @@ pub fn shortcut_question(app: &App) -> Option<String> {
     if !app.is_shortcut() {
         return None;
     }
-    let question = format!("Otworzyć skrót „{}” z pulpitu?", app.name);
+    let question = words::say!("Otworzyć skrót „{}” z pulpitu?", "Open the shortcut “{}” from the desktop?", app.name);
     let own = files::on_own_disk(Path::new(&app.id)).is_some_and(|path| !files::is_from_outside(&path));
     let plain = own && match link_target(app) {
         Some(target) if app.id.to_lowercase().ends_with(".url") => is_game_or_page(&target),
@@ -395,7 +395,7 @@ pub fn shortcut_question(app: &App) -> Option<String> {
     match arguments(app) {
         _ if !plain => Some(question),
         Ok(added) if are_usual(&added) => None,
-        Ok(added) => Some(format!("{question} Przekazuje programowi: „{}”.", added.chars().take(120).collect::<String>())),
+        Ok(added) => Some(words::say!("{question} Przekazuje programowi: „{}”.", "{question} It passes this to the program: “{}”.", added.chars().take(120).collect::<String>())),
         Err(()) => Some(question),
     }
 }

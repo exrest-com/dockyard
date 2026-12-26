@@ -93,6 +93,7 @@ impl Toolbox for Desktop {
             },
             Tool {
                 name: "act",
+                // Czyta to model, bez tłumaczenia od tego miejsca
                 description: "Do several steps in the window from the last view, then return the new view: it is \
                     already up to date, so do not call `look` or add `wait` after it. Target an element by its number \
                     (`at`), or by its visible name (`on`) when you have not seen it yet: the step waits for it to \
@@ -101,11 +102,13 @@ impl Toolbox for Desktop {
                     To search: {\"do\":\"set\",\"on\":\"Szukaj\",\"text\":\"queen\",\"enter\":true}. \
                     Games have no text: use [x,y] of a picture, `hold`, `press`, `repeat` and \"picture\":true. \
                     Stops at the first failed step. Passwords must be typed by the user.",
+                // bez tłumaczenia do tego miejsca
                 schema: steps::schema(),
                 read_only: false,
             },
             Tool {
                 name: "open",
+                // Czyta to model, bez tłumaczenia od tego miejsca
                 description: "Open an app or game by the name the owner uses for it, as on the desktop or in the Start menu \
                     (e.g. \"Kalkulator\", \"Discord\"; never an .exe name or a path to a program), \
                     a file or folder by full path, an http(s) address \
@@ -113,6 +116,7 @@ impl Toolbox for Desktop {
                     `then` runs steps like `act` in it right away, so one call can do a whole task, e.g. \
                     {\"what\":\"https://www.youtube.com/results?search_query=naprawa+roweru\",\
                     \"then\":[{\"do\":\"click\",\"on\":\"rower\"}],\"say\":\"Otwieram film o naprawie roweru.\"}",
+                // bez tłumaczenia do tego miejsca
                 schema: object(
                     json!({
                         "what": { "type": "string" },

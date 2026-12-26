@@ -10,6 +10,7 @@ use crate::{
 };
 use serde_json::{json, Value};
 use std::{collections::HashMap, mem, sync::Arc};
+use words::{pick, say};
 
 #[derive(Debug, PartialEq)]
 pub enum Do {
@@ -210,7 +211,7 @@ impl Session {
     /// Rozmowa o tym numerze miała się już zacząć. Milczący proces wymieniamy.
     pub fn overdue(&mut self, number: u64) {
         if self.call.as_ref().is_some_and(|call| call.number == number && !call.answered) {
-            self.give_up(Trouble::new(trouble::OFFLINE));
+            self.give_up(Trouble::new(trouble::offline()));
         }
     }
 
@@ -220,7 +221,7 @@ impl Session {
         let refused = self.features.is_none() && !complaint.is_empty();
         self.give_up(match refused {
             true => trouble::explain(&Value::Null, complaint, None),
-            false => Trouble::new(trouble::LOST),
+            false => Trouble::new(trouble::lost()),
         });
     }
 
@@ -262,7 +263,7 @@ impl Session {
             }
             // Niepełna lista funkcji oznaczałaby niepełną blokadę.
             Ask::Features if value["data"].as_array().is_none_or(Vec::is_empty) || value["nextCursor"].is_string() => {
-                self.give_up(Trouble::new(trouble::OUTDATED));
+                self.give_up(Trouble::new(trouble::outdated()));
             }
             Ask::Features => {
                 self.features = Some(settings::unwanted(&value));
@@ -287,7 +288,7 @@ impl Session {
                     self.tools.clear();
                     self.list_tools(id, Value::Null);
                 }
-                None => self.give_up(Trouble::new(trouble::OUTDATED)),
+                None => self.give_up(Trouble::new(trouble::outdated())),
             },
             Ask::Tools => self.check_tools(value),
             Ask::Talk(_) | Ask::Turn(_) | Ask::Other => {}
@@ -347,7 +348,7 @@ impl Session {
             }
             "thread/realtime/closed" => match text(&params["reason"]) {
                 "" | "requested" => self.hang_up(),
-                _ => self.fail(Trouble::new(trouble::BROKEN)),
+                _ => self.fail(Trouble::new(trouble::broken())),
             },
             "thread/realtime/itemAdded" if params["item"]["type"] == "handoff_request" => {
                 self.hand_over(text(&params["item"]["input_transcript"]));
@@ -449,7 +450,7 @@ impl Session {
         let _ = match answer.is_empty() {
             false => self.append("developer", format!("{HELPER_SAYS} {answer}")),
             true if claimed => Ok(()), // o muzyce powie Dockyard
-            true => self.hint("Zadanie się zakończyło, ale pomocnik nie powiedział, co zrobił."),
+            true => self.hint(pick("Zadanie się zakończyło, ale pomocnik nie powiedział, co zrobił.", "The task has ended, but the helper did not say what it did.")),
         };
     }
 
@@ -491,7 +492,7 @@ impl Session {
         if trouble.fatal {
             return self.fail(trouble);
         }
-        let _ = self.hint(&format!("Zadanie się nie udało. {}", trouble.message));
+        let _ = self.hint(&say!("Zadanie się nie udało. {}", "The task failed. {}", trouble.message));
     }
 
     fn transcript(&mut self, role: &Value, text: String, done: bool) {
@@ -535,7 +536,7 @@ impl Session {
                 self.thread = Thread::Ready(thread);
                 self.dial();
             }
-            Tools::Missing => self.give_up(Trouble::new(trouble::NO_TOOLS)),
+            Tools::Missing => self.give_up(Trouble::new(trouble::no_tools())),
             Tools::Foreign(name) => self.give_up(Trouble::new(trouble::foreign(&name))),
         }
     }
@@ -598,7 +599,7 @@ impl Session {
     }
 
     fn append(&mut self, role: &'static str, text: String) -> Result<(), String> {
-        let call = self.call.as_mut().ok_or(trouble::NO_TALK)?;
+        let call = self.call.as_mut().ok_or_else(trouble::no_talk)?;
         match call.stage {
             Stage::Talking => self.send(role, text),
             _ => call.early.push((role, text)),

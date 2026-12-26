@@ -1,6 +1,7 @@
 /** Siatka Launchpada w dziale „Nakładki”: te same kontrolki, co w Launchpadzie, i mały obraz ekranu, który z nich wyjdzie. */
 import { el, invoke, onLook } from "./common.js";
 import { arrange, createGrid } from "./launchpad-grid.js";
+import { t } from "./words.js";
 
 /** `on` mówi, czy część programu jest włączona. */
 export function createPad({ say, on }) {
@@ -39,9 +40,9 @@ export function createPad({ say, on }) {
   node.append(picture, mesh.node, about);
 
   function refresh() {
-    const why = !on("launchpad") ? "Launchpad jest wyłączony."
-      : !on("bar") ? "Launchpad działa tylko z paskiem Dockyard."
-      : !has ? "W tym stylu programy otwiera Start. Launchpad wybierzesz w dziale Wygląd." : "";
+    const why = !on("launchpad") ? t("Launchpad jest wyłączony.", "Launchpad is off.")
+      : !on("bar") ? t("Launchpad działa tylko z paskiem Dockyard.", "Launchpad only works with the Dockyard bar.")
+      : !has ? t("W tym stylu programy otwiera Start. Launchpad wybierzesz w dziale Wygląd.", "In this style, Start opens programs. Choose Launchpad in the Look section.") : "";
     about.textContent = why;
     about.hidden = !why;
     picture.hidden = mesh.node.hidden = Boolean(why);
