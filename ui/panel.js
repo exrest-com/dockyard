@@ -1,6 +1,7 @@
 import { orb } from "./agent.js";
 import { ago, count, face, GITHUB, sentence, SIGNS } from "./changes.js";
 import { el, iconFor, invoke, label, listen, onLook, onShift, reconcile, warms, warmsMenu } from "./common.js";
+import { createLimits } from "./limits-bar.js";
 import { createMeters } from "./meters.js";
 import { pace, rest } from "./pace.js";
 import { follow, NEXT, NOTE, paintCover, position, press, PREVIOUS, TOGGLE } from "./player.js";
@@ -99,8 +100,9 @@ const LOUD = 420; // tyle zajmuje nowość z GitHuba, o ile jest miejsce
 const KIN = { start: "nav", search: "nav", assistant: "nav", apps: "nav", tray: "aside", status: "aside", clock: "aside", desktop: "aside" };
 const KIN_NAMES = { nav: "Aplikacje", aside: "System" };
 /** Kto pierwszy dostaje miejsce. Gdy brakuje go nawet na najmniejsze widgety, znikają od końca. */
-const ORDER = ["title", "weather", "music", "github", "meters"];
-const METERS = [[], ["bare"], ["bare", "few"]]; // coraz węższe zegary
+const ORDER = ["title", "weather", "music", "github", "limits", "meters"];
+const METERS = [[], ["bare"], ["bare", "few"]]; // coraz węższe zegary, także limitów
+const LONE = 86; // węższe limity to jeden zegar
 
 const areas = { left: $("left"), center: $("center"), right: $("right") };
 const pieces = Object.fromEntries([...document.querySelectorAll("[data-piece]")].map((node) => [node.dataset.piece, node]));
@@ -156,22 +158,24 @@ function arrange() {
 
 const widthOf = (node) => node.getBoundingClientRect().width;
 
-const sizes = { key: "", list: [] };
-/** Szerokości zegarów w każdym wyglądzie. Liczby w nich niczego nie przesuwają, więc wystarczy zmierzyć raz. */
-function meterSizes() {
-  const box = $("meters");
-  const key = [cell, look.style.bar.height < LOW, look.style.bar.look, box.querySelectorAll("[hidden]").length].join();
-  if (sizes.key !== key) {
+const sizes = { meters: { key: "" }, limits: { key: "" } };
+/** Szerokości zegarów w każdym wyglądzie. Liczby w nich niczego nie przesuwają, więc wystarczy zmierzyć raz na zestaw podpisów. */
+function meterSizes(box) {
+  const known = sizes[box.id];
+  const names = [...box.querySelectorAll(".meter:not([hidden]) > span")].map((node) => node.textContent);
+  const key = [cell, look.style.bar.height < LOW, look.style.bar.look, ...names].join();
+  if (known.key !== key) {
     const before = box.className;
-    sizes.list = METERS.map((shape) => {
+    box.style.width = "";
+    known.list = METERS.map((shape) => {
       box.classList.remove("bare", "few");
       box.classList.add(...shape);
       return box.offsetWidth;
     });
     box.className = before;
-    sizes.key = key;
+    known.key = key;
   }
-  return sizes.list;
+  return known.list;
 }
 
 /** Ile widget chce miejsca (`want`), ile musi mieć (`min`) i ile weźmie z danego (`fit`). */
@@ -179,8 +183,15 @@ function widget(node) {
   const { widths } = look.style;
   const name = node.dataset.piece;
   if (name === "meters") {
-    const list = meterSizes();
+    const list = meterSizes(node);
     return { name, node, want: list[0], min: list.at(-1), fit: (room) => list.find((width) => width <= room) };
+  }
+  if (name === "limits") {
+    const [whole, bare, few] = meterSizes(node);
+    const want = widths.limits === null ? whole : widths.limits < LONE ? few : Math.max(widths.limits, bare);
+    // Bez podanej szerokości widget jest tak szeroki jak to, co w nim widać.
+    const fit = (room) => (widths.limits !== null && want > few && room >= bare ? Math.min(want, room) : [whole, bare, few].find((width) => width <= Math.min(want, room)));
+    return { name, node, want, min: few, fair: want > few ? bare : few, fit };
   }
   if (name === "music" || name === "github") {
     const small = cell + 8;
@@ -206,6 +217,13 @@ function allot(widgets, room, gap) {
     const out = queue.pop();
     least -= out.min + gap;
     out.width = 0;
+  }
+  // Oba limity są ważniejsze od szerokiego sąsiada, ale nie od samej jego obecności.
+  for (const one of queue) {
+    const more = (one.fair ?? one.min) - one.min;
+    if (least + more > room) continue;
+    one.min += more;
+    least += more;
   }
   for (const one of queue) {
     least -= one.min + gap;
@@ -285,9 +303,10 @@ function place(one, free) {
   let { width } = one;
   node.classList.toggle("gone", !width);
   if (!width) return;
-  if (name === "meters") {
-    const shape = METERS[sizes.list.indexOf(width)];
+  if (name === "meters" || name === "limits") {
+    const shape = METERS[sizes[name].list.findIndex((least) => least <= width)];
     for (const look of ["bare", "few"]) node.classList.toggle(look, shape.includes(look));
+    if (name === "limits") node.style.width = `${width}px`;
   } else if (name === "music" || name === "github") {
     const small = width < TIGHT;
     // Nowość rozsuwa się tylko na wolne miejsce, nikogo nie ściska.
@@ -686,6 +705,11 @@ invoke("github_news").then((news) => {
   $("github").classList.remove("still");
 });
 
+/* ---- limity Claude ---- */
+
+const limits = createLimits($("limits"), () => lay());
+setInterval(() => visible && parts.limits && limits.draw(), 30_000);
+
 /* ---- zegary ---- */
 
 const meters = createMeters(["CPU", "RAM", "Dysk", "CPU °C", "GPU °C"], {
@@ -744,6 +768,7 @@ await listen("shown", ({ payload }) => {
   rest(!visible);
   moveMusic();
   runMeters();
+  if (visible) limits.draw();
   if (visible && queue.length && !showing) nextNews();
 }, { target: { kind: "AnyLabel", label } });
 follow(showMusic).then(() => {
@@ -766,6 +791,7 @@ function showParts(next) {
   parts = next;
   $("weather").hidden = !parts.weather;
   $("music").hidden = !parts.music;
+  $("limits").hidden = !parts.limits;
   showAssistant();
   showMeters(parts.meters);
   showGroups();

@@ -5,6 +5,7 @@ pub mod account;
 mod process;
 mod progress;
 mod protocol;
+pub mod usage;
 
 pub use process::find_claude;
 use process::Process;

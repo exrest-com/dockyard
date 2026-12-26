@@ -1,6 +1,6 @@
 // A fake computer for trying out Dockyard Center.
 import { look, sleep, style } from "./preview.mjs";
-export const all = Object.fromEntries("bar shelf always trash start search quick calendar launchpad winkey files preview weather music github meters assistant autostart".split(" ").map((k) => [k, true]).concat([["fileskey", false]]));
+export const all = Object.fromEntries("bar shelf always trash start search quick calendar launchpad winkey files preview weather music github meters assistant autostart".split(" ").map((k) => [k, true]).concat([["fileskey", false], ["limits", false]]));
 const icon = (c) => "data:image/svg+xml," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="${c}"/></svg>`);
 export const answers = (parts) => ({ center_state: parts, current_popup: "center", icon: icon("#4a8fe0"), items: ["Kod", "Notatki", "Poczta", "Muzyka", "Pliki"].map((name) => ({ name, target: name, also: name === "Kod" ? ["code.exe"] : [] })),
   groups: [["code.exe", "Kod", true], ["Pliki", "Pliki", false], ["edge.exe", "Edge", false], ["term.exe", "Terminal", false]].map(([target, name, active], i) => ({ target, name, active, windows: [{ id: i + 1, title: name }] })),
@@ -85,7 +85,7 @@ function styled(rig) {
   window.styleRig = rig;
   const { core } = window.__TAURI__, rest = core.invoke, nap = (ms) => new Promise((r) => setTimeout(r, ms));
   const within = (value, low, high) => Math.min(Math.max(value, low), high);
-  const usual = { left: ["weather", "music", "github"], center: ["start", "search", "assistant", "apps"], right: ["meters", "tray", "status", "clock"] };
+  const usual = { left: ["weather", "music", "github", "limits"], center: ["start", "search", "assistant", "apps"], right: ["meters", "tray", "status", "clock"] };
   const tidy = (from) => {
     const style = structuredClone(from), { bar, widths, dock } = style, placed = new Set();
     for (const area of Object.keys(usual)) bar[area] = bar[area].filter((piece) => !placed.has(piece) && placed.add(piece));
@@ -93,6 +93,7 @@ function styled(rig) {
     bar.height = within(bar.height, 28, 48);
     if (widths.weather !== null) widths.weather = within(widths.weather, 64, 360);
     for (const name of ["music", "github"]) if (widths[name] !== null) widths[name] = widths[name] < 96 ? 42 : within(widths[name], 150, 480);
+    if ((widths.limits ??= null) !== null) widths.limits = widths.limits < 86 ? 42 : within(widths.limits, 130, 360);
     dock.apps = dock.apps && bar.edge === "top";
     style.launcher ??= dock.apps ? "launchpad" : "menu";
     style.files ??= dock.apps ? "columns" : "tiles";

@@ -1,7 +1,7 @@
 // How much memory the pages take in real program windows, off screen. It starts the second ignored test in src/trial.rs with a chosen set of pages.
 // node tools/preview/weigh.mjs [dockyard|macos] [pages] [extra browser flags]. Build the tests first. Without a list it takes what the program opens after a start.
 import fs from "node:fs"; import os from "node:os"; import path from "node:path"; import { spawn } from "node:child_process";
-const ALL = "panel-0,panel-1,bar,bar-1,start,search,launchpad,weather,calendar,quick,music,tray,github,center,picker,assistant,aura,island,touch,preview";
+const ALL = "panel-0,panel-1,bar,bar-1,start,search,launchpad,weather,calendar,quick,music,tray,github,limits,center,picker,assistant,aura,island,touch,preview";
 const [style = "macos", pages = ALL, extra = ""] = process.argv.slice(2), PORT = Number(process.env.PREVIEW_PORT ?? 9555), WAIT = Number(process.env.WAIT ?? 12);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms)), room = fs.mkdtempSync(path.join(os.tmpdir(), "dockyard-real-"));
 const flags = `--remote-debugging-port=${PORT} --disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,CalculateNativeWinOcclusion ${extra}`;

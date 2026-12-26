@@ -12,8 +12,8 @@ const share = ({ used, total }) => (total ? Math.round((used / total) * 100) : 0
 const CIRCLE = `<svg viewBox="0 0 54 54" aria-hidden="true"><circle class="track" cx="27" cy="27" r="24"/><circle class="arc none" cx="27" cy="27" r="24" pathLength="100"/></svg>`;
 
 /** `warm` i `hot` to progi, od których kółko zmienia kolor. `calm`: liczba zmienia się od razu, bez odliczania. */
-function meter(name, { unit = "%", warm = 85, hot = 95, low = 0, high = 100, heat = false, calm = false } = {}) {
-  const node = el("button", "meter");
+export function meter(name, { unit = "%", warm = 85, hot = 95, low = 0, high = 100, heat = false, calm = false, tag = "button" } = {}) {
+  const node = el(tag, "meter");
   if (heat) node.classList.add("heat");
   node.innerHTML = `<div class="ring">${CIRCLE}<b></b></div><span>${name}</span>`;
   const [arc, number] = [node.querySelector(".arc"), node.querySelector("b")];
@@ -39,11 +39,13 @@ function meter(name, { unit = "%", warm = 85, hot = 95, low = 0, high = 100, hea
 
   return {
     node,
-    set(value, title) {
+    /** `limits` to progi, gdy nie są stałe: limity Claude podaje sam Claude Code. */
+    set(value, title, limits) {
+      const [from, over] = limits ?? [warm, hot];
       node.title = title;
       node.ariaLabel = `${name}: ${title}`;
-      node.classList.toggle("warm", value !== null && value >= warm && value < hot);
-      node.classList.toggle("hot", value !== null && value >= hot);
+      node.classList.toggle("warm", value !== null && value >= from && value < over);
+      node.classList.toggle("hot", value !== null && value >= over);
       const part = value === null ? 0 : Math.min(100, Math.max(0, ((value - low) / (high - low)) * 100));
       arc.classList.toggle("none", part < 1);
       node.style.setProperty("--part", part.toFixed(1));

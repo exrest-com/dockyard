@@ -18,6 +18,7 @@ mod glass;
 mod island;
 mod keys;
 mod launchpad;
+mod limits;
 mod live;
 mod music;
 mod load;
@@ -100,13 +101,14 @@ pub enum Popup {
     Music,
     Tray,
     Github,
+    Limits,
     Center,
     Launchpad,
 }
 
 impl Popup {
-    const ALL: [Popup; 11] = [
-        Popup::Start, Popup::Search, Popup::Launchpad, Popup::Weather, Popup::Calendar, Popup::Quick, Popup::Music, Popup::Tray, Popup::Github, Popup::Center, Popup::Picker,
+    const ALL: [Popup; 12] = [
+        Popup::Start, Popup::Search, Popup::Launchpad, Popup::Weather, Popup::Calendar, Popup::Quick, Popup::Music, Popup::Tray, Popup::Github, Popup::Limits, Popup::Center, Popup::Picker,
     ];
     /// Przezroczysty zapas wokół okienka na cień i zaokrąglone rogi, taki sam jak w popup.css.
     const ROOM: (f64, f64) = (8.0, 10.0);
@@ -125,6 +127,8 @@ impl Popup {
             Popup::Music => ("music", "Muzyka", (320.0, 640.0)),
             Popup::Tray => ("tray", "Ukryte ikony", (384.0, 440.0)),
             Popup::Github => ("github", "GitHub", (1000.0, 700.0)),
+            // Najwyższe, na ile pozwalamy, jak muzyka.
+            Popup::Limits => ("limits", "Limity Claude", (340.0, 560.0)),
             Popup::Center => ("center", "Dockyard", (1080.0, 610.0)),
             // Zajmuje cały ekran, a ile dokładnie, mówi `launchpad::area`.
             Popup::Launchpad => ("launchpad", "Launchpad", (0.0, 0.0)),
@@ -142,6 +146,7 @@ impl Popup {
             Popup::Music => Piece::Music,
             Popup::Tray => Piece::Tray,
             Popup::Github => Piece::Github,
+            Popup::Limits => Piece::Limits,
             Popup::Picker | Popup::Center | Popup::Launchpad => return None,
         })
     }
@@ -1154,6 +1159,8 @@ fn main() {
             update::update_history,
             update::update_check,
             update::update_install,
+            limits::limits_state,
+            limits::limits_check,
             github::github_news,
             github::github_state,
             github::github_refresh,
@@ -1288,6 +1295,7 @@ fn main() {
             quick::start(app.handle());
             music::start(app.handle());
             github::start(app.handle());
+            limits::start(app.handle());
             fans::start(app.handle());
             update::start(app.handle());
             voice::start(app.handle())?;

@@ -13,7 +13,7 @@ const answers = (more = {}) => ({
   panel_ready: { groups: groups(more.apps ?? 6, more.active), shown: true, parts: { ...all, ...more.parts }, status: { volume: 60, muted: false, network: "wifi", battery: more.battery ?? null, charging: false } },
   weather: more.offline ? null : { place: { name: "Przykładowo" }, show_place: true, data: { current: { temperature_2m: more.cold ? -12 : 3.4, apparent_temperature: 1, weather_code: 2, is_day: 1 } } },
   music_state: { starting: false, track: { id: "t", title: "Nocny kurs przez całe miasto", artist: "Zespół", cover: "c", playing: true, position: 60_000, duration: 200_000, rate: 0, can: { play: true, pause: true, next: true, previous: true } } },
-  music_cover: icon("#5fb3a3"), music_volume: { level: 40, muted: false }, github_news: news, icon: icon("#4a8fe0"), agent_state: null,
+  music_cover: icon("#5fb3a3"), music_volume: { level: 40, muted: false }, github_news: news, limits_state: more.limits ?? null, icon: icon("#4a8fe0"), agent_state: null,
   load_state: { cpu: 16, memory: { used: 18 * 2 ** 30, total: 32 * 2 ** 30 }, disks: [{ letter: "C", used: 5e11, total: 1e12 }], cpu_heat: more.heat ?? null, gpu: { name: "Karta", heat: 53 } },
   look: { style: more.style ?? style("dockyard"), docked: more.docked ?? false },
 });
@@ -72,8 +72,10 @@ const before = http.createServer((q, a) => {
 await new Promise((r) => before.listen(0, "127.0.0.1", r));
 const THERE = `http://127.0.0.1:${before.address().port}`;
 const uri = (name) => `data:image/png;base64,${fs.readFileSync(`.preview/${name}.png`).toString("base64")}`;
+// The old page may not know a piece that came later. The program of that time would not send it either.
+const then = JSON.parse(execFileSync("git", ["show", `${base}:styles/dockyard.json`], { encoding: "utf8" }));
 async function same(name, width, more, scheme) {
-  const [was, is] = await Promise.all([open(width, 48, more, scheme, THERE), open(width, 48, more, scheme)]);
+  const [was, is] = await Promise.all([open(width, 48, { ...more, style: then }, scheme, THERE), open(width, 48, more, scheme)]);
   const compare = async () => {
     await was.shot(`p-${name}-before`); await is.shot(`p-${name}-after`);
     return is.run(`const read = async (src) => { const i = new Image(); i.src = src; await i.decode(); const c = document.createElement("canvas"); c.width = i.width; c.height = i.height; const p = c.getContext("2d"); p.drawImage(i, 0, 0); return p.getImageData(0, 0, c.width, c.height); };
@@ -131,6 +133,37 @@ for (const [name, width, height, id, change, more, scheme, expect] of [
 }
 await Promise.all(Array.from({ length: 5 }, async () => { while (queue.length) await queue.shift()(); }));
 
+/* ---- the limits of Claude ---- */
+const NOW = Date.UTC(2026, 11, 25, 12, 34, 20) / 1000, soon = NOW + 7500, later = NOW + 4 * 86400;
+const limits = (session, week, more = {}) => ({ usage: { plan: "Max", session: { used: session, resets: soon }, week: { used: week, resets: later }, models: [], warning: 75, critical: 90 }, trouble: null, seen: NOW - 100, busy: false, ...more });
+const clockOf = (at) => new Date(at * 1000).toLocaleTimeString("pl", { hour: "numeric", minute: "2-digit" });
+const gauges = `const box = document.querySelector("#limits"), seen = (n) => n.getBoundingClientRect().width > 0; return { rings: [...box.querySelectorAll(".meter")].filter(seen).map((n) => [n.querySelector("b").innerText, seen(n.lastElementChild) ? n.lastElementChild.innerText : null, n.classList.contains("hot") ? "hot" : n.classList.contains("warm") ? "warm" : ""].join("|")).join(" "), icon: seen(box.querySelector(".sand")), stale: box.classList.contains("stale"), title: box.title, width: box.offsetWidth }`;
+const on = { parts: { limits: true } }, tight = { left: ["weather", "music", "github", "limits"], center: ["start", "search", "assistant", "apps", "meters"], right: ["tray", "status", "clock"] };
+for (const [name, width, height, id, change, more, scheme, expect] of [
+  ["limits on islands", 2560, 48, "dockyard", {}, { limits: limits(41, 9) }, "dark", (s) => s.rings === "41|5 godz.| 9|Tydzień|" && s.icon && s.title.includes(`Odnowi się o ${clockOf(soon)}, za 2 godz. 5 min`)],
+  ["limits on islands light", 2560, 48, "dockyard", {}, { limits: limits(82, 100) }, "light", (s) => /^82\|5 godz\.\|warm 100\|\S+ \d+:\d\d\|hot$/.test(s.rings)],
+  ["limits on a strip", 2560, 32, "macos", {}, { docked: true, limits: limits(93, 80) }, "dark", (s) => s.rings === `93|o ${clockOf(soon)}|hot 80|Tydzień|warm`],
+  ["limits on a strip light", 2560, 32, "macos", { bar: { edge: "bottom" } }, { limits: limits(100, 100) }, "light", (s) => (s.rings.match(/hot/g) ?? []).length === 2],
+  ["limits as one ring", 2560, 48, "dockyard", { widths: { limits: 42 } }, { limits: limits(12, 64) }, "dark", (s) => s.rings === "64||" && !s.icon && s.width === 42],
+  ["limits as one ring on a strip", 1920, 32, "macos", { widths: { limits: 42 } }, { docked: true, limits: limits(70, 64) }, "light", (s) => s.rings === "70||" && !s.icon],
+  ["narrow limits", 2560, 48, "dockyard", { widths: { limits: 130 } }, { limits: limits(12, 64) }, "light", (s) => s.rings === "12|| 64||" && s.icon && s.width === 130],
+  ["wide limits", 2560, 32, "macos", { widths: { limits: 360 } }, { docked: true, limits: limits(12, 64) }, "dark", (s) => s.width === 360 && s.rings.includes("Tydzień")],
+  ["limits with little room", 1366, 48, "dockyard", { bar: tight }, { apps: 9, limits: limits(12, 64) }, "dark", (s) => s.rings.includes("64|")],
+  ["limits on the lowest strip", 1920, 28, "macos", { bar: { height: 28 } }, { docked: true, limits: limits(100, 7) }, "dark", (s) => s.rings.startsWith("100|")],
+  ["limits next to everything 1920", 1920, 48, "dockyard", {}, { limits: limits(41, 92) }, "dark", (s) => s.rings === "41|| 92||hot" && s.icon],
+  ["limits not known", 2560, 48, "dockyard", {}, { limits: limits(0, 0, { usage: null, seen: null, trouble: "signedOut" }) }, "dark", (s) => s.rings === "–|5 godz.| –|Tydzień|" && s.title.includes("czeka na logowanie")],
+  ["limits from before", 2560, 48, "dockyard", {}, { limits: limits(41, 9, { trouble: "offline" }) }, "light", (s) => s.stale && s.rings.startsWith("41|") && s.title.includes("Brak połączenia")],
+  ["limits after a reset", 2560, 48, "dockyard", {}, { limits: { ...limits(41, 9), usage: { ...limits(41, 9).usage, session: { used: 97, resets: NOW - 60 } } } }, "dark", (s) => s.rings === "–|5 godz.| 9|Tydzień|" && s.title.includes("odnowił się")],
+]) {
+  if (process.env.ONLY && !name.includes(process.env.ONLY)) continue;
+  queue.push(async () => {
+    const page = await open(width, height, { ...on, style: made(id, change), ...more }, scheme), seen = await page.run(gauges);
+    await check(name, page, ({ order }) => order.includes("limits") && expect(seen));
+    if (!expect(seen)) console.log("     ", JSON.stringify(seen));
+  });
+}
+await Promise.all(Array.from({ length: 5 }, async () => { while (queue.length) await queue.shift()(); }));
+
 /* ---- changing the style in a running bar ---- */
 if (!process.env.ONLY) {
   const page = await open(1920, 48, { apps: 6 });
@@ -149,6 +182,12 @@ if (!process.env.ONLY) {
   const at = await page.run(`return ${sky}.map((m) => m.currentTime)`); await sleep(600);
   ok("the weather icon moves, but only in the slow rhythm", await page.run(`const before = ${JSON.stringify(at)}, now = ${sky}; return now.length > 0 && now.every((m) => m.playState === "paused") && now.some((m, i) => m.currentTime !== before[i])`), JSON.stringify(await page.run(`const now = ${sky}; return now.map((m, i) => [m.animationName, m.playState, ${JSON.stringify(at)}[i], m.currentTime])`)));
   ok("back to today's order", (await page.run(measure)).order === "weather music github start+search+assistant+|+apps meters tray+status+clock+desktop");
+  // Limits: switched on while running, new numbers, a click; then off again, so that the rest stays as it was.
+  const parts = (limits) => page.run(`fire("parts", ${JSON.stringify({ ...all, limits })}); await new Promise((r) => setTimeout(r, 60))`);
+  ok("limits are off until switched on", !(await page.run(measure)).order.includes("limits")); await parts(true);
+  await page.run(`fire("limits", ${JSON.stringify(limits(41, 9))})`); const calm = await page.run(gauges); await page.run(`fire("limits", ${JSON.stringify(limits(95, 9))})`); const full = await page.run(gauges);
+  ok("limits follow the program, and a used up one says when it is back", calm.rings.startsWith("41||") && full.rings.startsWith("95||hot") && full.title.includes(clockOf(soon)), JSON.stringify([calm.rings, full.rings]));
+  await click("#limits"); ok("click opens: limits", (await last("open_popup"))?.name === "limits"); await parts(false);
   await put("macos", {}, true); await page.send("Emulation.setDeviceMetricsOverride", { width: 1920, height: 32, screenWidth: 1920, screenHeight: 1440, deviceScaleFactor: 1, mobile: false }); await sleep(150);
   await check("switched to macos while running", page, ({ order }) => !order.includes("apps"));
   for (const [selector, name] of [["#weather", "weather"], ["#music-cover", "music"], ["#github", "github"], ["#toggle", "tray"], ["#status", "quick"], ["#clock", "calendar"], ['[data-popup="start"]', "start"], ['[data-popup="search"]', "search"]]) {
