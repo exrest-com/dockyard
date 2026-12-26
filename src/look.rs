@@ -154,7 +154,7 @@ pub async fn styles_remove(app: AppHandle, id: String) -> Reply<State> {
 pub async fn styles_folder(app: AppHandle) -> Reply<()> {
     let folder = shelf(&app).0;
     let open = move || {
-        std::fs::create_dir_all(&folder).map_err(|e| format!("Nie udało się utworzyć folderu: {e}"))?;
+        std::fs::create_dir_all(&folder).map_err(|e| words::say!("Nie udało się utworzyć folderu: {e}", "The folder could not be created: {e}"))?;
         let folder = folder.to_string_lossy();
         if files::take(&app, &folder)? {
             return Ok(());

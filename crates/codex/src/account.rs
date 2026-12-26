@@ -41,8 +41,8 @@ pub fn account() -> Result<Account, String> {
     while signed_in.is_none() || voices.is_none() {
         let left = LIMIT.saturating_sub(since.elapsed());
         let line = lines.recv_timeout(left).map_err(|e| match e {
-            std::sync::mpsc::RecvTimeoutError::Timeout => trouble::OFFLINE,
-            std::sync::mpsc::RecvTimeoutError::Disconnected => trouble::OUTDATED,
+            std::sync::mpsc::RecvTimeoutError::Timeout => trouble::offline(),
+            std::sync::mpsc::RecvTimeoutError::Disconnected => trouble::outdated(),
         })?;
         let Some(Message::Reply { id, result }) = protocol::parse(&line) else { continue };
         let result = result.map_err(|reason| trouble::explain(&Value::Null, &reason, None).message)?;
@@ -53,7 +53,7 @@ pub fn account() -> Result<Account, String> {
                 process.write(protocol::request(VOICES, "thread/realtime/listVoices", json!({})));
             }
             ACCOUNT => signed_in = Some(result["account"]["type"] == "chatgpt"),
-            VOICES => voices = Some(ordered(&result["voices"]["v3"]).ok_or(trouble::OUTDATED)?),
+            VOICES => voices = Some(ordered(&result["voices"]["v3"]).ok_or_else(trouble::outdated)?),
             _ => {}
         }
     }

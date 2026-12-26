@@ -73,13 +73,16 @@ pub fn switch(on: bool) -> Reply<()> {
 
 /// Łączy z zapamiętaną siecią i czeka na wynik.
 pub fn join(name: &str) -> Reply<()> {
-    let missing = "Nie znaleziono karty Wi-Fi.";
+    let missing = words::pick("Nie znaleziono karty Wi-Fi.", "No Wi-Fi adapter was found.");
     let wlan = Wlan::open().ok_or(missing)?;
     let card = wlan.card().ok_or(missing)?;
     let network = wlan.networks(&card).unwrap_or_default().into_iter().find(|network| network.name == name);
-    let network = network.ok_or_else(|| format!("Sieć „{name}” zniknęła z zasięgu."))?;
+    let network = network.ok_or_else(|| words::say!("Sieć „{name}” zniknęła z zasięgu.", "The network “{name}” is out of range."))?;
     if !network.known {
-        return Err(format!("Windows nie zna jeszcze hasła do sieci „{name}”. Połącz się z nią w ustawieniach."));
+        return Err(words::say!(
+            "Windows nie zna jeszcze hasła do sieci „{name}”. Połącz się z nią w ustawieniach.",
+            "Windows does not know the password for “{name}” yet. Connect to it in Settings."
+        ));
     }
 
     let (sender, results) = channel();
@@ -90,7 +93,9 @@ pub fn join(name: &str) -> Reply<()> {
             let _ = sender.send(attempt.reason);
         }
     });
-    let _ear = ear.ok_or("Usługa Wi-Fi w Windows nie odpowiada.")?;
+    let _ear = ear.ok_or_else(|| {
+        words::pick("Usługa Wi-Fi w Windows nie odpowiada.", "The Windows Wi-Fi service is not responding.")
+    })?;
     let profile = HSTRING::from(&network.profile);
     let request = WLAN_CONNECTION_PARAMETERS {
         wlanConnectionMode: wlan_connection_mode_profile,
@@ -101,12 +106,19 @@ pub fn join(name: &str) -> Reply<()> {
     let code = unsafe { WlanConnect(wlan.0, &card, &request, None) };
     if code != 0 {
         eprintln!("łączenie z Wi-Fi: błąd {code}");
-        return Err(format!("Windows nie zaczął łączyć się z siecią „{name}”."));
+        return Err(words::say!(
+            "Windows nie zaczął łączyć się z siecią „{name}”.",
+            "Windows did not start connecting to “{name}”."
+        ));
     }
     match results.recv_timeout(PATIENCE) {
         Ok(0) => Ok(()),
-        Ok(reason) => Err(format!("Nie udało się połączyć z siecią „{name}”. {}", describe(reason)).trim_end().into()),
-        Err(_) => Err(format!("Sieć „{name}” nie odpowiada.")),
+        Ok(reason) => {
+            let why = describe(reason);
+            let told = words::say!("Nie udało się połączyć z siecią „{name}”. {why}", "Could not connect to “{name}”. {why}");
+            Err(told.trim_end().into())
+        }
+        Err(_) => Err(words::say!("Sieć „{name}” nie odpowiada.", "The network “{name}” is not responding.")),
     }
 }
 

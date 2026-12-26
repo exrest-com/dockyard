@@ -1,5 +1,6 @@
 import { el, iconFor, invoke, listen, onLook, onOpen, reconcile } from "./common.js";
 import { follow, NEXT, NOTE, paintCover, press, PREVIOUS, TOGGLE } from "./player.js";
+import { english, t } from "./words.js";
 
 const $ = (id) => document.getElementById(id);
 const root = document.documentElement;
@@ -53,12 +54,12 @@ const settings = (target) => invoke("open_from_popup", { target });
 /* ---- strony ---- */
 
 for (const page of document.querySelectorAll(".page")) {
-  const { title, switch: toggles, settings: target, more } = page.dataset;
+  const { title, switch: toggles, settings: target, more, enTitle, enMore } = page.dataset;
   const header = el("header");
-  const back = el("button", "back", { title: "Wróć", ariaLabel: "Wróć" });
+  const back = el("button", "back", { title: t("Wróć", "Back"), ariaLabel: t("Wróć", "Back") });
   back.append(drawing(`<path class="nudge" d="m12 5-5 5 5 5"/>`));
   back.addEventListener("click", () => go("front"));
-  header.append(back, el("h2", "", { textContent: title }));
+  header.append(back, el("h2", "", { textContent: english ? enTitle : title }));
   if (toggles) {
     const toggle = el("input", "", { type: "checkbox", ariaLabel: title });
     toggle.setAttribute("role", "switch");
@@ -67,7 +68,7 @@ for (const page of document.querySelectorAll(".page")) {
     });
     header.append(toggle);
   }
-  const link = el("button", "link", { textContent: `${more}…` });
+  const link = el("button", "link", { textContent: `${english ? enMore : more}…` });
   link.addEventListener("click", () => settings(target));
   const footer = el("footer");
   footer.append(link);
@@ -130,7 +131,7 @@ function strip({ lead, label, send, held = false }) {
     const level = range.valueAsNumber;
     row.style.setProperty("--at", level / 100);
     row.classList.toggle("far", level > 88); // wypełnienie wjechało pod liczbę
-    range.ariaValueText = `${level}%${muted ? ", wyciszone" : ""}`;
+    range.ariaValueText = `${level}%${muted ? t(", wyciszone", ", muted") : ""}`;
     value.textContent = level;
     row.classList.toggle("muted", muted || level === 0);
   }
@@ -238,7 +239,7 @@ const volumes = ["volume", "volume-too"].map((id) => {
   const lead = el("button", "lead");
   lead.append(speaker());
   lead.addEventListener("click", () => change("mute", { input: false, muted: lead.ariaPressed !== "true" }));
-  const made = strip({ lead, label: "Głośność", send: (level) => change("level", { level }) });
+  const made = strip({ lead, label: t("Głośność", "Volume"), send: (level) => change("level", { level }) });
   $(id).append(made.row);
   return { ...made, lead };
 });
@@ -246,7 +247,7 @@ $("talk").querySelector(".knob").append(microphone());
 const mic = el("button", "lead", { id: "mic" });
 mic.append(microphone());
 // Wyciszony mikrofon włącza tylko przycisk, żeby nikt nie zaczął nadawać przez przypadek.
-const talk = strip({ lead: mic, label: "Głośność mikrofonu", held: true, send: (level) => change("level", { input: true, level }) });
+const talk = strip({ lead: mic, label: t("Głośność mikrofonu", "Microphone volume"), held: true, send: (level) => change("level", { input: true, level }) });
 $("talk-level").append(talk.row);
 mic.addEventListener("click", () => turn("talk", mic.ariaPressed === "true"));
 
@@ -299,7 +300,7 @@ function createApp({ id, name, icon }) {
   const lead = el("button", "glyph");
   lead.append(iconFor({ name, target: icon }));
   lead.addEventListener("click", () => change("appMute", { id, muted: lead.ariaPressed !== "true" }));
-  const made = strip({ label: `Głośność: ${name}`, send: (level) => change("appLevel", { id, level }) });
+  const made = strip({ label: t(`Głośność: ${name}`, `Volume: ${name}`), send: (level) => change("appLevel", { id, level }) });
   const middle = el("div", "middle");
   middle.append(el("small", "name", { textContent: name, title: name }), made.row);
   row.append(lead, middle);
@@ -319,12 +320,12 @@ function showSound(state) {
     for (const { show, lead } of volumes) {
       show(output);
       lead.firstChild.dataset.level = silent ? "mute" : output.level < 50 ? "low" : "high";
-      pressed(lead, output.muted, ["Wycisz dźwięk", "Włącz dźwięk"]);
+      pressed(lead, output.muted, t(["Wycisz dźwięk", "Włącz dźwięk"], ["Mute sound", "Unmute sound"]));
     }
   }
-  const through = outputs.find((device) => device.current)?.name ?? "Wybierz głośniki";
+  const through = outputs.find((device) => device.current)?.name ?? t("Wybierz głośniki", "Choose speakers");
   $("sound").querySelector(".to span").textContent = through;
-  $("sound").querySelector(".to").title = $("sound").querySelector(".round").title = `Dźwięk idzie przez: ${through}`;
+  $("sound").querySelector(".to").title = $("sound").querySelector(".round").title = t(`Dźwięk idzie przez: ${through}`, `Sound goes through: ${through}`);
   showDevices("outputs", outputs);
 
   $("mixer").hidden = !apps.length;
@@ -336,17 +337,18 @@ function showSound(state) {
     const { show, lead } = strips.get(row);
     show(app);
     row.classList.toggle("silent", app.muted);
-    pressed(lead, app.muted, [`Wycisz: ${app.name}`, `Włącz dźwięk: ${app.name}`]);
+    pressed(lead, app.muted, t([`Wycisz: ${app.name}`, `Włącz dźwięk: ${app.name}`], [`Mute: ${app.name}`, `Unmute sound: ${app.name}`]));
   });
 
   $("talk").hidden = !input;
   if (input) {
     talk.show(input);
-    pressed(mic, input.muted, ["Wycisz mikrofon", "Włącz mikrofon"]);
+    pressed(mic, input.muted, t(["Wycisz mikrofon", "Włącz mikrofon"], ["Mute microphone", "Unmute microphone"]));
     toggled("talk", !input.muted);
     const used = inputs.find((device) => device.current);
     // Wiele mikrofonów nazywa się po prostu „Mikrofon”, więc wtedy mówi o nim nazwa sprzętu.
-    say("talk", input.muted ? "Wyciszony" : (used?.name === "Mikrofon" ? adapterOf(used) : used?.name) || "Włączony");
+    // Windows nazywa jedyny mikrofon po swojemu, w każdym języku, więc sprawdzamy oba nazwy.
+    say("talk", input.muted ? t("Wyciszony", "Muted") : (["Mikrofon", "Microphone"].includes(used?.name) ? adapterOf(used) : used?.name) || t("Włączony", "On")); // bez tłumaczenia
   }
   showDevices("inputs", inputs);
   arrange();
@@ -364,8 +366,8 @@ function drawLinks() {
   arrange();
 }
 
-const access = { none: "Brak internetu", local: "Brak internetu", portal: "Zaloguj się na stronie tej sieci" };
-const carriers = { wired: "Przez kabel", mobile: "Sieć komórkowa" };
+const access = { none: t("Brak internetu", "No internet"), local: t("Brak internetu", "No internet"), portal: t("Zaloguj się na stronie tej sieci", "Sign in on this network’s page") };
+const carriers = { wired: t("Przez kabel", "Wired"), mobile: t("Sieć komórkowa", "Mobile network") };
 const nearby = new Map();
 let shown = []; // sieci w kolejności z ekranu
 let joining = null;
@@ -377,7 +379,7 @@ function showNetwork(network) {
   const more = [access[network.access], vpn && `VPN: ${vpn}`];
   $("network").dataset.kind = kind;
   $("network").classList.toggle("on", kind !== "none");
-  if (kind === "none") say("network", "Nic nie jest podłączone", "Brak sieci");
+  if (kind === "none") say("network", t("Nic nie jest podłączone", "Nothing is connected"), t("Brak sieci", "No network"));
   else say("network", [access[network.access] ?? carriers[kind], vpn && `VPN: ${vpn}`].filter(Boolean).join(", "), name);
   if (wifi) showWifi(wifi, kind === "wifi" ? [name, ...more].filter(Boolean).join(", ") : null);
   drawLinks();
@@ -385,7 +387,7 @@ function showNetwork(network) {
 
 function showWifi({ on, blocked, networks }, current) {
   toggled("wifi", on);
-  say("wifi", !on ? "Wyłączone" : current ?? (networks.length || blocked ? "Nie połączono" : "Szukam sieci…"));
+  say("wifi", !on ? t("Wyłączone", "Off") : current ?? (networks.length || blocked ? t("Nie połączono", "Not connected") : t("Szukam sieci…", "Looking for networks…")));
   const about = document.querySelector("#wifi-page .about");
   about.textContent = on && current?.includes(", ") ? current : ""; // brak internetu i VPN mieszczą się na kafelku tylko w kawałku
 
@@ -406,15 +408,15 @@ function showWifi({ on, blocked, networks }, current) {
     return button;
   }, (button, { name, signal, secured, connected, known: saved, gone }) => {
     button.firstChild.dataset.bars = signal > 66 ? 3 : signal > 33 ? 2 : 1;
-    fill(button, name, joining === name ? "Łączę…" : gone ? "Poza zasięgiem" : connected ? "Połączono" : saved ? "Zapisana" : secured ? "Wymaga hasła" : "Otwarta");
-    button.title = saved || connected ? `Siła sygnału: ${signal}%` : "Nowa sieć: połączysz się z nią w ustawieniach Windows";
+    fill(button, name, joining === name ? t("Łączę…", "Connecting…") : gone ? t("Poza zasięgiem", "Out of range") : connected ? t("Połączono", "Connected") : saved ? t("Zapisana", "Saved") : secured ? t("Wymaga hasła", "Password needed") : t("Otwarta", "Open"));
+    button.title = saved || connected ? t(`Siła sygnału: ${signal}%`, `Signal strength: ${signal}%`) : t("Nowa sieć: połączysz się z nią w ustawieniach Windows", "New network: you will connect to it in the Windows settings");
     button.ariaCurrent = String(connected);
     button.disabled = joining !== null || Boolean(gone);
   });
   const note = $("no-networks");
-  note.textContent = !on ? "Wi-Fi jest wyłączone." : blocked ? "Windows pokazuje listę sieci dopiero po włączeniu lokalizacji. " : networks.length ? "" : "Szukam sieci…";
+  note.textContent = !on ? t("Wi-Fi jest wyłączone.", "Wi-Fi is off.") : blocked ? t("Windows pokazuje listę sieci dopiero po włączeniu lokalizacji. ", "Windows shows the list of networks only after location is turned on. ") : networks.length ? "" : t("Szukam sieci…", "Looking for networks…");
   if (on && blocked) {
-    const allow = el("button", "", { textContent: "Otwórz ustawienia lokalizacji" });
+    const allow = el("button", "", { textContent: t("Otwórz ustawienia lokalizacji", "Open location settings") });
     allow.addEventListener("click", () => settings("ms-settings:privacy-location"));
     note.append(allow);
   }
@@ -438,11 +440,11 @@ function showBluetooth(bluetooth) {
   const { on, devices } = bluetooth;
   const connected = devices.filter((device) => device.connected).map(({ name }) => name).join(", ");
   toggled("bluetooth", on);
-  say("bluetooth", !on ? "Wyłączony" : connected || "Nic nie połączono");
-  $("no-devices").textContent = !on ? "Bluetooth jest wyłączony." : devices.length ? "" : "Brak sparowanych urządzeń.";
+  say("bluetooth", !on ? t("Wyłączony", "Off") : connected || t("Nic nie połączono", "Nothing connected"));
+  $("no-devices").textContent = !on ? t("Bluetooth jest wyłączony.", "Bluetooth is off.") : devices.length ? "" : t("Brak sparowanych urządzeń.", "No paired devices.");
   $("devices").replaceChildren(...(on ? devices : []).map(({ name, connected }) => {
     const row = item("li", rune());
-    fill(row, name, connected ? "Połączono" : "Nie połączono");
+    fill(row, name, connected ? t("Połączono", "Connected") : t("Nie połączono", "Not connected"));
     row.title = name;
     row.ariaCurrent = String(connected);
     return row;
@@ -462,7 +464,7 @@ function showScreens(screens) {
   reconcile($("levels"), lamps, list, ({ id, name }) => {
     const lead = el("span", "lead");
     lead.append(sun());
-    const made = strip({ lead, label: `Jasność: ${name}`, send: (level) => change("brightness", { id, level }) });
+    const made = strip({ lead, label: t(`Jasność: ${name}`, `Brightness: ${name}`), send: (level) => change("brightness", { id, level }) });
     const row = el("div", "lamp");
     row.append(el("small", "name", { textContent: name, title: name }), made.row);
     strips.set(row, made);
@@ -486,11 +488,11 @@ function showMusic(state = music) {
   $("now").classList.toggle("idle", !track);
   $("now").classList.toggle("playing", Boolean(track?.playing));
   const [title, artist] = $("track").querySelectorAll("b, small");
-  title.textContent = track?.title ?? (music?.starting ? "Uruchamiam…" : "Nic nie gra");
+  title.textContent = track?.title ?? (music?.starting ? t("Uruchamiam…", "Starting…") : t("Nic nie gra", "Nothing is playing"));
   artist.textContent = track ? track.artist : "";
   artist.hidden = !artist.textContent;
-  $("track").title = track ? [track.title, track.artist].filter(Boolean).join("\n") : "Otwórz odtwarzacz";
-  $("toggle").title = $("toggle").ariaLabel = track?.playing ? "Pauza" : track ? "Graj" : "Puść muzykę";
+  $("track").title = track ? [track.title, track.artist].filter(Boolean).join("\n") : t("Otwórz odtwarzacz", "Open the player");
+  $("toggle").title = $("toggle").ariaLabel = track?.playing ? t("Pauza", "Pause") : track ? t("Graj", "Play") : t("Puść muzykę", "Play music");
   $("toggle").disabled = track ? !(track.playing ? track.can.pause : track.can.play) : Boolean(music?.starting);
   $("previous").disabled = !track?.can.previous;
   $("next").disabled = !track?.can.next;
@@ -512,9 +514,9 @@ let minutes = null; // na ile starczy baterii; zna to tylko pełny odczyt
 function showBattery(battery) {
   if (!battery) return void ($("battery").textContent = "");
   const { level, charging } = battery;
-  const left = [Math.floor(minutes / 60) && `${Math.floor(minutes / 60)} godz.`, minutes % 60 && `${minutes % 60} min`].filter(Boolean).join(" ");
-  $("battery").title = left && !charging ? `Zostało ${left} pracy na baterii` : "";
-  $("battery").textContent = `Bateria ${level}%${charging ? " · ładuje się" : left ? ` · ${left}` : ""}`;
+  const left = [Math.floor(minutes / 60) && `${Math.floor(minutes / 60)} ${t("godz.", "h")}`, minutes % 60 && `${minutes % 60} min`].filter(Boolean).join(" ");
+  $("battery").title = left && !charging ? t(`Zostało ${left} pracy na baterii`, `About ${left} of battery left`) : "";
+  $("battery").textContent = `${t("Bateria", "Battery")} ${level}%${charging ? t(" · ładuje się", " · charging") : left ? ` · ${left}` : ""}`;
 }
 
 /* ---- okno ---- */

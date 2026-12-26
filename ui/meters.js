@@ -1,8 +1,9 @@
 /** Zegary obciążenia komputera: na pasku albo w okienku z ukrytymi ikonami. */
 import { el, invoke } from "./common.js";
+import { locale, t } from "./words.js";
 
-const gigabytes = new Intl.NumberFormat("pl", { maximumFractionDigits: 0 });
-const precise = new Intl.NumberFormat("pl", { maximumFractionDigits: 1 });
+const gigabytes = new Intl.NumberFormat(locale, { maximumFractionDigits: 0 });
+const precise = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 });
 const size = (bytes) => {
   const value = bytes / 2 ** 30;
   return value < 1000 ? `${(value < 100 ? precise : gigabytes).format(value)} GB` : `${precise.format(value / 1024)} TB`;
@@ -82,22 +83,22 @@ export function createMeters(names, { every, open, resized = () => {}, calm = fa
   cpuHeat.node.hidden = true;
 
   function show(load) {
-    cpu.set(load.cpu, `Procesor pracuje na ${load.cpu}%`);
-    memory.set(share(load.memory), `Pamięć: zajęte ${size(load.memory.used)} z ${size(load.memory.total)}`);
+    cpu.set(load.cpu, t(`Procesor pracuje na ${load.cpu}%`, `Processor at ${load.cpu}%`));
+    memory.set(share(load.memory), t(`Pamięć: zajęte ${size(load.memory.used)} z ${size(load.memory.total)}`, `Memory: ${size(load.memory.used)} used of ${size(load.memory.total)}`));
 
-    const lines = load.disks.map((one) => `${one.letter}: zajęte ${share(one)}%, wolne ${size(one.total - one.used)}`);
+    const lines = load.disks.map((one) => t(`${one.letter}: zajęte ${share(one)}%, wolne ${size(one.total - one.used)}`, `${one.letter}: ${share(one)}% used, ${size(one.total - one.used)} free`));
     const system = load.disks.find(({ letter }) => letter === "C") ?? load.disks[0];
     if (system) disk.set(share(system), lines.join("\n"));
 
     const known = load.cpu_heat !== null;
-    if (known) cpuHeat.set(load.cpu_heat, `Temperatura procesora: ${load.cpu_heat}°C`);
+    if (known) cpuHeat.set(load.cpu_heat, t(`Temperatura procesora: ${load.cpu_heat}°C`, `Processor temperature: ${load.cpu_heat}°C`));
     if (cpuHeat.node.hidden === known) {
       cpuHeat.node.hidden = !known;
       resized();
     }
-    if (load.gpu) gpuHeat.set(load.gpu.heat, `Temperatura ${load.gpu.name}: ${load.gpu.heat}°C`);
+    if (load.gpu) gpuHeat.set(load.gpu.heat, t(`Temperatura ${load.gpu.name}: ${load.gpu.heat}°C`, `${load.gpu.name} temperature: ${load.gpu.heat}°C`));
     else {
-      gpuHeat.set(null, "Karta graficzna nie podaje temperatury");
+      gpuHeat.set(null, t("Karta graficzna nie podaje temperatury", "The graphics card does not report a temperature"));
       gpuHeat.miss();
     }
   }

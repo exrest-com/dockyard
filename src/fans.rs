@@ -292,7 +292,7 @@ fn view(app: &AppHandle) -> View {
         let on = options.machine && !fans.blind.load(SeqCst);
         let mut seen = state.as_ref().and_then(|state| state.machine.clone()).unwrap_or_default();
         // Kłopot widać także po wyłączeniu i w trakcie gry: gniazda mogły nie wrócić do BIOS-u.
-        let waits = || ((!on || game.is_some()) && fans::holds_sockets()).then(|| "Oddaję gniazda płyty BIOS-owi…".into());
+        let waits = || ((!on || game.is_some()) && fans::holds_sockets()).then(|| words::pick("Oddaję gniazda płyty BIOS-owi…", "Giving the motherboard headers back to the BIOS…").into());
         let stuck = seen.trouble.take().or_else(waits);
         let seen = if on { seen } else { Default::default() };
         let known = !seen.sensors.is_empty() || !seen.fans.is_empty();
@@ -322,7 +322,7 @@ fn view(app: &AppHandle) -> View {
         let wish = shown.wish.or(hottest.map(|heat| curve.at(heat)));
         Seen { fan: shown.fan, driven: shown.driven, wish, curve, sensors }
     };
-    View {
+    let mut view = View {
         on,
         status: proven(on, served),
         trouble,
@@ -332,6 +332,106 @@ fn view(app: &AppHandle) -> View {
         fans: state.fans.clone().into_iter().map(seen).collect(),
         sensors: state.sensors,
         machine,
+    };
+    localize(&mut view);
+    view
+}
+
+// bez tłumaczenia od tego miejsca
+/// Teksty pomocnika (osobnego programu wentylatorów) są po polsku i nie zmienią się bez nowej wersji.
+/// Zamieniamy je więc tutaj, przy wysyłaniu stanu do strony. Wzorzec z `{}` pasuje do dowolnego fragmentu.
+/// Nieznany tekst przechodzi bez zmian.
+const WORDS: &[(&str, &str)] = &[
+    ("Obrotów w tym gnieździe nie umiemy zmieniać.", "We cannot change the speed in this header."),
+    ("Płyta główna nie odpowiada.", "The motherboard does not respond."),
+    ("Płyta główna nie przyjęła zmiany obrotów.", "The motherboard did not accept the speed change."),
+    ("Płyta główna nie wróciła do poprzednich ustawień tego wentylatora.", "The motherboard did not go back to the earlier settings of this fan."),
+    ("Nie ma sterownika PawnIO.", "There is no PawnIO driver."),
+    ("Sterownik PawnIO wymaga uprawnień administratora.", "The PawnIO driver needs administrator rights."),
+    ("PawnIO {} jest za stary, potrzebna jest wersja 2.2.0 lub nowsza.", "PawnIO {} is too old. Version 2.2.0 or newer is needed."),
+    ("Nie wiadomo, jaka to wersja PawnIO, a potrzebna jest 2.2.0 lub nowsza.", "It is not known which version of PawnIO this is. Version 2.2.0 or newer is needed."),
+    ("PawnIO nie przyjął modułu {}.", "PawnIO did not accept the module {}."),
+    ("Inny program właśnie czyta z płyty głównej.", "Another program is reading from the motherboard right now."),
+    ("Tej płyty głównej i tego procesora jeszcze nie obsługujemy.", "We do not support this motherboard and processor yet."),
+    ("Nie ma takiego gniazda na płycie głównej.", "There is no such header on the motherboard."),
+    ("Z płyty głównej korzysta teraz inny program.", "Another program is using the motherboard now."),
+    ("Gniazda płyty nie chcą wrócić do BIOS-u. Dockyard próbuje dalej.", "The motherboard headers will not go back to the BIOS. Dockyard keeps trying."),
+    ("Sterownik płyty głównej nie odpowiada.", "The motherboard driver does not respond."),
+    ("Nie udało się zapisać, co zmieniamy: {}", "Could not save what we are changing: {}"),
+    ("Karta nie odpowiada.", "The graphics card does not respond."),
+    ("Na razie Dockyard steruje tylko kartami NVIDIA z zainstalowanym sterownikiem.", "For now Dockyard controls only NVIDIA cards with their driver installed."),
+    ("Ta karta nie pozwala programom sterować wentylatorem. Tak jest w większości laptopów.", "This card does not let programs control its fan. Most laptops are the same."),
+    ("Ta karta nie pozwala programom sterować wentylatorem.", "This card does not let programs control its fan."),
+    ("Nie ma takiego wentylatora.", "There is no such fan."),
+    ("Tej karty nie ma już w komputerze.", "This card is no longer in the computer."),
+    ("Sterownik karty jest za stary.", "The card's driver is too old."),
+    ("Karta nie chce wrócić do własnego sterowania.", "The card will not go back to its own control."),
+    ("Karta wymaga uprawnień administratora.", "The card needs administrator rights."),
+    ("Karta odmówiła zmiany obrotów (błąd {}).", "The card refused the speed change (error {})."),
+    ("Tym gniazdem steruje inny program.", "Another program controls this header."),
+    ("Karta graficzna", "Graphics card"),
+    ("Karta NVIDIA", "NVIDIA card"),
+    ("Czujnik", "Sensor"),
+    ("Czujnik {}", "Sensor {}"),
+    ("Wentylator procesora", "Processor fan"),
+    ("Wentylator sekcji zasilania", "Power section fan"),
+    ("Wentylator chipsetu", "Chipset fan"),
+    ("Wentylator", "Fan"),
+    ("Wentylator {}", "Fan {}"),
+    ("Procesor według płyty", "Processor, from the motherboard"),
+    ("Gniazdo procesora", "Processor header"),
+    ("Procesor", "Processor"),
+    ("Płyta główna", "Motherboard"),
+    ("Sekcja zasilania", "Power section"),
+    ("Gniazdo PCIe", "PCIe slot"),
+    ("Dysk M.2", "M.2 drive"),
+    ("Złącze EZ-Connect", "EZ-Connect connector"),
+    ("Pompka", "Pump"),
+    ("Obudowa {}", "Case {}"),
+    ("zajęta", "busy"),
+    ("nie odpowiada", "does not respond"),
+    ("nie wraca", "does not come back"),
+];
+// bez tłumaczenia do tego miejsca
+
+/// Tekst pomocnika po angielsku, jeśli go znamy.
+fn english_text(text: &str) -> Option<String> {
+    WORDS.iter().find_map(|(polish, english)| match polish.split_once("{}") {
+        None => (text == *polish).then(|| english.to_string()),
+        Some((before, after)) => Some(english.replacen("{}", text.strip_prefix(before)?.strip_suffix(after)?, 1)),
+    })
+}
+
+/// Tekst dla strony: po angielsku zamieniony, po polsku bez zmian.
+fn shown(text: String) -> String {
+    match words::english() {
+        true => english_text(&text).unwrap_or(text),
+        false => text,
+    }
+}
+
+/// Zamienia teksty pomocnika w widoku, po polsku nic nie robi. Tylko wyświetlanie: id i nazwy w krzywych zostają.
+fn localize(view: &mut View) {
+    if !words::english() {
+        return;
+    }
+    view.trouble = view.trouble.take().map(shown);
+    view.support = view.support.take().map(shown);
+    let machine = &mut view.machine;
+    machine.trouble = machine.trouble.take().map(shown);
+    machine.missing = machine.missing.take().map(shown);
+    for sensor in &mut machine.sensors {
+        sensor.name = shown(std::mem::take(&mut sensor.name));
+    }
+    for plug in &mut machine.fans {
+        plug.socket.fan.name = shown(std::mem::take(&mut plug.socket.fan.name));
+    }
+    for sensor in &mut view.sensors {
+        sensor.name = shown(std::mem::take(&mut sensor.name));
+    }
+    for seen in &mut view.fans {
+        seen.fan.name = shown(std::mem::take(&mut seen.fan.name));
+        seen.fan.device = shown(std::mem::take(&mut seen.fan.device));
     }
 }
 
@@ -500,9 +600,9 @@ fn rest(woken: &Receiver<Wake>, pause: Option<Duration>, forget: impl Fn() -> bo
 
 fn told(lost: &Lost) -> String {
     match lost {
-        Lost::Outdated => "Po aktualizacji Dockyarda trzeba odświeżyć pomocnika.".into(),
-        Lost::Broken(_) if !fans::is_installed() => "Pomocnika nie ma już w systemie. Wyłącz przełącznik i włącz go jeszcze raz.".into(),
-        Lost::Broken(_) => "Pomocnik nie odpowiada. Dockyard spróbuje znowu.".into(),
+        Lost::Outdated => words::pick("Po aktualizacji Dockyarda trzeba odświeżyć pomocnika.", "After updating Dockyard, the helper needs to be refreshed.").into(),
+        Lost::Broken(_) if !fans::is_installed() => words::pick("Pomocnika nie ma już w systemie. Wyłącz przełącznik i włącz go jeszcze raz.", "The helper is no longer in the system. Turn the switch off and on again.").into(),
+        Lost::Broken(_) => words::pick("Pomocnik nie odpowiada. Dockyard spróbuje znowu.", "The helper does not respond. Dockyard will try again.").into(),
     }
 }
 
@@ -605,7 +705,7 @@ pub async fn fans_socket(app: AppHandle, fan: String, on: bool) -> Reply<View> {
         let fans = app.state::<Fans>();
         let pump = match fans.socket(&fan).filter(|socket| socket.fan.can) {
             Some(socket) => socket.fan.pump,
-            None if on => return Err("Tym gniazdem nie da się teraz sterować.".into()),
+            None if on => return Err(words::pick("Tym gniazdem nie da się teraz sterować.", "This header cannot be controlled right now.").into()),
             None => false,
         };
         fans.spun.lock().unwrap().remove(&fan);
@@ -620,7 +720,7 @@ pub async fn fans_socket(app: AppHandle, fan: String, on: bool) -> Reply<View> {
 #[tauri::command]
 pub async fn fans_pump(app: AppHandle, fan: String, on: bool) -> Reply<View> {
     if !is_socket(&fan) || !is_name(&fan) {
-        return Err("Nie ma takiego gniazda.".into());
+        return Err(words::pick("Nie ma takiego gniazda.", "There is no such header.").into());
     }
     blocking(move || {
         app.state::<Store>().update(|config| {
@@ -649,7 +749,7 @@ pub async fn fans_spin(app: AppHandle, fan: String) -> Reply<View> {
     blocking(move || {
         let fans = app.state::<Fans>();
         if !fans.socket(&fan).is_some_and(|socket| socket.fan.can) {
-            return Err("Tym gniazdem nie da się teraz sterować.".into());
+            return Err(words::pick("Tym gniazdem nie da się teraz sterować.", "This header cannot be controlled right now.").into());
         }
         fans.spun.lock().unwrap().insert(fan, Instant::now() + SPIN);
         fans.wake();
@@ -677,10 +777,10 @@ pub async fn fans_remove(app: AppHandle) -> Reply<View> {
 
 fn administer(fans: &Fans, work: fn() -> Reply<()>) -> Reply<()> {
     if !LIVE {
-        return Err("Kopia do prób nie zmienia usług Windows.".into());
+        return Err(words::pick("Kopia do prób nie zmienia usług Windows.", "The test copy does not change Windows services.").into());
     }
     if fans.asking.swap(true, SeqCst) {
-        return Err("Windows czeka już na zgodę administratora.".into());
+        return Err(words::pick("Windows czeka już na zgodę administratora.", "Windows is already waiting for administrator consent.").into());
     }
     fans.wake(); // działająca usługa ma się rozłączyć, zanim wymienimy jej plik
     let done = work();
@@ -694,10 +794,10 @@ fn administer(fans: &Fans, work: fn() -> Reply<()>) -> Reply<()> {
 #[tauri::command]
 pub async fn fans_rule(app: AppHandle, fan: Option<String>, points: Option<Curve>, sensors: Option<Vec<String>>) -> Reply<View> {
     if points.as_ref().is_some_and(|points| !points.is_sound()) {
-        return Err("Ta krzywa ma punkty w złej kolejności.".into());
+        return Err(words::pick("Ta krzywa ma punkty w złej kolejności.", "This curve has its points in the wrong order.").into());
     }
     if sensors.iter().flatten().any(|id| !is_name(id)) || sensors.as_ref().is_some_and(|all| all.len() > MOST_SENSORS) {
-        return Err("Nie ma takiego czujnika.".into());
+        return Err(words::pick("Nie ma takiego czujnika.", "There is no such sensor.").into());
     }
     blocking(move || {
         let chosen = points.unwrap_or_else(|| match fan.as_deref().filter(|fan| is_socket(fan)) {
@@ -735,6 +835,28 @@ fn choose(common: &mut Curve, options: &mut Options, fan: Option<String>, curve:
 mod tests {
     use super::*;
     use serde_json::{json, Value};
+
+    /// Każdy znany tekst pomocnika ma tłumaczenie, a każdy wpis tabeli stoi w kodzie pomocnika.
+    #[test]
+    fn helper_texts_have_translations() {
+        let helper = [include_str!("../crates/board/src/lib.rs"), include_str!("../crates/board/src/nuvoton.rs"), include_str!("../crates/fans/src/machine.rs"), include_str!("../crates/fans/src/nvidia.rs"), include_str!("../crates/fans/src/engine.rs"), include_str!("../crates/fans/src/lazy.rs")];
+        for (polish, _) in WORDS {
+            let fixed = polish.split("{}").next().unwrap().trim_end(); // numer dopisuje pomocnik
+            assert!(helper.iter().any(|source| source.contains(fixed)), "{polish}");
+        }
+        let seen = [
+            "Płyta główna nie odpowiada.", "PawnIO 2.1.0 jest za stary, potrzebna jest wersja 2.2.0 lub nowsza.", "PawnIO nie przyjął modułu nct6687.",
+            "Nie ma takiego gniazda na płycie głównej.", "Gniazda płyty nie chcą wrócić do BIOS-u. Dockyard próbuje dalej.", "Obudowa 3",
+            "Karta odmówiła zmiany obrotów (błąd 7).", "Nie udało się zapisać, co zmieniamy: brak miejsca", "Pompka", "zajęta",
+            "Ta karta nie pozwala programom sterować wentylatorem. Tak jest w większości laptopów.", "Nieznany tekst zostaje.",
+        ];
+        for text in seen {
+            let english = english_text(text);
+            assert_eq!(english.is_some(), !text.starts_with("Nieznany"), "{text}");
+        }
+        assert_eq!(english_text("Karta odmówiła zmiany obrotów (błąd 7).").as_deref(), Some("The card refused the speed change (error 7)."));
+        assert_eq!(english_text("Obudowa 3").as_deref(), Some("Case 3"));
+    }
 
     fn fan(id: &str) -> Fan {
         Fan {

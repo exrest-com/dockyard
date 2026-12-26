@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="pl">
 <meta charset="utf-8">
-<title>Pasek</title>
+<title data-en="Bar">Pasek</title>
 <link rel="stylesheet" href="theme.css">
 <link rel="stylesheet" href="sky.css">
 <link rel="stylesheet" href="agent.css">
@@ -13,20 +13,20 @@
   <!-- Kolejność i miejsce elementów podaje styl; układa je panel.js. -->
   <div class="area" id="left">
     <span class="island glass" id="title" data-piece="title" hidden><b></b></span>
-    <button class="island glass" id="weather" data-piece="weather" data-popup="weather" title="Pogoda">
+    <button class="island glass" id="weather" data-piece="weather" data-popup="weather" title="Pogoda" data-en-title="Weather">
       <span id="weather-icon"></span>
       <b id="weather-now"></b>
-      <span id="weather-text">Ustaw pogodę</span>
+      <span id="weather-text" data-en="Set the weather">Ustaw pogodę</span>
     </button>
-    <section class="island glass still idle" id="music" data-piece="music" aria-label="Muzyka" hidden>
+    <section class="island glass still idle" id="music" data-piece="music" aria-label="Muzyka" data-en-aria-label="Music" hidden>
       <button id="music-open" data-popup="music"></button>
       <span id="music-cover"></span>
       <span id="music-names"><b id="music-title"></b><span id="music-artist"></span></span>
       <span id="music-waves" aria-hidden="true"><i></i><i></i><i></i></span>
       <span id="music-keys">
-        <button data-press="previous" title="Poprzedni" aria-label="Poprzedni"></button>
+        <button data-press="previous" title="Poprzedni" data-en-title="Previous" aria-label="Poprzedni" data-en-aria-label="Previous"></button>
         <button data-press="toggle"></button>
-        <button data-press="next" title="Następny" aria-label="Następny"></button>
+        <button data-press="next" title="Następny" data-en-title="Next" aria-label="Następny" data-en-aria-label="Next"></button>
       </span>
       <span id="music-line" aria-hidden="true"><i></i></span>
       <span id="music-volume" aria-hidden="true"><svg viewBox="0 0 20 20"><path d="M3 8v4h2.8L9.5 15V5L5.8 8Z"/><path d="M12.2 7.8a3.2 3.2 0 0 1 0 4.4M14.5 5.6a6.2 6.2 0 0 1 0 8.8"/></svg><i></i><b></b></span>
@@ -37,15 +37,15 @@
       <span id="github-ago"></span>
       <span id="github-count" hidden></span>
     </button>
-    <button class="island glass" id="limits" data-piece="limits" data-popup="limits" aria-label="Limity Claude" hidden></button>
+    <button class="island glass" id="limits" data-piece="limits" data-popup="limits" aria-label="Limity Claude" data-en-aria-label="Claude limits" hidden></button>
   </div>
 
   <div class="area" id="center">
     <button class="tile" data-piece="start" data-popup="start" title="Start" aria-label="Start"></button>
-    <button class="tile" data-piece="search" data-popup="search" title="Szukaj" aria-label="Szukaj">
+    <button class="tile" data-piece="search" data-popup="search" title="Szukaj" data-en-title="Search" aria-label="Szukaj" data-en-aria-label="Search">
       <svg viewBox="0 0 20 20" class="lens"><circle cx="8.8" cy="8.8" r="5.3"/><path d="m12.8 12.8 4 4"/></svg>
     </button>
-    <button class="tile" id="assistant" data-piece="assistant" title="Asystent" aria-label="Asystent">
+    <button class="tile" id="assistant" data-piece="assistant" title="Asystent" data-en-title="Assistant" aria-label="Asystent" data-en-aria-label="Assistant">
       <i class="halt"></i>
     </button>
     <span class="divider before"></span>
@@ -54,11 +54,11 @@
   </div>
 
   <div class="area" id="right">
-    <section class="island glass" id="meters" data-piece="meters" aria-label="Obciążenie komputera" hidden></section>
-    <button class="tile slim" id="toggle" data-piece="tray" data-popup="tray" title="Ukryte ikony" aria-label="Ukryte ikony">
+    <section class="island glass" id="meters" data-piece="meters" aria-label="Obciążenie komputera" data-en-aria-label="Load" hidden></section>
+    <button class="tile slim" id="toggle" data-piece="tray" data-popup="tray" title="Ukryte ikony" data-en-title="Hidden icons" aria-label="Ukryte ikony" data-en-aria-label="Hidden icons">
       <svg viewBox="0 0 20 20"><path d="m5.5 12 4.5-4.5 4.5 4.5"/></svg>
     </button>
-    <button class="status" data-piece="status" data-popup="quick" id="status" aria-label="Centrum sterowania">
+    <button class="status" data-piece="status" data-popup="quick" id="status" aria-label="Centrum sterowania" data-en-aria-label="Control center">
       <b id="level" aria-hidden="true"></b>
       <svg viewBox="0 0 20 20" id="network">
         <g data-net="wifi"><path d="M2.8 8.2a10.4 10.4 0 0 1 14.4 0M5.4 11a6.6 6.6 0 0 1 9.2 0"/><circle class="dot" cx="10" cy="14.4" r="1.4"/></g>
@@ -73,10 +73,10 @@
       </svg>
       <span id="battery" hidden><i></i></span>
     </button>
-    <button class="clock" data-piece="clock" data-popup="calendar" id="clock" aria-label="Kalendarz">
+    <button class="clock" data-piece="clock" data-popup="calendar" id="clock" aria-label="Kalendarz" data-en-aria-label="Calendar">
       <b id="time"></b><span id="date"></span>
     </button>
-    <button class="edge" data-piece="desktop" data-system="desktop" title="Pokaż pulpit" aria-label="Pokaż pulpit"></button>
+    <button class="edge" data-piece="desktop" data-system="desktop" title="Pokaż pulpit" data-en-title="Show desktop" aria-label="Pokaż pulpit" data-en-aria-label="Show desktop"></button>
   </div>
   <div id="spare" hidden></div>
   <script type="module" src="panel.js"></script>

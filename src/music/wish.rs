@@ -7,6 +7,8 @@
 use codex::Claim;
 use serde_json::{json, Value};
 
+// Polskie słowa, po których poznajemy prośbę. Po angielsku rozpoznaje ją sam pomocnik i oddaje nam jako `PLAY:`: takie słowa
+// jak „the”, „on” albo „stop” są w tytułach, więc na tych listach psułyby też polskie prośby. Bez tłumaczenia od tego miejsca.
 /// „Puść” bez dodatków to muzyka albo film…
 const PLAY: &[&str] = &["pusc", "puscic", "puszczaj", "puszczac", "zapusc", "zapuscic", "zagraj", "zagrac", "graj", "posluchac"];
 /// …a „włącz” dopiero wtedy, gdy mowa o muzyce albo o YouTube.

@@ -1,5 +1,6 @@
 /** Kod, różnice i logi: numerowane wiersze z lekkim kolorowaniem. */
 import { el } from "./common.js";
+import { t } from "./words.js";
 
 /** Więcej niż tyle wierszy różnicy naraz spowalnia okienko; reszta czeka na kliknięcie. */
 const OPEN = 700;
@@ -79,7 +80,7 @@ export function lines(patch) {
 }
 
 function patchBody(file) {
-  if (!file.patch) return el("p", "quiet", { textContent: file.kind === "renamed" ? "Zmieniła się tylko nazwa." : "Tej zmiany GitHub nie pokazuje jako tekst (plik binarny albo bardzo duży)." });
+  if (!file.patch) return el("p", "quiet", { textContent: file.kind === "renamed" ? t("Zmieniła się tylko nazwa.", "Only the name changed.") : t("Tej zmiany GitHub nie pokazuje jako tekst (plik binarny albo bardzo duży).", "GitHub does not show this change as text (a binary file or a very large one).") });
   const how = file.patch.length > COLORED ? null : language(file.path);
   const box = el("div", "diff");
   const inner = el("div", "");
@@ -94,7 +95,7 @@ function patchBody(file) {
   return box;
 }
 
-const KIND = { added: "nowy", removed: "usunięty", renamed: "nowa nazwa" };
+const KIND = { added: t("nowy", "new"), removed: t("usunięty", "removed"), renamed: t("nowa nazwa", "renamed") };
 
 /** Pliki ze zmianami. Rozwinięte są pierwsze, a treść powstaje dopiero przy rozwinięciu. */
 export function changes(files, open) {
@@ -108,7 +109,7 @@ export function changes(files, open) {
     if (KIND[file.kind]) head.append(el("span", "chip", { textContent: KIND[file.kind] }));
     head.append(el("b", "plus", { textContent: `+${file.added}` }), el("b", "minus", { textContent: `−${file.removed}` }));
     if (open && file.kind !== "removed") {
-      const whole = el("button", "whole", { textContent: "Cały plik" });
+      const whole = el("button", "whole", { textContent: t("Cały plik", "Whole file") });
       whole.addEventListener("click", (event) => {
         event.preventDefault();
         open(file.path);

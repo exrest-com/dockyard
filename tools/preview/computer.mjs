@@ -141,7 +141,9 @@ function styled(rig) {
     return state();
   };
 }
-const builtIn = () => ["dockyard", "macos"].map((id) => ({ id, own: false, style: style(id) }));
+/** In English the program gives its own descriptions (src/style.rs). */
+const spoken = { dockyard: "Bar at the bottom, shelf above it", macos: "Thin bar at the top, dock at the bottom" };
+const builtIn = () => ["dockyard", "macos"].map((id) => ({ id, own: false, style: { ...style(id), ...(process.env.PREVIEW_LANG === "en" && { about: spoken[id] }) } }));
 /** The state of styles; `base` is the one in use. */
 export const styles = ({ base = "dockyard", own = [], broken = [] } = {}) => {
   const all = [...builtIn(), ...own.map(({ id, ...more }) => ({ id, own: true, style: { ...style("dockyard"), author: "", about: "", name: id, ...more } }))];

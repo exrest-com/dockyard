@@ -77,7 +77,7 @@ impl Engine {
         self.allowed.borrow_mut().retain(|(id, pid)| window::pid(window::hwnd(*id)) == *pid);
         if !self.allowed.borrow().contains(&window) {
             let title = Some(short_title(hwnd)).filter(|t| !t.is_empty()).unwrap_or_else(|| window::program(hwnd));
-            link.confirm(format!("Pozwolić asystentowi sterować grą „{title}”?"), Weight::Serious)?;
+            link.confirm(words::say!("Pozwolić asystentowi sterować grą „{title}”?", "Let the assistant control the game “{title}”?"), Weight::Serious)?;
             self.allowed.borrow_mut().push(window);
         }
         Ok(true)

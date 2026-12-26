@@ -2,7 +2,7 @@
 
 For anyone who wants to look inside. For a short introduction, see the [README](../README.md).
 
-The interface and the code comments are in Polish. The names of the interface parts below are translated, with the original in brackets where it helps.
+The interface is in English and Polish, and the code comments are in Polish.
 
 ## What it does
 
@@ -19,7 +19,7 @@ The interface and the code comments are in Polish. The names of the interface pa
   On the left there is every organization of the account, others can be added, and each has its pinned repositories under it. The order of both is changed by dragging or with Alt and the arrow keys (`ui/github-order.js`), and an organization can be folded. The account at the bottom can be changed, and a new one signs in with a code.
 - **Styles**: the bar at the bottom with a shelf, or a thin bar at the top with a dock, as in macOS. Order, widths and colours can be changed on the preview,
   and a style is one file that can be shared. See [styles.md](styles.md). The picture on the Start button is chosen separately: one of ours or any picture from the disk.
-- **Dockyard Center** (Centrum Dockyard): in Overlays (Nakładki) and Widgets (Widgety) you can turn each of these parts on and off on a live preview of the desktop.
+- **Dockyard Center**: in Overlays and Widgets you can turn each of these parts on and off on a live preview of the desktop.
   Fans (Wentylatory) opens on temperatures and one tile per fan: its revolutions and who steers it. A tile opens that fan alone, with its curve as a chart and as exact numbers.
   Dockyard can drive the fans of the graphics card along these curves (NVIDIA only for now, off by default).
   A second switch reads temperatures and speeds from the motherboard and processor, and lets you take selected fan and pump headers
@@ -39,7 +39,7 @@ cargo build --release
 ```
 
 Right-clicking the bar opens a menu with Dockyard Center in it. Starting the program again opens it too,
-so you can reach it even with the bar and the shelf turned off. “Zamknij Dockyard” quits the program. After a crash
+so you can reach it even with the bar and the shelf turned off. “Close Dockyard” closes the program. After a crash
 the Windows taskbar comes back on its own: a second, tiny process takes care of that.
 
 ```powershell
@@ -65,13 +65,26 @@ The first command only says what would happen. The second one needs a clean `mai
 the tests, builds the program and publishes a release with `Dockyard.exe`.
 
 The release notes come from `docs/releases/<version>.md`, which has to exist first. `node tools\notes.mjs collect <version>` makes it out of the notes that came with each change ([changelog.d](../changelog.d/README.md)). The English part goes on top, and the Polish part
-under `## Po polsku`. GitHub shows both, and Dockyard Center shows only the Polish one.
+under `## Po polsku`. GitHub shows both, and Dockyard Center shows the one in its own language.
 
-Dockyard Center shows them under “Co nowego”. `build.rs` puts all of `docs/releases` and `changelog.d` into the program, so the list works offline and a build made between releases tells what is new in it too. For a version that waits, the notes come from GitHub, together with those of the versions skipped on the way. After an update the Center opens on this list by itself (`welcome` in `src/update.rs`), unless something covers the whole screen.
+A trial version is called `0.3.0-beta`. It becomes a pre-release on GitHub, and only other trial versions update to it.
+
+Dockyard Center shows them under “What's new”. `build.rs` puts all of `docs/releases` and `changelog.d` into the program, so the list works offline and a build made between releases tells what is new in it too. For a version that waits, the notes come from GitHub, together with those of the versions skipped on the way. After an update the Center opens on this list by itself (`welcome` in `src/update.rs`), unless something covers the whole screen.
 
 A running Dockyard checks for releases shortly after it starts, every 12 hours and when you open Dockyard Center. When there is a newer version,
-a dot appears in the menu and an update button (“Zaktualizuj”) in the Program section. Only a click downloads the file. Dockyard then compares it with the checksum
+a dot appears in the menu and an “Update” button in the Program section. Only a click downloads the file. Dockyard then compares it with the checksum
 from GitHub, tries to run it and swaps it in. The program restarts, and if anything goes wrong the previous version stays.
+
+## Two languages
+
+Both texts stand next to each other where they are used, so there are no files with translations to keep in step.
+
+| Where | How |
+|---|---|
+| pages | `t("Zamknij", "Close")` and `plural` from `ui/words.js`; in HTML `data-en`, `data-en-title`, `data-en-aria-label` and `data-en-placeholder` |
+| program | `say!("Zapisano {name}", "Saved {name}")`, `pick` and `plural` from `crates/words` |
+
+The choice is in the Program section of Dockyard Center (`src/language.rs`). Until someone makes it, the language is the one of Windows: Polish on a Polish one and English on any other. `node tools/words.mjs` finds texts that exist only in Polish.
 
 ## Where things are
 

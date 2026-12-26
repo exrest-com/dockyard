@@ -4,6 +4,7 @@
 mod notes;
 mod nurse;
 mod swap;
+mod version;
 
 use crate::{center, dock::Dock, open_soon, spare, win::{self, Cover}, Popup, Reply};
 use github::{Bounds, Gh, Release, Trouble};
@@ -22,6 +23,7 @@ use notes::Note;
 pub use nurse::alive;
 use swap::{explain, Place};
 use tauri::{async_runtime::spawn_blocking, AppHandle, Emitter, Manager};
+use version::Version;
 
 const REPO: &str = "exrest-com/dockyard";
 /// Pod taką nazwą wydaje go tools/release.ps1.
@@ -52,7 +54,9 @@ const TRIAL: Duration = Duration::from_secs(20);
 /// Tyle zamykany program czeka na dokończenie podmiany.
 const FAREWELL: Duration = Duration::from_secs(15);
 
-const LEAVING: &str = "Dockyard właśnie się zamyka.";
+fn closing() -> &'static str {
+    words::pick("Dockyard właśnie się zamyka.", "Dockyard is closing.")
+}
 
 pub struct Update {
     board: Mutex<Board>,
@@ -116,7 +120,7 @@ impl Board {
             checked: self.checked,
             busy: self.busy,
             trouble: self.trouble.clone().or_else(|| {
-                self.fallen.as_ref().map(|version| format!("Wersja {version} nie uruchomiła się na tym komputerze, więc wróciła poprzednia."))
+                self.fallen.as_ref().map(|version| words::say!("Wersja {version} nie uruchomiła się na tym komputerze, więc wróciła poprzednia.", "Version {version} did not start on this computer, so the previous one came back."))
             }),
         }
     }
@@ -218,10 +222,17 @@ fn tell(app: &AppHandle, board: &Board) {
 
 fn look() -> Reply<Option<Found>> {
     let gh = Gh::find().map_err(say)?;
-    let mut found = github::latest(&gh, REPO, FILE).map_err(say).and_then(newer)?;
+    let beta = Version::parse(VERSION).is_some_and(|ours| ours.is_pre());
+    // Wydania od najnowszego: wersja beta bierze z nich wybór, a opisy pominiętych wersji też.
+    let all = github::releases(&gh, REPO, FILE);
+    let mut found = if beta {
+        newest(&all.clone().map_err(say)?)?
+    } else {
+        github::latest(&gh, REPO, FILE).map_err(say).and_then(newer)?
+    };
     if let Some(Found { news, .. }) = &mut found {
         // Bez opisów pominiętych wersji też da się zaktualizować.
-        news.older = github::releases(&gh, REPO).map(|all| notes::between(&all, VERSION, &news.version)).unwrap_or_default();
+        news.older = all.map(|all| notes::between(&all, VERSION, &news.version)).unwrap_or_default();
     }
     Ok(found)
 }
@@ -233,39 +244,59 @@ fn check(app: &AppHandle, asked: bool) -> bool {
     fine
 }
 
+/// Czy wydanie jest nowsze od tego programu.
+fn ahead(version: &Version) -> bool {
+    Version::parse(VERSION).is_some_and(|ours| *version > ours)
+}
+
 /// Zostawia tylko wydanie nowsze od tej wersji.
 fn newer(release: Option<Release>) -> Reply<Option<Found>> {
     let Some(release) = release else { return Ok(None) };
-    let Some(version) = numbers(&release.tag).filter(|version| Some(*version) > numbers(VERSION)) else { return Ok(None) };
-    let version = version.map(|part| part.to_string()).join(".");
-    let notes = polish(&release.notes).chars().take(NOTES).collect();
+    let Some(version) = Version::parse(&release.tag).filter(ahead) else { return Ok(None) };
+    offer(version, release).map(Some)
+}
+
+/// Wersja beta: najnowsze wydanie nowsze od tej wersji, które ma już plik. Wydanie bez pliku jeszcze czeka.
+fn newest(all: &[Release]) -> Reply<Option<Found>> {
+    let best = all
+        .iter()
+        .filter(|release| release.file.is_some())
+        .filter_map(|release| Version::parse(&release.tag).filter(ahead).map(|version| (version, release)))
+        .max_by(|(a, _), (b, _)| a.cmp(b));
+    best.map(|(version, release)| offer(version, release.clone())).transpose()
+}
+
+fn offer(version: Version, release: Release) -> Reply<Found> {
+    let notes = told(&release.notes, words::english()).chars().take(NOTES).collect();
     let Some(file) = release.file else {
-        return Err(format!("Wersja {version} nie ma jeszcze pliku programu. Spróbuj później."));
+        return Err(words::say!("Wersja {version} nie ma jeszcze pliku programu. Spróbuj później.", "Version {version} has no program file yet. Try again later."));
     };
-    Ok(Some(Found { news: News { version, notes, when: release.when, older: Vec::new() }, file }))
+    Ok(Found { news: News { version: version.to_string(), notes, when: release.when, older: Vec::new() }, file })
 }
 
-/// Polska część opisu wydania. Na GitHubie stoi pod angielską, a gdy jej nie ma, zostaje cały opis.
-fn polish(notes: &str) -> &str {
+/// Część opisu wydania w języku programu. Na GitHubie polska stoi pod angielską, rozdziela je `## Po polsku`.
+/// Bez nagłówka cały opis jest w jednym języku.
+fn told(notes: &str, english: bool) -> &str {
     let mut end = 0;
-    let start = notes.split_inclusive('\n').find_map(|line| {
+    // Początek nagłówka i miejsce tuż za jego wierszem.
+    let heading = notes.split_inclusive('\n').find_map(|line| {
+        let start = end;
         end += line.len();
-        (line.trim() == POLISH).then_some(end)
+        (line.trim() == POLISH).then_some((start, end))
     });
-    notes[start.unwrap_or(0)..].trim()
-}
-
-/// `v0.10.0` → `[0, 10, 0]`; `None` dla wszystkiego, co nie jest zwykłą wersją.
-fn numbers(tag: &str) -> Option<[u64; 3]> {
-    let parts: Option<Vec<u64>> = tag.strip_prefix('v').unwrap_or(tag).split('.').map(|part| part.parse().ok()).collect();
-    parts?.try_into().ok()
+    let Some((start, after)) = heading else { return notes.trim() };
+    let text = match english {
+        true => &notes[..start],
+        false => &notes[after..],
+    };
+    text.trim()
 }
 
 fn say(trouble: Trouble) -> String {
     match trouble {
-        Trouble::Missing => "Do aktualizacji potrzebny jest bezpłatny program GitHub CLI.".into(),
-        Trouble::SignedOut => "GitHub CLI nie jest zalogowany. Zaloguj się w okienku GitHub.".into(),
-        Trouble::Offline => "Brak połączenia z GitHubem. Spróbuj za chwilę.".into(),
+        Trouble::Missing => words::pick("Do aktualizacji potrzebny jest bezpłatny program GitHub CLI.", "The update needs the free GitHub CLI program.").into(),
+        Trouble::SignedOut => words::pick("GitHub CLI nie jest zalogowany. Zaloguj się w okienku GitHub.", "GitHub CLI is not signed in. Sign in in the GitHub window.").into(),
+        Trouble::Offline => words::pick("Brak połączenia z GitHubem. Spróbuj za chwilę.", "No connection to GitHub. Try again in a moment.").into(),
         Trouble::Other(message) => message,
     }
 }
@@ -294,7 +325,7 @@ pub async fn update_check(app: AppHandle) -> Reply<()> {
 #[tauri::command]
 pub async fn update_install(app: AppHandle) -> Reply<()> {
     if cfg!(debug_assertions) {
-        return Err("Wersja do prób się nie aktualizuje.".into());
+        return Err(words::pick("Wersja do prób się nie aktualizuje.", "A test version does not update.").into());
     }
     let Some(found) = change(&app, Board::begin) else { return Ok(()) };
     thread::spawn(move || {
@@ -323,7 +354,7 @@ fn install(app: &AppHandle, found: &Found) -> Reply<()> {
         let old = place.swap(&digits(&github::now()))?;
         // Nową wersję uruchamia stary plik, gdy my już skończymy.
         let sent = match state.leaving.load(SeqCst) {
-            true => Err(LEAVING.into()),
+            true => Err(closing().into()),
             false => nurse::send(&old, place.exe(), &found.news.version).map_err(explain),
         };
         sent.or_else(|message| place.restore(&old).and(Err(message)))
@@ -339,9 +370,9 @@ fn prepare(app: &AppHandle, place: &Place, found: &Found) -> Reply<()> {
     let leaving = || state.leaving.load(SeqCst);
     let github::File { path, size, digest } = &found.file;
     let sum = digest.as_deref().and_then(|digest| digest.strip_prefix("sha256:"));
-    let sum = sum.ok_or("Nie da się sprawdzić, czy plik tego wydania jest prawdziwy, więc nic się nie zmieniło.")?;
+    let sum = sum.ok_or(words::pick("Nie da się sprawdzić, czy plik tego wydania jest prawdziwy, więc nic się nie zmieniło.", "The file of this release cannot be checked, so nothing has changed."))?;
     if *size > LARGEST {
-        return Err("Plik tego wydania jest podejrzanie duży, więc nic się nie zmieniło.".into());
+        return Err(words::pick("Plik tego wydania jest podejrzanie duży, więc nic się nie zmieniło.", "The file of this release is suspiciously large, so nothing has changed.").into());
     }
     let mut seen = |done| {
         let mut board = state.board.lock().unwrap();
@@ -356,10 +387,10 @@ fn prepare(app: &AppHandle, place: &Place, found: &Found) -> Reply<()> {
     seen(got);
     place.verify(*size, sum)?;
     match swap::passes(&place.fresh(), &[ASK, &found.news.version], TRIAL, leaving) {
-        _ if leaving() => Err(LEAVING.into()),
+        _ if leaving() => Err(closing().into()),
         Ok(true) => Ok(()),
-        Ok(false) => Err("Nowa wersja nie działa na tym komputerze, więc zostaje obecna.".into()),
-        Err(_) => Err("Windows nie pozwolił uruchomić nowej wersji, więc zostaje obecna.".into()),
+        Ok(false) => Err(words::pick("Nowa wersja nie działa na tym komputerze, więc zostaje obecna.", "The new version does not work on this computer, so the current one stays.").into()),
+        Err(_) => Err(words::pick("Windows nie pozwolił uruchomić nowej wersji, więc zostaje obecna.", "Windows did not let the new version start, so the current one stays.").into()),
     }
 }
 
@@ -405,13 +436,12 @@ mod tests {
     }
 
     #[test]
-    fn versions_are_compared_as_numbers() {
-        assert_eq!(numbers("v0.10.0"), Some([0, 10, 0]));
-        assert!(numbers("v0.10.0") > numbers("0.9.12") && numbers("1.0.0") > numbers("0.99.99"));
-        for odd in ["", "v", "1.2", "1.2.3.4", "1.2.3-beta", "najnowsza", "v1.2.x"] {
-            assert_eq!(numbers(odd), None, "{odd}");
-        }
-        assert!(numbers(VERSION).is_some());
+    fn beta_takes_the_newest_release_that_has_its_file() {
+        let beta = |tag: &str, file: bool| Release { file: file.then(|| github::File { path: "a".into(), size: 1000, digest: None }), ..release(tag) };
+        let all = [beta("v999.0.0", false), beta("v999.0.0-beta.2", true), beta("v999.0.0-beta", true), beta("v0.0.1", true)];
+        assert_eq!(newest(&all).unwrap().unwrap().news.version, "999.0.0-beta.2");
+        assert_eq!(newest(&all[..1]), Ok(None));
+        assert_eq!(newest(&[]), Ok(None));
     }
 
     #[test]
@@ -428,19 +458,24 @@ mod tests {
     }
 
     #[test]
-    fn center_shows_only_the_polish_notes() {
+    fn center_shows_the_notes_of_its_language() {
         for end in ["\n", "\r\n"] {
-            let notes = ["- New menu, ## Po polsku", "", "## Po polsku", "", "- Nowe menu", "- Żółw"].join(end);
-            assert_eq!(polish(&notes), format!("- Nowe menu{end}- Żółw"));
+            let notes = ["- New menu", "", "## Po polsku", "", "- Nowe menu", "- Żółw"].join(end);
+            assert_eq!(told(&notes, false), format!("- Nowe menu{end}- Żółw"));
+            assert_eq!(told(&notes, true), "- New menu");
         }
-        assert_eq!(polish("- stary opis\n"), "- stary opis");
-        assert_eq!(polish("- New\n## Po polsku"), "");
+        assert_eq!(told("- stary opis\n", false), "- stary opis");
+        assert_eq!(told("- stary opis\n", true), "- stary opis");
+        assert_eq!(told("- New\n## Po polsku", false), "");
+        assert_eq!(told("- New\n## Po polsku", true), "- New");
         let long = Release { notes: format!("{}\n## Po polsku\n- krótko", "x".repeat(NOTES * 2)), ..release("v999.0.0") };
         assert_eq!(newer(Some(long)).unwrap().unwrap().news.notes, "- krótko");
         // Opisy leżące w projekcie mają obie części.
         for file in std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/releases")).unwrap() {
             let text = std::fs::read_to_string(file.unwrap().path()).unwrap();
-            assert!(!polish(&text).is_empty() && polish(&text).len() < text.trim().len());
+            for english in [false, true] {
+                assert!(!told(&text, english).is_empty() && told(&text, english).len() < text.trim().len());
+            }
         }
     }
 

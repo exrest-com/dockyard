@@ -23,11 +23,11 @@ use windows_registry::LOCAL_MACHINE;
 
 /// Tyle czekamy, aż inny program skończy swój odczyt. Potem pomijamy ten raz.
 const LIMIT: Duration = Duration::from_millis(100);
-const NO_CONTROL: &str = "Obrotów w tym gnieździe nie umiemy zmieniać.";
-const FOREIGN: &str = "Tym gniazdem steruje inny program.";
-const SILENT: &str = "Płyta główna nie odpowiada.";
-const REFUSED: &str = "Płyta główna nie przyjęła zmiany obrotów.";
-const KEPT: &str = "Płyta główna nie wróciła do poprzednich ustawień tego wentylatora.";
+const NO_CONTROL: &str = "Obrotów w tym gnieździe nie umiemy zmieniać."; // bez tłumaczenia
+const FOREIGN: &str = "Tym gniazdem steruje inny program."; // bez tłumaczenia
+const SILENT: &str = "Płyta główna nie odpowiada."; // bez tłumaczenia
+const REFUSED: &str = "Płyta główna nie przyjęła zmiany obrotów."; // bez tłumaczenia
+const KEPT: &str = "Płyta główna nie wróciła do poprzednich ustawień tego wentylatora."; // bez tłumaczenia
 /// Tylu obrotów nie osiągają nawet najszybsze wentylatory serwerowe.
 const FASTEST: f32 = 30_000.0;
 
@@ -51,13 +51,13 @@ pub enum Trouble {
 impl fmt::Display for Trouble {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self {
-            Trouble::NoDriver => f.write_str("Nie ma sterownika PawnIO."),
-            Trouble::NoAccess => f.write_str("Sterownik PawnIO wymaga uprawnień administratora."),
-            Trouble::Old(Some(version)) => write!(f, "PawnIO {version} jest za stary, potrzebna jest wersja 2.2.0 lub nowsza."),
-            Trouble::Old(None) => f.write_str("Nie wiadomo, jaka to wersja PawnIO, a potrzebna jest 2.2.0 lub nowsza."),
-            Trouble::Rejected(module) => write!(f, "PawnIO nie przyjął modułu {module}."),
-            Trouble::Busy => f.write_str("Inny program właśnie czyta z płyty głównej."),
-            Trouble::Unknown => f.write_str("Tej płyty głównej i tego procesora jeszcze nie obsługujemy."),
+            Trouble::NoDriver => f.write_str("Nie ma sterownika PawnIO."), // bez tłumaczenia
+            Trouble::NoAccess => f.write_str("Sterownik PawnIO wymaga uprawnień administratora."), // bez tłumaczenia
+            Trouble::Old(Some(version)) => write!(f, "PawnIO {version} jest za stary, potrzebna jest wersja 2.2.0 lub nowsza."), // bez tłumaczenia
+            Trouble::Old(None) => f.write_str("Nie wiadomo, jaka to wersja PawnIO, a potrzebna jest 2.2.0 lub nowsza."), // bez tłumaczenia
+            Trouble::Rejected(module) => write!(f, "PawnIO nie przyjął modułu {module}."), // bez tłumaczenia
+            Trouble::Busy => f.write_str("Inny program właśnie czyta z płyty głównej."), // bez tłumaczenia
+            Trouble::Unknown => f.write_str("Tej płyty głównej i tego procesora jeszcze nie obsługujemy."), // bez tłumaczenia
         }
     }
 }
@@ -200,7 +200,7 @@ impl Input {
     }
 
     fn pump(key: impl Into<String>) -> Self {
-        Input { pump: true, ..Self::named(key, "Pompka") }
+        Input { pump: true, ..Self::named(key, "Pompka") } // bez tłumaczenia
     }
 }
 
@@ -321,11 +321,11 @@ impl Board {
     fn control<T>(&self, fan: &str, work: impl FnOnce(&dyn Chip, usize) -> Result<T, String>) -> Result<T, String> {
         let place = |part: &Part| part.inputs.fans.iter().position(|input| input.id == fan);
         let (part, number) =
-            self.chips.iter().find_map(|part| Some((part, place(part)?))).ok_or("Nie ma takiego gniazda na płycie głównej.")?;
+            self.chips.iter().find_map(|part| Some((part, place(part)?))).ok_or("Nie ma takiego gniazda na płycie głównej.")?; // bez tłumaczenia
         if !part.inputs.fans[number].can {
             return Err(NO_CONTROL.into());
         }
-        let _held = self.isa.take(LIMIT).ok_or("Z płyty głównej korzysta teraz inny program.")?;
+        let _held = self.isa.take(LIMIT).ok_or("Z płyty głównej korzysta teraz inny program.")?; // bez tłumaczenia
         work(part.chip.as_ref(), number)
     }
 
@@ -337,7 +337,7 @@ impl Board {
                 cpu::Kind::Amd { .. } => self.pci.take(LIMIT).and_then(|_held| cpu.heat()),
                 cpu::Kind::Intel => cpu.heat(),
             };
-            now.sensors.push(Sensor { id: "cpu/package".into(), name: "Procesor".into(), heat });
+            now.sensors.push(Sensor { id: "cpu/package".into(), name: "Procesor".into(), heat }); // bez tłumaczenia
         }
         let held = if self.chips.is_empty() { None } else { self.isa.take(LIMIT) };
         for part in &self.chips {
@@ -381,7 +381,7 @@ fn list(chip: &dyn Chip, before: &[Part]) -> Reading {
             .zip(chip.sensors())
             .map(|(number, input)| Sensor {
                 id: format!("{place}/{}", input.key),
-                name: name(&input, "Czujnik", number),
+                name: name(&input, "Czujnik", number), // bez tłumaczenia
                 heat: None,
             })
             .collect(),
@@ -389,7 +389,7 @@ fn list(chip: &dyn Chip, before: &[Part]) -> Reading {
             .zip(chip.fans())
             .map(|(number, input)| Fan {
                 id: format!("{place}/{}", input.key),
-                name: name(&input, "Wentylator", number),
+                name: name(&input, "Wentylator", number), // bez tłumaczenia
                 pump: input.pump,
                 known: input.name.is_some(),
                 speed: None,

@@ -8,7 +8,9 @@ If there is a `CLAUDE.local.md` next to this file, read it too. It holds private
 ## Already decided
 
 - **Language:** everything on GitHub is in English: documentation, commit messages and release notes. There is a Polish README next to the English one, and release notes have a Polish part.
-  The `tools` folder is in English too. The program and the code comments are in Polish.
+  The `tools` folder is in English too. The code comments are in Polish.
+- **The interface is in English and Polish.** Both texts stand next to each other where they are used: `t("Zamknij", "Close")` from `ui/words.js`, `data-en` in HTML, `say!` and `pick` from `crates/words` in Rust.
+  There are no files with translations. `node tools\words.mjs` lists texts that exist only in Polish, and GitHub runs it too. At first the language is the one of Windows: Polish on a Polish one, English on any other.
 - **Commit messages** have no co-author lines for AI tools, and neither do pull requests and release notes.
 - **Licence:** GPL-3.0. Third-party parts are listed in [THIRD-PARTY.md](THIRD-PARTY.md); add to it whatever you bring in.
 - **Lightness.** The program should be as light as possible and need no other programs in the background. The rules are in docs/architecture.md, under “Keeping it light”.
@@ -74,9 +76,10 @@ it only says what it would do. There is also `-Folder`, which moves the program 
 
 ## Updates
 
+- A trial version is called `0.3.0-beta`, then `0.3.0-beta.2`, and comes before `0.3.0`. GitHub marks it as a pre-release. Only a Dockyard that is a trial version itself looks for those; the others see finished ones only.
 - `tools\release.ps1` publishes a release, and the program updates itself from Dockyard Center (`src/update.rs`, `src/update/swap.rs`). A release is a maintainer's
   decision: without an explicit request, run the script only with `-Check`.
-- Every change that people will notice brings its own notes in `changelog.d`, in English and Polish. Before a release `node tools\notes.mjs collect <version>` moves them to `docs/releases/<version>.md`: English on top, Polish under `## Po polsku`. Without that file the script refuses to publish. Dockyard Center shows only the Polish part (`polish` in `src/update.rs`).
+- Every change that people will notice brings its own notes in `changelog.d`, in English and Polish. Before a release `node tools\notes.mjs collect <version>` moves them to `docs/releases/<version>.md`: English on top, Polish under `## Po polsku`. Without that file the script refuses to publish. Dockyard Center shows the part in its own language.
 - The program asks for updates through `gh` with the person's account, so without the GitHub CLI there are none. Where it asks is set in `REPO` in `src/update.rs` and in `$repo` in the script.
 - Libraries leave the paths of their sources in the program, together with the name of the Windows account. `release.ps1` shortens them and refuses to publish a file that still has them. A plain `cargo build` does not.
 - A version without updates will not get them by itself: the first one has to be put in place with `swap.ps1`.
@@ -100,7 +103,8 @@ and do not click the power buttons. The look and the clicks are checked by a pre
 node tools\preview\all.mjs
 ```
 
-It runs all of these, three at once, in about five minutes, and `node tools\preview\all.mjs dock files` only the named ones. What each one printed is in `.preview/all`. GitHub runs the same command on every pull request, and when something is not fine, it keeps that folder and the screenshots for a week.
+With `PREVIEW_LANG=en` the pages are in English; the checks of Polish words then say `BAD`, so look at the pictures.
+Without it, `all.mjs` runs all of these, three at once, in about five minutes, and `node tools\preview\all.mjs dock files` only the named ones. What each one printed is in `.preview/all`. GitHub runs the same command on every pull request, and when something is not fine, it keeps that folder and the screenshots for a week.
 
 ```powershell
 node tools\preview\center.mjs
@@ -149,6 +153,10 @@ of errors at the end means trouble. A preview stops after 58 seconds; `PREVIEW_L
 
 ## Pitfalls
 
+- Nothing may depend on a text that a person sees: it is different in each language. Do not keep a translated text in a `static` either, because the language can change while the program runs.
+- After a change of language the windows stay and their pages load again. The script that tells a page its language is fixed when the window is made, so the new one is put in `sessionStorage` (`src/language.rs`).
+- No test may call `words::set`: all tests of a crate share one language and run at once. Give the function a parameter instead.
+- The fan service always speaks Polish, because it is a separate copy that may be older. `src/fans.rs` translates what comes from it.
 - A style reaches a page only after `tidy` in `src/style.rs`. Do not weaken it: files come from strangers. No free CSS, no addresses, no scripts.
 - A new layout moves in steps: the page leaves the screen, the window moves, the page comes back. The time to leave is written twice, as `LEAVE` in `src/look.rs` and in `ui/look.js`. Keep both the same.
 - A page whose `body` is made of glass and moves needs an empty background on `html` (`ui/popup.css`, `ui/panel.css`). Without it the browser paints the glass on the whole window and it stays still. The computed style of `body` does not show it, only a picture does.
@@ -197,6 +205,7 @@ of errors at the end means trouble. A preview stops after 58 seconds; `PREVIEW_L
 
 ## Not yet checked on a real screen
 
+- English: changing the language in the running program, the assistant speaking and listening in English, and Dockyard on a Windows that is not Polish.
 - Accounts of GitHub: signing in with a code from start to end, changing between two real accounts, and the same while the pop-up is closed. An agent never does it, because it changes the person's own `gh`.
 - Windows made on demand: a very quick click right after the pointer enters a button, the first window preview after a break, the right-click menu, and typing in one of our windows while the pointer passes over the bar.
 - The macOS style: full screen, previews over the dock and an Explorer restart.

@@ -1,25 +1,25 @@
 <!doctype html>
 <html lang="pl">
 <meta charset="utf-8">
-<title>Pogoda</title>
+<title data-en="Weather">Pogoda</title>
 <link rel="stylesheet" href="theme.css">
 <link rel="stylesheet" href="sky.css">
 <link rel="stylesheet" href="popup.css">
 <link rel="stylesheet" href="weather.css">
 <body class="glass">
   <form id="finder" role="search" hidden>
-    <input id="search" type="text" placeholder="Wpisz miejscowość" aria-label="Miejscowość" autocomplete="off" spellcheck="false">
+    <input id="search" type="text" placeholder="Wpisz miejscowość" data-en-placeholder="Type a place" aria-label="Miejscowość" data-en-aria-label="Place" autocomplete="off" spellcheck="false">
     <button type="button" id="here">
       <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M17 3 3 9l6 2 2 6Z"/></svg>
-      <span>Użyj mojej lokalizacji</span>
+      <span data-en="Use my location">Użyj mojej lokalizacji</span>
     </button>
     <div id="places"></div>
-    <label class="switch" id="naming"><span>Pokazuj nazwę miejscowości</span><input type="checkbox" role="switch" id="show-place"></label>
-    <small id="source">Prognozę podaje Open-Meteo.com, nazwy GeoNames.org</small>
+    <label class="switch" id="naming"><span data-en="Show the place name">Pokazuj nazwę miejscowości</span><input type="checkbox" role="switch" id="show-place"></label>
+    <small id="source" data-en="Forecast by Open-Meteo.com, place names from GeoNames.org">Prognozę podaje Open-Meteo.com, nazwy GeoNames.org</small>
   </form>
   <main id="report" hidden>
     <div id="scene" aria-hidden="true"></div>
-    <button id="place" title="Ustawienia lokalizacji">
+    <button id="place" title="Ustawienia lokalizacji" data-en-title="Location settings">
       <span id="place-name"></span>
       <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m12.5 4.5 3 3L7 16H4v-3Z"/></svg>
     </button>
@@ -28,10 +28,10 @@
     <ol id="hours"></ol>
     <ol id="days"></ol>
     <!-- Licencja danych wymaga linku obok pogody. -->
-    <button id="credit" role="link" title="https://open-meteo.com">Dane pogodowe: Open-Meteo.com</button>
+    <button id="credit" role="link" title="https://open-meteo.com" data-en="Weather data: Open-Meteo.com">Dane pogodowe: Open-Meteo.com</button>
   </main>
   <p id="note" role="status"></p>
-  <button id="allow" hidden>Otwórz ustawienia lokalizacji</button>
+  <button id="allow" hidden data-en="Open location settings">Otwórz ustawienia lokalizacji</button>
   <script type="module" src="weather.js"></script>
 </body>
 </html>

@@ -53,7 +53,7 @@ impl Engine {
                 continue;
             }
             // Litera może trafić w kilka pozycji, więc liczy się najpoważniejsza.
-            worst = heavier(worst, self.name_question("Nacisnąć", &name, Some((&element, &node)), focus.window, link)?);
+            worst = heavier(worst, self.name_question(words::pick("Nacisnąć", "Press"), &name, Some((&element, &node)), focus.window, link)?);
             if is_serious(&worst) {
                 break;
             }
@@ -64,7 +64,7 @@ impl Engine {
     /// Nieodczytany cel to pytanie, a nie przepuszczenie.
     pub(super) fn blind_question(&self, key: &str, focus: &Focus) -> (Ask, String) {
         let place = self.place(focus.window);
-        let question = format!("Nacisnąć „{key}” w oknie „{place}”? Nie widać, co to wybierze.");
+        let question = words::say!("Nacisnąć „{key}” w oknie „{place}”? Nie widać, co to wybierze.", "Press “{key}” in the window “{place}”? You cannot see what it will choose.");
         (Ask::Press(key.to_owned()), question)
     }
 
@@ -101,7 +101,7 @@ impl Engine {
             return Ok(None);
         }
         if let Some((element, node)) = window::default_button(hwnd).and_then(|button| self.reader.control(button)) {
-            return self.name_question("Nacisnąć", &name_of(&node), Some((&element, &node)), hwnd, link);
+            return self.name_question(words::pick("Nacisnąć", "Press"), &name_of(&node), Some((&element, &node)), hwnd, link);
         }
         if window::class_name(hwnd) == "#32770" {
             return Ok(None);
@@ -115,7 +115,7 @@ impl Engine {
             if node.disabled || !telling {
                 continue;
             }
-            worst = heavier(worst, self.name_question("Nacisnąć", &name, Some((&element, &node)), hwnd, link)?);
+            worst = heavier(worst, self.name_question(words::pick("Nacisnąć", "Press"), &name, Some((&element, &node)), hwnd, link)?);
             if is_serious(&worst) {
                 break;
             }
@@ -133,7 +133,7 @@ impl Engine {
             return if buttons.iter().any(|name| risk::is_send_button(name)) { sends() } else { Ok(None) };
         }
         for name in buttons {
-            let found = self.name_question("Nacisnąć Enter, czyli", &name, None, focus.window, link)?;
+            let found = self.name_question(words::pick("Nacisnąć Enter, czyli", "Press Enter, which means"), &name, None, focus.window, link)?;
             if found.is_some() {
                 return Ok(found);
             }
@@ -242,7 +242,7 @@ impl Engine {
         let place = || self.place(self.window_of(element).unwrap_or(hwnd));
         let ask = |question: String| Some((Ask::Press(label.to_owned()), question));
         if node.checked == Some(true) && (button || node.role == "checkbox") && risk::protects(label) {
-            return ask(format!("Wyłączyć „{}” w oknie „{}”?", clip(label, 80), place()));
+            return ask(words::say!("Wyłączyć „{}” w oknie „{}”?", "Turn off “{}” in the window “{}”?", clip(label, 80), place()));
         }
         if !button || risk::is_consent(label) {
             return None;
@@ -250,14 +250,14 @@ impl Engine {
         // Identyfikator z kodu programu to jeszcze nie nazwa.
         if node.name.trim().is_empty() {
             let risky = |text: &str| risk::warns(text) || risk::is_risky(text);
-            let question = || format!("{verb} przycisk bez nazwy w oknie „{}”? Tekst obok mówi o ryzykownym kroku.", place());
+            let question = || words::say!("{verb} przycisk bez nazwy w oknie „{}”? Tekst obok mówi o ryzykownym kroku.", "{verb} an unnamed button in the window “{}”? The text next to it warns about a risky step.", place());
             return self.around_says(element, risky).then(question).and_then(ask);
         }
         let judge = risk::worry_about(label)?;
         if !self.in_question(element) || !self.around_says(element, judge) {
             return None;
         }
-        ask(format!("{verb} „{}” w oknie „{}”? Okno ostrzega o skutkach.", clip(label, 80), place()))
+        ask(words::say!("{verb} „{}” w oknie „{}”? Okno ostrzega o skutkach.", "{verb} “{}” in the window “{}”? The window warns about the effects.", clip(label, 80), place()))
     }
 
     /// Element leży w oknie dialogowym programu albo strony, a nie na zwykłym ekranie.
@@ -330,8 +330,8 @@ impl Engine {
             let restarts = |name: &str| matches!(fold(name).trim(), "uruchom ponownie" | "restart");
             siblings.is_none_or(|tree| super::flatten(&tree).iter().any(|n| restarts(&n.name)))
         };
-        let power = program == "startmenuexperiencehost.exe" || (menu && (fold(label).trim() != "zamknij" || shuts()));
-        power.then(|| (Ask::Press(label.to_owned()), format!("{verb} „{}” w menu zasilania?", clip(label, 80))))
+        let power = program == "startmenuexperiencehost.exe" || (menu && (!matches!(fold(label).trim(), "zamknij" | "close") || shuts())); // „zamknij” i „close” to ta sama etykieta w dwóch językach, bez tłumaczenia
+        power.then(|| (Ask::Press(label.to_owned()), words::say!("{verb} „{}” w menu zasilania?", "{verb} “{}” in the power menu?", clip(label, 80))))
     }
 }
 

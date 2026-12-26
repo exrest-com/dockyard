@@ -22,11 +22,15 @@ use std::{
 
 /// Numer naszego własnego `initialize`. Odpowiedź na nie nie trafia do klienta.
 const HELLO: &str = "dockyard:hello";
-const NOT_RUNNING: &str =
-    "Dockyard nie jest uruchomiony. Poproś użytkownika, żeby go uruchomił, i spróbuj ponownie.";
-const DIED: &str =
-    "Dockyard zamknął się w trakcie tego kroku, więc mógł się wykonać tylko częściowo. \
-    Sprawdź stan ekranu, zanim go powtórzysz.";
+fn not_running() -> &'static str {
+    words::pick("Dockyard nie jest uruchomiony. Poproś użytkownika, żeby go uruchomił, i spróbuj ponownie.", "Dockyard is not running. Ask the user to start it, and try again.")
+}
+
+fn died() -> &'static str {
+    words::pick("Dockyard zamknął się w trakcie tego kroku, więc mógł się wykonać tylko częściowo. \
+    Sprawdź stan ekranu, zanim go powtórzysz.", "Dockyard closed during this step, so it may have run only partly. \
+    Check the state of the screen before you repeat it.")
+}
 
 /// Tryb `--mcp`. Wraca, gdy klient zamknie stdin. Program ma się wtedy od razu zakończyć
 /// (`std::process::exit`), bo wątki czytające potok jeszcze działają.
@@ -181,7 +185,7 @@ impl Proxy {
             "tools/call" if state.hello.is_none() => {
                 protocol::error(&id, INVALID_REQUEST, "Not initialized")
             }
-            "tools/call" => protocol::reply(&id, protocol::output(Output::error(NOT_RUNNING))),
+            "tools/call" => protocol::reply(&id, protocol::output(Output::error(not_running()))),
             _ => protocol::unknown_method(&id, &method),
         };
         drop(state);
@@ -228,7 +232,7 @@ impl Proxy {
             emit(&match method.as_str() {
                 "ping" => protocol::reply(&id, json!({})),
                 "tools/list" => protocol::reply(&id, tools.clone()),
-                "tools/call" => protocol::reply(&id, protocol::output(Output::error(DIED))),
+                "tools/call" => protocol::reply(&id, protocol::output(Output::error(died()))),
                 _ => protocol::error(&id, INTERNAL_ERROR, "Connection to Dockyard lost"),
             });
         }

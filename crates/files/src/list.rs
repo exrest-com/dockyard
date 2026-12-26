@@ -19,6 +19,7 @@ use windows::{
         UI::Shell::{FOLDERID_Recent, SHGetFileInfoW, SHFILEINFOW, SHGFI_TYPENAME, SHGFI_USEFILEATTRIBUTES, SIGDN_NORMALDISPLAY},
     },
 };
+use words::{pick, say};
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Entry {
@@ -30,7 +31,7 @@ pub struct Entry {
     pub size: Option<u64>,
     /// Milisekundy od 1970 roku (UTC), jak `Date.now()` w przeglądarce.
     pub changed: Option<i64>,
-    /// Rodzaj po polsku tak, jak nazywa go Windows, na przykład „Dokument programu Adobe Acrobat”.
+    /// Rodzaj tak, jak nazywa go Windows w swoim języku, na przykład „Dokument programu Adobe Acrobat”.
     pub kind: String,
     pub hidden: bool,
     /// Skrót albo dowiązanie.
@@ -75,17 +76,27 @@ pub fn list(path: &str) -> Reply<Listing> {
         writable: false,
     };
     match path {
-        RECENT => Ok(special(RECENT_NAME, recent())),
-        BIN => Ok(special("Kosz", bin::entries()?)),
-        COMPUTER => Ok(special("Ten komputer", computer())),
+        RECENT => Ok(special(recent_name(), recent())),
+        BIN => Ok(special(bin_name(), bin::entries()?)),
+        COMPUTER => Ok(special(computer_name(), computer())),
         _ => folder(path),
     }
 }
 
-pub const RECENT_NAME: &str = "Ostatnie";
+pub fn recent_name() -> &'static str {
+    pick("Ostatnie", "Recent")
+}
+
+pub fn bin_name() -> &'static str {
+    pick("Kosz", "Recycle Bin")
+}
+
+pub fn computer_name() -> &'static str {
+    pick("Ten komputer", "This PC")
+}
 
 fn folder(path: &str) -> Reply<Listing> {
-    let path = path::long(&path::normal(path).ok_or("Tego miejsca nie da się otworzyć.")?);
+    let path = path::long(&path::normal(path).ok_or_else(|| pick("Tego miejsca nie da się otworzyć.", "This place can't be opened."))?);
     let entries = fs::read_dir(path::raw(&path)).map_err(|e| trouble(&path, &e))?;
     let entries = entries
         .flatten()
@@ -113,14 +124,14 @@ fn folder(path: &str) -> Reply<Listing> {
 pub fn trouble(path: &str, error: &io::Error) -> String {
     let name = quoted(path);
     match error.raw_os_error().map(|code| WIN32_ERROR(code as u32)) {
-        Some(ERROR_ACCESS_DENIED) => format!("Nie masz dostępu do folderu {name}."),
-        Some(ERROR_NOT_READY) => format!("Dysk {} nie jest gotowy. Sprawdź, czy jest w nim nośnik.", path::root(path).trim_end_matches('\\')),
-        Some(ERROR_DIRECTORY) => format!("{name} to nie folder."),
-        Some(ERROR_FILE_NOT_FOUND | ERROR_PATH_NOT_FOUND) if fs::metadata(path::raw(path)).is_ok_and(|about| !about.is_dir()) => format!("{name} to nie folder."),
-        Some(ERROR_FILE_NOT_FOUND | ERROR_PATH_NOT_FOUND | ERROR_INVALID_NAME) if path::is_root(path) => format!("Dysk {} nie jest teraz podłączony.", path.trim_end_matches('\\')),
-        Some(ERROR_FILE_NOT_FOUND | ERROR_PATH_NOT_FOUND | ERROR_INVALID_NAME) => format!("Folderu {name} już nie ma."),
-        _ if path.starts_with('\\') => format!("Komputer z folderem {name} nie odpowiada."),
-        _ => format!("Nie udało się otworzyć folderu {name}."),
+        Some(ERROR_ACCESS_DENIED) => say!("Nie masz dostępu do folderu {name}.", "You don't have access to the folder {name}."),
+        Some(ERROR_NOT_READY) => say!("Dysk {} nie jest gotowy. Sprawdź, czy jest w nim nośnik.", "Drive {} is not ready. Check that there is a disc or card in it.", path::root(path).trim_end_matches('\\')),
+        Some(ERROR_DIRECTORY) => say!("{name} to nie folder.", "{name} is not a folder."),
+        Some(ERROR_FILE_NOT_FOUND | ERROR_PATH_NOT_FOUND) if fs::metadata(path::raw(path)).is_ok_and(|about| !about.is_dir()) => say!("{name} to nie folder.", "{name} is not a folder."),
+        Some(ERROR_FILE_NOT_FOUND | ERROR_PATH_NOT_FOUND | ERROR_INVALID_NAME) if path::is_root(path) => say!("Dysk {} nie jest teraz podłączony.", "Drive {} is not connected right now.", path.trim_end_matches('\\')),
+        Some(ERROR_FILE_NOT_FOUND | ERROR_PATH_NOT_FOUND | ERROR_INVALID_NAME) => say!("Folderu {name} już nie ma.", "The folder {name} no longer exists."),
+        _ if path.starts_with('\\') => say!("Komputer z folderem {name} nie odpowiada.", "The computer with the folder {name} is not responding."),
+        _ => say!("Nie udało się otworzyć folderu {name}.", "Could not open the folder {name}."),
     }
 }
 
@@ -203,30 +214,30 @@ pub fn millis(ticks: u64) -> Option<i64> {
     (ticks != 0).then(|| i64::try_from(ticks).ok()?.checked_sub(EPOCH)?.checked_div(10_000)).flatten()
 }
 
-/// Rodzaj zależy tylko od rozszerzenia, więc pytamy o każde raz.
+/// Rodzaj zależy tylko od rozszerzenia, więc pytamy o każde raz. Pusty zostaje w pamięci pusty: nasze słowo zależy od języka programu.
 pub fn kind(name: &str, folder: bool) -> String {
     static KNOWN: LazyLock<Mutex<HashMap<String, String>>> = LazyLock::new(Mutex::default);
+    let named = |kind: String| match kind.is_empty() {
+        true if folder => pick("Folder plików", "File folder").to_owned(),
+        true => pick("Plik", "File").to_owned(),
+        false => kind,
+    };
     let ending = if folder { "\\".to_owned() } else { path::extension(name) };
     if let Some(kind) = KNOWN.lock().unwrap_or_else(PoisonError::into_inner).get(&ending) {
-        return kind.clone();
+        return named(kind.clone());
     }
-    let (sample, attributes) = if folder { ("folder".to_owned(), FILE_ATTRIBUTE_DIRECTORY) } else { (format!("plik.{ending}"), FILE_ATTRIBUTE_NORMAL) };
+    let (sample, attributes) = if folder { ("folder".to_owned(), FILE_ATTRIBUTE_DIRECTORY) } else { (format!("plik.{ending}"), FILE_ATTRIBUTE_NORMAL) }; // bez tłumaczenia
     let mut about = SHFILEINFOW::default();
     let size = size_of::<SHFILEINFOW>() as u32;
     let asked = unsafe { SHGetFileInfoW(&HSTRING::from(sample), attributes, Some(&mut about), size, SHGFI_TYPENAME | SHGFI_USEFILEATTRIBUTES) };
-    let kind = String::from_utf16_lossy(about.szTypeName.split(|c| *c == 0).next().unwrap_or_default());
-    let kind = match kind.is_empty() || asked == 0 {
-        true if folder => "Folder plików".to_owned(),
-        true => "Plik".to_owned(),
-        false => kind,
-    };
+    let kind = if asked == 0 { String::new() } else { String::from_utf16_lossy(about.szTypeName.split(|c| *c == 0).next().unwrap_or_default()) };
     let mut known = KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
     // Folder z tysiącami przypadkowych rozszerzeń nie może puchnąć w pamięci na zawsze.
     if known.len() > 2000 {
         known.clear();
     }
     known.insert(ending, kind.clone());
-    kind
+    named(kind)
 }
 
 /// Dyski jako foldery.

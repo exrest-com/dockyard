@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/exrest-com/dockyard/releases/latest"><b>Download</b></a> &nbsp;·&nbsp;
+  <a href="https://github.com/exrest-com/dockyard/releases"><b>Download</b></a> &nbsp;·&nbsp;
   <a href="docs/architecture.md">How it is built</a> &nbsp;·&nbsp;
   <a href="docs/fans.md">Fan control</a> &nbsp;·&nbsp;
   <a href="docs/styles.md">Make a style</a> &nbsp;·&nbsp;
@@ -33,9 +33,10 @@
 
 ## Start
 
-Download [Dockyard.exe](https://github.com/exrest-com/dockyard/releases/latest) and run it on Windows 11. The first public release is not out yet: until then, [build it yourself](#building).
+Download Dockyard.exe from the [releases](https://github.com/exrest-com/dockyard/releases) and run it on Windows 11. The newest one, 0.3.0, is a beta: it works every day on our computers, but not much has been tried on others.
 Right-click the bar to open Dockyard Center. When you close the program, the Windows taskbar comes back.
-The interface is in Polish for now. The GitHub widget and updates from Dockyard Center need the [GitHub CLI](https://cli.github.com), signed in.
+The interface is in English and Polish. It follows the language of Windows, and you can change it in the Program section of Dockyard Center.
+The GitHub widget and updates from Dockyard Center need the [GitHub CLI](https://cli.github.com), signed in.
 
 ## Building
 

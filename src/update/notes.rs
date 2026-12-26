@@ -1,6 +1,6 @@
 //! Co nowego: opisy wydań wbudowane w program i te, które stoją na GitHubie przy wersjach nowszych od naszej.
 
-use super::{numbers, polish, NOTES};
+use super::{told, Version, NOTES};
 use github::Release;
 use serde::Serialize;
 
@@ -18,29 +18,33 @@ pub struct Note {
 
 /// To, co jest w tej wersji i we wcześniejszych, od najnowszej.
 pub fn kept(ours: &str) -> Vec<Note> {
-    arrange(KEPT, ours)
+    arrange(KEPT, ours, words::english())
 }
 
-fn arrange(kept: &[(&str, &str)], ours: &str) -> Vec<Note> {
-    let (mut told, waiting): (Vec<_>, Vec<_>) = kept.iter().partition(|(version, _)| numbers(version).is_some_and(|version| Some(version) <= numbers(ours)));
-    told.sort_by_key(|(version, _)| std::cmp::Reverse(numbers(version)));
-    let waiting: Vec<&str> = waiting.iter().map(|(_, text)| polish(text)).collect();
+fn arrange(kept: &[(&str, &str)], ours: &str, english: bool) -> Vec<Note> {
+    let ours = Version::parse(ours);
+    let (mut past, waiting): (Vec<_>, Vec<_>) = kept.iter().partition(|(version, _)| Version::parse(version).is_some_and(|version| Some(&version) <= ours.as_ref()));
+    past.sort_by_key(|(version, _)| std::cmp::Reverse(Version::parse(version)));
+    let waiting: Vec<&str> = waiting.iter().map(|(_, text)| told(text, english)).collect();
     let fresh = (!waiting.is_empty()).then(|| Note { version: None, notes: waiting.join("\n"), when: String::new() });
-    let told = told.into_iter().map(|(version, text)| Note { version: Some((*version).into()), notes: polish(text).into(), when: String::new() });
-    fresh.into_iter().chain(told).collect()
+    let past = past.into_iter().map(|(version, text)| Note { version: Some((*version).into()), notes: told(text, english).into(), when: String::new() });
+    fresh.into_iter().chain(past).collect()
 }
 
 /// Wydania między naszą wersją a tą, która czeka: kto dawno nie aktualizował, ma zobaczyć wszystko.
 pub fn between(releases: &[Release], ours: &str, next: &str) -> Vec<Note> {
+    let (ours, next, english) = (Version::parse(ours), Version::parse(next), words::english());
     let mut found: Vec<_> = releases
         .iter()
-        .filter_map(|release| numbers(&release.tag).map(|version| (version, release)))
-        .filter(|(version, _)| Some(*version) > numbers(ours) && Some(*version) < numbers(next))
+        .filter_map(|release| Version::parse(&release.tag).map(|version| (version, release)))
+        // Wersje beta pokazują się tylko temu, kto też jest w becie.
+        .filter(|(version, _)| !version.is_pre() || ours.as_ref().is_some_and(Version::is_pre))
+        .filter(|(version, _)| Some(version) > ours.as_ref() && Some(version) < next.as_ref())
         .collect();
-    found.sort_by_key(|(version, _)| std::cmp::Reverse(*version));
-    let note = |(version, release): ([u64; 3], &Release)| Note {
-        version: Some(version.map(|part| part.to_string()).join(".")),
-        notes: polish(&release.notes).chars().take(NOTES).collect(),
+    found.sort_by(|(a, _), (b, _)| b.cmp(a));
+    let note = |(version, release): (Version, &Release)| Note {
+        version: Some(version.to_string()),
+        notes: told(&release.notes, english).chars().take(NOTES).collect(),
         when: release.when.clone(),
     };
     found.into_iter().map(note).collect()
@@ -58,10 +62,24 @@ mod tests {
     fn newest_first_and_the_unreleased_together() {
         let text = "- New\n\n## Po polsku\n\n- Nowe";
         let kept = [("0.10.0", text), ("0.2.0", text), ("0.9.0", text), ("0.11.0", "- X\n## Po polsku\n- Z następnego"), ("", "- Y\n## Po polsku\n- Czeka")];
-        let notes = arrange(&kept, "0.10.0");
+        let notes = arrange(&kept, "0.10.0", false);
         assert_eq!(versions(&notes), [None, Some("0.10.0"), Some("0.9.0"), Some("0.2.0")]);
         assert_eq!((notes[0].notes.as_str(), notes[1].notes.as_str()), ("- Z następnego\n- Czeka", "- Nowe"));
-        assert_eq!(versions(&arrange(&kept[..3], "0.10.0")), [Some("0.10.0"), Some("0.9.0"), Some("0.2.0")], "wydany program nie ma niczego, co czeka");
+        assert_eq!(versions(&arrange(&kept[..3], "0.10.0", false)), [Some("0.10.0"), Some("0.9.0"), Some("0.2.0")], "wydany program nie ma niczego, co czeka");
+        let english = arrange(&kept, "0.10.0", true);
+        assert_eq!((english[0].notes.as_str(), english[1].notes.as_str()), ("- X\n- Y", "- New"));
+    }
+
+    #[test]
+    fn betas_are_told_to_betas_only() {
+        let text = "- New\n## Po polsku\n- Nowe";
+        let kept = [("0.3.0-beta", text), ("0.3.0", text), ("0.3.0-beta.2", text)];
+        // Wydanie 0.3.0 czeka, a nie jest pokazane.
+        assert_eq!(versions(&arrange(&kept, "0.3.0-beta", false)), [None, Some("0.3.0-beta")]);
+        assert_eq!(versions(&arrange(&kept, "0.3.0-beta.2", false)), [None, Some("0.3.0-beta.2"), Some("0.3.0-beta")]);
+        let releases = [("v0.3.0", "- X"), ("v0.3.0-beta", "- Y"), ("v0.2.0", "- Z")].map(|(tag, notes)| Release { tag: tag.into(), notes: notes.into(), when: String::new(), file: None });
+        assert_eq!(versions(&between(&releases, "0.2.0", "0.4.0")), [Some("0.3.0")]);
+        assert_eq!(versions(&between(&releases, "0.3.0-beta", "0.4.0")), [Some("0.3.0")]);
     }
 
     #[test]

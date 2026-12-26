@@ -134,7 +134,7 @@ impl Engine {
     }
 
     fn start_question(&self, file: &str, hwnd: HWND) -> (Ask, String) {
-        let question = format!("Uruchomić „{}” z okna „{}”?", shortened(file, 80), self.place(hwnd));
+        let question = words::say!("Uruchomić „{}” z okna „{}”?", "Run “{}” from the window “{}”?", shortened(file, 80), self.place(hwnd));
         (Ask::Open(question.clone()), question)
     }
 
@@ -155,19 +155,19 @@ impl Engine {
     /// Usunięcie zaznaczonych pozycji, razem z nazwami, bo „zaznaczone pliki” nic człowiekowi nie mówią.
     pub(super) fn delete_question(&self, forever: bool, focus: &Focus, link: &Link) -> Done<(Ask, String)> {
         let place = self.place(focus.window);
-        let how = if forever { "Usunąć trwale, z pominięciem Kosza," } else { "Usunąć" };
+        let how = if forever { words::pick("Usunąć trwale, z pominięciem Kosza,", "Delete for good, skipping the Recycle Bin,") } else { words::pick("Usunąć", "Delete") };
         let names: Vec<String> = match focus.on_folders {
             true => vec![name_of(&focus.node)],
             false => self.rows_of(focus).unwrap_or_default().iter().map(|(name, _)| name.clone()).collect(),
         };
-        let what = if focus.on_folders { "cały folder " } else { "" };
+        let what = if focus.on_folders { words::pick("cały folder ", "the whole folder ") } else { "" };
         let question = match names.is_empty() {
-            true => format!("{how} zaznaczone pliki w oknie „{place}”? Nie widać, które to pliki."),
-            false => format!("{how} {what}{} w oknie „{place}”?", listed(&names)),
+            true => words::say!("{how} zaznaczone pliki w oknie „{place}”? Nie widać, które to pliki.", "{how} the selected files in the window “{place}”? You cannot see which files they are."),
+            false => words::say!("{how} {what}{} w oknie „{place}”?", "{how} {what}{} in the window “{place}”?", listed(&names)),
         };
         link.check()?;
         let easy = !forever && focus.on_files && !names.is_empty() && self.recycles(focus.window, link);
-        Ok((if easy { Ask::Light("Kosz".into()) } else { Ask::Delete }, question))
+        Ok((if easy { Ask::Light("Kosz".into()) } else { Ask::Delete }, question)) // „Kosz” to nazwa szukana w oknie, bez tłumaczenia
     }
 
     /// Pliki usunięte w tym oknie trafią do Kosza, skąd można je odzyskać. Pendrive i sieć kasują od razu.
@@ -196,7 +196,7 @@ impl Engine {
     }
 
     fn unread_question(&self, hwnd: HWND) -> (Ask, String) {
-        let question = format!("Otworzyć zaznaczone pliki w oknie „{}”? Nie udało się ich odczytać.", self.place(hwnd));
+        let question = words::say!("Otworzyć zaznaczone pliki w oknie „{}”? Nie udało się ich odczytać.", "Open the selected files in the window “{}”? They could not be read.", self.place(hwnd));
         (Ask::Open(question.clone()), question)
     }
 
@@ -244,7 +244,7 @@ impl Engine {
         let Some(mut files) = self.selected(place) else { return Ok(Some(self.unread_question(place))) };
         if files.is_empty() {
             // Takie polecenie zawsze czegoś dotyczy: pozycji pod menu albo czegoś, czego nie znamy.
-            let name = self.opened_on().map_or("zaznaczony element".to_owned(), |(_, name)| name);
+            let name = self.opened_on().map_or(words::pick("zaznaczony element", "the selected item").to_owned(), |(_, name)| name);
             files.push((name, Vec::new()));
         }
         let Some(program) = runner else { return self.files_question(place, files, link) };
@@ -300,7 +300,7 @@ impl Engine {
         let place = self.place(hwnd);
         let ask = |question: String| Ok(Some((Ask::Open(question.clone()), question)));
         let Some(mut risky) = self.judge(hwnd, files, link)? else {
-            return ask(format!("Otworzyć zaznaczone pliki w oknie „{place}”?"));
+            return ask(words::say!("Otworzyć zaznaczone pliki w oknie „{place}”?", "Open the selected files in the window “{place}”?"));
         };
         risky.retain(|(kind, _)| *kind >= Kind::Unknown);
         if risky.is_empty() {
@@ -310,9 +310,9 @@ impl Engine {
         let weight = self.weight_of(hwnd, names.clone(), link)?;
         let names = listed(&names);
         let question = if risky.iter().any(|(kind, _)| *kind == Kind::Program) {
-            format!("Uruchomić {names} z okna „{place}”?")
+            words::say!("Uruchomić {names} z okna „{place}”?", "Run {names} from the window “{place}”?")
         } else {
-            format!("Otworzyć {names} z okna „{place}”? Nie wiadomo, jaki to rodzaj pliku.")
+            words::say!("Otworzyć {names} z okna „{place}”? Nie wiadomo, jaki to rodzaj pliku.", "Open {names} from the window “{place}”? It is not known what kind of file this is.")
         };
         if weight == Weight::Basic { Ok(Some((Ask::Light(question.clone()), question))) } else { ask(question) }
     }
@@ -338,21 +338,21 @@ impl Engine {
             names = vec![name];
         }
         let what = match names.len() {
-            _ if is_folder(&from_node) => "folder",
-            1 => "plik",
-            _ => "pliki",
+            _ if is_folder(&from_node) => words::pick("folder", "folder"),
+            1 => words::pick("plik", "file"),
+            _ => words::pick("pliki", "files"),
         };
-        let names = listed(&names) + if unread { " i być może inne zaznaczone" } else { "" };
+        let names = listed(&names) + if unread { words::pick(" i być może inne zaznaczone", " and maybe other selected ones") } else { "" };
         let (to, to_node, hwnd) = target;
         if !is_explorer(hwnd) && !self.in_file_list(to) {
-            return Ok(Some(format!("Upuścić {what} {names} w oknie „{}”?", self.place(hwnd))));
+            return Ok(Some(words::say!("Upuścić {what} {names} w oknie „{}”?", "Drop {what} {names} in the window “{}”?", self.place(hwnd))));
         }
         let row = self.row_of(to, to_node).filter(|(row, _)| self.in_file_list(row) && !self.reader.same(row, &from));
         let Some((row, node)) = row else { return Ok(None) };
         let judged = self.judge(hwnd, vec![self.row(&row, &node)], link)?;
         let starts = judged.is_none_or(|all| all.iter().any(|(kind, _)| *kind >= Kind::Unknown));
         let onto = clip(&name_of(&node), 80);
-        Ok(starts.then(|| format!("Upuścić {what} {names} na „{onto}”? To może uruchomić program.")))
+        Ok(starts.then(|| words::say!("Upuścić {what} {names} na „{onto}”? To może uruchomić program.", "Drop {what} {names} on “{onto}”? That may run a program.")))
     }
 
     /// Wklejenie skopiowanych plików oddaje je stronie, rozmówcy albo innemu programowi.
@@ -364,9 +364,9 @@ impl Engine {
         let files = clipboard::files()?;
         let place = self.place(hwnd);
         let question = match files.as_slice() {
-            [] => format!("Wkleić skopiowane pliki w oknie „{place}”? Nie widać ich nazw."),
-            [_] => format!("Wkleić plik {} w oknie „{place}”?", listed(&files)),
-            _ => format!("Wkleić pliki {} w oknie „{place}”?", listed(&files)),
+            [] => words::say!("Wkleić skopiowane pliki w oknie „{place}”? Nie widać ich nazw.", "Paste the copied files in the window “{place}”? You cannot see their names."),
+            [_] => words::say!("Wkleić plik {} w oknie „{place}”?", "Paste the file {} in the window “{place}”?", listed(&files)),
+            _ => words::say!("Wkleić pliki {} w oknie „{place}”?", "Paste the files {} in the window “{place}”?", listed(&files)),
         };
         Some((Ask::Open(question.clone()), question))
     }
@@ -407,9 +407,9 @@ impl Engine {
             at = self.reader.parent(&element);
         }
         let question = match file.filter(|_| listed) {
-            Some((name, Kind::Program)) => format!("Uruchomić pobrany plik „{}”?", clip(&name, 80)),
+            Some((name, Kind::Program)) => words::say!("Uruchomić pobrany plik „{}”?", "Run the downloaded file “{}”?", clip(&name, 80)),
             Some(_) => return None,
-            None if opens && listed => "Otworzyć pobrany plik? Nie wiadomo, jaki to plik.".into(),
+            None if opens && listed => words::pick("Otworzyć pobrany plik? Nie wiadomo, jaki to plik.", "Open the downloaded file? It is not known what kind of file it is.").into(),
             None => return None,
         };
         Some((Ask::Open(question.clone()), question))
@@ -500,7 +500,7 @@ impl Engine {
             risk::Found::Program => !self.is_installed(name.to_owned(), link)?,
             risk::Found::Other => false,
         };
-        let question = format!("Uruchomić „{}” z menu Start?", clip(name, 80));
+        let question = words::say!("Uruchomić „{}” z menu Start?", "Run “{}” from the Start menu?", clip(name, 80));
         Ok(program.then(|| (Ask::Open(question.clone()), question)))
     }
 }
@@ -515,17 +515,17 @@ fn upload_target(hwnd: HWND) -> Option<HWND> {
 fn upload_question(hwnd: HWND, names: &[String], folder: bool) -> Option<(Ask, String)> {
     let target = clip(&window::title(upload_target(hwnd)?), 60);
     let question = match names {
-        [] if folder => format!("Przekazać cały wybrany folder do „{target}”? Nie widać jego nazwy."),
-        _ if folder => format!("Przekazać cały folder {} do „{target}”?", listed(names)),
-        [] => format!("Przekazać wybrany plik do „{target}”? Nie widać jego nazwy."),
-        [_] => format!("Przekazać plik {} do „{target}”?", listed(names)),
-        _ => format!("Przekazać pliki {} do „{target}”?", listed(names)),
+        [] if folder => words::say!("Przekazać cały wybrany folder do „{target}”? Nie widać jego nazwy.", "Share the whole selected folder with “{target}”? You cannot see its name."),
+        _ if folder => words::say!("Przekazać cały folder {} do „{target}”?", "Share the whole folder {} with “{target}”?", listed(names)),
+        [] => words::say!("Przekazać wybrany plik do „{target}”? Nie widać jego nazwy.", "Share the selected file with “{target}”? You cannot see its name."),
+        [_] => words::say!("Przekazać plik {} do „{target}”?", "Share the file {} with “{target}”?", listed(names)),
+        _ => words::say!("Przekazać pliki {} do „{target}”?", "Share the files {} with “{target}”?", listed(names)),
     };
     Some((Ask::Open(question.clone()), question))
 }
 
 fn runner_question(names: &[String], program: &str) -> (Ask, String) {
-    let question = format!("Uruchomić {} w programie „{}”?", listed(names), clip(program, 60));
+    let question = words::say!("Uruchomić {} w programie „{}”?", "Run {} in “{}”?", listed(names), clip(program, 60));
     (Ask::Open(question.clone()), question)
 }
 
@@ -569,9 +569,9 @@ fn is_folder(name: &str) -> bool {
 /// Nazwy do pytania: kilka pierwszych i liczba pozostałych.
 fn listed(names: &[String]) -> String {
     const SHOWN: usize = 5;
-    let mut out: Vec<String> = names.iter().take(SHOWN).map(|name| format!("„{}”", shortened(name, 80))).collect();
+    let mut out: Vec<String> = names.iter().take(SHOWN).map(|name| words::say!("„{}”", "“{}”", shortened(name, 80))).collect();
     if names.len() > SHOWN {
-        out.push(format!("i jeszcze {}", names.len() - SHOWN));
+        out.push(words::say!("i jeszcze {}", "and {} more", names.len() - SHOWN));
     }
     out.join(", ")
 }

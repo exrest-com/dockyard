@@ -163,12 +163,12 @@ impl Store {
     /// Zmienia konfigurację i zapisuje ją na dysk. Gdy zapis się nie uda, stan w pamięci zostaje stary.
     pub fn update(&self, change: impl FnOnce(&mut Config)) -> Result<Config, String> {
         if !self.writable {
-            return Err("Nie udało się odczytać ustawień. Uruchom Dockyard ponownie.".into());
+            return Err(words::pick("Nie udało się odczytać ustawień. Uruchom Dockyard ponownie.", "The settings could not be read. Start Dockyard again.").into());
         }
         let mut data = self.data.lock().unwrap();
         let mut next = data.clone();
         change(&mut next);
-        self.write(&next).map_err(|e| format!("Nie udało się zapisać ustawień: {e}"))?;
+        self.write(&next).map_err(|e| words::say!("Nie udało się zapisać ustawień: {e}", "The settings could not be saved: {e}"))?;
         *data = next.clone();
         Ok(next)
     }
@@ -207,7 +207,7 @@ impl Store {
         // Skrót kopiujemy do siebie: ten z pulpitu można potem skasować, a pozycja dalej działa.
         let target = if is_link {
             self.keep_link(path, &name)
-                .map_err(|e| format!("Nie udało się skopiować skrótu: {e}"))?
+                .map_err(|e| words::say!("Nie udało się skopiować skrótu: {e}", "The shortcut could not be copied: {e}"))?
         } else {
             path.to_path_buf()
         };

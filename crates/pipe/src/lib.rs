@@ -295,7 +295,7 @@ fn join(path: HSTRING, access: u32, whose: &str) -> io::Result<Pipe> {
     };
     // Zaraz wyślemy np. sekret i treść ekranu, więc sprawdzamy, czyj to potok.
     if owner(&pipe)? != whose {
-        return Err(Error::new(ErrorKind::PermissionDenied, "potok należy do innego użytkownika"));
+        return Err(Error::new(ErrorKind::PermissionDenied, words::pick("potok należy do innego użytkownika", "the pipe belongs to another user")));
     }
     Ok(pipe)
 }

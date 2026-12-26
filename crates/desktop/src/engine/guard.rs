@@ -136,7 +136,7 @@ fn brief(text: &str) -> String {
         return line;
     }
     let tail: String = line.chars().skip(count - 80).collect();
-    format!("{} [pominięto {} znaków] …{tail}", clip(&line, 130), count - 210)
+    words::say!("{} [pominięto {} znaków] …{tail}", "{} [skipped {} characters] …{tail}", clip(&line, 130), count - 210)
 }
 
 /// Same nazwy zaznaczonych pozycji.
@@ -194,7 +194,7 @@ impl Engine {
         if gesture.is_right() && is_terminal(hwnd) {
             return Ok(false); // o wklejenie pytaliśmy już przy wskazanym elemencie
         }
-        let found = self.click_question("Kliknąć", element, node, &name_of(node), hwnd, gesture, link)?;
+        let found = self.click_question(words::pick("Kliknąć", "Click"), element, node, &name_of(node), hwnd, gesture, link)?;
         let new = found.filter(|found| !self.asked.borrow().contains(found));
         self.agree_if(new, node.role == "menuitem", link)
     }
@@ -206,7 +206,7 @@ impl Engine {
                 return self.approve_paste(&Focus::on(None, Node::default(), hwnd), link);
             }
             let place = self.place(hwnd);
-            self.agree(format!("Kliknąć w oknie „{place}”? Nie widać, co leży w tym miejscu."), Weight::Serious, false, link)?;
+            self.agree(words::say!("Kliknąć w oknie „{place}”? Nie widać, co leży w tym miejscu.", "Click in the window “{place}”? You cannot see what is in that spot."), Weight::Serious, false, link)?;
             return Ok(true);
         };
         self.approve_target(&element, &node, &name_of(&node), hwnd, gesture, link)
@@ -225,7 +225,7 @@ impl Engine {
         if gesture.is_right() && is_terminal(hwnd) {
             return self.approve_paste(&Focus::on(Some(element.clone()), node.clone(), hwnd), link);
         }
-        let found = self.click_question("Kliknąć", element, node, label, hwnd, gesture, link)?;
+        let found = self.click_question(words::pick("Kliknąć", "Click"), element, node, label, hwnd, gesture, link)?;
         self.asked.borrow_mut().extend(found.clone());
         let asked = self.agree_if(found, node.role == "menuitem", link)?;
         let main = window::main_owner(hwnd);
@@ -342,7 +342,7 @@ impl Engine {
         let saving = || item.is_some_and(|(element, _)| self.around_says(element, risk::offers_saving));
         let loses = || risk::is_refusal(label) && saving();
         if reply || risk::is_risky(label) || (consent && announced()) || loses() {
-            let question = format!("{verb} „{}” w oknie „{place}”?", clip(label, 80));
+            let question = words::say!("{verb} „{}” w oknie „{place}”?", "{verb} “{}” in the window “{place}”?", clip(label, 80));
             let easy = !reply && item.is_some_and(|item| self.is_easy(label, item, hwnd, link));
             let ask = if easy { Ask::Light(label.to_owned()) } else { Ask::Press(label.to_owned()) };
             return Ok(Some((ask, question)));
@@ -415,7 +415,7 @@ impl Engine {
         // Liczniki w tytule okna, np. „(3) Poczta”, i zegar w wierszu poleceń zmieniają się same.
         let bare = |question: &str, focus: &Focus| without_clock(&question.replace(&self.place(focus.window), ""));
         let shown = bare(&question, focus);
-        let more = if times > 1 { format!(" Klawisz zostanie naciśnięty {times} razy z rzędu.") } else { String::new() };
+        let more = if times > 1 { words::say!(" Klawisz zostanie naciśnięty {times} razy z rzędu.", " The key will be pressed {times} times in a row.") } else { String::new() };
         self.agree(question + &more, ask.weight(), focus.is_menu(), link)?;
         // Odpowiadając, człowiek przeszedł do okna Dockyard, więc oddajemy fokus i sprawdzamy miejsce.
         let now = Focus { unsure: focus.unsure, ..self.take_focus()? };
@@ -513,7 +513,7 @@ impl Engine {
         }
         let place = self.place(hwnd);
         if chord.is(VK_F4) && chord.has(VK_MENU) && window::is_desktop(hwnd) {
-            let question = "Nacisnąć Alt+F4 na pulpicie? To otwiera zamykanie systemu Windows.";
+            let question = words::pick("Nacisnąć Alt+F4 na pulpicie? To otwiera zamykanie systemu Windows.", "Press Alt+F4 on the desktop? It opens the Windows shut-down dialog.");
             return Ok(Some((Ask::Press("Alt+F4".into()), question.into())));
         }
         if risk::deletes(chord) && (focus.on_folders || focus.on_files) {
@@ -523,12 +523,12 @@ impl Engine {
         let program = window::program(hwnd);
         let messenger = risk::is_messenger(&window::title(hwnd), &program);
         if messenger && risk::deletes_message(chord, &program) && !focus.is_text() {
-            return Ok(Some((Ask::Delete, format!("Usunąć zaznaczoną wiadomość w oknie „{place}”?"))));
+            return Ok(Some((Ask::Delete, words::say!("Usunąć zaznaczoną wiadomość w oknie „{place}”?", "Delete the selected message in the window “{place}”?"))));
         }
         if chord.is(VK_DELETE) && !focus.is_text() && window::is_browser(hwnd) && self.on_web_list(focus) {
             let name = clip(&name_of(&focus.node), 80);
-            let what = if name.is_empty() { "zaznaczone pozycje".into() } else { format!("„{name}”") };
-            return Ok(Some((Ask::Delete, format!("Usunąć {what} w oknie „{place}”?"))));
+            let what = if name.is_empty() { words::pick("zaznaczone pozycje", "the selected items").into() } else { words::say!("„{name}”", "“{name}”") };
+            return Ok(Some((Ask::Delete, words::say!("Usunąć {what} w oknie „{place}”?", "Delete {what} in the window “{place}”?"))));
         }
         let searches = enter && chord.mods.is_empty() && focus.is_text() && risk::is_search(&focus.node.name);
         if messenger && risk::sends(chord) && !searches && !window::is_file_dialog(hwnd) {
@@ -553,7 +553,7 @@ impl Engine {
             if opened.is_some() {
                 return Ok(opened);
             }
-            let found = self.click_question("Nacisnąć", element, &focus.node, &label, hwnd, Gesture::Hover, link)?;
+            let found = self.click_question(words::pick("Nacisnąć", "Press"), element, &focus.node, &label, hwnd, Gesture::Hover, link)?;
             if found.is_some() {
                 return Ok(found);
             }
@@ -586,7 +586,7 @@ impl Engine {
                 self.refuse_address(focus)?;
                 if focus.node.value.is_none() && !self.draft(focus).sure {
                     let place = self.place(focus.window);
-                    let question = format!("Otworzyć adres wpisany w oknie „{place}”? Nie widać jego treści.");
+                    let question = words::say!("Otworzyć adres wpisany w oknie „{place}”? Nie widać jego treści.", "Open the address typed in the window “{place}”? You cannot see its contents.");
                     return Ok(Some((Ask::Open(question.clone()), question)));
                 }
             }
@@ -607,8 +607,8 @@ impl Engine {
 
     pub(super) fn send_question(&self, focus: &Focus, rest: &str) -> String {
         let text = self.content(focus) + rest;
-        let what = if text.trim().is_empty() { String::new() } else { format!(": „{}”", brief(&text)) };
-        format!("Nacisnąć Enter w oknie „{}”? To może wysłać wiadomość{what}", short_title(focus.window))
+        let what = if text.trim().is_empty() { String::new() } else { words::say!(": „{}”", ": “{}”", brief(&text)) };
+        words::say!("Nacisnąć Enter w oknie „{}”? To może wysłać wiadomość{what}", "Press Enter in the window “{}”? It may send a message{what}", short_title(focus.window))
     }
 
     /// Zawartość pola: odczytana z ekranu, a gdy ekran jeszcze nie nadążył, to z pamięci.

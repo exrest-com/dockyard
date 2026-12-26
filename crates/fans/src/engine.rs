@@ -315,7 +315,7 @@ impl Drive {
         if self.set.is_some_and(|set| set == speed || !edge && set.abs_diff(speed) < STEP) {
             return Ok(Some(driven));
         }
-        journal.take(&fan.id).map_err(|e| format!("Nie udało się zapisać, co zmieniamy: {e}"))?;
+        journal.take(&fan.id).map_err(|e| format!("Nie udało się zapisać, co zmieniamy: {e}"))?; // bez tłumaczenia
         match source.set(&fan.id, speed) {
             Ok(()) => {
                 (self.set, self.failures) = (Some(speed), 0);

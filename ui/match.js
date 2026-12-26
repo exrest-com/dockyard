@@ -1,6 +1,6 @@
 /** Bez wielkości liter i polskich znaków, żeby „lodz” znalazło „Łódź”. */
 export const plain = (text) =>
-  text.toLowerCase().replaceAll("ł", "l").normalize("NFD").replace(/\p{M}/gu, "");
+  text.toLowerCase().replaceAll("ł", "l").normalize("NFD").replace(/\p{M}/gu, ""); // litera, bez tłumaczenia
 
 export const byName = (a, b) => a.name.localeCompare(b.name, "pl", { sensitivity: "base" });
 

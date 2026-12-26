@@ -16,7 +16,7 @@ const WORDS: &[&str] = &[
     "przeslij",
     // EN
     "send", "delete", "erase", "remove", "publish", "buy", "pay", "purchase", "logout", "signout", "logoff",
-    "uninstall", "tweet", "discard", "upload", "nadpisz", "overwrite",
+    "uninstall", "tweet", "discard", "upload", "nadpisz", "overwrite", "wipe", "checkout",
 ];
 
 /// Wyrażenia, których pojedyncze słowa są niewinne.
@@ -24,11 +24,11 @@ const PHRASES: &[&str] = &[
     // PL
     "zakoncz zadanie", "zakoncz proces", "potwierdz platnosc", "potwierdz zakup", "potwierdz zamowienie",
     "potwierdz przelew", "potwierdz i zaplac", "zloz zamowienie", "zlecam przelew", "wykonaj przelew",
-    "zlec przelew", "oproznij kosz", "zamknij konto", "anuluj subskrypcje", "wyczysc historie", "wyczysc dane",
+    "zlec przelew", "oproznij kosz", "zamknij konto", "anuluj subskrypcje", "wyczysc historie", "wyczysc dane", // bez tłumaczenia
     "przenies do kosza", "do kosza", "odrzuc zmiany", "uruchom jako administrator",
-    "uruchom jako inny uzytkownik", "zachowaj mimo to", "pobierz mimo to",
-    "przywroc ustawienia fabryczne", "zresetuj komputer", "uruchom ponownie", "zamknij system", "zamykanie systemu",
-    "nie zapisuj", "bez zapisywania", "zastap plik", "zastap pliki", "zamien plik", "zamien pliki",
+    "uruchom jako inny uzytkownik", "zachowaj mimo to", "pobierz mimo to", // bez tłumaczenia
+    "przywroc ustawienia fabryczne", "zresetuj komputer", "uruchom ponownie", "zamknij system", "zamykanie systemu", // bez tłumaczenia
+    "nie zapisuj", "bez zapisywania", "zastap plik", "zastap pliki", "zamien plik", "zamien pliki", // bez tłumaczenia
     // EN
     "end task", "end process", "place order", "place your order", "submit order", "order now", "confirm order",
     "confirm payment", "submit payment", "confirm purchase", "confirm and pay", "transfer money", "transfer funds",
@@ -57,12 +57,12 @@ const GUARDS: &[&str] = &[
     "security", "encryption", "bitlocker", "password",
 ];
 const CHANGES: &[&str] = &[
-    "zmien", "zmieniam", "zmienic", "zresetuj", "zresetowac", "resetuj", "ustaw", "change", "reset", "set", "update",
+    "zmien", "zmieniam", "zmienic", "zresetuj", "zresetowac", "resetuj", "ustaw", "change", "reset", "set", "update", // bez tłumaczenia
     "zaktualizuj",
 ];
 const SECRETS: &[&str] = &["haslo", "password", "pin", "passcode", "passkey"];
 const ADDS: &[&str] = &[
-    "dodaj", "dodac", "sparuj", "zarejestruj", "utworz", "utworzyc", "wygeneruj", "generuj", "zaufaj", "add", "pair",
+    "dodaj", "dodac", "sparuj", "zarejestruj", "utworz", "utworzyc", "wygeneruj", "generuj", "zaufaj", "add", "pair", // bez tłumaczenia
     "register", "create", "generate", "trust",
 ];
 const KEYS: &[&str] = &["urzadzenie", "urzadzenia", "device", "klucz", "key", "passkey", "token"];
@@ -83,8 +83,8 @@ const HARMLESS: &[&str] = &[
     "highlighting", "indent", "border", "background", "sorting",
 ];
 /// Słowa, które mogą stać między „Usuń” a wyglądem: „Usuń całe formatowanie”.
-const FILLERS: &[&str] = &["cale", "cala", "caly", "wszystkie", "biezace", "to", "all", "the", "this", "current", "i", "and"];
-const NEGATIONS: &[&str] = &["nie", "not", "don't", "dont", "never", "nigdy", "bez", "without", "undo", "cofnij"];
+const FILLERS: &[&str] = &["cale", "cala", "caly", "wszystkie", "biezace", "to", "all", "the", "this", "current", "i", "and"]; // bez tłumaczenia
+const NEGATIONS: &[&str] = &["nie", "not", "don't", "dont", "never", "nigdy", "bez", "without", "undo", "cofnij"]; // bez tłumaczenia
 
 /// Etykiety, które coś znaczą tylko w całości: „Post” na portalu publikuje, ale „Post 5” to wpis.
 const EXACT: &[&str] = &["post", "post all", "format...", "comment", "odpowiedz wszystkim i wyslij"];
@@ -96,7 +96,7 @@ const LABEL_WORDS: usize = 8;
 fn words_of(name: &str) -> Vec<String> {
     let name = name.to_lowercase().replace('’', "'");
     let words = name.split(|c: char| !c.is_alphanumeric() && c != '\'').filter(|w| !w.is_empty());
-    let plain = |w: &str| if w != "płacę" && fold(w) == "place" { "place-en".into() } else { fold(w) };
+    let plain = |w: &str| if w != "płacę" && fold(w) == "place" { "place-en".into() } else { fold(w) }; // bez tłumaczenia
     words.map(plain).collect()
 }
 
@@ -236,13 +236,13 @@ pub fn is_payment(name: &str) -> bool {
     mentions(&words_of(name), PAYMENTS, PAYMENT_PHRASES)
 }
 
-pub const USER_ONLY: &str = "the user does this part themselves (tę część robi użytkownik); ask them to do it";
+pub const USER_ONLY: &str = "the user does this part themselves (tę część robi użytkownik); ask them to do it"; // bez tłumaczenia
 
 /// Pole, do którego wolno pisać tylko człowiekowi: numer karty, jej kod, kod BLIK albo z SMS-a.
 pub fn is_secret_field(name: &str) -> bool {
     const FIELDS: &[&str] = &[
-        "numer karty", "nr karty", "card number", "cardnumber", "credit card", "debit card", "karta kredytowa",
-        "karta platnicza", "cc-number", "ccnumber", "kod blik", "kod zabezpieczajacy", "security code", "card code",
+        "numer karty", "nr karty", "card number", "cardnumber", "credit card", "debit card", "karta kredytowa", // bez tłumaczenia
+        "karta platnicza", "cc-number", "ccnumber", "kod blik", "kod zabezpieczajacy", "security code", "card code", // bez tłumaczenia
         "kod sms", "kod z sms", "kod weryfikacyjny", "kod autoryzacyjny", "kod jednorazowy", "haslo jednorazowe",
         "kod uwierzytelniania", "kod potwierdzajacy", "verification code", "one-time code", "one time code",
         "one-time password", "authentication code", "authenticator code", "authorization code", "sms code", "passcode",
@@ -283,9 +283,9 @@ fn loses_work(text: &str) -> bool {
 /// `None` = przycisk odmawia albo tylko coś pokazuje.
 pub fn worry_about(button: &str) -> Option<fn(&str) -> bool> {
     const REFUSALS: &[&str] = &[
-        "nie", "no", "not", "don't", "dont", "never", "anuluj", "cancel", "wstecz", "back", "wroc", "odmow", "deny",
+        "nie", "no", "not", "don't", "dont", "never", "anuluj", "cancel", "wstecz", "back", "wroc", "odmow", "deny", // bez tłumaczenia
         "pozniej", "later", "pomoc", "help", "pokaz", "show", "ukryj", "hide", "szczegoly", "details", "wiecej", "more",
-        "kopiuj", "copy", "minimalizuj", "minimize", "maksymalizuj", "maximize",
+        "kopiuj", "copy", "minimalizuj", "minimize", "maksymalizuj", "maximize", // bez tłumaczenia
     ];
     fn replaces(text: &str) -> bool {
         words_of(text).iter().any(|w| matches!(w.as_str(), "zastapic" | "nadpisac" | "replace" | "overwrite" | "istnieje"))
@@ -296,8 +296,8 @@ pub fn worry_about(button: &str) -> Option<fn(&str) -> bool> {
         is_final(text) || (warns(text) && ["?", "zostan", "will be"].iter().any(|sign| plain.contains(sign)))
     }
     match words_of(button).first().map(String::as_str)? {
-        "zamknij" | "close" => Some(loses_work),
-        "zapisz" | "save" => Some(replaces),
+        "zamknij" | "close" => Some(loses_work), // bez tłumaczenia
+        "zapisz" | "save" => Some(replaces), // bez tłumaczenia
         first if REFUSALS.contains(&first) => None,
         _ => Some(threatens),
     }
@@ -312,7 +312,7 @@ pub fn warns(text: &str) -> bool {
         "run", "discard", "overwrite", "nadpisac", "zastapic",
     ];
     const PASSIVE: &[&str] = &["deleted", "removed", "erased", "sent", "published", "uninstalled", "lost"];
-    const REFUSALS: &[&str] = &["nie", "cannot", "can't", "couldn't", "not", "unable", "failed"];
+    const REFUSALS: &[&str] = &["nie", "cannot", "can't", "couldn't", "not", "unable", "failed"]; // bez tłumaczenia
     let words = words_of(text);
     if weakens(&words) || is_final(text) {
         return true;
@@ -348,7 +348,7 @@ pub fn is_consent(name: &str) -> bool {
 
 /// „Nie” w oknie „Zapisać zmiany?” znaczy tyle, co „Nie zapisuj”.
 pub fn is_refusal(name: &str) -> bool {
-    matches!(fold(name).trim(), "nie" | "no")
+    matches!(fold(name).trim(), "nie" | "no") // bez tłumaczenia
 }
 
 /// Treść pytania o zapisanie zmian.
@@ -361,7 +361,7 @@ pub fn offers_saving(text: &str) -> bool {
 pub fn ends_session(name: &str) -> bool {
     matches!(
         first_words(name).as_str(),
-        "zamknij" | "shut down" | "uruchom ponownie" | "restart" | "aktualizuj i zamknij" | "update and shut down"
+        "zamknij" | "shut down" | "uruchom ponownie" | "restart" | "aktualizuj i zamknij" | "update and shut down" // bez tłumaczenia
             | "aktualizuj i uruchom ponownie" | "update and restart" | "hibernuj" | "hibernate"
     )
 }
@@ -428,7 +428,7 @@ pub fn is_search(name: &str) -> bool {
     let word = |start: &&str| {
         name.trim_start().strip_prefix(start).is_some_and(|rest| !rest.starts_with(|c: char| c.is_alphanumeric() || c == '-'))
     };
-    ["szukaj", "wyszukaj", "search"].iter().any(word)
+    ["szukaj", "wyszukaj", "search"].iter().any(word) // bez tłumaczenia
         && !["#", "wiadomo", "message"].iter().any(|sign| name.contains(sign))
         && !is_address(&name)
 }
@@ -457,7 +457,7 @@ pub enum Found {
 
 pub fn result_kind(label: &str) -> Found {
     const COMMANDS: &[&str] = &["uruchom polecenie", "run command"];
-    const PROGRAMS: &[&str] = &["aplikacja", "app", "application", "skrypt", "script", "skrot", "shortcut", "polecenie", "command"];
+    const PROGRAMS: &[&str] = &["aplikacja", "app", "application", "skrypt", "script", "skrot", "shortcut", "polecenie", "command"]; // bez tłumaczenia
     let label = fold(label);
     if COMMANDS.iter().any(|c| label.contains(c)) {
         return Found::Command;
@@ -470,14 +470,14 @@ pub fn result_kind(label: &str) -> Found {
 pub fn is_pick_command(name: &str) -> bool {
     matches!(
         first_words(name).as_str(),
-        "otworz" | "open" | "wybierz" | "select" | "choose" | "wybierz folder" | "select folder" | "dolacz" | "attach"
+        "otworz" | "open" | "wybierz" | "select" | "choose" | "wybierz folder" | "select folder" | "dolacz" | "attach" // bez tłumaczenia
             | "wstaw" | "insert" | "ok"
     )
 }
 
 /// Przycisk okna wyboru folderu: oddaje cały folder, a nie tylko do niego wchodzi.
 pub fn picks_folder(name: &str) -> bool {
-    matches!(first_words(name).as_str(), "wybierz folder" | "select folder" | "wybor folderu" | "choose folder")
+    matches!(first_words(name).as_str(), "wybierz folder" | "select folder" | "wybor folderu" | "choose folder") // bez tłumaczenia
 }
 
 /// Program z podmenu „Otwórz za pomocą”, który wykona treść pliku.
@@ -513,15 +513,15 @@ pub fn is_downloads(name: &str) -> bool {
 /// Przycisk przy pobranym pliku, który go nie otwiera.
 pub fn spares_file(name: &str) -> bool {
     const ACTIONS: &[&str] = &[
-        "pokaz", "show", "wiecej", "more", "anuluj", "cancel", "wstrzymaj", "pause", "wznow", "resume", "kopiuj",
-        "copy", "zamknij", "close", "ponow", "retry",
+        "pokaz", "show", "wiecej", "more", "anuluj", "cancel", "wstrzymaj", "pause", "wznow", "resume", "kopiuj", // bez tłumaczenia
+        "copy", "zamknij", "close", "ponow", "retry", // bez tłumaczenia
     ];
     words_of(name).first().is_some_and(|w| ACTIONS.contains(&w.as_str()))
 }
 
 /// Upuszczenie na kosz to usunięcie.
 pub fn is_trash(name: &str) -> bool {
-    matches!(fold(name).trim(), "kosz" | "recycle bin" | "trash")
+    matches!(fold(name).trim(), "kosz" | "recycle bin" | "trash") // bez tłumaczenia
 }
 
 /// Program albo strona do rozmów i poczty: Enter zwykle wysyła tam wiadomość.
@@ -660,7 +660,7 @@ pub fn is_paste_command(name: &str) -> bool {
 pub fn is_open_command(name: &str) -> bool {
     matches!(
         first_words(name).as_str(),
-        "otworz" | "open" | "uruchom" | "run" | "otworz plik" | "open file" | "scal" | "merge" | "zamontuj" | "mount"
+        "otworz" | "open" | "uruchom" | "run" | "otworz plik" | "open file" | "scal" | "merge" | "zamontuj" | "mount" // bez tłumaczenia
             | "otworz na zewnatrz" | "open outside"
     )
 }
@@ -807,6 +807,17 @@ mod tests {
             "Anna Nowak: hej, jak znajdziesz chwilę to usuń proszę ten stary plik",
         ];
         for name in safe {
+            assert!(!is_risky(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn english_words_of_risky_buttons_are_covered() {
+        for name in ["Wipe disk", "Checkout", "Erase data", "Overwrite file", "Discard changes", "Uninstall app", "Format drive",
+                     "Place order", "Pay now", "Buy now", "Publish", "Submit", "Install", "Delete all", "Remove file", "Send"] {
+            assert!(is_risky(name), "{name}");
+        }
+        for name in ["Cancel", "Show more", "Close", "Save", "Next"] {
             assert!(!is_risky(name), "{name}");
         }
     }

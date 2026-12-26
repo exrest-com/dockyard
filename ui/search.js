@@ -2,6 +2,7 @@
 import { invoke, onOpen } from "./common.js";
 import { follow, loadApps } from "./find.js";
 import { control, createList } from "./list.js";
+import { t } from "./words.js";
 
 const $ = (id) => document.getElementById(id);
 const [search, results, content] = ["search", "results", "content"].map($);
@@ -31,11 +32,11 @@ follow(search, (query, groups, fresh) => {
   const down = document.documentElement.dataset.edge === "top";
   const away = (all) => (down ? all : [...all].reverse());
   const sections = away([
-    ["Wynik", groups.sums],
-    ["Aplikacje", groups.apps],
-    ["Ustawienia", groups.pages],
-    ["Pliki i foldery", groups.files.slice(0, groups.apps.length ? 4 : 8)],
-    ["Więcej", groups.more],
+    [t("Wynik", "Result"), groups.sums],
+    [t("Aplikacje", "Apps"), groups.apps],
+    [t("Ustawienia", "Settings"), groups.pages],
+    [t("Pliki i foldery", "Files and folders"), groups.files.slice(0, groups.apps.length ? 4 : 8)],
+    [t("Więcej", "More"), groups.more],
   ]);
   list.show(sections.flatMap(([title, some]) => list.section(title, "rows", away(some))), (all) => all.at(down ? 0 : -1));
   fit();

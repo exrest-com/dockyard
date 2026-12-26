@@ -1,9 +1,10 @@
 /** Jedna praca asystenta w rozmowie: „Myślę”, potem kroki jeden pod drugim, na końcu zwinięte podsumowanie. */
 import { el } from "./common.js";
 import { chevron, glyph, halted, orb, rays, roll, seconds, short, steps, tick } from "./agent.js";
+import { t } from "./words.js";
 
 /** `label` to napis w trakcie pracy; `past` oznacza pracę wczytaną z historii, bez zegara. */
-export function createRun({ label = "Pracuję", past = false } = {}) {
+export function createRun({ label = t("Pracuję", "Working"), past = false } = {}) {
   const node = el("div", "run working thinking");
   const head = el("button", "head", { type: "button", ariaExpanded: "true" });
   const title = el("b", "roll shimmer");
@@ -13,7 +14,7 @@ export function createRun({ label = "Pracuję", past = false } = {}) {
   head.append(rays(), orb(), tick(), halted(), title, time, chevron());
   fold.append(list);
   node.append(head, fold);
-  roll(title, "Myślę");
+  roll(title, t("Myślę", "Thinking"));
 
   const since = performance.now();
   let count = 0;
@@ -52,7 +53,7 @@ export function createRun({ label = "Pracuję", past = false } = {}) {
       say([glyph(text)], short(text));
     },
     /** Krok się skończył, a model decyduje, co dalej (albo pisze odpowiedź). */
-    think(text = "Myślę") {
+    think(text = t("Myślę", "Thinking")) {
       node.hidden = false;
       if (!count) return roll(title, text);
       if (!row.dataset.idle) addRow();
@@ -61,7 +62,7 @@ export function createRun({ label = "Pracuję", past = false } = {}) {
     },
     /** Odpowiedź już się pisze, więc samo „Myślę” nie ma czego dodać. */
     write() {
-      if (count) this.think("Piszę odpowiedź");
+      if (count) this.think(t("Piszę odpowiedź", "Writing the answer"));
       else node.hidden = true;
     },
     end(text = steps(count), broken = false) {

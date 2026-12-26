@@ -1,6 +1,7 @@
 /** Dział „Asystent” w Centrum: konto, model, głos i zgody. Wszystko pamięta program, a strona tylko pyta i zapisuje,
  *  więc logowanie i pobieranie trwają dalej za zamkniętym oknem i widać je też w drugim Centrum. */
 import { el, invoke, listen } from "./common.js";
+import { locale, t } from "./words.js";
 
 const ICONS = {
   person: '<circle cx="10" cy="7" r="3"/><path d="M4.5 16.5a5.5 5.5 0 0 1 11 0"/>',
@@ -14,9 +15,9 @@ const ICONS = {
   desktop: '<rect x="3" y="4" width="14" height="12" rx="2.2"/><path d="M3 7.5h14"/>',
 };
 const PLANS = { free: "Free", pro: "Pro", max: "Max", team: "Team", enterprise: "Enterprise" };
-const STAGES = { downloading: "Pobieram", verifying: "Sprawdzam pliki", unpacking: "Rozpakowuję" };
-const LIVE = "Naturalny głos, rozmowa na żywo na Twoim koncie ChatGPT";
-const languages = new Intl.DisplayNames("pl", { type: "language" });
+const STAGES = { downloading: t("Pobieram", "Downloading"), verifying: t("Sprawdzam pliki", "Checking files"), unpacking: t("Rozpakowuję", "Unpacking") };
+const LIVE = t("Naturalny głos, rozmowa na żywo na Twoim koncie ChatGPT", "Natural voice, live talk on your ChatGPT account");
+const languages = new Intl.DisplayNames(locale, { type: "language" });
 const megabytes = (bytes) => `${Math.round(bytes / 1_000_000)} MB`;
 const named = (voice) => voice.charAt(0).toUpperCase() + voice.slice(1);
 
@@ -122,19 +123,19 @@ export async function createAssistant({ row, group, say, ours, on }) {
 
   const add = el("div", "card wraps");
   add.append(
-    quiet("Zaloguj inne konto", () => signIn(false)),
-    quiet("Konto Console (płatne za użycie)", () => signIn(true), { title: "Konto Claude Console, rozliczane za użycie" }),
+    quiet(t("Zaloguj inne konto", "Sign in to another account"), () => signIn(false)),
+    quiet(t("Konto Console (płatne za użycie)", "Console account (pay as you go)"), () => signIn(true), { title: t("Konto Claude Console, rozliczane za użycie", "Claude Console account, billed by use") }),
   );
-  const copy = quiet("Kopiuj link", async () => {
+  const copy = quiet(t("Kopiuj link", "Copy link"), async () => {
     await navigator.clipboard.writeText(link);
-    copy.textContent = "Skopiowano";
+    copy.textContent = t("Skopiowano", "Copied");
   });
   const choices = el("div", "beside");
-  choices.append(quiet("Anuluj", () => invoke("agent_cancel_login")), copy);
-  const login = row("Dokończ logowanie w przeglądarce", "Jeśli otworzyło się nie to konto, przełącz je na tamtej stronie albo skopiuj link i otwórz go w innej przeglądarce.", ICONS.person, choices);
+  choices.append(quiet(t("Anuluj", "Cancel"), () => invoke("agent_cancel_login")), copy);
+  const login = row(t("Dokończ logowanie w przeglądarce", "Finish signing in in the browser"), t("Jeśli otworzyło się nie to konto, przełącz je na tamtej stronie albo skopiuj link i otwórz go w innej przeglądarce.", "If the wrong account opened, switch it on that page, or copy the link and open it in another browser."), ICONS.person, choices);
   login.classList.add("wraps");
-  const waiting = el("p", "wait", { textContent: "Sprawdzam konta…" });
-  const accounts = group("Konto Claude asystenta", [waiting, add, login], "panel");
+  const waiting = el("p", "wait", { textContent: t("Sprawdzam konta…", "Checking accounts…") });
+  const accounts = group(t("Konto Claude asystenta", "Assistant's Claude account"), [waiting, add, login], "panel");
   const list = accounts.lastChild;
 
   const askAccounts = latest(async () => {
@@ -153,17 +154,17 @@ export async function createAssistant({ row, group, say, ours, on }) {
 
   function account({ name, email, organization, plan, logged_in, current }) {
     const about = logged_in
-      ? [plan ? PLANS[plan] ?? plan : "Console, płatne za użycie", organization, name ? "" : "to samo co w Claude Code"]
-      : [name ? "Wylogowane" : "Claude Code nie jest zalogowane"];
-    const box = choice("account", name, email ?? (name ? `Konto ${name}` : "Konto z Claude Code"), about.filter(Boolean).join(" · "));
+      ? [plan ? PLANS[plan] ?? plan : t("Console, płatne za użycie", "Console, pay as you go"), organization, name ? "" : t("to samo co w Claude Code", "the same as in Claude Code")]
+      : [name ? t("Wylogowane", "Signed out") : t("Claude Code nie jest zalogowane", "Claude Code is not signed in")];
+    const box = choice("account", name, email ?? (name ? `${t("Konto", "Account")} ${name}` : t("Konto z Claude Code", "Account from Claude Code")), about.filter(Boolean).join(" · "));
     const radio = box.firstChild;
     Object.assign(radio, { checked: current, disabled: !logged_in });
     radio.addEventListener("change", () => change(() => invoke("agent_use_account", { name })));
     if (name) {
-      box.append(quiet("Usuń", (event) => {
+      box.append(quiet(t("Usuń", "Remove"), (event) => {
         event.preventDefault(); // wiersz jest etykietą, więc kliknięcie wybrałoby to konto
         change(() => invoke("agent_forget_account", { name }));
-      }, { title: "Wyloguj i usuń z Dockyard", ariaLabel: `Usuń ${email ?? `konto ${name}`}` }));
+      }, { title: t("Wyloguj i usuń z Dockyard", "Sign out and remove from Dockyard"), ariaLabel: `${t("Usuń", "Remove")} ${email ?? `${t("konto", "account")} ${name}`}` }));
     }
     return box;
   }
@@ -184,7 +185,7 @@ export async function createAssistant({ row, group, say, ours, on }) {
 
   function showLogin(now) {
     const next = now?.link ?? "";
-    if (next !== link || !now?.on) copy.textContent = "Kopiuj link";
+    if (next !== link || !now?.on) copy.textContent = t("Kopiuj link", "Copy link");
     link = next;
     copy.disabled = !link;
     [login.hidden, add.hidden] = [!now?.on, Boolean(now?.on)];
@@ -197,16 +198,16 @@ export async function createAssistant({ row, group, say, ours, on }) {
   let options = null; // { model, ask_first, trust_basic, allow_others }
 
   const models = [
-    choice("model", "haiku", "Najszybszy", "Do prostych poleceń"),
-    choice("model", "sonnet", "Zrównoważony", "Szybki, a radzi sobie z dłuższymi zadaniami"),
-    choice("model", "opus", "Najmądrzejszy", "Do trudnych zadań, odpowiada wolniej"),
+    choice("model", "haiku", t("Najszybszy", "Fastest"), t("Do prostych poleceń", "For simple commands")),
+    choice("model", "sonnet", t("Zrównoważony", "Balanced"), t("Szybki, a radzi sobie z dłuższymi zadaniami", "Quick, and copes with longer tasks")),
+    choice("model", "opus", t("Najmądrzejszy", "Smartest"), t("Do trudnych zadań, odpowiada wolniej", "For hard tasks, slower to reply")),
   ];
   const consents = [
-    choice("consent", "all", "Zawsze, gdy to coś zmienia", "Także przy otwarciu nieznanego pliku i wyrzuceniu do Kosza"),
-    choice("consent", "serious", "Tylko przy poważnych rzeczach", "Administrator, polecenia, instalowanie, hasła, zakupy, wysyłanie do ludzi i trwałe usuwanie"),
-    choice("consent", "never", "Nigdy", "Bez pytania także wyśle, kupi i usunie na trwałe"),
+    choice("consent", "all", t("Zawsze, gdy to coś zmienia", "Always, when it changes something"), t("Także przy otwarciu nieznanego pliku i wyrzuceniu do Kosza", "Also when opening an unknown file and putting something in the Recycle Bin")),
+    choice("consent", "serious", t("Tylko przy poważnych rzeczach", "Only for serious things"), t("Administrator, polecenia, instalowanie, hasła, zakupy, wysyłanie do ludzi i trwałe usuwanie", "Administrator, commands, installing, passwords, purchases, sending to people and permanent deletion")),
+    choice("consent", "never", t("Nigdy", "Never"), t("Bez pytania także wyśle, kupi i usunie na trwałe", "Without asking, it will also send, buy and delete permanently")),
   ];
-  const others = flick("Pozwól innym aplikacjom Claude sterować komputerem");
+  const others = flick(t("Pozwól innym aplikacjom Claude sterować komputerem", "Let other Claude apps control the computer"));
 
   function showOptions(now) {
     if (!now) return;
@@ -241,9 +242,9 @@ export async function createAssistant({ row, group, say, ours, on }) {
 
   /* ---- inne aplikacje ---- */
 
-  const allow = row("Pozwól innym aplikacjom Claude sterować komputerem", "Bez tej zgody podłączone aplikacje nic tu nie zrobią", ICONS.pointer, others);
-  const outside = group("Sterowanie z innych aplikacji (MCP)", [allow], "panel");
-  outside.append(el("p", "tip", { textContent: "To nie jest logowanie. Podłączona aplikacja działa na swoim koncie i dostaje tylko narzędzia do klikania na tym komputerze." }));
+  const allow = row(t("Pozwól innym aplikacjom Claude sterować komputerem", "Let other Claude apps control the computer"), t("Bez tej zgody podłączone aplikacje nic tu nie zrobią", "Without this, connected apps cannot do anything here"), ICONS.pointer, others);
+  const outside = group(t("Sterowanie z innych aplikacji (MCP)", "Control from other apps (MCP)"), [allow], "panel");
+  outside.append(el("p", "tip", { textContent: t("To nie jest logowanie. Podłączona aplikacja działa na swoim koncie i dostaje tylko narzędzia do klikania na tym komputerze.", "This is not sign-in. A connected app works on its own account and gets only the tools to click on this computer.") }));
 
   const askLinks = latest(async () => {
     try {
@@ -254,7 +255,7 @@ export async function createAssistant({ row, group, say, ours, on }) {
   }, (all) => all && allow.parentNode.replaceChildren(allow, ...all.map(connection)));
 
   function connection({ app, name, installed, connected, detail }) {
-    const button = quiet(connected ? "Rozłącz" : "Połącz", async () => {
+    const button = quiet(connected ? t("Rozłącz", "Disconnect") : t("Połącz", "Connect"), async () => {
       button.disabled = true;
       complain("");
       try {
@@ -264,8 +265,8 @@ export async function createAssistant({ row, group, say, ours, on }) {
         complain(reason);
       }
       askLinks();
-    }, { ariaLabel: `${connected ? "Rozłącz" : "Połącz"} ${name}` });
-    const state = !installed ? "Nie ma na tym komputerze" : connected ? "Połączono" : "Nie połączono";
+    }, { ariaLabel: `${connected ? t("Rozłącz", "Disconnect") : t("Połącz", "Connect")} ${name}` });
+    const state = !installed ? t("Nie ma na tym komputerze", "Not on this computer") : connected ? t("Połączono", "Connected") : t("Nie połączono", "Not connected");
     return row(app === "code" && shared ? `${name} (${shared})` : name, detail || state, app === "code" ? ICONS.code : ICONS.desktop, installed ? button : el("i"));
   }
 
@@ -276,41 +277,41 @@ export async function createAssistant({ row, group, say, ours, on }) {
   const heard = new Promise((done) => (ready = done));
 
   const engines = [
-    choice("engine", "openai", "OpenAI przez Codexa", LIVE),
-    choice("engine", "local", "Na tym komputerze", "Prosty głos Windows, działa bez OpenAI"),
+    choice("engine", "openai", t("OpenAI przez Codexa", "OpenAI via Codex"), LIVE),
+    choice("engine", "local", t("Na tym komputerze", "On this computer"), t("Prosty głos Windows, działa bez OpenAI", "Simple Windows voice, works without OpenAI")),
   ];
   for (const node of engines) node.firstChild.disabled = true; // dopóki nie wiadomo, co jest włączone
   const liveState = engines[0].querySelector("small");
-  const download = el("button", "act main", { type: "button", textContent: "Pobierz i włącz" });
-  const cancel = el("button", "act", { type: "button", textContent: "Anuluj" });
-  const remove = quiet("Usuń pliki", removeFiles, { title: "Usuń pobrane pliki" });
-  const files = row("Rozpoznawanie mowy", "", ICONS.load, download);
+  const download = el("button", "act main", { type: "button", textContent: t("Pobierz i włącz", "Download and turn on") });
+  const cancel = el("button", "act", { type: "button", textContent: t("Anuluj", "Cancel") });
+  const remove = quiet(t("Usuń pliki", "Delete files"), removeFiles, { title: t("Usuń pobrane pliki", "Delete the downloaded files") });
+  const files = row(t("Rozpoznawanie mowy", "Speech recognition"), "", ICONS.load, download);
   const filesState = files.querySelector("small");
   const about = el("small", "notes");
-  const meter = el("i", "gauge", { role: "progressbar", ariaLabel: "Pobieranie rozpoznawania mowy", ariaValueMin: 0, ariaValueMax: 100 });
+  const meter = el("i", "gauge", { role: "progressbar", ariaLabel: t("Pobieranie rozpoznawania mowy", "Downloading speech recognition"), ariaValueMin: 0, ariaValueMax: 100 });
   download.before(cancel, remove);
   files.append(about, meter);
 
-  const wake = flick("Reaguj na hasło");
-  const read = flick("Czytaj na głos odpowiedzi na pisane polecenia");
-  const phrase = el("input", "", { ariaLabel: "Hasło", maxLength: 60, autocomplete: "off", spellcheck: false });
+  const wake = flick(t("Reaguj na hasło", "Respond to the wake phrase"));
+  const read = flick(t("Czytaj na głos odpowiedzi na pisane polecenia", "Read replies aloud to typed commands"));
+  const phrase = el("input", "", { ariaLabel: t("Hasło", "Wake phrase"), maxLength: 60, autocomplete: "off", spellcheck: false });
   const phraseProblem = el("small", "fault", { id: "phrase-problem", role: "alert" });
-  const liveVoice = el("select", "", { ariaLabel: "Głos asystenta" });
-  const speaker = el("select", "", { ariaLabel: "Głos asystenta" });
-  const wakeRow = row("Reaguj na hasło", "Z włączonym hasłem mikrofon słucha cały czas", ICONS.mic, wake);
-  const phraseRow = row("Hasło", "Tym słowem zaczynasz rozmowę", ICONS.words, phrase);
+  const liveVoice = el("select", "", { ariaLabel: t("Głos asystenta", "Assistant's voice") });
+  const speaker = el("select", "", { ariaLabel: t("Głos asystenta", "Assistant's voice") });
+  const wakeRow = row(t("Reaguj na hasło", "Respond to the wake phrase"), t("Z włączonym hasłem mikrofon słucha cały czas", "With the wake phrase on, the microphone listens all the time"), ICONS.mic, wake);
+  const phraseRow = row(t("Hasło", "Wake phrase"), t("Tym słowem zaczynasz rozmowę", "This word starts a conversation"), ICONS.words, phrase);
   phrase.setAttribute("aria-describedby", phraseProblem.id);
   phraseRow.classList.add("wraps");
   phraseRow.append(phraseProblem);
-  const liveRow = row("Głos asystenta", "Jeden z głosów OpenAI", ICONS.voice, liveVoice);
-  const speakerRow = row("Głos asystenta", "Jeden z głosów Windows", ICONS.voice, speaker);
-  const readRow = row("Czytaj na głos", "Odpowiedzi na pisane polecenia", ICONS.lines, read);
+  const liveRow = row(t("Głos asystenta", "Assistant's voice"), t("Jeden z głosów OpenAI", "One of the OpenAI voices"), ICONS.voice, liveVoice);
+  const speakerRow = row(t("Głos asystenta", "Assistant's voice"), t("Jeden z głosów Windows", "One of the Windows voices"), ICONS.voice, speaker);
+  const readRow = row(t("Czytaj na głos", "Read aloud"), t("Odpowiedzi na pisane polecenia", "Replies to typed commands"), ICONS.lines, read);
 
-  const voice = group("Rozmowa głosowa", [...engines, files, wakeRow, phraseRow, liveRow, speakerRow, readRow], "panel");
+  const voice = group(t("Rozmowa głosowa", "Voice conversation"), [...engines, files, wakeRow, phraseRow, liveRow, speakerRow, readRow], "panel");
   const voiceProblem = el("p", "tip fault", { role: "alert" });
-  const openaiTip = el("p", "tip", { textContent: "W czasie rozmowy dźwięk z mikrofonu i treść okien, na których pracuje asystent, trafiają do OpenAI, a rozmowa zużywa limit Twojego planu ChatGPT." });
-  const localTip = el("p", "tip", { textContent: "Nagrania zostają na tym komputerze, a do Claude trafia tylko tekst polecenia." });
-  voice.append(voiceProblem, openaiTip, localTip, el("p", "tip", { textContent: "Hasło i dyktowanie rozpoznaje ten komputer." }));
+  const openaiTip = el("p", "tip", { textContent: t("W czasie rozmowy dźwięk z mikrofonu i treść okien, na których pracuje asystent, trafiają do OpenAI, a rozmowa zużywa limit Twojego planu ChatGPT.", "During a conversation, sound from the microphone and what is in the windows the assistant works in go to OpenAI, and the conversation uses up the limit of your ChatGPT plan.") });
+  const localTip = el("p", "tip", { textContent: t("Nagrania zostają na tym komputerze, a do Claude trafia tylko tekst polecenia.", "Recordings stay on this computer, and only the text of the command goes to Claude.") });
+  voice.append(voiceProblem, openaiTip, localTip, el("p", "tip", { textContent: t("Hasło i dyktowanie rozpoznaje ten komputer.", "This computer recognises the wake phrase and dictation.") }));
   voice.tabIndex = -1;
   for (const node of [files, wakeRow, phraseRow, liveRow, speakerRow, readRow, openaiTip, localTip]) node.hidden = true;
 
@@ -342,7 +343,7 @@ export async function createAssistant({ row, group, say, ours, on }) {
   /** Zapisany głos zostaje na liście także wtedy, gdy ten komputer go nie zna. Rozwiniętej listy bez potrzeby nie ruszamy. */
   function fill(select, entries, value) {
     const now = value ?? "";
-    if (!entries.some(([, known]) => known === now)) entries.unshift(["Domyślny", now]);
+    if (!entries.some(([, known]) => known === now)) entries.unshift([t("Domyślny", "Default"), now]);
     if (entries.flat().join() !== [...select.options].flatMap(({ text, value }) => [text, value]).join()) select.replaceChildren(...entries.map(([text, value]) => new Option(text, value)));
     select.value = now;
   }
@@ -354,7 +355,7 @@ export async function createAssistant({ row, group, say, ours, on }) {
     pick(engines, options.engine);
     for (const node of engines) node.firstChild.disabled = false;
     files.hidden = false;
-    about.textContent = `Do hasła i dyktowania potrzebne jest rozpoznawanie mowy, które działa w całości na tym komputerze. Pliki pochodzą z ${pack.source}: do pobrania jest ${megabytes(pack.download)}, a na czas instalacji potrzeba ${megabytes(pack.disk)} wolnego miejsca.`;
+    about.textContent = t(`Do hasła i dyktowania potrzebne jest rozpoznawanie mowy, które działa w całości na tym komputerze. Pliki pochodzą z ${pack.source}: do pobrania jest ${megabytes(pack.download)}, a na czas instalacji potrzeba ${megabytes(pack.disk)} wolnego miejsca.`, `The wake phrase and dictation need speech recognition that runs entirely on this computer. The files come from ${pack.source}: ${megabytes(pack.download)} to download, and ${megabytes(pack.disk)} of free space is needed during installation.`);
     about.hidden = installed;
     download.hidden = installed || Boolean(loading);
     cancel.hidden = !loading;
@@ -385,7 +386,7 @@ export async function createAssistant({ row, group, say, ours, on }) {
     files.style.setProperty("--part", share);
     meter.hidden = !loading;
     meter.ariaValueNow = percent;
-    filesState.textContent = loading ? `${STAGES[stage]} ${percent}%` : installed ? "Pobrane, działa w całości na tym komputerze" : "Jeszcze niepobrane";
+    filesState.textContent = loading ? `${STAGES[stage]} ${percent}%` : installed ? t("Pobrane, działa w całości na tym komputerze", "Downloaded, runs entirely on this computer") : t("Jeszcze niepobrane", "Not downloaded yet");
   }
 
   /** Zapisuje zmianę; zwraca powód odmowy, a wtedy wracają obowiązujące ustawienia. */
@@ -470,7 +471,7 @@ export async function createAssistant({ row, group, say, ours, on }) {
 
   const node = el("div", "pair");
   const [left, right] = [el("div"), el("div")];
-  left.append(accounts, group("Model", models, "panel"), group("Kiedy asystent ma pytać o zgodę", consents, "panel"));
+  left.append(accounts, group(t("Model", "Model"), models, "panel"), group(t("Kiedy asystent ma pytać o zgodę", "When the assistant should ask for permission"), consents, "panel"));
   right.append(voice, outside);
   node.append(left, right);
   for (const input of [...models, ...consents].map((box) => box.firstChild).concat(others)) input.addEventListener("change", save);

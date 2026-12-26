@@ -24,7 +24,7 @@ impl Wake {
         let words = words(phrase);
         let letters: usize = words.iter().map(|(word, _)| word.chars().count()).sum();
         if letters < 4 {
-            return Err("Hasło jest za krótkie: potrzebuje co najmniej 4 liter, inaczej budziłoby się przypadkiem. Spróbuj np. „hej pizza”.".into());
+            return Err(words::pick("Hasło jest za krótkie: potrzebuje co najmniej 4 liter, inaczej budziłoby się przypadkiem. Spróbuj np. „hej pizza”.", "The phrase is too short: it needs at least 4 letters, or it would wake up by accident. Try e.g. “hey pizza”.").into());
         }
         let joined: String = words.iter().map(|(word, _)| *word).collect();
         Ok(Wake { key: fold(&joined), words: words.len() })

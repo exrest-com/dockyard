@@ -1,3 +1,4 @@
+import { locale, t } from "./words.js";
 import { caption, choices, isList, placeOf, row, start, tabOf, TABS, view as page } from "./browse.js";
 import { ago, count, day, face, GITHUB, sentence, SIGNS, TESTS, what } from "./changes.js";
 import { el, invoke, label, listen, onOpen } from "./common.js";
@@ -9,7 +10,7 @@ const $ = (id) => document.getElementById(id);
 const big = label === "github-window"; // ta sama strona w zwykłym, dużym oknie
 const ours = { target: { kind: "AnyLabel", label } }; // zdarzenia tylko dla tego okna
 const ALL = ""; // wszystkie konta naraz
-const clock = new Intl.DateTimeFormat("pl", { hour: "2-digit", minute: "2-digit" });
+const clock = new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" });
 
 let view = { now: null, trouble: null, unread: [], added: [], order: [], folded: [], pins: null };
 let owner = ALL;
@@ -39,11 +40,11 @@ const more = makeOwners(() => view.now && (here() ? drawOwners() : redraw()));
 /* ---- kłopoty ---- */
 
 const TROUBLES = {
-  missing: ["Do czytania zmian potrzebny jest bezpłatny program GitHub CLI.\nPo zainstalowaniu zaloguj się w nim, a zmiany pojawią się same.", "Otwórz stronę programu", () => open("https://cli.github.com/")],
-  signedOut: ["GitHub CLI nie jest zalogowany.\nPokażemy kod, który przepiszesz na stronie GitHuba.", "Zaloguj się", signIn],
-  offline: ["Brak połączenia z GitHubem. Spróbuję znowu za chwilę.", "Spróbuj teraz", refresh],
+  missing: [t("Do czytania zmian potrzebny jest bezpłatny program GitHub CLI.\nPo zainstalowaniu zaloguj się w nim, a zmiany pojawią się same.", "Reading changes needs GitHub CLI, a free program.\nInstall it and sign in, and the changes will appear by themselves."), t("Otwórz stronę programu", "Open its website"), () => open("https://cli.github.com/")],
+  signedOut: [t("GitHub CLI nie jest zalogowany.\nPokażemy kod, który przepiszesz na stronie GitHuba.", "GitHub CLI is not signed in.\nWe will show a code for you to type on the GitHub website."), t("Zaloguj się", "Sign in"), signIn],
+  offline: [t("Brak połączenia z GitHubem. Spróbuję znowu za chwilę.", "No connection to GitHub. Trying again in a moment."), t("Spróbuj teraz", "Try now"), refresh],
 };
-const about = (trouble) => TROUBLES[trouble.kind] ?? [trouble.message, "Spróbuj ponownie", refresh];
+const about = (trouble) => TROUBLES[trouble.kind] ?? [trouble.message, t("Spróbuj ponownie", "Try again"), refresh];
 
 function showTrouble(trouble) {
   view.trouble = trouble;
@@ -81,7 +82,7 @@ function changeRow(change) {
   node.append(
     el("span", `sign ${change.kind}`, { innerHTML: SIGNS[change.kind] }),
     body,
-    el("time", "", { textContent: clock.format(when), title: when.toLocaleString("pl") }),
+    el("time", "", { textContent: clock.format(when), title: when.toLocaleString(locale) }),
   );
   node.title = sentence(change);
   return node;
@@ -99,7 +100,7 @@ function changeRows(changes) {
   return nodes;
 }
 
-const LOCK = '<svg class="lock" viewBox="0 0 20 20" aria-label="Prywatne"><rect x="4.5" y="9" width="11" height="8" rx="2"/><path d="M7 9V6.5a3 3 0 0 1 6 0V9"/></svg>';
+const LOCK = `<svg class="lock" viewBox="0 0 20 20" aria-label="${t("Prywatne", "Private")}"><rect x="4.5" y="9" width="11" height="8" rx="2"/><path d="M7 9V6.5a3 3 0 0 1 6 0V9"/></svg>`;
 
 function repoRow(repo) {
   const node = row("", () => go(start("changes", repo.name)));
@@ -109,12 +110,12 @@ function repoRow(repo) {
   const body = el("span", "body");
   const title = repoName(repo.name, owner === ALL);
   if (repo.private) title.insertAdjacentHTML("beforeend", LOCK);
-  body.append(title, el("small", "", { textContent: repo.archived ? "Zarchiwizowane" : changes.length ? sentence(changes[0]) : repo.about || "Dawno bez zmian" }));
+  body.append(title, el("small", "", { textContent: repo.archived ? t("Zarchiwizowane", "Archived") : changes.length ? sentence(changes[0]) : repo.about || t("Dawno bez zmian", "No changes for a long time") }));
   node.title = [repo.name, repo.about].filter(Boolean).join("\n");
-  node.append(el("span", `tests ${repo.ci ?? ""}`, { title: TESTS[repo.ci] ?? "Bez testów" }), body);
-  if (fresh) node.append(el("span", "count", { textContent: fresh, title: count(fresh, "nowa zmiana", "nowe zmiany", "nowych zmian") }));
-  if (repo.open) node.append(el("span", "chip", { textContent: `${repo.open} PR`, title: `Czeka ${count(repo.open, "prośba", "prośby", "próśb")} o scalenie` }));
-  node.append(el("time", "", { textContent: ago(repo.pushed), title: `Ostatnio wysłane ${new Date(repo.pushed).toLocaleString("pl")}` }));
+  node.append(el("span", `tests ${repo.ci ?? ""}`, { title: TESTS[repo.ci] ?? t("Bez testów", "No checks") }), body);
+  if (fresh) node.append(el("span", "count", { textContent: fresh, title: count(fresh, "nowa zmiana", "nowe zmiany", "nowych zmian", ["new change", "new changes"]) }));
+  if (repo.open) node.append(el("span", "chip", { textContent: `${repo.open} PR`, title: t(`Czeka ${count(repo.open, "prośba", "prośby", "próśb")} o scalenie`, `${count(repo.open, "", "", "", ["pull request", "pull requests"])} waiting`) }));
+  node.append(el("time", "", { textContent: ago(repo.pushed), title: `${t("Ostatnio wysłane", "Last pushed")} ${new Date(repo.pushed).toLocaleString(locale)}` }));
   const line = el("div", "line");
   line.append(node, pinButton(repo));
   return line;
@@ -124,7 +125,7 @@ const PIN = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7.4 3.5h5.2M8
 
 function pinButton(repo) {
   const on = more.pinned(owner).some(({ name }) => name === repo.name);
-  const button = el("button", "round pin", { innerHTML: PIN, title: on ? "Odepnij" : "Przypnij", ariaPressed: String(on) });
+  const button = el("button", "round pin", { innerHTML: PIN, title: on ? t("Odepnij", "Unpin") : t("Przypnij", "Pin"), ariaPressed: String(on) });
   button.ariaLabel = `${button.title}: ${repo.name}`;
   button.dataset.repo = repo.name;
   button.disabled = !on && !more.canPin(repo, owner);
@@ -140,8 +141,8 @@ function pullRow(pull) {
     el("small", "", { textContent: [`#${pull.number}`, pull.who, ago(pull.when)].filter(Boolean).join(" · ") }),
   );
   node.append(el("span", "sign opened", { innerHTML: SIGNS.opened }), body);
-  if (pull.draft) node.append(el("span", "chip", { textContent: "szkic" }));
-  if (pull.approved !== null) node.append(el("span", `chip ${pull.approved ? "good" : "bad"}`, { textContent: pull.approved ? "zaakceptowany" : "do poprawy" }));
+  if (pull.draft) node.append(el("span", "chip", { textContent: t("szkic", "draft") }));
+  if (pull.approved !== null) node.append(el("span", `chip ${pull.approved ? "good" : "bad"}`, { textContent: pull.approved ? t("zaakceptowany", "approved") : t("do poprawy", "needs changes") }));
   if (pull.ci) node.append(el("span", `tests ${pull.ci}`, { title: TESTS[pull.ci] }));
   node.title = pull.title;
   return node;
@@ -201,14 +202,14 @@ function drawOwners() {
   if (order.busy()) return; // to, co człowiek trzyma, nie może mu zniknąć spod ręki
   const { changes } = view.now;
   const fresh = (fits) => changes.filter((change) => marks.has(change.id) && fits(change.repo)).length;
-  const badge = (number) => (number ? [el("span", "count", { textContent: number, title: count(number, "nowa zmiana", "nowe zmiany", "nowych zmian") })] : []);
+  const badge = (number) => (number ? [el("span", "count", { textContent: number, title: count(number, "nowa zmiana", "nowe zmiany", "nowych zmian", ["new change", "new changes"]) })] : []);
   const inside = here()?.look.repo;
   more.pins.get("", SIDE_FRESH);
   const pinned = new Map(everyone().map(({ login }) => [login, more.pinned(login)]));
   const nailed = inside && [...pinned].some(([login, list]) => !view.folded?.includes(login) && list.slice(0, SHOWN).some(({ name }) => name === inside));
 
   const button = (login, name, picture, number) => {
-    const node = el("button", "", { title: login ? `${login}\nPrzeciągnij, żeby przestawić` : name });
+    const node = el("button", "", { title: login ? `${login}\n${t("Przeciągnij, żeby przestawić", "Drag to move")}` : name });
     node.dataset.key = `owner ${login}`;
     node.ariaCurrent = String(login === owner && !nailed);
     node.append(picture, el("span", "name", { textContent: name }), ...badge(number));
@@ -230,11 +231,11 @@ function drawOwners() {
     const line = el("div", "line");
     line.append(button(login, name, faces.get(login), fresh((repo) => ownerOf(repo) === login)));
     if (list.length) {
-      const arrow = small("fold", FOLD, folded ? "Pokaż przypięte" : "Zwiń przypięte", name, () => fold(login, !folded));
+      const arrow = small("fold", FOLD, folded ? t("Pokaż przypięte", "Show pinned") : t("Zwiń przypięte", "Fold pinned"), name, () => fold(login, !folded));
       arrow.ariaExpanded = String(!folded);
       line.append(arrow);
     }
-    if (isAdded(login)) line.append(small("drop", CROSS, "Usuń z listy", name, () => remove(login)));
+    if (isAdded(login)) line.append(small("drop", CROSS, t("Usuń z listy", "Remove from the list"), name, () => remove(login)));
     const node = el("div", "owner");
     node.dataset.login = login;
     node.append(line);
@@ -242,7 +243,7 @@ function drawOwners() {
       const nails = el("div", "nails");
       nails.append(...list.slice(0, SHOWN).map((repo) => nail(login, repo)));
       if (list.length > SHOWN) {
-        const rest = el("button", "rest", { textContent: `Jeszcze ${list.length - SHOWN}` });
+        const rest = el("button", "rest", { textContent: t(`Jeszcze ${list.length - SHOWN}`, `${list.length - SHOWN} more`) });
         rest.dataset.key = `rest ${login}`;
         rest.addEventListener("click", () => ((tab = "pinned"), choose(login)));
         nails.append(rest);
@@ -253,7 +254,7 @@ function drawOwners() {
   };
 
   const [at, held] = [$("owners").scrollTop, $("owners").contains(document.activeElement) && document.activeElement.dataset.key];
-  $("owners").replaceChildren(button(ALL, "Wszystko", el("span", "face", { innerHTML: GITHUB }), fresh(() => true)), ...everyone().map(group), add);
+  $("owners").replaceChildren(button(ALL, t("Wszystko", "Everything"), el("span", "face", { innerHTML: GITHUB }), fresh(() => true)), ...everyone().map(group), add);
   $("owners").scrollTop = at;
   if (held) [...$("owners").querySelectorAll("button")].find(({ dataset }) => dataset.key === held)?.focus({ preventScroll: true });
 }
@@ -261,8 +262,8 @@ function drawOwners() {
 const FOLD = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="m6.5 8.5 3.5 3.5 3.5-3.5"/></svg>';
 const CROSS = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="m6.5 6.5 7 7m0-7-7 7"/></svg>';
 
-const add = el("button", "add", { title: "Dodaj organizację albo osobę z GitHuba" });
-add.append(el("span", "face", { innerHTML: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4.5v11M4.5 10h11"/></svg>' }), el("span", "name", { textContent: "Dodaj organizację" }));
+const add = el("button", "add", { title: t("Dodaj organizację albo osobę z GitHuba", "Add an organization or a person from GitHub") });
+add.append(el("span", "face", { innerHTML: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4.5v11M4.5 10h11"/></svg>' }), el("span", "name", { textContent: t("Dodaj organizację", "Add organization") }));
 add.dataset.key = "add";
 add.addEventListener("click", () => ($("adding").hidden ? startAdding() : stopAdding()));
 
@@ -303,7 +304,7 @@ $("adding").addEventListener("submit", async (event) => {
   const text = $("added-name").value.trim();
   if (!text) return stopAdding();
   const mine = ++adding;
-  $("adding-note").textContent = "Szukam…";
+  $("adding-note").textContent = t("Szukam…", "Searching…");
   try {
     const { account, repos } = await invoke("github_add_owner", { text });
     more.visits.set(account.login, { account, repos });
@@ -313,7 +314,7 @@ $("adding").addEventListener("submit", async (event) => {
     stopAdding();
     choose(account.login);
   } catch (reason) {
-    if (mine === adding) $("adding-note").textContent = reason?.message ?? "Brak połączenia z GitHubem.";
+    if (mine === adding) $("adding-note").textContent = reason?.message ?? t("Brak połączenia z GitHubem.", "No connection to GitHub.");
   }
 });
 
@@ -331,8 +332,8 @@ function drawHeader() {
     $("title").textContent = title;
     $("about").textContent = caption(look, data) ? join(look.repo, about) : about;
   } else {
-    $("title").textContent = account?.name ?? "Wszystko";
-    $("about").textContent = join(account ? account.login : `Konto ${me.login}`, mine && count(mine.length, "repozytorium", "repozytoria", "repozytoriów"));
+    $("title").textContent = account?.name ?? t("Wszystko", "Everything");
+    $("about").textContent = join(account ? account.login : t(`Konto ${me.login}`, `Account ${me.login}`), mine && count(mine.length, "repozytorium", "repozytoria", "repozytoriów", ["repository", "repositories"]));
   }
   $("title").title = $("title").textContent;
   document.title = place ? `${$("title").textContent} – GitHub` : "GitHub"; // nazwa dużego okna na pasku
@@ -377,7 +378,7 @@ function drawTools(place) {
   }
   const listed = !place || look.what === "changes" || (isList(look) && (look.what !== "files" || !place.data || place.data.folder));
   $("search").hidden = !listed;
-  $("search").placeholder = !place ? (tab === "changes" ? "Szukaj w zmianach" : "Szukaj repozytorium") : "Szukaj na liście";
+  $("search").placeholder = !place ? (tab === "changes" ? t("Szukaj w zmianach", "Search changes") : t("Szukaj repozytorium", "Search repositories")) : t("Szukaj na liście", "Search the list");
 }
 
 function tabButton(name, on, action) {
@@ -393,7 +394,7 @@ function drawChanges({ look, data }, wanted) {
   const fits = (change) => matches(`${sentence(change)} ${change.who}`, wanted);
   const nodes = [];
   const pulls = data?.pulls.filter((pull) => matches(`#${pull.number} ${pull.title} ${pull.who}`, wanted)) ?? [];
-  if (pulls.length) nodes.push(el("h2", "", { textContent: `Czeka na scalenie: ${data.pulls.length === 25 ? "25 najnowszych" : pulls.length}` }), ...pulls.map(pullRow));
+  if (pulls.length) nodes.push(el("h2", "", { textContent: `${t("Czeka na scalenie", "Waiting to be merged")}: ${data.pulls.length === 25 ? t("25 najnowszych", "the newest 25") : pulls.length}` }), ...pulls.map(pullRow));
   nodes.push(...changeRows((data?.changes ?? known).filter(fits)));
   return nodes;
 }
@@ -510,18 +511,18 @@ function drawContent() {
     const visit = !pinned && isAdded(owner) ? more.visits.get(owner) : null;
     const mine = pinned ? pins.data && more.pinned(owner) : reposOf(owner);
     const trouble = (pinned ? pins : visit)?.trouble;
-    if (!mine && trouble) return showEmpty(about(trouble)[0], "Spróbuj ponownie", () => (pinned ? more.pins.again() : more.visits.again(owner)));
+    if (!mine && trouble) return showEmpty(about(trouble)[0], t("Spróbuj ponownie", "Try again"), () => (pinned ? more.pins.again() : more.visits.again(owner)));
     nodes = mine ? mine.filter((repo) => matches(`${repo.name} ${repo.about}`, wanted)).map(repoRow) : Array.from({ length: 6 }, () => el("div", "wait"));
   }
   $("content").replaceChildren(...nodes);
   if (nodes.length) showEmpty();
-  else showEmpty(wanted.length ? "Nic nie pasuje do szukanych słów." : NOTHING[tab]);
+  else showEmpty(wanted.length ? t("Nic nie pasuje do szukanych słów.", "Nothing matches your search.") : NOTHING[tab]);
 }
 
 const NOTHING = {
-  changes: "Nic tu ostatnio nie weszło.",
-  repos: "Nie ma tu żadnych repozytoriów.",
-  pinned: "Nic tu jeszcze nie jest przypięte.\nPinezkę ma każde repozytorium na liście „Repozytoria”.",
+  changes: t("Nic tu ostatnio nie weszło.", "Nothing new here lately."),
+  repos: t("Nie ma tu żadnych repozytoriów.", "No repositories here."),
+  pinned: t("Nic tu jeszcze nie jest przypięte.\nPinezkę ma każde repozytorium na liście „Repozytoria”.", "Nothing is pinned here yet.\nEvery repository on the “Repositories” list has a pin."),
 };
 
 /** Repozytoria właściciela; `null`, gdy o dodanym jeszcze nic nie wiadomo. */
@@ -781,7 +782,7 @@ async function frame() {
   const full = await invoke("github_maximized");
   document.body.classList.toggle("full", full);
   const button = document.querySelector('[data-button="maximize"]');
-  button.title = button.ariaLabel = full ? "Przywróć rozmiar" : "Powiększ na cały ekran";
+  button.title = button.ariaLabel = full ? t("Przywróć rozmiar", "Restore") : t("Powiększ na cały ekran", "Maximise");
 }
 
 if (big) {

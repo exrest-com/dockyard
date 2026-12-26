@@ -119,7 +119,7 @@ impl SoundView {
     fn new(sound: Sound, names: &mut HashMap<String, Item>) -> Self {
         let view = |app: &controls::audio::App| {
             let find = || match &app.program {
-                None => Item { name: "Dźwięki systemowe".into(), target: MIXER.into() },
+                None => Item { name: words::pick("Dźwięki systemowe", "System sounds").into(), target: MIXER.into() },
                 Some(program) => {
                     let packaged = program.app_id.as_deref().and_then(shell::app_by_id);
                     packaged.unwrap_or_else(|| shell::app_by_exe(&program.exe))

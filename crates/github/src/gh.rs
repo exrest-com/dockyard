@@ -17,6 +17,7 @@ use std::{
     time::{Duration, Instant},
 };
 use windows::Win32::System::Threading::CREATE_NO_WINDOW;
+use words::{pick, say};
 
 /// Tyle czekamy na odpowiedź. Zwykle przychodzi po 1-4 sekundach.
 const PATIENCE: Duration = Duration::from_secs(30);
@@ -34,10 +35,18 @@ pub enum Trouble {
     Other(String),
 }
 
+/// Po polsku i po angielsku, patrz [`Trouble::gone`].
+const GONE: [&str; 2] = ["Nie ma tego na GitHubie albo to konto nie ma do tego dostępu.", "This is not on GitHub, or this account has no access to it."]; // bez tłumaczenia
+
 impl Trouble {
     /// GitHub nie rozróżnia tych dwóch rzeczy, żeby nie zdradzać, co jest prywatne.
     pub(crate) fn gone() -> Self {
-        Self::Other("Nie ma tego na GitHubie albo to konto nie ma do tego dostępu.".into())
+        Self::Other(pick(GONE[0], GONE[1]).into())
+    }
+
+    /// Niezależnie od języka, bo ten mógł się zmienić, zanim przyszła odpowiedź.
+    pub(crate) fn is_gone(&self) -> bool {
+        matches!(self, Self::Other(told) if GONE.contains(&told.as_str()))
     }
 }
 
@@ -90,7 +99,7 @@ impl Gh {
 
     /// Jedno wywołanie `gh`, bez okna i bez pytań.
     pub(crate) fn run(&self, args: &[&str], body: &str) -> Result<Answer, Trouble> {
-        let other = |e: std::io::Error| Trouble::Other(format!("Nie udało się uruchomić gh: {e}"));
+        let other = |e: std::io::Error| Trouble::Other(say!("Nie udało się uruchomić gh: {e}", "Could not start gh: {e}"));
         let mut child = self
             .command()
             .args(args)
@@ -119,7 +128,7 @@ impl Gh {
         };
         let (answer, complaint) = (answer.join().unwrap_or_default(), complaint.join().unwrap_or_default());
         if answer.len() as u64 > LIMIT {
-            return Err(Trouble::Other("To jest za duże, żeby pokazać tutaj. Otwórz na GitHubie.".into()));
+            return Err(Trouble::Other(pick("To jest za duże, żeby pokazać tutaj. Otwórz na GitHubie.", "This is too large to show here. Open it on GitHub.").into()));
         }
         Ok((status.success(), answer, String::from_utf8_lossy(&complaint).into_owned()))
     }
@@ -127,7 +136,7 @@ impl Gh {
     /// Plik spod adresu REST prosto na dysk. `seen` co chwilę dostaje liczbę pobranych bajtów i mówi, czy
     /// pobierać dalej. Po błędzie w pliku zostaje to, co zdążyło przyjść.
     pub fn save(&self, path: &str, to: File, bounds: Bounds, seen: &mut dyn FnMut(u64) -> bool) -> Result<u64, Trouble> {
-        let other = |e: io::Error| Trouble::Other(format!("Nie udało się uruchomić gh: {e}"));
+        let other = |e: io::Error| Trouble::Other(say!("Nie udało się uruchomić gh: {e}", "Could not start gh: {e}"));
         let mut child = self
             .command()
             .args(["api", "--hostname", "github.com", "--method", "GET", "--header", "Accept: application/octet-stream", path])
@@ -151,7 +160,7 @@ impl Gh {
                 (moved, before) = (Instant::now(), now);
             }
             if !seen(now) {
-                break Err(Trouble::Other("Pobieranie przerwane.".into()));
+                break Err(Trouble::Other(pick("Pobieranie przerwane.", "Download stopped.").into()));
             }
             if moved.elapsed() > bounds.silence || since.elapsed() > bounds.whole {
                 break Err(Trouble::Offline);
@@ -166,7 +175,7 @@ impl Gh {
             let _ = child.kill();
             let _ = child.wait();
         }
-        let poured = poured.join().unwrap_or_else(|_| Err(Trouble::Other("Błąd zapisu.".into())));
+        let poured = poured.join().unwrap_or_else(|_| Err(Trouble::Other(pick("Błąd zapisu.", "Could not save.").into())));
         let complaint = complaint.join().unwrap_or_default();
         // Gdy plik się nie zapisuje, `gh` też kończy z błędem, ale powód znamy tylko my.
         let fine = ended.and_then(|fine| poured.map(|()| fine))?;
@@ -186,7 +195,7 @@ fn pour(mut source: impl Read, mut to: impl Write, size: u64, done: &AtomicU64) 
             Err(_) => return Err(Trouble::Offline),
         };
         if done.load(Relaxed) + read as u64 > size {
-            return Err(Trouble::Other("Plik na GitHubie jest większy, niż powinien.".into()));
+            return Err(Trouble::Other(pick("Plik na GitHubie jest większy, niż powinien.", "The file on GitHub is larger than it should be.").into()));
         }
         to.write_all(&chunk[..read]).map_err(unsaved)?;
         done.fetch_add(read as u64, Relaxed);
@@ -195,8 +204,8 @@ fn pour(mut source: impl Read, mut to: impl Write, size: u64, done: &AtomicU64) 
 
 fn unsaved(e: io::Error) -> Trouble {
     Trouble::Other(match e.kind() {
-        io::ErrorKind::StorageFull => "Za mało miejsca na dysku.".into(),
-        _ => format!("Nie udało się zapisać pliku: {e}"),
+        io::ErrorKind::StorageFull => pick("Za mało miejsca na dysku.", "Not enough disk space.").into(),
+        _ => say!("Nie udało się zapisać pliku: {e}", "Could not save the file: {e}"),
     })
 }
 
@@ -276,8 +285,8 @@ fn trouble(answer: &Value, complaint: &str) -> Trouble {
         return Trouble::Offline;
     }
     let told = answer["errors"][0]["message"].as_str().or(answer["message"].as_str());
-    let told = told.or(complaint.lines().find(|line| !line.trim().is_empty())).unwrap_or("brak odpowiedzi");
-    Trouble::Other(format!("GitHub odpowiedział: {}", told.trim().chars().take(160).collect::<String>()))
+    let told = told.or(complaint.lines().find(|line| !line.trim().is_empty())).unwrap_or(pick("brak odpowiedzi", "no answer"));
+    Trouble::Other(say!("GitHub odpowiedział: {}", "GitHub answered: {}", told.trim().chars().take(160).collect::<String>()))
 }
 
 #[cfg(test)]

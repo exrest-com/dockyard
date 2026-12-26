@@ -47,6 +47,13 @@ test("collect keeps the order, adds to existing notes and removes the files", ()
   assert.ok(!p.has("changelog.d/z-first.md") && !p.has("changelog.d/a-second.md") && p.has("changelog.d/README.md"));
 });
 
+test("collect takes trial versions and nothing stranger", () => {
+  const p = project([["changelog.d/one.md", both]]);
+  for (const version of ["1.0", "1.0.0-rc", "1.0.0-beta.0", "1.0.0-beta2", "../1.0.0"]) assert.equal(p.run("collect", version).status, 1, version);
+  assert.equal(p.run("collect", "1.0.0-beta").status, 0);
+  assert.ok(p.has("docs/releases/1.0.0-beta.md"));
+});
+
 test("collect touches nothing when a translation is missing", () => {
   const p = project([["changelog.d/one.md", both], ["changelog.d/two.md", "- Two\n"]]);
   const { status, stdout } = p.run("collect", "1.0.0");

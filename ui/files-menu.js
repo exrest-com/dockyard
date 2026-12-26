@@ -1,5 +1,6 @@
 /** Menu pod prawym przyciskiem i pod przyciskiem kolejności. */
 import { el, invoke } from "./common.js";
+import { t } from "./words.js";
 import { canPut, clipboard, copy, copyPath, newFolder, open, openWith, paste, pin, properties, restore, revealOutside, share, showPlace, startNaming, toggleHidden, trash, undo } from "./files-acts.js";
 import { icon } from "./files-art.js";
 import { choose, chosen, entriesOf, go, isDrives, listing, orderOf, refresh, setOptions, setOrder, state } from "./files-state.js";
@@ -120,20 +121,20 @@ addEventListener("wheel", (event) => isMenu() && !stack.some((menu) => menu.cont
 
 /* ---- co w nim jest ---- */
 
-const VIEWS = { grid: "Siatka", icons: "Ikony", list: "Lista", columns: "Kolumny", gallery: "Galeria" };
+const VIEWS = { grid: t("Siatka", "Grid"), icons: t("Ikony", "Icons"), list: t("Lista", "List"), columns: t("Kolumny", "Columns"), gallery: t("Galeria", "Gallery") };
 export const viewsOf = (look) => (look === "tiles" ? ["grid", "list"] : ["icons", "list", "columns", "gallery"]).map((id) => ({ id, text: VIEWS[id] }));
-const SORTS = [["name", "Nazwa"], ["changed", "Data"], ["kind", "Rodzaj"], ["size", "Rozmiar"]];
+const SORTS = [["name", t("Nazwa", "Name")], ["changed", t("Data", "Date")], ["kind", t("Rodzaj", "Type")], ["size", t("Rozmiar", "Size")]];
 
 export function sortItems() {
   const { sort, down } = orderOf();
   return [
     ...SORTS.map(([id, text]) => ({ text, on: sort === id, run: () => sort !== id && setOrder(id) })),
     null,
-    { text: "Rosnąco", on: Boolean(sort) && !down, off: !sort, run: () => setOrder(sort, false) },
-    { text: "Malejąco", on: Boolean(sort) && down, off: !sort, run: () => setOrder(sort, true) },
+    { text: t("Rosnąco", "Ascending"), on: Boolean(sort) && !down, off: !sort, run: () => setOrder(sort, false) },
+    { text: t("Malejąco", "Descending"), on: Boolean(sort) && down, off: !sort, run: () => setOrder(sort, true) },
     null,
-    { text: "Ukryte pliki", hint: "Ctrl+H", on: state.options.hidden, run: toggleHidden },
-    ...(state.look === "tiles" ? [{ text: "Panel szczegółów", hint: "Alt+P", on: state.options.side, run: () => setOptions({ side: !state.options.side }) }] : []),
+    { text: t("Ukryte pliki", "Hidden files"), hint: "Ctrl+H", on: state.options.hidden, run: toggleHidden },
+    ...(state.look === "tiles" ? [{ text: t("Panel szczegółów", "Details panel"), hint: "Alt+P", on: state.options.side, run: () => setOptions({ side: !state.options.side }) }] : []),
   ];
 }
 
@@ -145,15 +146,15 @@ const viewItems = () => [
 
 /** Czy to już leży na półce, dowiadujemy się z programu, więc pozycja dopisuje się chwilę później. */
 function pinItem(thing) {
-  return { text: "Dodaj do półki", run: () => pin(thing, true), learn: async (item, name) => {
+  return { text: t("Dodaj do półki", "Add to shelf"), run: () => pin(thing, true), learn: async (item, name) => {
     if (!(await invoke("files_pinned", { path: thing.path }).catch(() => false))) return;
-    name.textContent = item.text = "Zdejmij z półki";
+    name.textContent = item.text = t("Zdejmij z półki", "Take off the shelf");
     item.run = () => pin(thing, false);
   } };
 }
 
 function pasteItem(to) {
-  return { text: "Wklej", hint: "Ctrl+V", run: () => paste(to), learn: async (_, name) => {
+  return { text: t("Wklej", "Paste"), hint: "Ctrl+V", run: () => paste(to), learn: async (_, name) => {
     if (!(await clipboard())?.paths.length) name.parentNode.disabled = true;
   } };
 }
@@ -162,27 +163,27 @@ function forEntries(entries) {
   const [first] = entries;
   const alone = entries.length === 1;
   const paths = entries.map((entry) => entry.path);
-  if (state.path === BIN) return [{ text: "Przywróć", run: () => restore(entries) }, null, { text: "Właściwości", hint: "Alt+Enter", run: () => properties(paths) }];
+  if (state.path === BIN) return [{ text: t("Przywróć", "Restore"), run: () => restore(entries) }, null, { text: t("Właściwości", "Properties"), hint: "Alt+Enter", run: () => properties(paths) }];
   if (isDrives()) {
-    return [{ text: "Otwórz", hint: "Enter", run: () => open(entries) }, null, { text: "Kopiuj ścieżkę", run: () => copyPath(paths) }, alone && pinItem(first), { text: "Pokaż w Eksploratorze Windows", run: () => revealOutside(first.path) }, null, { text: "Właściwości", hint: "Alt+Enter", run: () => properties(paths) }].filter((item) => item !== false);
+    return [{ text: t("Otwórz", "Open"), hint: "Enter", run: () => open(entries) }, null, { text: t("Kopiuj ścieżkę", "Copy path"), run: () => copyPath(paths) }, alone && pinItem(first), { text: t("Pokaż w Eksploratorze Windows", "Show in File Explorer"), run: () => revealOutside(first.path) }, null, { text: t("Właściwości", "Properties"), hint: "Alt+Enter", run: () => properties(paths) }].filter((item) => item !== false);
   }
   return [
-    { text: "Otwórz", hint: "Enter", run: () => open(entries) },
-    alone && !first.folder && { text: "Otwórz za pomocą…", run: () => openWith(first) },
-    alone && first.place && { text: "Pokaż w folderze", run: () => showPlace(first) },
+    { text: t("Otwórz", "Open"), hint: "Enter", run: () => open(entries) },
+    alone && !first.folder && { text: t("Otwórz za pomocą…", "Open with…"), run: () => openWith(first) },
+    alone && first.place && { text: t("Pokaż w folderze", "Show in folder"), run: () => showPlace(first) },
     null,
-    { text: "Wytnij", hint: "Ctrl+X", run: () => copy(entries, true) },
-    { text: "Kopiuj", hint: "Ctrl+C", run: () => copy(entries) },
+    { text: t("Wytnij", "Cut"), hint: "Ctrl+X", run: () => copy(entries, true) },
+    { text: t("Kopiuj", "Copy"), hint: "Ctrl+C", run: () => copy(entries) },
     alone && first.folder && pasteItem(first.path),
-    { text: "Kopiuj ścieżkę", run: () => copyPath(paths) },
+    { text: t("Kopiuj ścieżkę", "Copy path"), run: () => copyPath(paths) },
     null,
-    alone && { text: "Zmień nazwę", hint: "F2", run: () => startNaming(first.path) },
+    alone && { text: t("Zmień nazwę", "Rename"), hint: "F2", run: () => startNaming(first.path) },
     alone && pinItem(first),
-    entries.some((entry) => !entry.folder) && { text: "Udostępnij…", run: () => share(entries) },
-    { text: "Do kosza", hint: "Delete", run: () => trash(entries) },
+    entries.some((entry) => !entry.folder) && { text: t("Udostępnij…", "Share…"), run: () => share(entries) },
+    { text: t("Do kosza", "Move to Recycle Bin"), hint: "Delete", run: () => trash(entries) },
     null,
-    alone && { text: "Pokaż w Eksploratorze Windows", run: () => revealOutside(first.path) },
-    { text: "Właściwości", hint: "Alt+Enter", run: () => properties(paths) },
+    alone && { text: t("Pokaż w Eksploratorze Windows", "Show in File Explorer"), run: () => revealOutside(first.path) },
+    { text: t("Właściwości", "Properties"), hint: "Alt+Enter", run: () => properties(paths) },
   ].filter((item) => item !== false);
 }
 
@@ -190,25 +191,25 @@ function forPlace() {
   const place = listing();
   const real = place && !isSpecial(state.path);
   return [
-    canPut() && { text: "Nowy folder", hint: "Ctrl+Shift+N", run: newFolder },
+    canPut() && { text: t("Nowy folder", "New folder"), hint: "Ctrl+Shift+N", run: newFolder },
     canPut() && pasteItem(state.path),
-    { text: "Cofnij", hint: "Ctrl+Z", run: undo },
+    { text: t("Cofnij", "Undo"), hint: "Ctrl+Z", run: undo },
     null,
-    { text: "Widok i sortowanie", sub: viewItems() },
-    { text: "Zaznacz wszystko", hint: "Ctrl+A", off: !entriesOf().length, run: () => choose(entriesOf().map((entry) => entry.path)) },
-    { text: "Odśwież", hint: "F5", run: () => refresh() },
+    { text: t("Widok i sortowanie", "View and sorting"), sub: viewItems() },
+    { text: t("Zaznacz wszystko", "Select all"), hint: "Ctrl+A", off: !entriesOf().length, run: () => choose(entriesOf().map((entry) => entry.path)) },
+    { text: t("Odśwież", "Refresh"), hint: "F5", run: () => refresh() },
     null,
-    real && { text: "Kopiuj ścieżkę", run: () => copyPath([state.path]) },
+    real && { text: t("Kopiuj ścieżkę", "Copy path"), run: () => copyPath([state.path]) },
     real && pinItem(place),
-    real && { text: "Pokaż w Eksploratorze Windows", run: () => revealOutside(state.path) },
-    real && { text: "Właściwości", run: () => properties([state.path]) },
+    real && { text: t("Pokaż w Eksploratorze Windows", "Show in File Explorer"), run: () => revealOutside(state.path) },
+    real && { text: t("Właściwości", "Properties"), run: () => properties([state.path]) },
   ].filter((item) => item !== false && item !== undefined);
 }
 
 /** Miejsce z panelu bocznego albo okruszek. */
 export function forShortcut(thing) {
   const real = !isSpecial(thing.path);
-  return [{ text: "Otwórz", run: () => go(thing.path, { root: thing.path }) }, ...(real ? [pinItem(thing), { text: "Pokaż w Eksploratorze Windows", run: () => revealOutside(thing.path) }, null, { text: "Właściwości", run: () => properties([thing.path]) }] : [])];
+  return [{ text: t("Otwórz", "Open"), run: () => go(thing.path, { root: thing.path }) }, ...(real ? [pinItem(thing), { text: t("Pokaż w Eksploratorze Windows", "Show in File Explorer"), run: () => revealOutside(thing.path) }, null, { text: t("Właściwości", "Properties"), run: () => properties([thing.path]) }] : [])];
 }
 
 export function showMenu(items, x, y) {

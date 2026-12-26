@@ -7,6 +7,7 @@ import { pace, rest } from "./pace.js";
 import { follow, NEXT, NOTE, paintCover, position, press, PREVIOUS, TOGGLE } from "./player.js";
 import { degrees, describe, slowly } from "./sky.js";
 import { paint as paintSign } from "./start-icon.js";
+import { locale, t } from "./words.js";
 
 // Program sprawdza, czy pasek działa; gdy zamilknie, wraca pasek Windows.
 listen("ping", () => invoke("alive"), { target: { kind: "AnyLabel", label } });
@@ -36,7 +37,7 @@ function createApp({ target, name }) {
 }
 
 function updateApp(button, { name, windows, active }) {
-  const label = windows.length > 1 ? `${name} (okna: ${windows.length})` : windows[0].title;
+  const label = windows.length > 1 ? `${name} (${t("okna", "windows")}: ${windows.length})` : windows[0].title;
   button.ariaLabel = label;
   button.title = windows.length > 1 && parts.preview ? "" : label; // przy kilku oknach dymek zasłaniałby ich podgląd
   button.classList.toggle("active", active);
@@ -54,7 +55,7 @@ function showGroups(next = groups) {
   lay();
 }
 
-const networks = { wifi: "Wi-Fi", wired: "Sieć przewodowa", none: "Brak internetu" };
+const networks = { wifi: "Wi-Fi", wired: t("Sieć przewodowa", "Wired network"), none: t("Brak internetu", "No internet") };
 
 let status = null;
 
@@ -72,9 +73,9 @@ function showStatus(next) {
   cell.classList.toggle("low", battery !== null && battery <= 20 && !charging);
   cell.style.setProperty("--charge", `${battery ?? 0}%`);
 
-  const sound = volume === null ? "Brak urządzenia audio" : muted ? "Dźwięk wyciszony" : `Głośność ${volume}%`;
-  const parts = ["Centrum sterowania", networks[network], sound];
-  if (battery !== null) parts.push(`Bateria ${battery}%${charging ? ", ładuje się" : ""}`);
+  const sound = volume === null ? t("Brak urządzenia audio", "No audio device") : muted ? t("Dźwięk wyciszony", "Sound muted") : `${t("Głośność", "Volume")} ${volume}%`;
+  const parts = [t("Centrum sterowania", "Control center"), networks[network], sound];
+  if (battery !== null) parts.push(`${t("Bateria", "Battery")} ${battery}%${charging ? t(", ładuje się", ", charging") : ""}`);
   aboutStatus = parts.join("\n");
   drawHint();
 
@@ -98,7 +99,7 @@ const SCRAP = 30; // na krótszy skrawek tekstu szkoda miejsca
 const LOUD = 420; // tyle zajmuje nowość z GitHuba, o ile jest miejsce
 /** Elementy z jednej rodziny dzielą wyspę, gdy stoją obok siebie. Pozostałe są wyspami same. */
 const KIN = { start: "nav", search: "nav", assistant: "nav", apps: "nav", tray: "aside", status: "aside", clock: "aside", desktop: "aside" };
-const KIN_NAMES = { nav: "Aplikacje", aside: "System" };
+const KIN_NAMES = { nav: t("Aplikacje", "Apps"), aside: "System" };
 /** Kto pierwszy dostaje miejsce. Gdy brakuje go nawet na najmniejsze widgety, znikają od końca. */
 const ORDER = ["title", "weather", "music", "github", "limits", "meters"];
 const METERS = [[], ["bare"], ["bare", "few"]]; // coraz węższe zegary, także limitów
@@ -406,9 +407,9 @@ for (const [id, send] of Object.entries(wheels)) {
 
 /* ---- zegar ---- */
 
-const time = new Intl.DateTimeFormat("pl", { hour: "2-digit", minute: "2-digit" });
-const date = new Intl.DateTimeFormat("pl", { weekday: "short", day: "numeric", month: "short" });
-const full = new Intl.DateTimeFormat("pl", { dateStyle: "full" });
+const time = new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" });
+const date = new Intl.DateTimeFormat(locale, { weekday: "short", day: "numeric", month: "short" });
+const full = new Intl.DateTimeFormat(locale, { dateStyle: "full" });
 
 function tick() {
   const now = new Date();
@@ -455,11 +456,11 @@ function showAssistant() {
   // Pasek Windows jest schowany, więc tylko ta kropka i podpowiedź mówią, że mikrofon działa.
   button.classList.toggle("mic", Boolean(mic));
   const name = phrase.charAt(0).toUpperCase() + phrase.slice(1);
-  const phases = { waiting: `Czeka na „${name}”`, connecting: "Łączy się", listening: "Słucha", thinking: "Pracuje", speaking: "Mówi", dictating: "Zapisuje, co mówisz" };
+  const phases = { waiting: t(`Czeka na „${name}”`, `Waiting for “${name}”`), connecting: t("Łączy się", "Connecting"), listening: t("Słucha", "Listening"), thinking: t("Pracuje", "Working"), speaking: t("Mówi", "Speaking"), dictating: t("Zapisuje, co mówisz", "Writing down what you say") };
   const hearing = problem || phases[phase] || "";
   button.title = button.ariaLabel = foreign
-    ? `${other.name} steruje komputerem. Kliknij, aby zatrzymać. ${hearing}`.trim()
-    : `Asystent${hearing && ". "}${hearing}`;
+    ? t(`${other.name} steruje komputerem. Kliknij, aby zatrzymać. ${hearing}`, `${other.name} is controlling the computer. Click to stop. ${hearing}`).trim()
+    : `${t("Asystent", "Assistant")}${hearing && ". "}${hearing}`;
   if (button.hidden !== before) lay();
 }
 warms($("assistant"), "assistant");
@@ -472,7 +473,7 @@ listen("agent", ({ payload }) => {
   if (kind === "outside") active = on;
   if (kind === "outside" || by) glow("other", name ?? by, active ? 0 : 12_000);
   else if (kind === "think" && !turns.own) return; // spóźnione, już po pracy
-  else if (["user", "text", "say", "step", "think"].includes(kind)) glow("own", "Asystent", 60_000);
+  else if (["user", "text", "say", "step", "think"].includes(kind)) glow("own", t("Asystent", "Assistant"), 60_000);
   else if (["done", "error", "reset"].includes(kind)) glow("own");
   else if (kind === "stopped") glow("other", (active = null));
 });
@@ -502,12 +503,12 @@ async function showWeather() {
     }
     $("weather-now").textContent = degrees(now.temperature_2m);
     $("weather-text").textContent = text;
-    $("weather").title = `${show_place ? `${place.name}: ` : ""}${text}, odczuwalna ${degrees(now.apparent_temperature)}`;
+    $("weather").title = `${show_place ? `${place.name}: ` : ""}${text}, ${t("odczuwalna", "feels like")} ${degrees(now.apparent_temperature)}`;
     lay();
   } catch (reason) {
     // Zostaje ostatnia znana pogoda; kolejna próba za chwilę.
     $("weather").title = String(reason);
-    if (!drawn) $("weather-text").textContent = "Pogoda"; // miejscowość jest ustawiona, tylko prognozy jeszcze nie ma
+    if (!drawn) $("weather-text").textContent = t("Pogoda", "Weather"); // miejscowość jest ustawiona, tylko prognozy jeszcze nie ma
     lay();
     clearTimeout(retry); // pytania mogły się nałożyć, a czekać ma jedno
     retry = setTimeout(showWeather, pause);
@@ -566,20 +567,20 @@ function showMusic(next) {
   box.classList.toggle("starting", starting);
   box.classList.toggle("playing", Boolean(track?.playing));
   box.classList.toggle("timed", Boolean(track?.duration));
-  $("music-open").title = [track?.title ?? "Muzyka", track?.artist, "Kółko myszy zmienia głośność"].filter(Boolean).join("\n");
+  $("music-open").title = [track?.title ?? t("Muzyka", "Music"), track?.artist, t("Kółko myszy zmienia głośność", "The mouse wheel changes the volume")].filter(Boolean).join("\n");
   if (!track) {
-    $("music-title").textContent = "Muzyka";
-    $("music-artist").textContent = starting ? "Włączam…" : "Nic nie gra";
-    keys.toggle.title = keys.toggle.ariaLabel = "Puść muzykę";
+    $("music-title").textContent = t("Muzyka", "Music");
+    $("music-artist").textContent = starting ? t("Włączam…", "Starting…") : t("Nic nie gra", "Nothing playing");
+    keys.toggle.title = keys.toggle.ariaLabel = t("Puść muzykę", "Play music");
     keys.toggle.disabled = false;
   }
-  $("music-open").ariaLabel = track ? `Muzyka: ${track.title}` : "Muzyka";
+  $("music-open").ariaLabel = track ? `${t("Muzyka", "Music")}: ${track.title}` : t("Muzyka", "Music");
   paintCover($("music-cover"), track?.cover);
   if (track) {
     const { title, artist, playing, can } = track;
     $("music-title").textContent = title;
     $("music-artist").textContent = artist;
-    keys.toggle.title = keys.toggle.ariaLabel = playing ? "Pauza" : "Graj";
+    keys.toggle.title = keys.toggle.ariaLabel = playing ? t("Pauza", "Pause") : t("Graj", "Play");
     keys.toggle.disabled = !(playing ? can.pause : can.play);
     keys.previous.disabled = !can.previous;
     keys.next.disabled = !can.next;
@@ -617,9 +618,9 @@ for (const [name, key] of Object.entries(keys)) {
 
 const SHOWN = 5500; // tyle widać jedną nowość, zanim przyjdzie następna
 const SILENT = {
-  missing: ["GitHub", "Brak programu GitHub CLI"],
-  signedOut: ["GitHub", "Zaloguj się"],
-  offline: ["GitHub", "Brak połączenia"],
+  missing: ["GitHub", t("Brak programu GitHub CLI", "GitHub CLI is missing")],
+  signedOut: ["GitHub", t("Zaloguj się", "Sign in")],
+  offline: ["GitHub", t("Brak połączenia", "No connection")],
 };
 const BROKEN = ["missing", "signedOut"]; // samo nie przejdzie, więc ważniejsze niż ostatnia zmiana
 let latest = null; // zmiana, którą widać
@@ -677,7 +678,7 @@ function showGithub({ on, ready, trouble, latest: newest, unread, arrived }) {
   badge.dataset.unread = unread;
   badge.textContent = unread > 99 ? "99+" : unread;
   if (more && visible && !calm.matches) badge.animate([{ scale: 0.5 }, { scale: 1.25, offset: 0.5 }, { scale: 1 }], { duration: 450, easing: "ease-out" });
-  const news = unread ? count(unread, "nowa zmiana", "nowe zmiany", "nowych zmian") : "";
+  const news = unread ? count(unread, "nowa zmiana", "nowe zmiany", "nowych zmian", ["change", "changes"]) : "";
   if (arrived.length) {
     queue = [...queue, ...arrived].slice(-3);
     if (!showing) nextNews();
@@ -687,7 +688,7 @@ function showGithub({ on, ready, trouble, latest: newest, unread, arrived }) {
     clearTimeout(showing);
     [latest, queue, showing] = [null, [], 0];
     box.classList.remove("loud");
-    const [title, text] = trouble ? (SILENT[trouble.kind] ?? ["GitHub", trouble.message]) : ["GitHub", ready ? "Brak zmian" : "Sprawdzam zmiany…"];
+    const [title, text] = trouble ? (SILENT[trouble.kind] ?? ["GitHub", trouble.message]) : ["GitHub", ready ? t("Brak zmian", "No changes") : t("Sprawdzam zmiany…", "Checking for changes…")];
     putNews(title, text, [el("span", "face", { innerHTML: GITHUB })], false);
     showAgo();
   }
@@ -712,7 +713,7 @@ setInterval(() => visible && parts.limits && limits.draw(), 30_000);
 
 /* ---- zegary ---- */
 
-const meters = createMeters(["CPU", "RAM", "Dysk", "CPU °C", "GPU °C"], {
+const meters = createMeters(["CPU", "RAM", t("Dysk", "Disk"), "CPU °C", "GPU °C"], {
   every: 2000,
   calm: true,
   resized: () => lay(),

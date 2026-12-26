@@ -4,6 +4,7 @@ const found = (name, text) => missing(name, text).map(({ line, text }) => `${lin
 test("pages", () => {
   assert.deepEqual(found("a.js", 'say(t("Zażółć", "Yellow"));\nsay("Zażółć"); // „Zażółć”\nconst a = `${t(`Usuń ${b("ż)")}`, "Remove")}`;'), ["2 Zażółć", "3 ż)"].slice(0, 1));
   assert.deepEqual(found("a.js", 'plural(n, ["plik", "pliki", "plików"], ["file", "files"]); list("pliki")'), ["1 pliki"]);
+  assert.equal(found("a.js", 'count(n, "plik", "pliki", "plików", ["file", "files"]); count(n, "plik", "pliki", "plików")').length, 3);
   assert.deepEqual(found("a.js", 'const r = /["ż]/; const x = "Close"; f("Wróć") // bez tłumaczenia'), []);
   assert.deepEqual(found("a.html", '<b title="Wróć" data-en="Back">Wróć</b>\n<p>Wróć</p>'), ["1 title: Wróć", "2 Wróć"]);
 });

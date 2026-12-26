@@ -22,6 +22,7 @@ use windows::{
         },
     },
 };
+use words::{pick, say};
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Info {
@@ -43,17 +44,17 @@ pub struct Info {
 
 pub fn info(path: &str) -> Reply<Info> {
     let _com = Com::new();
-    if let Some((_, name)) = [(RECENT, list::RECENT_NAME), (BIN, "Kosz"), (COMPUTER, "Ten komputer")].into_iter().find(|(id, _)| *id == path) {
+    if let Some((_, name)) = [(RECENT, list::recent_name()), (BIN, list::bin_name()), (COMPUTER, list::computer_name())].into_iter().find(|(id, _)| *id == path) {
         return Ok(Info { name: name.into(), path: path.into(), ..Default::default() });
     }
-    let path = path::normal(path).ok_or("To nie jest plik na dysku.")?;
+    let path = path::normal(path).ok_or_else(|| pick("To nie jest plik na dysku.", "This is not a file on a drive."))?;
     let about = fs::symlink_metadata(path::raw(&path)).map_err(|e| match e.kind() {
-        std::io::ErrorKind::PermissionDenied => format!("Nie masz dostępu do {}.", crate::ops::quoted(&path)),
-        _ => format!("{} już nie ma.", crate::ops::quoted(&path)),
+        std::io::ErrorKind::PermissionDenied => say!("Nie masz dostępu do {}.", "You don't have access to {}.", crate::ops::quoted(&path)),
+        _ => say!("{} już nie ma.", "{} no longer exists.", crate::ops::quoted(&path)),
     })?;
     if path::is_root(&path) {
         let drive = places::drives().into_iter().find(|drive| drive.path == path);
-        let kind = drive.map_or("Folder w sieci", |drive| drive.kind.words()).into();
+        let kind = drive.map_or(pick("Folder w sieci", "Network folder"), |drive| drive.kind.words()).into();
         return Ok(Info { name: list::name_of(&path), kind, items: count(&path), path, ..Default::default() });
     }
     let name = path::last(&path).to_owned();

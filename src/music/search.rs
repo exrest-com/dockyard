@@ -44,7 +44,7 @@ pub fn play(app: &AppHandle, desktop: &dyn Toolbox, query: &str, with: Option<&s
     let (shared, media) = (app.state::<Music>().shared.clone(), app.state::<Music>().media.clone());
     let query = shorten(query);
     let number = LATEST.fetch_add(1, Relaxed) + 1;
-    host.step(&format!("Szukam „{query}”"));
+    host.step(&words::say!("Szukam „{query}”", "Looking for “{query}”"));
     // „Na YouTube” to nie przeglądarka, a przeglądarkę wybraną do muzyki człowiek już raz wskazał.
     let named = with.map(str::trim).filter(|name| !name.is_empty() && !name.to_lowercase().contains("youtube"));
     let with = named.or_else(|| browsers::find(choice(app)).map(|browser| browser.name));
@@ -170,7 +170,7 @@ impl Screen<'_> {
     /// ustali, i sam pomija reklamy, rozpoznając je po otoczeniu.
     fn click<'a>(&self, page: &'a Page) -> Reply<&'a Film> {
         for film in page.films.iter().take(TRIES) {
-            self.host.0.step(&format!("Puszczam „{}”", film.title));
+            self.host.0.step(&words::say!("Puszczam „{}”", "Playing “{}”", film.title));
             let done = self.call("act", json!({ "steps": [{ "do": "click", "on": film.label }], "look": false }));
             if !done.failed {
                 return Ok(film);
@@ -252,7 +252,7 @@ fn wall(view: &str) -> Option<&'static str> {
     let says = |texts: &[&str]| texts.iter().any(|text| view.contains(text));
     if host.starts_with("consent.") || says(&["Zanim przejdziesz do YouTube", "Before you continue to YouTube"]) {
         Some(CONSENT)
-    } else if is_sign_in(host) || says(&["że nie jesteś botem", "confirm you’re not a bot", "confirm you're not a bot"]) {
+    } else if is_sign_in(host) || says(&["że nie jesteś botem", "confirm you’re not a bot", "confirm you're not a bot"]) { // napisy YouTube, bez tłumaczenia
         Some(SIGN_IN)
     } else {
         None

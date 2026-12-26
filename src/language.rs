@@ -1,6 +1,6 @@
 //! Zmiana języka w działającym programie. Napisy strony są w niej od początku, więc każda wczytuje się od nowa.
 
-use crate::{config::Store, island, music, own, pins, Reply};
+use crate::{config::Store, files, island, music, own, pins, Reply};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 use words::Language;
@@ -29,6 +29,7 @@ pub async fn language_state(app: AppHandle) -> View {
 
 #[tauri::command]
 pub async fn language_set(app: AppHandle, language: Language) -> Reply<()> {
+    files::finished()?; // wynik kopiowania i przycisk „Cofnij” czekają na stronie, która zaraz wczyta się od nowa
     app.state::<Store>().update(|config| config.language = language)?;
     let before = words::code();
     words::set(language);

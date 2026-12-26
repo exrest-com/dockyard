@@ -77,7 +77,7 @@ impl Tools {
         match args["do"].as_str().unwrap_or("state") {
             "state" => Ok(self.state()),
             "add" => {
-                host.step(&format!("Dodaję „{what}” na półkę"));
+                host.step(&words::say!("Dodaję „{what}” na półkę", "Adding “{what}” to the shelf"));
                 let item = find_item(what)?;
                 let name = item.name.clone();
                 if !store.get().items.iter().any(|i| i.target == item.target) {
@@ -87,12 +87,12 @@ impl Tools {
             }
             "remove" => {
                 let item = named(&programs(store.get().items), what)?;
-                host.step(&format!("Zdejmuję „{}” z półki", item.name));
+                host.step(&words::say!("Zdejmuję „{}” z półki", "Removing “{}” from the shelf", item.name));
                 crate::drop_item(&self.app, &item.target)?;
                 Ok(format!("Removed \"{}\" from the shelf.", item.name))
             }
             "order" => {
-                host.step("Układam półkę");
+                host.step(words::pick("Układam półkę", "Arranging the shelf"));
                 let items = programs(store.get().items);
                 let names = args["names"].as_array().ok_or("Give the item names in \"names\".")?;
                 let wanted: Vec<String> = names
@@ -105,7 +105,7 @@ impl Tools {
                 Ok(self.state())
             }
             "show" => {
-                host.step("Otwieram okienko");
+                host.step(words::pick("Otwieram okienko", "Opening a pop-up"));
                 let popup = match what {
                     "assistant" => {
                         crate::agent::awake(&self.app)?;
@@ -125,12 +125,12 @@ impl Tools {
                     return music::play_song(&self.app, desktop, query, text("with"), host);
                 }
                 let order = match what {
-                    "play" => ("Puszczam muzykę", music::Press::Play),
-                    "pause" => ("Wstrzymuję muzykę", music::Press::Pause),
-                    "next" => ("Następny utwór", music::Press::Next),
-                    "previous" => ("Poprzedni utwór", music::Press::Previous),
+                    "play" => (words::pick("Puszczam muzykę", "Playing music"), music::Press::Play),
+                    "pause" => (words::pick("Wstrzymuję muzykę", "Pausing music"), music::Press::Pause),
+                    "next" => (words::pick("Następny utwór", "Next track"), music::Press::Next),
+                    "previous" => (words::pick("Poprzedni utwór", "Previous track"), music::Press::Previous),
                     "open" => {
-                        host.step("Otwieram YouTube Music");
+                        host.step(words::pick("Otwieram YouTube Music", "Opening YouTube Music"));
                         music::open_chosen(&self.app)?;
                         return Ok(format!("YouTube Music is open. {}", music::now(&self.app)));
                     }
@@ -141,7 +141,7 @@ impl Tools {
                 music::order(&self.app, order.1, &|| host.stopped())
             }
             "weather" => {
-                host.step("Zmieniam miejsce pogody");
+                host.step(words::pick("Zmieniam miejsce pogody", "Changing the weather place"));
                 let place = match what {
                     "here" | "" => weather::locate(&self.app.state::<Located>())?,
                     town => weather::search(town)?.into_iter().next().ok_or("No such town.")?,
@@ -152,7 +152,7 @@ impl Tools {
             }
             "style" if what.trim().is_empty() => Ok(self.state()),
             "style" => {
-                host.step("Zmieniam styl");
+                host.step(words::pick("Zmieniam styl", "Changing the style"));
                 let choice = look::shelf(&self.app).named(what).map_err(|names| format!("There is no such style. There is: {names}"))?;
                 look::choose(&self.app, choice)?;
                 Ok(self.state())
@@ -160,7 +160,7 @@ impl Tools {
             order @ ("on" | "off") => {
                 let part = Part::named(what).filter(|part| *part != Part::Assistant);
                 let part = part.ok_or_else(|| format!("Use one of: {}.", parts().join(", ")))?;
-                host.step("Zmieniam ustawienia paska");
+                host.step(words::pick("Zmieniam ustawienia paska", "Changing the bar settings"));
                 center::set(&self.app, part, order == "on")?;
                 Ok(self.state())
             }
@@ -249,6 +249,7 @@ impl Toolbox for Tools {
                     "do": {
                         "type": "string",
                         "enum": ["state", "add", "remove", "order", "show", "music", "weather", "style", "on", "off"],
+                        // Czyta to model, bez tłumaczenia od tego miejsca
                         "description": "state: list the shelf (“|” is a separator line, not an app; only the user adds or moves those) and settings; add/remove: pin or unpin `what`; \
                             order: arrange the shelf by `names`; show: open the popup `what`; \
                             music: play, pause, next, previous or open the user's YouTube Music (`what`), play with `query` finds and starts that song or video; without `what` tells what is playing; \
@@ -259,6 +260,7 @@ impl Toolbox for Tools {
                             brightness), calendar (off: the Windows version opens instead), launchpad (full-screen grid of apps in the macOS style), \
                             winkey (the Windows key opens our menu), files (folders open in our own Pliki window), fileskey (Win+E opens it too), preview (window thumbnails), weather, music, github, meters, limits (how much of the Claude plan is used) \
                             (widgets on the bar), autostart"
+                        // bez tłumaczenia do tego miejsca
                     },
                     "what": {
                         "type": "string",

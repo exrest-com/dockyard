@@ -47,6 +47,7 @@ Our own changes take the same road: a branch, a pull request, checks, a review, 
 
 1. `node tools/notes.mjs check` says which notes have no Polish part yet. Add it.
 2. `node tools/notes.mjs collect 0.3.0` moves all notes to `docs/releases/0.3.0.md`. Read them as a whole, and send them through a pull request.
+   A trial version is called `0.3.0-beta`, and the next ones `0.3.0-beta.2` and so on. Before the final one, rename the notes of the beta to `0.3.0.md` and collect the rest into them: most people skip the betas and should see everything.
 3. `tools\release.ps1`, as described in [architecture.md](architecture.md#releases-and-updates).
 4. Answer in the issues that the release closes.
 

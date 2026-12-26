@@ -46,7 +46,7 @@ use windows::Win32::Foundation::HWND;
 /// Etykieta okna odtwarzacza. Celowo nie ma jej w capabilities/default.json.
 pub const PLAYER: &str = "player";
 /// Tak odtwarzacz nazywa się na pasku i na półce.
-pub const TARGET: &str = "polka:muzyka";
+pub const TARGET: &str = "polka:muzyka"; // bez tłumaczenia
 const NAME: &str = "YouTube Music";
 const HOME: &str = "https://music.youtube.com/";
 const HOST: &str = "music.youtube.com";
@@ -54,7 +54,7 @@ const HOST: &str = "music.youtube.com";
 const WEBVIEW: &str = "msedgewebview2.exe";
 /// Aplikacja YouTube Music, którą można mieć osobno.
 const YOUTUBE: &str = "com.github.th-ch.youtube-music";
-const ICON: &[u8] = include_bytes!("../icons/muzyka.png");
+const ICON: &[u8] = include_bytes!("../icons/muzyka.png"); // bez tłumaczenia
 
 /// Tyle czekamy na stronę, a potem między kolejnymi próbami puszczenia.
 const LOAD: Duration = Duration::from_secs(25);
@@ -63,8 +63,9 @@ const TRIES: [Duration; 3] = [Duration::from_millis(3500), Duration::from_secs(3
 const IDLE: Duration = Duration::from_secs(30 * 60);
 /// Strona nie może zasypać człowieka kartami przeglądarki.
 const CALM: Duration = Duration::from_millis(700);
-const NOT_OPENED: &str = "Nie udało się otworzyć YouTube Music. Spróbuj jeszcze raz.";
-const NOTHING: &str = "Nic już nie gra.";
+fn not_opened() -> &'static str {
+    words::pick("Nie udało się otworzyć YouTube Music. Spróbuj jeszcze raz.", "YouTube Music could not be opened. Try again.")
+}
 
 /// Naciska odtwarzanie na pasku strony, o ile właśnie stoi. Mówi, czy jest co odtwarzać.
 const PRESS: &str = r#"(() => {
@@ -323,7 +324,7 @@ impl Track {
         Track {
             id: session.id.clone(),
             source: source(session, own),
-            title: if session.title.is_empty() { "Bez tytułu".into() } else { session.title.clone() },
+            title: if session.title.is_empty() { words::pick("Bez tytułu", "Untitled").into() } else { session.title.clone() },
             artist: session.artist.clone(),
             album: session.album.clone(),
             cover: session.cover.as_ref().map(|cover| cover.id.clone()),
@@ -438,7 +439,7 @@ impl Shared {
             starting,
             others,
             place: choice(&self.app),
-            places: aeri.into_iter().chain(known).chain([Place { id: OWN, name: "Osobne okno" }]).collect(),
+            places: aeri.into_iter().chain(known).chain([Place { id: OWN, name: words::pick("Osobne okno", "Separate window") }]).collect(),
         }
     }
 
@@ -711,7 +712,7 @@ impl Shared {
             return Ok(window);
         }
         let app = &self.app;
-        let data = app.path().app_local_data_dir()?.join("muzyka");
+        let data = app.path().app_local_data_dir()?.join("muzyka"); // bez tłumaczenia
         let address = WebviewUrl::External(url.parse().map_err(|_| tauri::Error::WindowNotFound)?);
         let mut builder = WebviewWindowBuilder::new(app, PLAYER, address)
             .title(NAME)
@@ -811,7 +812,7 @@ impl Shared {
             return Ok(());
         }
         if !browser.open(HOME) {
-            return Err(NOT_OPENED.into());
+            return Err(not_opened().into());
         }
         let since = Instant::now();
         while since.elapsed() < BROWSER {
@@ -891,7 +892,7 @@ impl Shared {
         // Z zasobnika też może grać.
         let aeri = aeri && (playing || aeri::window().is_some());
         if !player && !aeri && closing.is_empty() {
-            return Err(NOTHING.into());
+            return Err(words::pick("Nic już nie gra.", "Nothing is playing any more.").into());
         }
         if player {
             self.quit();
@@ -922,7 +923,7 @@ impl Shared {
         self.board.lock().unwrap().idle = None;
         open().map_err(|e| {
             eprintln!("YouTube Music: {e}");
-            NOT_OPENED.into()
+            not_opened().into()
         })
     }
 
@@ -958,7 +959,7 @@ impl Shared {
                 let Some(last) = last else { return self.show() };
                 self.build(&last, false).map_err(|e| {
                     eprintln!("YouTube Music: {e}");
-                    NOT_OPENED.to_string()
+                    not_opened().to_string()
                 })?
             }
         };
@@ -1114,7 +1115,7 @@ pub fn fenced<R: Runtime>(
 ) -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'static {
     move |invoke| {
         if invoke.message.webview_ref().label() == PLAYER {
-            invoke.resolver.reject("To okno nie może wydawać poleceń.");
+            invoke.resolver.reject(words::pick("To okno nie może wydawać poleceń.", "This window may not give orders."));
             return true;
         }
         commands(invoke)
@@ -1201,7 +1202,7 @@ pub async fn music_quit(app: AppHandle) -> Reply<()> {
 pub async fn music_place(app: AppHandle, place: String) -> Reply<()> {
     let known = place == OWN || browsers::find(&place).is_some() || (place == aeri::ID && aeri::path().is_some());
     if !known {
-        return Err("Nie ma tu takiego programu.".into());
+        return Err(words::pick("Nie ma tu takiego programu.", "There is no such program here.").into());
     }
     let own = place == OWN;
     app.state::<Store>().update(|config| config.music.place = Some(place))?;

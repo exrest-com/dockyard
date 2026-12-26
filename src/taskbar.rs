@@ -315,7 +315,7 @@ fn drain_messages() {
 fn create_panel(app: &AppHandle, index: usize) -> tauri::Result<Panel> {
     let label = format!("panel-{index}");
     let window = page::window(app, &label, "panel.html")
-        .title("Pasek")
+        .title(words::pick("Pasek", "Bar"))
         .decorations(false)
         .transparent(true)
         .shadow(false)

@@ -28,7 +28,12 @@ use windows::{
     },
 };
 
-const MISSING: &str = "Nie znalazłem programu Claude Code. Zainstaluj go ze strony claude.com/code i zaloguj się.";
+fn missing() -> &'static str {
+    words::pick(
+        "Nie znalazłem programu Claude Code. Zainstaluj go ze strony claude.com/code i zaloguj się.",
+        "Claude Code was not found. Install it from claude.com/code and sign in.",
+    )
+}
 
 /// `claude.exe` z instalatora albo z PATH. Skryptów `.cmd` nie da się bezpiecznie wywołać z naszymi argumentami.
 pub fn find_claude() -> Option<PathBuf> {
@@ -39,7 +44,7 @@ pub fn find_claude() -> Option<PathBuf> {
 
 /// Claude Code bez okna i bez zmiennych innej sesji. `account` to katalog osobnego konta.
 pub fn command(claude: Option<&Path>, account: Option<&Path>) -> Result<Command, String> {
-    let claude = claude.map(Path::to_owned).or_else(find_claude).filter(|exe| exe.is_file()).ok_or(MISSING)?;
+    let claude = claude.map(Path::to_owned).or_else(find_claude).filter(|exe| exe.is_file()).ok_or_else(missing)?;
     let mut command = Command::new(claude);
     for (name, _) in env::vars_os().filter(|(name, _)| foreign(&name.to_string_lossy())) {
         command.env_remove(name);
@@ -65,7 +70,9 @@ pub struct Output {
 
 impl Process {
     pub fn start(setup: &Setup) -> Result<(Self, Output), String> {
-        let failed = |reason: String| format!("Nie udało się uruchomić Claude: {reason}");
+        let failed = |reason: String| {
+            words::say!("Nie udało się uruchomić Claude: {reason}", "Could not start Claude: {reason}")
+        };
         std::fs::create_dir_all(&setup.dir).map_err(|e| failed(e.to_string()))?;
 
         let mut child = command(setup.claude.as_deref(), setup.account.as_deref())?
@@ -85,7 +92,7 @@ impl Process {
 
         let (mut stdin, stdout, mut stderr) = match (child.stdin.take(), child.stdout.take(), child.stderr.take()) {
             (Some(stdin), Some(stdout), Some(stderr)) => (stdin, stdout, stderr),
-            _ => return Err(failed("brak potoków".into())),
+            _ => return Err(failed(words::pick("brak potoków", "no pipes").into())),
         };
         // Osobny wątek, bo zapis do pełnego potoku czeka, a nadawcy czekać nie mogą.
         let (input, lines) = channel::<String>();

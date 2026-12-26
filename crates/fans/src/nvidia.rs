@@ -108,7 +108,7 @@ impl Nvidia {
 
     /// Błąd mówi człowiekowi, czemu Dockyard nie może sterować kartą.
     pub fn open() -> Result<Self, String> {
-        let missing = || "Na razie Dockyard steruje tylko kartami NVIDIA z zainstalowanym sterownikiem.".to_owned();
+        let missing = || "Na razie Dockyard steruje tylko kartami NVIDIA z zainstalowanym sterownikiem.".to_owned(); // bez tłumaczenia
         let library = unsafe {
             let module = load().map_err(|_| missing())?;
             Library::bind(module).ok_or_else(|| {
@@ -126,7 +126,7 @@ impl Nvidia {
         match nvidia.devices.iter().any(|device| device.fans > 0) {
             true => Ok(nvidia),
             false if nvidia.devices.is_empty() => Err(missing()),
-            false => Err("Ta karta nie pozwala programom sterować wentylatorem. Tak jest w większości laptopów.".into()),
+            false => Err("Ta karta nie pozwala programom sterować wentylatorem. Tak jest w większości laptopów.".into()), // bez tłumaczenia
         }
     }
 
@@ -137,7 +137,7 @@ impl Nvidia {
             return None;
         }
         let id = text(|buffer, size| unsafe { (library.uuid)(card, buffer, size) })?;
-        let name = text(|buffer, size| unsafe { (library.name)(card, buffer, size) }).unwrap_or_else(|| "Karta NVIDIA".into());
+        let name = text(|buffer, size| unsafe { (library.name)(card, buffer, size) }).unwrap_or_else(|| "Karta NVIDIA".into()); // bez tłumaczenia
         let limit = library.threshold.and_then(|get| ask(|slot| unsafe { get(card, GPU_MAX, slot) }));
         // Bez zakresu obrotów albo bez pewnej drogi powrotnej do automatu nie zaczynamy.
         let policy = library.policy.and_then(|get| ask(|slot| unsafe { get(card, 0, slot) }));
@@ -165,7 +165,7 @@ impl Nvidia {
         let known = library.rpm.is_some_and(|get| unsafe { get(device.card, &mut rpm) } == FINE);
         Fan {
             id: format!("{}/fan{index}", device.id),
-            name: if device.fans == 1 { "Wentylator".into() } else { format!("Wentylator {}", index + 1) },
+            name: if device.fans == 1 { "Wentylator".into() } else { format!("Wentylator {}", index + 1) }, // bez tłumaczenia
             device: device.name.clone(),
             pump: false,
             min: device.range.0,
@@ -181,9 +181,9 @@ impl Nvidia {
 
     /// Karta i numer wentylatora ukryte w jego nazwie.
     fn find(&self, fan: &str) -> Result<(&Device, u32), String> {
-        let (card, index) = fan.rsplit_once("/fan").ok_or("Nie ma takiego wentylatora.")?;
-        let device = self.devices.iter().find(|device| device.id == card).ok_or("Tej karty nie ma już w komputerze.")?;
-        let index = index.parse().ok().filter(|index| *index < device.fans).ok_or("Nie ma takiego wentylatora.")?;
+        let (card, index) = fan.rsplit_once("/fan").ok_or("Nie ma takiego wentylatora.")?; // bez tłumaczenia
+        let device = self.devices.iter().find(|device| device.id == card).ok_or("Tej karty nie ma już w komputerze.")?; // bez tłumaczenia
+        let index = index.parse().ok().filter(|index| *index < device.fans).ok_or("Nie ma takiego wentylatora.")?; // bez tłumaczenia
         Ok((device, index))
     }
 }
@@ -201,7 +201,7 @@ impl Source for Nvidia {
         let many = self.devices.len() > 1;
         let sensors = self.devices.iter().map(|device| Sensor {
             id: format!("{}/core", device.id),
-            name: if many { device.name.clone() } else { "Karta graficzna".into() },
+            name: if many { device.name.clone() } else { "Karta graficzna".into() }, // bez tłumaczenia
             heat: ask(|slot| unsafe { (self.library.heat)(device.card, CORE, slot) }).and_then(|heat| u8::try_from(heat).ok()).filter(|heat| (1..=150).contains(heat)),
             hot: device.hot,
         });
@@ -212,14 +212,14 @@ impl Source for Nvidia {
 
     fn set(&mut self, fan: &str, speed: u8) -> Result<(), String> {
         let (device, index) = self.find(fan)?;
-        let set = self.library.set.ok_or("Sterownik karty jest za stary.")?;
+        let set = self.library.set.ok_or("Sterownik karty jest za stary.")?; // bez tłumaczenia
         let speed = speed.clamp(device.range.0, device.range.1);
         understand(unsafe { set(device.card, index, speed.into()) })
     }
 
     fn release(&mut self, fan: &str) -> Result<(), String> {
         let (device, index) = self.find(fan)?;
-        let give = self.library.set_default.ok_or("Sterownik karty jest za stary.")?;
+        let give = self.library.set_default.ok_or("Sterownik karty jest za stary.")?; // bez tłumaczenia
         understand(unsafe { give(device.card, index) })?;
         let returned = || self.fan(device, index).hands == Some(Hands::Auto);
         if let Some(policy) = self.library.set_policy.filter(|_| !returned()) {
@@ -228,7 +228,7 @@ impl Source for Nvidia {
         }
         match returned() {
             true => Ok(()),
-            false => Err("Karta nie chce wrócić do własnego sterowania.".into()),
+            false => Err("Karta nie chce wrócić do własnego sterowania.".into()), // bez tłumaczenia
         }
     }
 }
@@ -255,9 +255,9 @@ fn text(get: impl FnOnce(*mut c_char, u32) -> u32) -> Option<String> {
 fn understand(code: u32) -> Result<(), String> {
     match code {
         FINE => Ok(()),
-        NO_PERMISSION => Err("Karta wymaga uprawnień administratora.".into()),
-        NOT_SUPPORTED => Err("Ta karta nie pozwala programom sterować wentylatorem.".into()),
-        code => Err(format!("Karta odmówiła zmiany obrotów (błąd {code}).")),
+        NO_PERMISSION => Err("Karta wymaga uprawnień administratora.".into()), // bez tłumaczenia
+        NOT_SUPPORTED => Err("Ta karta nie pozwala programom sterować wentylatorem.".into()), // bez tłumaczenia
+        code => Err(format!("Karta odmówiła zmiany obrotów (błąd {code}).")), // bez tłumaczenia
     }
 }
 

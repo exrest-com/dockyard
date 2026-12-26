@@ -3,6 +3,7 @@ import { aurora, loud, orb, roll, seconds } from "./agent.js";
 import { el, invoke, label as windowName, listen, onOpen, warms } from "./common.js";
 import { createRun } from "./run.js";
 import { moodOf, sphere } from "./sphere.js";
+import { t } from "./words.js";
 
 const $ = (id) => document.getElementById(id);
 const [log, scroll, text] = [$("log"), $("scroll"), $("text")];
@@ -136,7 +137,7 @@ function visit(name) {
   outside = true;
   clearTimeout(quiet);
   if (!active) quiet = setTimeout(leave, 12_000);
-  if (!run) begin({ label: `Steruje ${name}` });
+  if (!run) begin({ label: t(`Steruje ${name}`, `${name} is controlling`) });
   fits();
 }
 
@@ -165,13 +166,13 @@ function setBusy(value) {
   describe();
 }
 
-const phases = { dictating: ["Zapisuję…", "Mów, zapisuję…"] };
+const phases = { dictating: [t("Zapisuję…", "Writing…"), t("Mów, zapisuję…", "Speak, I'm writing it down…")] };
 
 /** Co się dzieje: słowem w nagłówku i podpowiedzią w pustym polu. */
 function describe() {
   const [status, hint] = phases[voice?.phase] ?? [];
-  $("status").textContent = status ?? (busy || ready || !$("problem").hidden ? "" : "Uruchamiam…");
-  text.placeholder = hint ?? (busy ? "Dopisz uwagę…" : "Napisz, co zrobić");
+  $("status").textContent = status ?? (busy || ready || !$("problem").hidden ? "" : t("Uruchamiam…", "Starting…"));
+  text.placeholder = hint ?? (busy ? t("Dopisz uwagę…", "Add a note…") : t("Napisz, co zrobić", "Type what to do"));
   const lit = talking() || recording() || busy;
   document.body.classList.toggle("lit", lit || !$("welcome").hidden);
   caption();
@@ -184,13 +185,13 @@ const name = (phrase) => phrase.charAt(0).toUpperCase() + phrase.slice(1);
 /** Podpis kuli i to, co zrobi kliknięcie w nią. `words` to słowa, które właśnie słychać. */
 function caption(words) {
   const phase = voice?.phase;
-  const rest = phase === "waiting" ? `Powiedz „${name(voice.phrase)}” albo kliknij` : "Kliknij i mów";
+  const rest = phase === "waiting" ? t(`Powiedz „${name(voice.phrase)}” albo kliknij`, `Say “${name(voice.phrase)}” or click`) : t("Kliknij i mów", "Click and talk");
   $("caption").classList.toggle("words", Boolean(words));
   if (words) return ($("caption").lastElementChild.textContent = $("caption").dataset.text = tailOf(words));
-  const said = { connecting: "Łączę…", listening: "Słucham…", dictating: "Zapisuję…", thinking: "Myślę", speaking: "Mówię" };
+  const said = { connecting: t("Łączę…", "Connecting…"), listening: t("Słucham…", "Listening…"), dictating: t("Zapisuję…", "Writing…"), thinking: t("Myślę", "Thinking"), speaking: t("Mówię", "Speaking") };
   roll($("caption"), said[phase] ?? rest);
   $("caption").classList.toggle("shimmer", phase === "thinking" || phase === "connecting");
-  $("ball").title = $("ball").ariaLabel = ends() ? "Zakończ rozmowę" : talking() ? "Przerwij i mów" : "Porozmawiaj";
+  $("ball").title = $("ball").ariaLabel = ends() ? t("Zakończ rozmowę", "End the conversation") : talking() ? t("Przerwij i mów", "Interrupt and talk") : t("Porozmawiaj", "Talk");
 }
 
 function setProblem(message) {
@@ -295,7 +296,7 @@ function setVoice(next) {
   classList.toggle("hearing", recording() || voice?.phase === "listening");
   ball.mood(moodOf(voice?.phase));
   $("mic").ariaPressed = String(recording());
-  $("mic").title = recording() ? "Zakończ dyktowanie" : "Dyktuj";
+  $("mic").title = recording() ? t("Zakończ dyktowanie", "End dictation") : t("Dyktuj", "Dictate");
   $("unheard").textContent = voice?.problem ?? "";
   pulse(0);
   describe();
@@ -463,7 +464,7 @@ const on = {
     run?.think();
   },
   stopped() {
-    if (!busy) finish("Zatrzymano", true);
+    if (!busy) finish(t("Zatrzymano", "Stopped"), true);
     leave();
     // Wysłane, które nie zdążyło ruszyć (np. w trakcie łączenia), nie zostawia okna w pracy.
     if (busy && !run) setBusy(false);
@@ -472,7 +473,7 @@ const on = {
   outside({ on: working, name }) {
     active = working;
     visit(name);
-    if (!working && !busy) run.think("Czekam na kolejny krok");
+    if (!working && !busy) run.think(t("Czekam na kolejny krok", "Waiting for the next step"));
   },
   ask({ id, question }) {
     showAsk({ id, question });
@@ -483,13 +484,13 @@ const on = {
   async done({ ms }) {
     flush();
     closeAsk();
-    finish(`${stopped ? "Zatrzymano po" : "Gotowe w"} ${seconds(ms)}`, stopped);
+    finish(`${stopped ? t("Zatrzymano po", "Stopped after") : t("Gotowe w", "Done in")} ${seconds(ms)}`, stopped);
     setBusy(false);
     if (joined) await load(); // początek tej pracy znamy tylko z migawki
   },
   error({ message, login }) {
     closeAsk();
-    finish("Przerwane", true);
+    finish(t("Przerwane", "Interrupted"), true);
     if (login || !log.childElementCount) setProblem(message);
     else add("error", message);
     setBusy(false);
@@ -550,9 +551,12 @@ await listen("agent", ({ payload }) => {
 await load();
 invoke("voice_state").catch(() => {}); // program sprawdza przy tym w tle, czy Codex jest zalogowany, i pierwsze kliknięcie kuli już to wie
 await listen("close", remember, { target: { kind: "AnyLabel", label: windowName } });
-const left = await invoke("left_note");
-if (left?.text) {
-  text.value = left.text;
+/* Zmiana języka wczytuje stronę od nowa, a to, co jest w polu, ma zostać. */
+const kept = sessionStorage.getItem("draft");
+addEventListener("pagehide", () => sessionStorage.setItem("draft", text.value));
+const left = kept ?? (await invoke("left_note"))?.text;
+if (left) {
+  text.value = left;
   text.dispatchEvent(new Event("input"));
 }
 onOpen(() => {

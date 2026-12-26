@@ -236,7 +236,7 @@ pub fn start(app: AppHandle) {
 }
 
 fn create(app: &AppHandle) -> tauri::Result<HWND> {
-    let window = overlay(app, LABEL, "Podgląd okien", (1.0, 1.0), false)?;
+    let window = overlay(app, LABEL, words::pick("Podgląd okien", "Window previews"), (1.0, 1.0), false)?;
     Ok(HWND(window.hwnd()?.0))
 }
 

@@ -18,6 +18,7 @@ use windows::{
         UI::Shell::{BHID_EnumItems, FOLDERID_RecycleBinFolder, IEnumShellItems, IShellItem, IShellItem2, SHGetKnownFolderItem, KF_FLAG_DEFAULT, SIGDN_FILESYSPATH},
     },
 };
+use words::{pick, say};
 
 /// `System.Recycle.DeletedFrom` i `System.Recycle.DateDeleted`; skrzynka `windows` ich nie ma.
 const BIN: GUID = GUID::from_u128(0x9b174b33_40ff_11d2_a27e_00c04fc30871);
@@ -61,7 +62,7 @@ pub fn contents() -> Reply<Vec<Binned>> {
             found.extend(slots.into_iter().flatten().filter_map(Binned::new));
         }
     };
-    read().map_err(|_| "Nie udało się zajrzeć do Kosza.".into())
+    read().map_err(|_| pick("Nie udało się zajrzeć do Kosza.", "Could not look into the Recycle Bin.").into())
 }
 
 pub fn entries() -> Reply<Vec<Entry>> {
@@ -90,16 +91,16 @@ pub fn refuses(paths: &[String]) -> Option<String> {
     for path in paths {
         let own = path::real_place(path);
         if path::drive_kind(&own) != path::FIXED {
-            return Some(format!("Na tym dysku nie ma Kosza, więc {} zniknęłoby na stałe. Nic nie zostało usunięte.", crate::ops::quoted(path)));
+            return Some(say!("Na tym dysku nie ma Kosza, więc {} zniknęłoby na stałe. Nic nie zostało usunięte.", "This drive has no Recycle Bin, so {} would be deleted permanently. Nothing was deleted.", crate::ops::quoted(path)));
         }
         let Some((size, longest)) = weight(path) else {
-            return Some(format!("Nie da się zajrzeć do wszystkich folderów w {}, więc nie wiadomo, czy zmieści się w Koszu. Nic nie zostało usunięte.", crate::ops::quoted(path)));
+            return Some(say!("Nie da się zajrzeć do wszystkich folderów w {}, więc nie wiadomo, czy zmieści się w Koszu. Nic nie zostało usunięte.", "Some folders in {} can't be opened, so there is no way to tell if it fits in the Recycle Bin. Nothing was deleted.", crate::ops::quoted(path)));
         };
         if longest > LONGEST {
-            return Some(format!("Ścieżki w {} są za długie dla Kosza, więc pliki zniknęłyby na stałe. Nic nie zostało usunięte. Skróć nazwy folderów i spróbuj ponownie.", crate::ops::quoted(path)));
+            return Some(say!("Ścieżki w {} są za długie dla Kosza, więc pliki zniknęłyby na stałe. Nic nie zostało usunięte. Skróć nazwy folderów i spróbuj ponownie.", "The paths in {} are too long for the Recycle Bin, so the files would be deleted permanently. Nothing was deleted. Shorten the folder names and try again.", crate::ops::quoted(path)));
         }
         let Some(volume) = Volume::of(&own) else {
-            return Some("Nie udało się sprawdzić Kosza na tym dysku, więc nic nie zostało usunięte.".into());
+            return Some(pick("Nie udało się sprawdzić Kosza na tym dysku, więc nic nie zostało usunięte.", "Could not check the Recycle Bin on this drive, so nothing was deleted.").into());
         };
         match sums.iter_mut().find(|(known, _)| known.id == volume.id) {
             Some((_, sum)) => *sum += size,
@@ -137,7 +138,7 @@ impl Volume {
             || off(HKEY_CURRENT_USER, policy, w!("NoRecycleFiles"))
             || off(HKEY_LOCAL_MACHINE, policy, w!("NoRecycleFiles"))
         {
-            return Some(format!("Kosz na dysku {drive} jest wyłączony, więc pliki zniknęłyby na stałe. Nic nie zostało usunięte."));
+            return Some(say!("Kosz na dysku {drive} jest wyłączony, więc pliki zniknęłyby na stałe. Nic nie zostało usunięte.", "The Recycle Bin on drive {drive} is turned off, so the files would be deleted permanently. Nothing was deleted."));
         }
         let room = match number(HKEY_CURRENT_USER, &settings, w!("MaxCapacity")) {
             Some(megabytes) => megabytes as u64 * MEGABYTE,
@@ -145,7 +146,7 @@ impl Volume {
             None => self.total()? / 20,
         };
         (size >= room).then(|| {
-            format!("Kosz na dysku {drive} mieści {}, a to zajmuje {}, więc zniknęłoby na stałe. Nic nie zostało usunięte. Pojemność zmienisz we właściwościach Kosza.", amount(room), amount(size))
+            say!("Kosz na dysku {drive} mieści {}, a to zajmuje {}, więc zniknęłoby na stałe. Nic nie zostało usunięte. Pojemność zmienisz we właściwościach Kosza.", "The Recycle Bin on drive {drive} holds {} and this takes up {}, so it would be deleted permanently. Nothing was deleted. You can change the size in the Recycle Bin properties.", amount(room), amount(size))
         })
     }
 

@@ -14,6 +14,7 @@ use windows::{
         UI::Shell::*,
     },
 };
+use words::{pick, say};
 
 pub struct Ops {
     pub owner: isize,
@@ -199,34 +200,34 @@ pub fn words(code: HRESULT) -> String {
     let is = |codes: &[HRESULT]| codes.contains(&code);
     let win = |error: windows::Win32::Foundation::WIN32_ERROR| error.to_hresult();
     if is(&[win(ERROR_ACCESS_DENIED), COPYENGINE_E_ACCESS_DENIED_SRC, COPYENGINE_E_ACCESS_DENIED_DEST, COPYENGINE_E_ACCESSDENIED_READONLY, COPYENGINE_E_REQUIRES_ELEVATION]) {
-        "Windows nie pozwala na to bez zgody administratora."
+        pick("Windows nie pozwala na to bez zgody administratora.", "Windows doesn't allow this without an administrator's permission.")
     } else if is(&[win(ERROR_SHARING_VIOLATION), win(ERROR_LOCK_VIOLATION), COPYENGINE_E_SHARING_VIOLATION_SRC, COPYENGINE_E_SHARING_VIOLATION_DEST]) {
-        "Coś z tego jest otwarte w innym programie. Zamknij je i spróbuj ponownie."
+        pick("Coś z tego jest otwarte w innym programie. Zamknij je i spróbuj ponownie.", "Some of this is open in another program. Close it and try again.")
     } else if is(&[win(ERROR_DISK_FULL), win(ERROR_HANDLE_DISK_FULL), COPYENGINE_E_DISK_FULL, COPYENGINE_E_DISK_FULL_CLEAN, COPYENGINE_E_REMOVABLE_FULL]) {
-        "Na dysku brakuje miejsca."
+        pick("Na dysku brakuje miejsca.", "There is not enough space on the drive.")
     } else if is(&[win(ERROR_FILE_NOT_FOUND), win(ERROR_PATH_NOT_FOUND), COPYENGINE_E_PATH_NOT_FOUND_SRC, COPYENGINE_E_PATH_NOT_FOUND_DEST]) {
-        "Tego pliku albo folderu już nie ma."
+        pick("Tego pliku albo folderu już nie ma.", "This file or folder no longer exists.")
     } else if is(&[win(ERROR_FILENAME_EXCED_RANGE), COPYENGINE_E_PATH_TOO_DEEP_SRC, COPYENGINE_E_PATH_TOO_DEEP_DEST, COPYENGINE_E_NEWFILE_NAME_TOO_LONG, COPYENGINE_E_NEWFOLDER_NAME_TOO_LONG, COPYENGINE_E_RECYCLE_PATH_TOO_LONG]) {
-        "Ścieżka jest za długa dla Windows. Skróć nazwy folderów i spróbuj ponownie."
+        pick("Ścieżka jest za długa dla Windows. Skróć nazwy folderów i spróbuj ponownie.", "The path is too long for Windows. Shorten the folder names and try again.")
     } else if is(&[win(ERROR_ALREADY_EXISTS), win(ERROR_FILE_EXISTS), COPYENGINE_E_ALREADY_EXISTS_NORMAL, COPYENGINE_E_ALREADY_EXISTS_FOLDER, COPYENGINE_E_ALREADY_EXISTS_READONLY, COPYENGINE_E_ALREADY_EXISTS_SYSTEM]) {
-        "Ta nazwa jest już zajęta."
+        pick("Ta nazwa jest już zajęta.", "This name is already taken.")
     } else if is(&[win(ERROR_WRITE_PROTECT)]) {
-        "Ten dysk jest tylko do odczytu."
+        pick("Ten dysk jest tylko do odczytu.", "This drive is read-only.")
     } else if is(&[win(ERROR_NOT_READY), COPYENGINE_E_NET_DISCONNECT_SRC, COPYENGINE_E_NET_DISCONNECT_DEST]) {
-        "Ten dysk nie odpowiada."
+        pick("Ten dysk nie odpowiada.", "This drive is not responding.")
     } else if is(&[COPYENGINE_E_FILE_TOO_LARGE]) {
-        "Ten dysk nie przyjmie tak dużego pliku."
+        pick("Ten dysk nie przyjmie tak dużego pliku.", "This drive can't take a file this large.")
     } else if is(&[com::OTHER]) {
-        "Windows myli tę nazwę z innym plikiem, więc oba zostają na miejscu."
+        pick("Windows myli tę nazwę z innym plikiem, więc oba zostają na miejscu.", "Windows confuses this name with another file, so both stay in place.")
     } else if is(&[COPYENGINE_E_DEST_SUBTREE, COPYENGINE_E_DEST_SAME_TREE]) {
-        "Folder nie może trafić sam do siebie."
+        pick("Folder nie może trafić sam do siebie.", "A folder can't go into itself.")
     } else {
-        "Windows nie dokończył tej operacji."
+        pick("Windows nie dokończył tej operacji.", "Windows did not finish this operation.")
     }
     .to_owned()
 }
 
-/// Nazwa w polskim cudzysłowie, do zdań.
+/// Nazwa w cudzysłowie, do zdań.
 pub fn quoted(path: &str) -> String {
-    format!("„{}”", path::last(path))
+    say!("„{}”", "“{}”", path::last(path))
 }

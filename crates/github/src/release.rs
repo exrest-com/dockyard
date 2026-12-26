@@ -5,6 +5,7 @@ use crate::{
     gh::{Ask, Trouble},
 };
 use serde_json::Value;
+use words::pick;
 
 const JSON: &str = "application/vnd.github+json";
 
@@ -32,30 +33,35 @@ pub fn latest(source: &dyn Ask, repo: &str, file: &str) -> Result<Option<Release
     let read = |path: &str| source.read(path, JSON);
     let Some(found) = read(&format!("repos/{repo}/releases/latest"))? else {
         // GitHub tak samo mówi „nie ma wydań” i „to konto nie widzi repozytorium”.
-        let hidden = || Trouble::Other("Konto w GitHub CLI nie ma dostępu do wydań tego programu.".into());
+        let hidden = || Trouble::Other(pick("Konto w GitHub CLI nie ma dostępu do wydań tego programu.", "The account in GitHub CLI has no access to the releases of this program.").into());
         return read(&format!("repos/{repo}"))?.map(|_| None).ok_or_else(hidden);
     };
-    let found: Value = serde_json::from_slice(&found).map_err(|_| Trouble::Other("GitHub odpowiedział niezrozumiale.".into()))?;
+    let found: Value = serde_json::from_slice(&found).map_err(|_| Trouble::Other(pick("GitHub odpowiedział niezrozumiale.", "GitHub gave an unclear answer.").into()))?;
     if found["draft"] == true || found["prerelease"] == true {
         return Ok(None);
     }
-    let mut files = found["assets"].as_array().into_iter().flatten();
-    let file = files.find(|asset| asset["name"] == file && asset["state"] == "uploaded").and_then(|asset| {
+    let file = find_file(&found, repo, file);
+    Ok(Some(Release { tag: text(&found["tag_name"]), notes: text(&found["body"]), when: text(&found["published_at"]), file }))
+}
+
+/// Plik wydania o podanej nazwie, o ile już jest wgrany.
+fn find_file(release: &Value, repo: &str, file: &str) -> Option<File> {
+    let mut files = release["assets"].as_array().into_iter().flatten();
+    files.find(|asset| asset["name"] == file && asset["state"] == "uploaded").and_then(|asset| {
         Some(File {
             path: format!("repos/{repo}/releases/assets/{}", asset["id"].as_u64()?),
             size: asset["size"].as_u64()?,
             digest: asset["digest"].as_str().map(str::to_owned),
         })
-    });
-    Ok(Some(Release { tag: text(&found["tag_name"]), notes: text(&found["body"]), when: text(&found["published_at"]), file }))
+    })
 }
 
-/// Ostatnie gotowe wydania, od najnowszego. Tylko opisy: pliku tu nie szukamy.
-pub fn releases(source: &dyn Ask, repo: &str) -> Result<Vec<Release>, Trouble> {
+/// Ostatnie wydania od najnowszego, także wstępne (wersje beta), bez wersji roboczych. Plik szukany tak samo jak przy `latest`.
+pub fn releases(source: &dyn Ask, repo: &str, file: &str) -> Result<Vec<Release>, Trouble> {
     let page = source.read(&format!("repos/{repo}/releases?per_page=30"), JSON)?.unwrap_or_default();
-    let found: Value = serde_json::from_slice(&page).map_err(|_| Trouble::Other("GitHub odpowiedział niezrozumiale.".into()))?;
-    let ready = found.as_array().into_iter().flatten().filter(|one| one["draft"] != true && one["prerelease"] != true);
-    Ok(ready.map(|one| Release { tag: text(&one["tag_name"]), notes: text(&one["body"]), when: text(&one["published_at"]), file: None }).collect())
+    let found: Value = serde_json::from_slice(&page).map_err(|_| Trouble::Other(pick("GitHub odpowiedział niezrozumiale.", "GitHub gave an unclear answer.").into()))?;
+    let ready = found.as_array().into_iter().flatten().filter(|one| one["draft"] != true);
+    Ok(ready.map(|one| Release { tag: text(&one["tag_name"]), notes: text(&one["body"]), when: text(&one["published_at"]), file: find_file(one, repo, file) }).collect())
 }
 
 #[cfg(test)]
@@ -121,9 +127,17 @@ mod tests {
     fn notes_of_all_releases_leave_drafts_out() {
         let page = json!([{ "tag_name": "v0.3.0", "body": "- Nowe" }, { "tag_name": "v0.4.0", "draft": true }, { "tag_name": "v0.2.0", "body": null }]);
         let known = Fake(vec![("repos/firma/panel/releases?per_page=30", page)]);
-        let found = releases(&known, "firma/panel").unwrap();
+        let found = releases(&known, "firma/panel", "Panel.exe").unwrap();
         assert_eq!(found.iter().map(|one| (one.tag.as_str(), one.notes.as_str())).collect::<Vec<_>>(), [("v0.3.0", "- Nowe"), ("v0.2.0", "")]);
-        assert!(releases(&Fake(vec![]), "firma/panel").is_err());
+        assert!(releases(&Fake(vec![]), "firma/panel", "Panel.exe").is_err());
+    }
+
+    #[test]
+    fn betas_are_listed_with_their_file() {
+        let page = json!([{ "tag_name": "v0.3.0-beta", "prerelease": true, "assets": [asset(5, "Panel.exe", "uploaded")] }, { "tag_name": "v0.3.0-beta.2", "prerelease": true, "assets": [] }]);
+        let known = Fake(vec![("repos/firma/panel/releases?per_page=30", page)]);
+        let found = releases(&known, "firma/panel", "Panel.exe").unwrap();
+        assert_eq!(found.iter().map(|one| (one.tag.as_str(), one.file.is_some())).collect::<Vec<_>>(), [("v0.3.0-beta", true), ("v0.3.0-beta.2", false)]);
     }
 
     #[test]

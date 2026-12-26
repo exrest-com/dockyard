@@ -42,10 +42,10 @@ fn create(app: &AppHandle, label: &str) -> tauri::Result<()> {
     }
     match label {
         // Poświata trzyma też mikrofon i głośnik rozmowy na żywo.
-        AURA => crate::live::guard_microphone(&overlay(app, AURA, "Poświata asystenta", (1.0, 1.0), true)?),
-        ISLAND => overlay(app, ISLAND, "Wyspa asystenta", (SIZE.0 + 2.0 * Popup::ROOM.0, SIZE.1 + 2.0 * Popup::ROOM.1), false).map(drop),
+        AURA => crate::live::guard_microphone(&overlay(app, AURA, words::pick("Poświata asystenta", "Assistant's glow"), (1.0, 1.0), true)?),
+        ISLAND => overlay(app, ISLAND, words::pick("Wyspa asystenta", "Assistant's island"), (SIZE.0 + 2.0 * Popup::ROOM.0, SIZE.1 + 2.0 * Popup::ROOM.1), false).map(drop),
         // Krąg przepuszcza kliknięcia, bo pojawia się dokładnie tam, gdzie asystent zaraz kliknie.
-        _ => overlay(app, TOUCH, "Miejsce kliknięcia", (RING, RING), true).map(drop),
+        _ => overlay(app, TOUCH, words::pick("Miejsce kliknięcia", "Click spot"), (RING, RING), true).map(drop),
     }
 }
 

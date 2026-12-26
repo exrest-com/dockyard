@@ -57,7 +57,7 @@ pub fn owner_in(text: &str) -> Option<&str> {
 
 /// Kto to jest i co ma, od ostatnio zmienionego. Także ktoś, z kim to konto nie ma nic wspólnego: wtedy widać to, co publiczne.
 pub fn visit(source: &dyn Ask, name: &str) -> Result<(Account, Vec<Repo>), Trouble> {
-    let nobody = || Trouble::Other("Nie ma takiej organizacji ani konta na GitHubie.".into());
+    let nobody = || Trouble::Other(words::pick("Nie ma takiej organizacji ani konta na GitHubie.", "There is no such organization or account on GitHub.").into());
     if !login(name) {
         return Err(nobody());
     }
@@ -67,7 +67,7 @@ pub fn visit(source: &dyn Ask, name: &str) -> Result<(Account, Vec<Repo>), Troub
           repositories(first: 100, ownerAffiliations: [OWNER], orderBy: {{ field: PUSHED_AT, direction: DESC }}) {{ nodes {{ ...R }} }}
         }} }}\n{FIELDS}"
     );
-    let answer = source.ask(&query, json!({ "login": name })).map_err(|trouble| if trouble == Trouble::gone() { nobody() } else { trouble })?;
+    let answer = source.ask(&query, json!({ "login": name })).map_err(|trouble| if trouble.is_gone() { nobody() } else { trouble })?;
     let found = &answer["o"];
     if found["login"].as_str().is_none() {
         return Err(nobody());
@@ -90,7 +90,7 @@ pub fn pinned(source: &dyn Ask, wanted: &[(String, Pins)]) -> Result<Vec<(String
     }
     let parts: Vec<String> = asked.iter().enumerate().map(|(at, (_, _, one))| format!("p{at}: {one}")).collect();
     let answer = match source.ask(&format!("query {{ {} }}\n{FIELDS}", parts.join("\n")), json!({})) {
-        Err(trouble) if trouble == Trouble::gone() => return Ok(found),
+        Err(trouble) if trouble.is_gone() => return Ok(found),
         answer => answer?,
     };
     for (part, (at, saved, _)) in asked.iter().enumerate() {

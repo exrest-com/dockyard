@@ -9,7 +9,7 @@ import { createHeat } from "./heat.js";
 import { HOURGLASS, SAND } from "./limits-words.js";
 import { NOTE, paintCover } from "./player.js";
 import { degrees, describe } from "./sky.js";
-import { t } from "./words.js";
+import { locale, t } from "./words.js";
 
 const $ = (id) => document.getElementById(id);
 const stage = $("stage");
@@ -20,26 +20,26 @@ const draw = (path) => `<svg viewBox="0 0 20 20" aria-hidden="true">${path}</svg
 
 /** Nazwy części są też w src/center.rs. `needs` to część, bez której przełącznik na razie nic nie zmienia. */
 const PARTS = {
-  bar: { name: "Pasek", on: "Zamiast paska Windows", off: "Działa pasek Windows", icon: '<rect x="2.5" y="4" width="15" height="12" rx="2.2"/><path d="M5.5 13h2M9 13h2M12.5 13h2"/>' },
-  shelf: { name: "Półka", on: "Skróty na dole ekranu", off: "Schowana", icon: '<path d="M3 15.5h14"/><rect x="4" y="8.5" width="4.4" height="4.4" rx="1.2"/><rect x="11.6" y="8.5" width="4.4" height="4.4" rx="1.2"/>' },
-  always: { name: "Półka na wierzchu", on: "Nie chowa się pod oknami", off: "Chowa się pod oknami", needs: "shelf", icon: '<rect x="3" y="3.5" width="11" height="8.5" rx="1.8"/><rect x="6.5" y="9.5" width="10.5" height="7" rx="1.8" fill="currentColor" stroke="none"/>' },
-  trash: { name: "Kosz", on: "Na prawym końcu półki", off: "Nie ma go na półce", needs: "shelf", icon: '<path d="M4 5.8h12M8 5.6V4.2c0-.6.4-1 1-1h2c.6 0 1 .4 1 1v1.4M5.6 6l.7 9.3c.1.9.7 1.5 1.6 1.5h4.2c.9 0 1.5-.6 1.6-1.5l.7-9.3M8.5 8.8l.2 5M11.5 8.8l-.2 5"/>' },
-  start: { name: "Start", on: "Menu od Dockyard", off: "Menu z Windows", needs: "bar", icon: '<rect x="3.5" y="3.5" width="5.4" height="5.4" rx="1.5"/><rect x="11.1" y="3.5" width="5.4" height="5.4" rx="1.5"/><rect x="3.5" y="11.1" width="5.4" height="5.4" rx="1.5"/><rect x="11.1" y="11.1" width="5.4" height="5.4" rx="1.5"/>' },
-  search: { name: "Szukajka", on: "Szukanie od Dockyard", off: "Szukanie z Windows", needs: "bar", icon: '<circle cx="8.8" cy="8.8" r="5.3"/><path d="m12.8 12.8 4 4"/>' },
-  quick: { name: "Centrum sterowania", on: "Dźwięk, mikrofon, sieć", off: "Panel z Windows", needs: "bar", icon: '<path d="M3.5 6.5h7M15 6.5h1.5M3.5 13.5H5M9.5 13.5h7"/><circle cx="12.7" cy="6.5" r="2.2"/><circle cx="7.2" cy="13.5" r="2.2"/>' },
-  calendar: { name: "Kalendarz", on: "Miesiąc pod zegarem", off: "Kalendarz z Windows", needs: "bar", icon: '<rect x="3.2" y="4.5" width="13.6" height="12" rx="2.2"/><path d="M3.2 8.5h13.6M7 3v3M13 3v3"/>' },
-  launchpad: { name: "Launchpad", on: "Siatka programów w stylu macOS", off: "Wyłączony", needs: "bar", icon: '<g class="dots"><rect x="3.4" y="3.4" width="3.4" height="3.4" rx="1"/><rect x="8.3" y="3.4" width="3.4" height="3.4" rx="1"/><rect x="13.2" y="3.4" width="3.4" height="3.4" rx="1"/><rect x="3.4" y="8.3" width="3.4" height="3.4" rx="1"/><rect x="8.3" y="8.3" width="3.4" height="3.4" rx="1"/><rect x="13.2" y="8.3" width="3.4" height="3.4" rx="1"/><rect x="3.4" y="13.2" width="3.4" height="3.4" rx="1"/><rect x="8.3" y="13.2" width="3.4" height="3.4" rx="1"/><rect x="13.2" y="13.2" width="3.4" height="3.4" rx="1"/></g>' },
-  winkey: { name: "Klawisz Windows", on: "Otwiera menu od Dockyard", off: "Otwiera menu z Windows", needs: "bar", icon: '<rect x="3" y="3" width="14" height="14" rx="3.2"/><path d="M7 7h2.4v2.4H7zM10.9 7h2.4v2.4h-2.4zM7 10.9h2.4v2.4H7zM10.9 10.9h2.4v2.4h-2.4z"/>' },
-  files: { name: "Pliki", on: "Foldery w oknie Dockyard", off: "Foldery w Eksploratorze", icon: '<path d="M3 6.2c0-1 .8-1.7 1.7-1.7h3l1.7 2h5.9c1 0 1.7.8 1.7 1.7v5.6c0 1-.8 1.7-1.7 1.7H4.7c-1 0-1.7-.8-1.7-1.7Z"/><path d="M3 9.3h14"/>' },
-  fileskey: { name: "Klawisze Win+E", on: "Otwierają Pliki", off: "Otwierają Eksplorator", needs: "files", icon: '<rect x="2.5" y="5" width="15" height="10" rx="2.2"/><path d="M5.5 8h.1M8.5 8h.1M11.5 8h.1M14.5 8h.1M7 12h6"/>' },
-  preview: { name: "Podgląd okien", on: "Miniatury przy pasku", off: "Bez miniatur", needs: "bar", icon: '<rect x="2.8" y="4.5" width="6.6" height="7" rx="1.5"/><rect x="10.8" y="4.5" width="6.6" height="7" rx="1.5"/><path d="M7 15.5h6"/>' },
-  weather: { name: "Pogoda", on: "Widoczna na pasku", off: "Schowana", needs: "bar", icon: '<path d="M6 15.5h8a3.3 3.3 0 0 0 .4-6.5 4.7 4.7 0 0 0-9-.8A3.7 3.7 0 0 0 6 15.5Z"/>' },
-  music: { name: "Muzyka", on: "Utwór i sterowanie", off: "Schowana", needs: "bar", icon: '<path d="M7.6 14.4V5.6l7-1.6v8.6"/><circle cx="5.7" cy="14.4" r="1.9"/><circle cx="12.7" cy="12.6" r="1.9"/>' },
-  github: { name: "GitHub", on: "Zmiany w repozytoriach", off: "Schowany", needs: "bar", icon: '<circle cx="6" cy="5" r="1.9"/><circle cx="6" cy="15" r="1.9"/><circle cx="14" cy="7" r="1.9"/><path d="M6 6.9v6.2M14 8.9c0 2.6-3.6 2.4-7.4 4"/>' },
-  meters: { name: "Obciążenie", on: "Procesor, pamięć, dysk", off: "W ukrytych ikonach", needs: "bar", icon: '<path d="M4.6 15a7 7 0 1 1 10.8 0"/><path d="m10 11 3-3.4"/>' },
-  limits: { name: "Limity Claude", on: "Okno 5 godzin i tydzień", off: "Schowane", needs: "bar", icon: HOURGLASS },
-  assistant: { name: "Asystent", on: "Rozmowa i sterowanie", off: "Nie słucha i nie działa", icon: '<path d="M10 3c.6 4.2 2.8 6.4 7 7-4.2.6-6.4 2.8-7 7-.6-4.2-2.8-6.4-7-7 4.2-.6 6.4-2.8 7-7Z"/>' },
-  autostart: { name: "Autostart", on: "Rusza razem z Windows", off: "Uruchamiasz ręcznie", icon: '<path d="M10 3v6.5"/><path d="M6 5.4a6 6 0 1 0 8 0"/>' },
+  bar: { name: t("Pasek", "Bar"), on: t("Zamiast paska Windows", "Instead of the Windows bar"), off: t("Działa pasek Windows", "The Windows bar works"), icon: '<rect x="2.5" y="4" width="15" height="12" rx="2.2"/><path d="M5.5 13h2M9 13h2M12.5 13h2"/>' },
+  shelf: { name: t("Półka", "Shelf"), on: t("Skróty na dole ekranu", "Shortcuts at the bottom of the screen"), off: t("Schowana", "Hidden"), icon: '<path d="M3 15.5h14"/><rect x="4" y="8.5" width="4.4" height="4.4" rx="1.2"/><rect x="11.6" y="8.5" width="4.4" height="4.4" rx="1.2"/>' },
+  always: { name: t("Półka na wierzchu", "Shelf on top"), on: t("Nie chowa się pod oknami", "Stays above windows"), off: t("Chowa się pod oknami", "Hides under windows"), needs: "shelf", icon: '<rect x="3" y="3.5" width="11" height="8.5" rx="1.8"/><rect x="6.5" y="9.5" width="10.5" height="7" rx="1.8" fill="currentColor" stroke="none"/>' },
+  trash: { name: t("Kosz", "Recycle Bin"), on: t("Na prawym końcu półki", "At the right end of the shelf"), off: t("Nie ma go na półce", "Not on the shelf"), needs: "shelf", icon: '<path d="M4 5.8h12M8 5.6V4.2c0-.6.4-1 1-1h2c.6 0 1 .4 1 1v1.4M5.6 6l.7 9.3c.1.9.7 1.5 1.6 1.5h4.2c.9 0 1.5-.6 1.6-1.5l.7-9.3M8.5 8.8l.2 5M11.5 8.8l-.2 5"/>' },
+  start: { name: t("Start", "Start"), on: t("Menu od Dockyard", "Dockyard's menu"), off: t("Menu z Windows", "Windows menu"), needs: "bar", icon: '<rect x="3.5" y="3.5" width="5.4" height="5.4" rx="1.5"/><rect x="11.1" y="3.5" width="5.4" height="5.4" rx="1.5"/><rect x="3.5" y="11.1" width="5.4" height="5.4" rx="1.5"/><rect x="11.1" y="11.1" width="5.4" height="5.4" rx="1.5"/>' },
+  search: { name: t("Szukajka", "Search"), on: t("Szukanie od Dockyard", "Searching from Dockyard"), off: t("Szukanie z Windows", "Searching from Windows"), needs: "bar", icon: '<circle cx="8.8" cy="8.8" r="5.3"/><path d="m12.8 12.8 4 4"/>' },
+  quick: { name: t("Centrum sterowania", "Control center"), on: t("Dźwięk, mikrofon, sieć", "Sound, microphone, network"), off: t("Panel z Windows", "Windows panel"), needs: "bar", icon: '<path d="M3.5 6.5h7M15 6.5h1.5M3.5 13.5H5M9.5 13.5h7"/><circle cx="12.7" cy="6.5" r="2.2"/><circle cx="7.2" cy="13.5" r="2.2"/>' },
+  calendar: { name: t("Kalendarz", "Calendar"), on: t("Miesiąc pod zegarem", "Month under the clock"), off: t("Kalendarz z Windows", "Windows calendar"), needs: "bar", icon: '<rect x="3.2" y="4.5" width="13.6" height="12" rx="2.2"/><path d="M3.2 8.5h13.6M7 3v3M13 3v3"/>' },
+  launchpad: { name: t("Launchpad", "Launchpad"), on: t("Siatka programów w stylu macOS", "Grid of programs in the macOS style"), off: t("Wyłączony", "Off"), needs: "bar", icon: '<g class="dots"><rect x="3.4" y="3.4" width="3.4" height="3.4" rx="1"/><rect x="8.3" y="3.4" width="3.4" height="3.4" rx="1"/><rect x="13.2" y="3.4" width="3.4" height="3.4" rx="1"/><rect x="3.4" y="8.3" width="3.4" height="3.4" rx="1"/><rect x="8.3" y="8.3" width="3.4" height="3.4" rx="1"/><rect x="13.2" y="8.3" width="3.4" height="3.4" rx="1"/><rect x="3.4" y="13.2" width="3.4" height="3.4" rx="1"/><rect x="8.3" y="13.2" width="3.4" height="3.4" rx="1"/><rect x="13.2" y="13.2" width="3.4" height="3.4" rx="1"/></g>' },
+  winkey: { name: t("Klawisz Windows", "Windows key"), on: t("Otwiera menu od Dockyard", "Opens Dockyard's menu"), off: t("Otwiera menu z Windows", "Opens the Windows menu"), needs: "bar", icon: '<rect x="3" y="3" width="14" height="14" rx="3.2"/><path d="M7 7h2.4v2.4H7zM10.9 7h2.4v2.4h-2.4zM7 10.9h2.4v2.4H7zM10.9 10.9h2.4v2.4h-2.4z"/>' },
+  files: { name: t("Pliki", "Files"), on: t("Foldery w oknie Dockyard", "Folders in a Dockyard window"), off: t("Foldery w Eksploratorze", "Folders in File Explorer"), icon: '<path d="M3 6.2c0-1 .8-1.7 1.7-1.7h3l1.7 2h5.9c1 0 1.7.8 1.7 1.7v5.6c0 1-.8 1.7-1.7 1.7H4.7c-1 0-1.7-.8-1.7-1.7Z"/><path d="M3 9.3h14"/>' },
+  fileskey: { name: t("Klawisze Win+E", "Win+E keys"), on: t("Otwierają Pliki", "Open Files"), off: t("Otwierają Eksplorator", "Open File Explorer"), needs: "files", icon: '<rect x="2.5" y="5" width="15" height="10" rx="2.2"/><path d="M5.5 8h.1M8.5 8h.1M11.5 8h.1M14.5 8h.1M7 12h6"/>' },
+  preview: { name: t("Podgląd okien", "Window previews"), on: t("Miniatury przy pasku", "Thumbnails by the bar"), off: t("Bez miniatur", "No thumbnails"), needs: "bar", icon: '<rect x="2.8" y="4.5" width="6.6" height="7" rx="1.5"/><rect x="10.8" y="4.5" width="6.6" height="7" rx="1.5"/><path d="M7 15.5h6"/>' },
+  weather: { name: t("Pogoda", "Weather"), on: t("Widoczna na pasku", "Shown on the bar"), off: t("Schowana", "Hidden"), needs: "bar", icon: '<path d="M6 15.5h8a3.3 3.3 0 0 0 .4-6.5 4.7 4.7 0 0 0-9-.8A3.7 3.7 0 0 0 6 15.5Z"/>' },
+  music: { name: t("Muzyka", "Music"), on: t("Utwór i sterowanie", "Track and controls"), off: t("Schowana", "Hidden"), needs: "bar", icon: '<path d="M7.6 14.4V5.6l7-1.6v8.6"/><circle cx="5.7" cy="14.4" r="1.9"/><circle cx="12.7" cy="12.6" r="1.9"/>' },
+  github: { name: t("GitHub", "GitHub"), on: t("Zmiany w repozytoriach", "Changes in repositories"), off: t("Schowany", "Hidden"), needs: "bar", icon: '<circle cx="6" cy="5" r="1.9"/><circle cx="6" cy="15" r="1.9"/><circle cx="14" cy="7" r="1.9"/><path d="M6 6.9v6.2M14 8.9c0 2.6-3.6 2.4-7.4 4"/>' },
+  meters: { name: t("Obciążenie", "Load"), on: t("Procesor, pamięć, dysk", "Processor, memory, disk"), off: t("W ukrytych ikonach", "In hidden icons"), needs: "bar", icon: '<path d="M4.6 15a7 7 0 1 1 10.8 0"/><path d="m10 11 3-3.4"/>' },
+  limits: { name: t("Limity Claude", "Claude limits"), on: t("Okno 5 godzin i tydzień", "5-hour window and week"), off: t("Schowane", "Hidden"), needs: "bar", icon: HOURGLASS },
+  assistant: { name: t("Asystent", "Assistant"), on: t("Rozmowa i sterowanie", "Talk and control"), off: t("Nie słucha i nie działa", "Not listening or working"), icon: '<path d="M10 3c.6 4.2 2.8 6.4 7 7-4.2.6-6.4 2.8-7 7-.6-4.2-2.8-6.4-7-7 4.2-.6 6.4-2.8 7-7Z"/>' },
+  autostart: { name: t("Autostart", "Start with Windows"), on: t("Rusza razem z Windows", "Starts with Windows"), off: t("Uruchamiasz ręcznie", "You start it yourself"), icon: '<path d="M10 3v6.5"/><path d="M6 5.4a6 6 0 1 0 8 0"/>' },
 };
 let state = {}; // nazwa części → czy włączona
 const say = (text) => ($("note").textContent = text);
@@ -52,12 +52,12 @@ const styles = createStyles({ stage, say, on: (part) => state[part] !== false, g
  *  `load` doczytuje to, czego nie warto trzymać, zanim ktoś tu zajrzy.
  *  Miejsce działu „Asystent” zna też src/center.rs. */
 const SECTIONS = [
-  { name: "Wygląd", stage: true, keys: true, page: () => styles.nodes, stop: styles.stop, icon: '<path d="M10 3a7 7 0 1 0 0 14c1.4 0 1.9-.9 1.5-1.9-.5-1.3.2-2.4 1.6-2.4h1.5c1.5 0 2.4-1 2.4-2.6C17 6.1 13.9 3 10 3Z"/><circle class="dot" cx="6.7" cy="9.8" r="1.1"/><circle class="dot" cx="9.3" cy="6.5" r="1.1"/><circle class="dot" cx="13" cy="7.5" r="1.1"/>' },
-  { name: "Nakładki", stage: true, page: overlays, start: () => pad.ask(), icon: '<rect x="2.8" y="3.5" width="14.4" height="13" rx="2.4"/><path d="M6 13.3h8"/>' },
-  { name: "Widgety", stage: true, page: widgets, icon: '<rect x="3" y="3" width="6" height="8" rx="1.7"/><rect x="11" y="3" width="6" height="4.6" rx="1.7"/><rect x="3" y="13" width="6" height="4" rx="1.7"/><rect x="11" y="9.6" width="6" height="7.4" rx="1.7"/>' },
-  { name: "Wentylatory", page: () => heat.nodes, start: heat.start, stop: heat.stop, icon: '<circle cx="10" cy="10" r="1.6"/><path d="M10 8.4c-1.6-1.7-1.7-5 .6-5.3 2.500-.3 2.800 3.300.9 5.600M11.400 10.800c2.300-.5 5.100 1.100 4.200 3.200-1 2.300-4.300.8-5.300-2M8.600 10.800c-.7 2.200-3.500 3.900-4.900 2.100-1.500-2 1.400-4.100 4.300-3.500"/>' },
-  { name: "Asystent", page: assistant, load: meet, start: () => meet().then((mind) => mind.start()), stop: () => mind?.then((mind) => mind.stop()), leave: () => mind?.then((mind) => mind.leave()), icon: PARTS.assistant.icon },
-  { name: "Program", stage: true, page: program, start: () => heard(), icon: PARTS.autostart.icon },
+  { name: t("Wygląd", "Look"), stage: true, keys: true, page: () => styles.nodes, stop: styles.stop, icon: '<path d="M10 3a7 7 0 1 0 0 14c1.4 0 1.9-.9 1.5-1.9-.5-1.3.2-2.4 1.6-2.4h1.5c1.5 0 2.4-1 2.4-2.6C17 6.1 13.9 3 10 3Z"/><circle class="dot" cx="6.7" cy="9.8" r="1.1"/><circle class="dot" cx="9.3" cy="6.5" r="1.1"/><circle class="dot" cx="13" cy="7.5" r="1.1"/>' },
+  { name: t("Nakładki", "Overlays"), stage: true, page: overlays, start: () => pad.ask(), icon: '<rect x="2.8" y="3.5" width="14.4" height="13" rx="2.4"/><path d="M6 13.3h8"/>' },
+  { name: t("Widgety", "Widgets"), stage: true, page: widgets, icon: '<rect x="3" y="3" width="6" height="8" rx="1.7"/><rect x="11" y="3" width="6" height="4.6" rx="1.7"/><rect x="3" y="13" width="6" height="4" rx="1.7"/><rect x="11" y="9.6" width="6" height="7.4" rx="1.7"/>' },
+  { name: t("Wentylatory", "Fans"), page: () => heat.nodes, start: heat.start, stop: heat.stop, icon: '<circle cx="10" cy="10" r="1.6"/><path d="M10 8.4c-1.6-1.7-1.7-5 .6-5.3 2.500-.3 2.800 3.300.9 5.600M11.400 10.800c2.300-.5 5.100 1.100 4.200 3.200-1 2.300-4.300.8-5.300-2M8.600 10.800c-.7 2.200-3.500 3.900-4.900 2.100-1.500-2 1.400-4.100 4.300-3.500"/>' },
+  { name: t("Asystent", "Assistant"), page: assistant, load: meet, start: () => meet().then((mind) => mind.start()), stop: () => mind?.then((mind) => mind.stop()), leave: () => mind?.then((mind) => mind.leave()), icon: PARTS.assistant.icon },
+  { name: t("Program", "Program"), stage: true, page: program, start: () => heard(), icon: PARTS.autostart.icon },
 ];
 
 let hot = ""; // część, na którą wskazuje mysz
@@ -109,7 +109,7 @@ async function flip(key, on) {
 // Zamknięcie wymaga drugiego kliknięcia, a dwuklik to za mało, żeby zdążyć przeczytać pytanie.
 const READ = 700; // ms
 let asked = 0;
-const leave = row("Zamknij Dockyard", "Wraca pasek Windows", '<path d="m6 6 8 8M14 6l-8 8"/>');
+const leave = row(t("Zamknij Dockyard", "Close Dockyard"), t("Wraca pasek Windows", "The Windows bar comes back"), '<path d="m6 6 8 8M14 6l-8 8"/>');
 leave.addEventListener("click", () => {
   if (!asked) return doubt(true);
   if (performance.now() - asked > READ) invoke("quit").catch((reason) => ($("note").textContent = String(reason)));
@@ -119,7 +119,7 @@ leave.addEventListener("pointerleave", () => doubt(false));
 function doubt(on) {
   asked = on ? performance.now() : 0;
   leave.classList.toggle("sure", on);
-  leave.querySelector("small").textContent = on ? "Na pewno? Kliknij jeszcze raz" : "Wraca pasek Windows";
+  leave.querySelector("small").textContent = on ? t("Na pewno? Kliknij jeszcze raz", "Are you sure? Click again") : t("Wraca pasek Windows", "The Windows bar comes back");
 }
 
 /** Mały przycisk na karcie, obok przełącznika. */
@@ -141,23 +141,23 @@ function group(title, nodes, look = "cards") {
 }
 
 function overlays() {
-  const nodes = [group("Pasek i półka", ["bar", "preview", "shelf", "always", "trash"].map(card)), group("Okienka", ["start", "search", "quick", "calendar", "launchpad", "winkey"].map(card)), group("Launchpad", [pad.node], "panel"), group("Pliki i foldery", ["files", "fileskey"].map(card))];
-  add = extra("shelf", "Dodaj aplikację do półki", '<path d="M10 4v12M4 10h12"/>', () => invoke("open_popup", { name: "picker" }));
+  const nodes = [group(t("Pasek i półka", "Bar and shelf"), ["bar", "preview", "shelf", "always", "trash"].map(card)), group(t("Okienka", "Windows"), ["start", "search", "quick", "calendar", "launchpad", "winkey"].map(card)), group("Launchpad", [pad.node], "panel"), group(t("Pliki i foldery", "Files and folders"), ["files", "fileskey"].map(card))];
+  add = extra("shelf", t("Dodaj aplikację do półki", "Add an app to the shelf"), '<path d="M10 4v12M4 10h12"/>', () => invoke("open_popup", { name: "picker" }));
   warms(add, "picker");
-  split = extra("shelf", "Dodaj separator do półki", '<path d="M10 3.5v13"/><rect x="2.8" y="7.3" width="4" height="5.4" rx="1.2"/><rect x="13.2" y="7.3" width="4" height="5.4" rx="1.2"/>', () =>
+  split = extra("shelf", t("Dodaj separator do półki", "Add a separator to the shelf"), '<path d="M10 3.5v13"/><rect x="2.8" y="7.3" width="4" height="5.4" rx="1.2"/><rect x="13.2" y="7.3" width="4" height="5.4" rx="1.2"/>', () =>
     invoke("add_gap", { after: null }).then(() => ask("items")).then(pinned).catch((reason) => say(String(reason))));
   return nodes;
 }
 
 const tip = el("p", "tip");
-const town = el("button", "quiet", { textContent: "Zmień" });
+const town = el("button", "quiet", { textContent: t("Zmień", "Change") });
 town.addEventListener("click", () => invoke("place_settings"));
 warms(town, "weather");
-const naming = option("Pokazuj nazwę miejscowości");
-const others = option("Pokazuj muzykę z innych aplikacji");
-const player = el("select", "", { ariaLabel: "Gdzie otwierać YouTube Music" });
-const townRow = row("Miejscowość", "", '<path d="M10 17s5.2-4.7 5.2-8.7a5.2 5.2 0 0 0-10.4 0C4.8 12.3 10 17 10 17Z"/><circle cx="10" cy="8.3" r="1.8"/>', town);
-const playerRow = row("YouTube Music", "Gdzie ma się otwierać", '<rect x="2.8" y="4.5" width="14.4" height="11" rx="2.6"/><path d="m8.5 7.8 3.8 2.2-3.8 2.2Z"/>', player);
+const naming = option(t("Pokazuj nazwę miejscowości", "Show the place name"));
+const others = option(t("Pokazuj muzykę z innych aplikacji", "Show music from other apps"));
+const player = el("select", "", { ariaLabel: t("Gdzie otwierać YouTube Music", "Where to open YouTube Music") });
+const townRow = row(t("Miejscowość", "Place"), "", '<path d="M10 17s5.2-4.7 5.2-8.7a5.2 5.2 0 0 0-10.4 0C4.8 12.3 10 17 10 17Z"/><circle cx="10" cy="8.3" r="1.8"/>', town);
+const playerRow = row("YouTube Music", t("Gdzie ma się otwierać", "Where it opens"), '<rect x="2.8" y="4.5" width="14.4" height="11" rx="2.6"/><path d="m8.5 7.8 3.8 2.2-3.8 2.2Z"/>', player);
 
 playerRow.hidden = true;
 
@@ -193,7 +193,7 @@ function follow(name, show) {
 }
 
 const townState = follow("place_kept", (kept) => {
-  townRow.querySelector("small").textContent = kept?.place ?? "Nie wybrano";
+  townRow.querySelector("small").textContent = kept?.place ?? t("Nie wybrano", "None chosen");
   naming.disabled = !kept;
   naming.checked = Boolean(kept?.show_place);
 });
@@ -215,10 +215,10 @@ player.addEventListener("change", () => musicState.change("music_place", { place
 /* ---- aktualizacja ---- */
 
 const renew = el("button", "act");
-const about = el("button", "act", { textContent: "Co nowego" });
+const about = el("button", "act", { textContent: t("Co nowego", "What's new") });
 const fault = el("small", "fault");
 const notes = el("div", "notes");
-const renewRow = row("Aktualizacja", "", '<path d="M10 3.5v8.7M6.4 8.8l3.6 3.6 3.6-3.6M4 16h12"/>', renew);
+const renewRow = row(t("Aktualizacja", "Update"), "", '<path d="M10 3.5v8.7M6.4 8.8l3.6 3.6 3.6-3.6M4 16h12"/>', renew);
 renew.before(about);
 renewRow.append(fault, notes);
 fault.setAttribute("role", "status");
@@ -239,9 +239,9 @@ function renewal() {
   renewRow.classList.toggle("busy", Boolean(busy));
   renewRow.style.setProperty("--part", busy ? busy.done / (busy.total || 1) : 0);
   renewRow.querySelector("small").textContent = busy
-    ? busy.done < busy.total ? `Pobieram… ${Math.floor((100 * busy.done) / busy.total)}%` : "Uruchamiam nową wersję…"
-    : news ? `Czeka wersja ${news.version}` : waiting ? "Sprawdzam…" : `Masz ${checked && !trouble ? "najnowszą " : ""}wersję ${version}`;
-  const name = news ? "Zaktualizuj" : "Sprawdź";
+    ? busy.done < busy.total ? `${t("Pobieram…", "Downloading…")} ${Math.floor((100 * busy.done) / busy.total)}%` : t("Uruchamiam nową wersję…", "Starting the new version…")
+    : news ? t(`Czeka wersja ${news.version}`, `Version ${news.version} is waiting`) : waiting ? t("Sprawdzam…", "Checking…") : t(`Masz ${checked && !trouble ? "najnowszą " : ""}wersję ${version}`, `You have ${checked && !trouble ? "the latest " : ""}version ${version}`);
+  const name = news ? t("Zaktualizuj", "Update") : t("Sprawdź", "Check");
   if (renew.textContent !== name) {
     renew.textContent = name;
     since = performance.now();
@@ -256,7 +256,7 @@ function renewal() {
   if (!notes.hidden && told !== `${version} ${news?.version}`) story();
   const { tab } = [...pages].find(([section]) => section.page === program)[1];
   tab.classList.toggle("news", Boolean(news));
-  tab.title = news ? "Czeka nowa wersja" : "";
+  tab.title = news ? t("Czeka nowa wersja", "New version waiting") : "";
 }
 
 renew.addEventListener("click", async () => {
@@ -292,10 +292,10 @@ function welcome() {
 function widgets() {
   const pair = el("div", "pair");
   pair.append(
-    group("Pogoda", [townRow, row("Nazwa miejscowości", "Widoczna w okienku pogody", '<path d="M4 6V4.5h12V6M10 4.5v11M7.5 15.5h5"/>', naming)], "panel"),
-    group("Muzyka", [playerRow, row("Inne aplikacje", "Muzyka też z przeglądarek", PARTS.music.icon, others)], "panel"),
+    group(t("Pogoda", "Weather"), [townRow, row(t("Nazwa miejscowości", "Place name"), t("Widoczna w okienku pogody", "Shown in the weather pop-up"), '<path d="M4 6V4.5h12V6M10 4.5v11M7.5 15.5h5"/>', naming)], "panel"),
+    group(t("Muzyka", "Music"), [playerRow, row(t("Inne aplikacje", "Other apps"), t("Muzyka też z przeglądarek", "Music from browsers too"), PARTS.music.icon, others)], "panel"),
   );
-  return [group("Na pasku", ["weather", "music", "github", "meters", "limits"].map(card)), pair];
+  return [group(t("Na pasku", "On the bar"), ["weather", "music", "github", "meters", "limits"].map(card)), pair];
 }
 
 /** Zmiana wczytuje wszystkie strony od nowa, także tę. */
@@ -319,7 +319,7 @@ let mind = null; // obietnica reszty działu: wczytuje się dopiero, gdy ktoś d
 /** Od razu jest sam przełącznik. Ustawienia włączonego asystenta dokłada center-assistant.js. */
 function assistant() {
   const box = el("div");
-  const switches = group("Działanie", [card("assistant")]);
+  const switches = group(t("Działanie", "Running"), [card("assistant")]);
   switches.append(tip);
   box.append(switches);
   return [box];
@@ -407,15 +407,15 @@ function tell() {
   const move = styles.hint();
   if (part && !move?.keys) {
     const useless = part.needs && !state[part.needs];
-    $("caption").textContent = useless ? `${part.name}: najpierw włącz ${{ bar: "pasek", shelf: "półkę", files: "Pliki" }[part.needs]}` : `${part.name}: ${lower(state[hot] ? part.on : part.off)}${move ? `. ${upper(move.text)}` : ""}`;
+    $("caption").textContent = useless ? `${part.name}: ${t("najpierw włącz", "turn on first")} ${{ bar: t("pasek", "the bar"), shelf: t("półkę", "the shelf"), files: t("Pliki", "Files") }[part.needs]}` : `${part.name}: ${lower(state[hot] ? part.on : part.off)}${move ? `. ${upper(move.text)}` : ""}`;
   } else if (move) {
     $("caption").textContent = `${move.name}: ${move.text}`;
   } else if (state.bar === false && state.shelf === false) {
-    $("caption").textContent = "Pasek i półka są wyłączone. Centrum wróci, gdy uruchomisz Dockyard jeszcze raz.";
+    $("caption").textContent = t("Pasek i półka są wyłączone. Centrum wróci, gdy uruchomisz Dockyard jeszcze raz.", "The bar and the shelf are off. The center comes back when you start Dockyard again.");
   } else if (state.bar === false && shown?.keys) {
-    $("caption").textContent = "Pasek jest wyłączony. Włączysz go w dziale Nakładki.";
+    $("caption").textContent = t("Pasek jest wyłączony. Włączysz go w dziale Nakładki.", "The bar is off. Turn it on in the Overlays section.");
   } else {
-    $("caption").textContent = "Kliknij, żeby włączyć albo wyłączyć. Złap i przesuń, żeby przestawić.";
+    $("caption").textContent = t("Kliknij, żeby włączyć albo wyłączyć. Złap i przesuń, żeby przestawić.", "Click to turn on or off. Grab and drag to move.");
   }
 }
 const lower = (text) => text.charAt(0).toLowerCase() + text.slice(1);
@@ -436,8 +436,8 @@ function show() {
   stage.classList.toggle("always", state.always);
   stage.classList.toggle("assistant", state.assistant);
   tip.textContent = state.assistant
-    ? "Treść okien, na których pracuje asystent, trafia do Claude. Zamknij te, których nie chcesz pokazywać."
-    : "Po włączeniu wybierzesz tu jego konto, model i głos.";
+    ? t("Treść okien, na których pracuje asystent, trafia do Claude. Zamknij te, których nie chcesz pokazywać.", "What is in the windows the assistant works in goes to Claude. Close the ones you do not want to show.")
+    : t("Po włączeniu wybierzesz tu jego konto, model i głos.", "Once it is on, you choose its account, model and voice here.");
   mind?.then((mind) => mind.refresh());
   add.hidden = split.hidden = !state.shelf;
   styles.refresh();
@@ -461,7 +461,7 @@ function dress() {
 }
 
 function tick() {
-  const time = new Date().toLocaleTimeString("pl", { hour: "2-digit", minute: "2-digit" });
+  const time = new Date().toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" });
   $("time").textContent = stage.querySelector(".native time").textContent = time;
 }
 function outside() {
@@ -469,13 +469,13 @@ function outside() {
     const now = weather?.data?.current;
     const { icon, text } = describe(now?.weather_code ?? 2, now?.is_day ?? 1);
     $("sky").innerHTML = icon;
-    $("outside").textContent = now ? text : "Pogoda";
+    $("outside").textContent = now ? text : t("Pogoda", "Weather");
     styles.fill({ weather: text });
     $("degrees").textContent = now ? degrees(now.temperature_2m) : "";
   });
 }
 function play(music) {
-  $("track").textContent = music?.track?.title ?? "Muzyka";
+  $("track").textContent = music?.track?.title ?? t("Muzyka", "Music");
   paintCover($("cover"), music?.track?.cover);
 }
 const news = (now) => ($("repo").textContent = now?.latest?.repo.split("/")[1] ?? "GitHub");

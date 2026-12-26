@@ -36,5 +36,5 @@ pub const RECENT: &str = "recent:";
 pub const BIN: &str = "bin:";
 pub const COMPUTER: &str = "computer:";
 
-/// Zdanie po polsku dla człowieka, bez kodów błędów.
+/// Zdanie dla człowieka w języku programu, bez kodów błędów.
 pub type Reply<T> = Result<T, String>;

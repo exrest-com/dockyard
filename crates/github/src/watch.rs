@@ -8,6 +8,7 @@ use crate::{
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::{collections::HashMap, sync::Arc, thread};
+use words::pick;
 
 /// Tyle repozytoriów czytamy dokładnie na początku: te, w których ostatnio coś się działo.
 /// Resztę doczytujemy przy następnych pulsach, po `BATCH`.
@@ -114,7 +115,7 @@ impl Watch {
         let (answer, heads) = (answer?, heads.unwrap_or_default());
         let viewer = &answer["viewer"];
         let Some(login) = viewer["login"].as_str() else {
-            return Err(Trouble::Other("GitHub odpowiedział bez danych konta.".into()));
+            return Err(Trouble::Other(pick("GitHub odpowiedział bez danych konta.", "GitHub answered without the account details.").into()));
         };
         if self.login != login {
             // Po zmianie konta cała historia jest nowa, ale to nie nowości.
@@ -130,6 +131,8 @@ impl Watch {
         self.known.retain(|name, _| listed(name));
         self.settled.retain(|name, _| listed(name));
         self.checks.retain(|change| listed(&change.repo));
+        // Od zapisania mógł się zmienić język.
+        self.checks.iter_mut().for_each(|change| change.title = verdict(change.kind == Kind::Fixed).into());
 
         let first = self.known.is_empty();
         let live = repos.iter().filter(|repo| !repo.archived && plain(&repo.name));
@@ -182,7 +185,7 @@ impl Watch {
         };
         thread::scope(|scope| {
             let parts: Vec<_> = repos.chunks(BATCH).map(|part| scope.spawn(move || ask(part))).collect();
-            parts.into_iter().map(|part| part.join().unwrap_or_else(|_| Err(Trouble::Other("Błąd odczytu".into())))).collect()
+            parts.into_iter().map(|part| part.join().unwrap_or_else(|_| Err(Trouble::Other(pick("Błąd odczytu", "Could not read").into())))).collect()
         })
     }
 
@@ -238,12 +241,16 @@ impl Watch {
     }
 }
 
+fn verdict(good: bool) -> &'static str {
+    if good { pick("Testy znowu przechodzą", "Checks pass again") } else { pick("Testy nie przechodzą", "Checks are failing") }
+}
+
 fn checked(repo: &Repo, head: &str, good: bool, now: &str) -> Change {
     Change {
         id: format!("ci:{head}:{good}:{now}"),
         kind: if good { Kind::Fixed } else { Kind::Broken },
         repo: repo.name.clone(),
-        title: if good { "Testy znowu przechodzą" } else { "Testy nie przechodzą" }.into(),
+        title: verdict(good).into(),
         number: None,
         count: 1,
         into: None,
@@ -280,7 +287,7 @@ fn owners(viewer: &Value) -> Vec<Account> {
 
 /// Jedno repozytorium z bliska, na żądanie.
 pub fn view(source: &dyn Ask, name: &str) -> Result<RepoView, Trouble> {
-    let (owner, repo) = name.split_once('/').filter(|_| plain(name)).ok_or_else(|| Trouble::Other("Nieznane repozytorium".into()))?;
+    let (owner, repo) = name.split_once('/').filter(|_| plain(name)).ok_or_else(|| Trouble::Other(pick("Nieznane repozytorium", "Unknown repository").into()))?;
     let extra = "reviewDecision commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }";
     let query = format!("query($owner: String!, $name: String!) {{ r: repository(owner: $owner, name: $name) {{ ...R }} }}\n{}", fragment(30, 25, extra));
     Ok(data::view(&source.ask(&query, json!({ "owner": owner, "name": repo }))?["r"]))

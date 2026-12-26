@@ -30,7 +30,7 @@ impl<S: Source> Lazy<S> {
     }
 
     fn opened(&mut self) -> Result<&mut S, String> {
-        self.source.as_mut().ok_or_else(|| "Karta nie odpowiada.".into())
+        self.source.as_mut().ok_or_else(|| "Karta nie odpowiada.".into()) // bez tłumaczenia
     }
 }
 

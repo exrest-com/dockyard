@@ -5,6 +5,9 @@ description = "Nazwane potoki między częściami Dockyarda"
 edition = "2021"
 license.workspace = true
 
+[dependencies]
+words = { path = "../words" }
+
 [dependencies.windows]
 version = "0.61"
 features = [

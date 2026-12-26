@@ -1,4 +1,5 @@
 /** Launchpad: siatka programów na cały ekran, ze stronami, folderami i szukaniem. Rachunki na kolejności są w launchpad-order.js. */
+import { t } from "./words.js";
 import { el, invoke, label, listen, onOpen } from "./common.js";
 import { loadApps } from "./find.js";
 import { bare, edit, join, keep, move, program, pull, settle, tidy } from "./launchpad-order.js";
@@ -146,7 +147,7 @@ function update(node, slot) {
   const name = slot.items ? slot.name : apps.get(slot.target).name;
   if (node.entry?.items === slot.items && node.lastChild.textContent === name) return;
   node.entry = slot;
-  node.ariaLabel = slot.items ? `Folder ${name}, programy: ${slot.items.length}` : name;
+  node.ariaLabel = slot.items ? t(`Folder ${name}, programy: ${slot.items.length}`, `Folder ${name}, programs: ${slot.items.length}`) : name;
   node.lastChild.textContent = name;
   if (slot.items) node.firstChild.replaceChildren(...slot.items.slice(0, 9).map(art));
 }
@@ -186,13 +187,13 @@ function paint(slide = false) {
   const count = pages();
   if (dots.childElementCount !== count) {
     dots.replaceChildren(...Array.from({ length: count }, (_, index) => {
-      const dot = el("button", "", { ariaLabel: `Strona ${index + 1} z ${count}` });
+      const dot = el("button", "", { ariaLabel: t(`Strona ${index + 1} z ${count}`, `Page ${index + 1} of ${count}`) });
       dot.addEventListener("click", () => turn(index - page));
       return dot;
     }));
   }
   dots.hidden = count === 1;
-  if (!problem) note.textContent = !apps.size ? "Wczytuję programy…" : found?.length === 0 ? "Nic nie znaleziono" : "";
+  if (!problem) note.textContent = !apps.size ? t("Wczytuję programy…", "Loading programs…") : found?.length === 0 ? t("Nic nie znaleziono", "Nothing found") : "";
   goTo(page);
 }
 
@@ -277,7 +278,7 @@ let ready = 0;
 function run(slot) {
   ready = performance.now() + TWICE;
   if (slot.items) return unfold(slot.key);
-  invoke("open_from_popup", { target: slot.target }).catch((reason) => say(`Nie udało się otworzyć „${apps.get(slot.target).name}”: ${reason}`));
+  invoke("open_from_popup", { target: slot.target }).catch((reason) => say(t(`Nie udało się otworzyć „${apps.get(slot.target).name}”: ${reason}`, `“${apps.get(slot.target).name}” could not be opened: ${reason}`)));
 }
 
 const glide = (node, frames, duration) =>
@@ -346,7 +347,7 @@ function commit(next) {
   changes++;
   full = keep(full, seen);
   if (late) late.saved = full;
-  invoke("launchpad_save", { slots: full }).catch(() => say("Nie udało się zapisać układu."));
+  invoke("launchpad_save", { slots: full }).catch(() => say(t("Nie udało się zapisać układu.", "The layout could not be saved.")));
 }
 
 function adopt() {
@@ -377,7 +378,7 @@ async function refresh() {
     if (!drag && !folder) adopt();
   } catch (reason) {
     console.error(reason);
-    say("Nie udało się wczytać programów.");
+    say(t("Nie udało się wczytać programów.", "The programs could not be loaded."));
   }
 }
 

@@ -4,6 +4,7 @@ import { el, invoke } from "./common.js";
 import { createFan } from "./heat-fan.js";
 import { createOverview, sameRules } from "./heat-overview.js";
 import { same } from "./heat-common.js";
+import { t } from "./words.js";
 
 const EVERY = 2000; // ms między odczytami
 const STALE = 8000; // ms; starszy odczyt nie mówi już, co jest teraz
@@ -48,7 +49,7 @@ export function createHeat(say) {
     const fine = time - loadedAt <= STALE;
     const gpu = fine ? (load?.gpu ?? null) : null;
     // Karta, której wentylatora nie znamy bliżej, ale Windows podaje jego obroty.
-    const spare = !known.length && gpu && gpu.fan !== null ? [{ id: "windows/gpu", kind: "gauge", plug: false, name: "Wentylator karty", rpm: gpu.fan, speed: null }] : [];
+    const spare = !known.length && gpu && gpu.fan !== null ? [{ id: "windows/gpu", kind: "gauge", plug: false, name: t("Wentylator karty", "Card fan"), rpm: gpu.fan, speed: null }] : [];
     return {
       known: Boolean(state), old, lost: failed || time - Math.max(heardAt, begun) > STALE, leaving: time - left < TAKES, busy,
       on: Boolean(state?.on), status: state?.status, trouble: state?.trouble ?? null, support: state?.support ?? null, installed: Boolean(state?.installed), outdated: Boolean(state?.outdated),
@@ -196,7 +197,7 @@ export function createHeat(say) {
   const shared = (id, now) => (whole(now) && now.fans.some((fan) => fan.id === id) ? null : id);
   /** Strony po kolei, tak jak kafelki. */
   const stops = (now) => [
-    ...(whole(now) ? [{ id: null, name: "Wentylatory karty" }] : now.fans.map(({ id, name }) => ({ id, name: `${name} karty` }))),
+    ...(whole(now) ? [{ id: null, name: t("Wentylatory karty", "Card fans") }] : now.fans.map(({ id, name }) => ({ id, name: t(`${name} karty`, `${name} on the card`) }))),
     ...now.sockets.filter(({ silent }) => !silent), ...now.sockets.filter(({ silent }) => silent),
   ];
   /** Na którym przystanku stoimy. Jeden wentylator ze wspólnej strony karty to wciąż ten sam przystanek. */

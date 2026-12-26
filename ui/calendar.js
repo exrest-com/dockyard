@@ -1,8 +1,9 @@
 import { el, invoke, onOpen } from "./common.js";
+import { locale, t } from "./words.js";
 import { monthDays } from "./month.js";
 
 const $ = (id) => document.getElementById(id);
-const format = (options) => new Intl.DateTimeFormat("pl", options);
+const format = (options) => new Intl.DateTimeFormat(locale, options);
 const heading = format({ month: "long", year: "numeric" });
 const full = format({ dateStyle: "full" });
 const short = format({ weekday: "short" });

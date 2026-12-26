@@ -40,7 +40,8 @@ jobs:
             grep -qvE '\.md$|^docs/|^changelog\.d/|^LICENSES/|^\.github/(ISSUE_TEMPLATE/|CODEOWNERS|dependabot)' "$RUNNER_TEMP/changed" || code=false
           fi
           echo "code=$code" >> "$GITHUB_OUTPUT"
-      - run: node --test tools/notes.test.mjs tools/preview/all.test.mjs
+      - run: node --test tools/notes.test.mjs tools/words.test.mjs tools/preview/all.test.mjs
+      - run: node tools/words.mjs # every text has both languages
 
   rust:
     name: Rust tests

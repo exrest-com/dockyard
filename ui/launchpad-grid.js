@@ -1,5 +1,6 @@
 /** Siatka Launchpada: rachunek, z którego powstaje, i kontrolki, którymi się ją zmienia. Te same są w Launchpadzie i w centrum.
  *  Siatka to `{ icon, cols, rows }`, a `null` znaczy „automatycznie”. Granice pilnuje też program (src/launchpad.rs). */
+import { t } from "./words.js";
 import { el, invoke, listen } from "./common.js";
 
 const LIMITS = { icon: [48, 128], cols: [3, 12], rows: [2, 8] };
@@ -69,7 +70,7 @@ export function createGrid({ measure, apply, say }) {
       kept = await invoke("launchpad_grid", { grid: sent });
       say("");
     } catch (reason) {
-      say(`Nie udało się zapisać siatki: ${reason}`);
+      say(t(`Nie udało się zapisać siatki: ${reason}`, `The grid could not be saved: ${reason}`));
       if (!wanted) take(kept);
     }
     busy = false;
@@ -101,7 +102,7 @@ export function createGrid({ measure, apply, say }) {
     return box;
   };
 
-  const range = el("input", "", { type: "range", min: LIMITS.icon[0], max: LIMITS.icon[1], step: 2, ariaLabel: "Wielkość ikon" });
+  const range = el("input", "", { type: "range", min: LIMITS.icon[0], max: LIMITS.icon[1], step: 2, ariaLabel: t("Wielkość ikon", "Icon size") });
   const value = el("output", "", { ariaHidden: "true" });
   range.addEventListener("input", () => change({ icon: range.valueAsNumber }));
 
@@ -109,7 +110,7 @@ export function createGrid({ measure, apply, say }) {
     const [low, high] = LIMITS[name];
     const group = `mesh-${++made}`;
     const picks = [null, ...Array.from({ length: high - low + 1 }, (_, index) => low + index)].map((count) => {
-      const input = el("input", "", { type: "radio", name: group, ariaLabel: count === null ? "Automatycznie" : String(count) });
+      const input = el("input", "", { type: "radio", name: group, ariaLabel: count === null ? t("Automatycznie", "Automatic") : String(count) });
       input.addEventListener("change", () => change({ [name]: count }));
       const box = el("label", "", { textContent: count ?? "Auto" });
       box.prepend(input);
@@ -119,10 +120,10 @@ export function createGrid({ measure, apply, say }) {
     box.append(...picks.map((pick) => pick.box));
     return { line: row(text, box), draw: () => picks.forEach(({ count, input }) => (input.checked = count === grid[name])) };
   }
-  const [cols, rows] = [choice("Kolumny", "cols"), choice("Wiersze", "rows")];
+  const [cols, rows] = [choice(t("Kolumny", "Columns"), "cols"), choice(t("Wiersze", "Rows"), "rows")];
 
   const outcome = el("small");
-  const reset = el("button", "", { type: "button", textContent: "Przywróć automatyczne" });
+  const reset = el("button", "", { type: "button", textContent: t("Przywróć automatyczne", "Back to automatic") });
   reset.addEventListener("click", () => {
     change({ icon: null, cols: null, rows: null });
     range.focus(); // przycisk zaraz zniknie
@@ -131,7 +132,7 @@ export function createGrid({ measure, apply, say }) {
   foot.append(outcome, reset);
 
   const node = el("div", "mesh");
-  node.append(row("Wielkość ikon", range, value), cols.line, rows.line, foot);
+  node.append(row(t("Wielkość ikon", "Icon size"), range, value), cols.line, rows.line, foot);
 
   function draw() {
     const { icon, cols: across, rows: down } = measure(grid);
@@ -140,11 +141,11 @@ export function createGrid({ measure, apply, say }) {
     if (range.valueAsNumber !== size) range.value = size;
     range.style.setProperty("--at", (clamp(size, low, high) - low) / (high - low));
     value.textContent = grid.icon === null ? "Auto" : `${size} px`;
-    range.ariaValueText = grid.icon === null ? `automatycznie, ${icon} px` : `${size} px`;
+    range.ariaValueText = grid.icon === null ? `${t("automatycznie", "automatic")}, ${icon} px` : `${size} px`;
     cols.draw();
     rows.draw();
     const tight = icon < size || across < (grid.cols ?? 0) || down < (grid.rows ?? 0);
-    outcome.textContent = `${tight ? "Zmieści się" : "Na stronie"} ${across} × ${down}, ikony ${icon} px`;
+    outcome.textContent = t(`${tight ? "Zmieści się" : "Na stronie"} ${across} × ${down}, ikony ${icon} px`, `${tight ? "Fits" : "On a page"} ${across} × ${down}, icons ${icon} px`);
     reset.hidden = same(grid, {});
   }
 

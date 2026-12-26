@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="pl">
 <meta charset="utf-8">
-<title>Pliki</title>
+<title data-en="Files">Pliki</title>
 <link rel="stylesheet" href="theme.css">
 <link rel="stylesheet" href="files.css">
 <link rel="stylesheet" href="files-views.css">
@@ -11,32 +11,32 @@
   <div id="grip"></div>
   <header>
     <div id="nav" class="isl">
-      <button id="back" class="round" title="Wstecz (Alt+strzałka w lewo)" aria-label="Wstecz"></button>
-      <button id="next" class="round" title="Dalej (Alt+strzałka w prawo)" aria-label="Dalej"></button>
-      <button id="up" class="round" title="Wyżej (Alt+strzałka w górę)" aria-label="Wyżej"></button>
+      <button id="back" class="round" title="Wstecz (Alt+strzałka w lewo)" data-en-title="Back (Alt+left arrow)" aria-label="Wstecz" data-en-aria-label="Back"></button>
+      <button id="next" class="round" title="Dalej (Alt+strzałka w prawo)" data-en-title="Forward (Alt+right arrow)" aria-label="Dalej" data-en-aria-label="Forward"></button>
+      <button id="up" class="round" title="Wyżej (Alt+strzałka w górę)" data-en-title="Up (Alt+up arrow)" aria-label="Wyżej" data-en-aria-label="Up"></button>
     </div>
     <h1 id="title"></h1>
-    <div id="path" class="isl" title="Kliknij puste miejsce, żeby wpisać ścieżkę">
-      <nav id="crumbs" aria-label="Ścieżka"></nav>
-      <input id="address" type="text" aria-label="Ścieżka folderu" autocomplete="off" spellcheck="false" hidden>
+    <div id="path" class="isl" title="Kliknij puste miejsce, żeby wpisać ścieżkę" data-en-title="Click an empty space to type a path">
+      <nav id="crumbs" aria-label="Ścieżka" data-en-aria-label="Path"></nav>
+      <input id="address" type="text" aria-label="Ścieżka folderu" data-en-aria-label="Folder path" autocomplete="off" spellcheck="false" hidden>
     </div>
     <div id="find" class="isl">
-      <button id="seek" tabindex="-1" title="Szukaj (Ctrl+F)" aria-label="Szukaj"></button>
-      <input id="search" type="text" aria-label="Szukaj w tym folderze" autocomplete="off" spellcheck="false">
-      <button id="clear" title="Wyczyść" aria-label="Wyczyść szukanie" hidden></button>
+      <button id="seek" tabindex="-1" title="Szukaj (Ctrl+F)" data-en-title="Search (Ctrl+F)" aria-label="Szukaj" data-en-aria-label="Search"></button>
+      <input id="search" type="text" aria-label="Szukaj w tym folderze" data-en-aria-label="Search this folder" autocomplete="off" spellcheck="false">
+      <button id="clear" title="Wyczyść" data-en-title="Clear" aria-label="Wyczyść szukanie" data-en-aria-label="Clear search" hidden></button>
     </div>
     <div id="show" class="isl">
-      <div id="views" role="radiogroup" aria-label="Widok"></div>
-      <button id="sort" class="round" title="Widok i sortowanie" aria-label="Widok i sortowanie" aria-haspopup="menu"></button>
-      <button id="share" class="round" title="Udostępnij" aria-label="Udostępnij"></button>
+      <div id="views" role="radiogroup" aria-label="Widok" data-en-aria-label="View"></div>
+      <button id="sort" class="round" title="Widok i sortowanie" data-en-title="View and sorting" aria-label="Widok i sortowanie" data-en-aria-label="View and sorting" aria-haspopup="menu"></button>
+      <button id="share" class="round" title="Udostępnij" data-en-title="Share" aria-label="Udostępnij" data-en-aria-label="Share"></button>
     </div>
     <div id="frame" class="isl">
-      <button class="round" data-button="minimize" title="Minimalizuj" aria-label="Minimalizuj"></button>
+      <button class="round" data-button="minimize" title="Minimalizuj" data-en-title="Minimise" aria-label="Minimalizuj" data-en-aria-label="Minimise"></button>
       <button class="round" data-button="maximize"></button>
-      <button class="round" data-button="close" title="Zamknij" aria-label="Zamknij"></button>
+      <button class="round" data-button="close" title="Zamknij" data-en-title="Close" aria-label="Zamknij" data-en-aria-label="Close"></button>
     </div>
   </header>
-  <nav id="places" class="isl" aria-label="Miejsca i dyski"></nav>
+  <nav id="places" class="isl" aria-label="Miejsca i dyski" data-en-aria-label="Places and drives"></nav>
   <div id="middle">
     <p id="notice" role="status" hidden></p>
     <main id="main"></main>

@@ -6,8 +6,9 @@
 // with a comment "bez tłumaczenia", "bez tłumaczenia od tego miejsca" and "bez tłumaczenia do tego miejsca".
 import fs from "node:fs"; import path from "node:path"; import { execFileSync } from "node:child_process"; import { pathToFileURL } from "node:url";
 
-const LETTERS = /[ąćęłńóśźżĄĆĘŁŃÓŚŹŻ]/;
-const WORDS = /(?<![\w-])(nie|jest|dla|przez|okno|okna|okien|brak|teraz|zamknij|zapisz|anuluj|kopiuj|wybierz|szukaj|pobierz|dodaj|nowy|nowa|nowe|wszystko|wszystkie|jeszcze|tylko|kliknij|pliki|plik|pasek|wersja|dysk|kosz|pogoda|muzyka|gotowe|sprawdzam|czekaj|widoczny|ustawienia|asystent|wentylatory|kalendarz)(?![\w-])/i;
+// „ is a Polish quotation mark: English ones look like “this”.
+const LETTERS = /[„ąćęłńóśźżĄĆĘŁŃÓŚŹŻ]/;
+const WORDS = /(?<![\w-])(nie|jest|dla|przez|okno|okna|okien|brak|teraz|zamknij|zapisz|anuluj|kopiuj|wybierz|szukaj|pobierz|dodaj|nowy|nowa|nowe|wszystko|wszystkie|jeszcze|tylko|kliknij|pliki|plik|pasek|wersja|dysk|kosz|pogoda|muzyka|gotowe|sprawdzam|czekaj|widoczny|ustawienia|asystent|wentylatory|wentylator|kalendarz|otwieram|zamykam|szukam|klikam|czytam|czekam|puszczam|zmieniam|naciskam|cofnij|wolne|wyniki|zaznaczono|temperatura|temperatury|obroty|karta|procesora|mikrofon|aplikacja|nieznana|inna|inny|pobieranie|szkic|poprawy|punkt|punkty|najmniej|zasilania)(?![\w-])/i;
 const polish = (text) => LETTERS.test(text) || WORDS.test(text);
 
 /** Every string of the source with its place, and the source with strings and comments blanked, so that brackets can be counted. */
@@ -48,14 +49,15 @@ export function strings(source, rust) {
 
 /** Where the Polish side of each pair is. In `plural` it is the second value. */
 function covered(bare, rust) {
-  const ranges = [], calls = rust ? /(?<![\w.])(?:words::)?(say!|pick|plural)\s*\(/g : /(?<![\w.$])(t|plural)\(/g;
+  const ranges = [], calls = rust ? /(?<![\w.])(?:words::)?(say!|pick|plural)\s*\(/g : /(?<![\w.$])(t|plural|count)\(/g;
   for (const call of bare.matchAll(calls)) {
     const from = call.index + call[0].length, commas = []; let depth = 0, at = from;
     for (; at < bare.length; at++) {
       if ("([{".includes(bare[at])) depth++;
       else if (")]}".includes(bare[at])) { if (!depth) break; depth--; } else if (bare[at] === "," && !depth) commas.push(at);
     }
-    const [start, end] = call[1] === "plural" ? [commas[0], commas[1]] : [from, commas[0]];
+    // count(3, "plik", "pliki", "plików", ["file", "files"]) comes from ui/changes.js
+    const [start, end] = call[1] === "plural" ? [commas[0], commas[1]] : call[1] === "count" ? [commas[0], commas[3]] : [from, commas[0]];
     if (end) ranges.push([start, end]);
   }
   if (rust) for (const call of bare.matchAll(/\b(eprintln!|assert(?:_eq|_ne)?!|debug_assert!|panic!|unreachable!|expect|w!)\s*\(/g)) {
@@ -67,7 +69,7 @@ function covered(bare, rust) {
 
 function skipped(lines) {
   let on = false;
-  return lines.map((line) => { if (line.includes("bez tłumaczenia od tego miejsca")) on = true; const now = on || line.includes("bez tłumaczenia"); if (line.includes("bez tłumaczenia do tego miejsca")) on = false; return now; });
+  return lines.map((line) => { if (/bez tłumaczenia od tego miejsca/i.test(line)) on = true; const now = on || line.includes("bez tłumaczenia"); if (line.includes("bez tłumaczenia do tego miejsca")) on = false; return now; });
 }
 
 export function missing(name, text) {

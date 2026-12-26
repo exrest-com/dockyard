@@ -18,6 +18,7 @@ use std::{
     time::{Duration, Instant},
 };
 use windows::Win32::System::Threading::CREATE_NO_WINDOW;
+use words::{pick, say};
 
 /// Kod z GitHuba działa 15 minut, a potem `gh` samo rezygnuje.
 const CODE: Duration = Duration::from_secs(16 * 60);
@@ -45,16 +46,16 @@ impl Gh {
     /// Wybiera konto. Zmienia się dla całego komputera: także dla poleceń `gh` i dla gita, który z nich korzysta.
     pub fn switch(&self, name: &str) -> Result<(), Trouble> {
         if !login(name) {
-            return Err(Trouble::Other("To nie jest nazwa konta.".into()));
+            return Err(Trouble::Other(pick("To nie jest nazwa konta.", "This is not an account name.").into()));
         }
         let (fine, _, complaint) = self.run(&["auth", "switch", "--hostname", "github.com", "--user", name], "")?;
-        if fine { Ok(()) } else { Err(refused("Nie udało się zmienić konta", &complaint)) }
+        if fine { Ok(()) } else { Err(refused(pick("Nie udało się zmienić konta", "Could not change the account"), &complaint)) }
     }
 
     /// Dodaje konto do `gh`. `shown` dostaje kod, który człowiek przepisuje na stronie GitHuba, a potem czekamy, aż to zrobi.
     /// `false`, gdy rozmyślił się po drodze (`stop`).
     pub fn sign_in(&self, stop: &AtomicBool, shown: &mut dyn FnMut(String)) -> Result<bool, Trouble> {
-        let other = |e: std::io::Error| Trouble::Other(format!("Nie udało się uruchomić gh: {e}"));
+        let other = |e: std::io::Error| Trouble::Other(say!("Nie udało się uruchomić gh: {e}", "Could not start gh: {e}"));
         let mut child = self
             .command()
             .args(["auth", "login", "--hostname", "github.com", "--git-protocol", "https", "--web"])
@@ -91,7 +92,7 @@ impl Gh {
                 break status;
             }
         };
-        if status.success() { Ok(true) } else { Err(refused("Nie udało się zalogować", &said)) }
+        if status.success() { Ok(true) } else { Err(refused(pick("Nie udało się zalogować", "Could not sign in"), &said)) }
     }
 }
 
@@ -111,24 +112,24 @@ fn code(line: &str) -> Option<String> {
 }
 
 fn expired() -> Trouble {
-    Trouble::Other("Kod wygasł. Zaloguj się jeszcze raz.".into())
+    Trouble::Other(pick("Kod wygasł. Zaloguj się jeszcze raz.", "The code has expired. Sign in again.").into())
 }
 
 fn refused(what: &str, complaint: &str) -> Trouble {
     let has = |part: &str| complaint.contains(part);
     if has("_TOKEN") {
-        return Trouble::Other("Konto narzuca zmienna środowiskowa GH_TOKEN albo GITHUB_TOKEN. Dopóki jest ustawiona w Windows, nie da się go zmienić.".into());
+        return Trouble::Other(pick("Konto narzuca zmienna środowiskowa GH_TOKEN albo GITHUB_TOKEN. Dopóki jest ustawiona w Windows, nie da się go zmienić.", "The account is set by the environment variable GH_TOKEN or GITHUB_TOKEN. It cannot be changed while that variable is set in Windows.").into());
     }
     if has("expired") || has("timed out") {
         return expired();
     }
     if has("denied") {
-        return Trouble::Other("Logowanie zostało odrzucone na stronie GitHuba.".into());
+        return Trouble::Other(pick("Logowanie zostało odrzucone na stronie GitHuba.", "The sign-in was declined on the GitHub page.").into());
     }
     if offline(complaint) {
         return Trouble::Offline;
     }
-    let why = complaint.lines().rfind(|line| !line.trim().is_empty()).unwrap_or("gh nie podało powodu");
+    let why = complaint.lines().rfind(|line| !line.trim().is_empty()).unwrap_or(pick("gh nie podało powodu", "gh gave no reason"));
     Trouble::Other(format!("{what}: {}", why.trim().chars().take(160).collect::<String>()))
 }
 

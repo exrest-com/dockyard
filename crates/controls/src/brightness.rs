@@ -59,7 +59,7 @@ pub fn set(id: &str, level: u8) -> Reply<()> {
         Some(name) => panel::set(name, level),
         None => set_monitor(id, level),
     };
-    result.map_err(explain("Nie udało się zmienić jasności. Ekran nie odpowiada."))
+    result.map_err(explain(words::pick("Nie udało się zmienić jasności. Ekran nie odpowiada.", "Could not change the brightness. The screen is not responding.")))
 }
 
 /* ---- monitory ---- */
@@ -88,8 +88,8 @@ fn tell_apart(screens: &mut [Screen]) {
         let place = names[..index].iter().filter(|name| **name == screen.name).count();
         match (same, place) {
             (1, _) => {}
-            (2, 0) => screen.name += " (lewy)",
-            (2, _) => screen.name += " (prawy)",
+            (2, 0) => screen.name += words::pick(" (lewy)", " (left)"),
+            (2, _) => screen.name += words::pick(" (prawy)", " (right)"),
             _ => screen.name += &format!(" ({})", place + 1),
         }
     }
@@ -279,7 +279,7 @@ mod panel {
         let screen = |object: &IWbemClassObject| -> Result<Screen> {
             let level = get(object, w!("CurrentBrightness"))?.to_string().parse().unwrap_or(0);
             let id = format!("panel:{}", get(object, NAME)?);
-            Ok(Screen { id, name: "Ekran komputera".into(), level })
+            Ok(Screen { id, name: words::pick("Ekran komputera", "Built-in screen").into(), level })
         };
         Ok(query(&service, "WmiMonitorBrightness")?.iter().filter_map(|object| screen(object).ok()).collect())
     }

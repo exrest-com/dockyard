@@ -73,8 +73,8 @@ pub fn named_in(text: &str) -> Option<(String, Kind)> {
 /// Folder nazwany tak, jak pokazuje go Windows, zamiast ścieżką.
 pub fn is_known_folder(name: &str) -> bool {
     const NAMES: &[&str] = &[
-        "pulpit", "desktop", "dokumenty", "documents", "pobrane", "downloads", "obrazy", "pictures", "muzyka", "music",
-        "wideo", "videos", "galeria", "gallery", "strona glowna", "home", "ustawienia", "settings", "biblioteki", "libraries",
+        "pulpit", "desktop", "dokumenty", "documents", "pobrane", "downloads", "obrazy", "pictures", "muzyka", "music", // bez tłumaczenia
+        "wideo", "videos", "galeria", "gallery", "strona glowna", "home", "ustawienia", "settings", "biblioteki", "libraries", // bez tłumaczenia
     ];
     is_place(name) || NAMES.contains(&fold(name).trim())
 }
@@ -83,13 +83,13 @@ pub fn is_known_folder(name: &str) -> bool {
 fn by_type(text: &str) -> Option<Kind> {
     let text = fold(text);
     let text = text.trim();
-    let program = matches!(text, "aplikacja" | "application" | "skrot" | "shortcut" | "skrot internetowy" | "internet shortcut")
-        || ["skrypt", "script", "plik wsadowy", "batch file", "instalatora windows", "windows installer",
-            "wygaszacz ekranu", "screen saver", "wpisy rejestru", "registration entries", "aplikacja html",
+    let program = matches!(text, "aplikacja" | "application" | "skrot" | "shortcut" | "skrot internetowy" | "internet shortcut") // bez tłumaczenia
+        || ["skrypt", "script", "plik wsadowy", "batch file", "instalatora windows", "windows installer", // bez tłumaczenia
+            "wygaszacz ekranu", "screen saver", "wpisy rejestru", "registration entries", "aplikacja html", // bez tłumaczenia
             "html application", "obrazu dysku", "disc image", "element panelu sterowania", "control panel item"]
             .iter()
             .any(|part| text.contains(part));
-    let folder = matches!(text, "folder plikow" | "file folder" | "dysk lokalny" | "local disk" | "folder systemowy" | "system folder");
+    let folder = matches!(text, "folder plikow" | "file folder" | "dysk lokalny" | "local disk" | "folder systemowy" | "system folder"); // bez tłumaczenia
     if program {
         Some(Kind::Program)
     } else {

@@ -1,32 +1,32 @@
 <!doctype html>
 <html lang="pl">
 <meta charset="utf-8">
-<title>Asystent</title>
+<title data-en="Assistant">Asystent</title>
 <link rel="stylesheet" href="theme.css">
 <link rel="stylesheet" href="popup.css">
 <link rel="stylesheet" href="agent.css">
 <link rel="stylesheet" href="assistant.css">
 <body class="glass">
   <header>
-    <h1 id="title">Asystent</h1>
+    <h1 id="title" data-en="Assistant">Asystent</h1>
     <span id="status" role="status"></span>
-    <button id="fresh" title="Nowa rozmowa" aria-label="Nowa rozmowa"><svg viewBox="0 0 20 20"><path d="M10.5 4H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V9.5M8.5 11.5l.5-2.3 6-6 1.8 1.8-6 6Z"/></svg></button>
-    <button id="tune" title="Ustawienia" aria-label="Ustawienia"><svg viewBox="0 0 20 20"><path d="M3.5 6h7m4 0h2M3.5 14h2m4 0h7"/><circle cx="12.5" cy="6" r="2"/><circle cx="7.5" cy="14" r="2"/></svg></button>
-    <button id="close" title="Zamknij" aria-label="Zamknij"><svg viewBox="0 0 20 20"><path d="m5.5 5.5 9 9m0-9-9 9"/></svg></button>
+    <button id="fresh" title="Nowa rozmowa" data-en-title="New conversation" aria-label="Nowa rozmowa" data-en-aria-label="New conversation"><svg viewBox="0 0 20 20"><path d="M10.5 4H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V9.5M8.5 11.5l.5-2.3 6-6 1.8 1.8-6 6Z"/></svg></button>
+    <button id="tune" title="Ustawienia" data-en-title="Settings" aria-label="Ustawienia" data-en-aria-label="Settings"><svg viewBox="0 0 20 20"><path d="M3.5 6h7m4 0h2M3.5 14h2m4 0h7"/><circle cx="12.5" cy="6" r="2"/><circle cx="7.5" cy="14" r="2"/></svg></button>
+    <button id="close" title="Zamknij" data-en-title="Close" aria-label="Zamknij" data-en-aria-label="Close"><svg viewBox="0 0 20 20"><path d="m5.5 5.5 9 9m0-9-9 9"/></svg></button>
   </header>
 
   <section id="talk">
     <div id="scroll">
       <div id="welcome" hidden>
-        <h2>Co mam zrobić?</h2>
-        <p>Napisz lub powiedz, a ja to zrobię na Twoim komputerze.</p>
+        <h2 data-en="What should I do?">Co mam zrobić?</h2>
+        <p data-en="Type or say it, and I will do it on your computer.">Napisz lub powiedz, a ja to zrobię na Twoim komputerze.</p>
         <div class="group">
-          <button class="example">Otwórz Kalkulator i policz 23% z 1450</button>
-          <button class="example">Znajdź najnowszy PDF w Pobranych i go otwórz</button>
-          <button class="example">Ustaw okna przeglądarki i Notatnika obok siebie</button>
+          <button class="example" data-en="Open Calculator and work out 23% of 1450">Otwórz Kalkulator i policz 23% z 1450</button>
+          <button class="example" data-en="Find the newest PDF in Downloads and open it">Znajdź najnowszy PDF w Pobranych i go otwórz</button>
+          <button class="example" data-en="Put the browser and Notepad side by side">Ustaw okna przeglądarki i Notatnika obok siebie</button>
         </div>
       </div>
-      <div id="log" role="log" aria-label="Rozmowa"></div>
+      <div id="log" role="log" aria-label="Rozmowa" data-en-aria-label="Conversation"></div>
     </div>
     <div id="face">
       <div>
@@ -36,18 +36,18 @@
     </div>
     <div id="problem" class="card" role="alert" hidden>
       <p></p>
-      <div class="choice"><button id="retry">Sprawdź ponownie</button><button id="switch" class="main">Wybierz konto</button></div>
+      <div class="choice"><button id="retry" data-en="Check again">Sprawdź ponownie</button><button id="switch" class="main" data-en="Choose account">Wybierz konto</button></div>
     </div>
     <div id="ask" class="card" role="alertdialog" aria-labelledby="question" hidden>
       <p id="question"></p>
-      <div class="choice"><button id="no">Nie</button><button id="yes" class="main">Zrób to</button></div>
+      <div class="choice"><button id="no" data-en="No">Nie</button><button id="yes" class="main" data-en="Do it">Zrób to</button></div>
     </div>
     <p id="unheard" role="status"></p>
     <form id="composer">
-      <textarea id="text" rows="1" aria-label="Polecenie" spellcheck="false" autofocus></textarea>
-      <button type="button" id="mic" title="Dyktuj" aria-label="Dyktuj" aria-pressed="false"><svg viewBox="0 0 20 20"><rect x="7.5" y="3" width="5" height="9" rx="2.5"/><path d="M4.8 9.8a5.2 5.2 0 0 0 10.4 0M10 15v2.2"/></svg></button>
-      <button type="button" id="stop" title="Zatrzymaj (Esc)" aria-label="Zatrzymaj" hidden><i></i></button>
-      <button id="send" title="Wyślij (Enter)" aria-label="Wyślij"><svg viewBox="0 0 20 20"><path d="M10 16V4.5M5.2 9.2 10 4.4l4.8 4.8"/></svg></button>
+      <textarea id="text" rows="1" aria-label="Polecenie" data-en-aria-label="Request" spellcheck="false" autofocus></textarea>
+      <button type="button" id="mic" title="Dyktuj" data-en-title="Dictate" aria-label="Dyktuj" data-en-aria-label="Dictate" aria-pressed="false"><svg viewBox="0 0 20 20"><rect x="7.5" y="3" width="5" height="9" rx="2.5"/><path d="M4.8 9.8a5.2 5.2 0 0 0 10.4 0M10 15v2.2"/></svg></button>
+      <button type="button" id="stop" title="Zatrzymaj (Esc)" data-en-title="Stop (Esc)" aria-label="Zatrzymaj" data-en-aria-label="Stop" hidden><i></i></button>
+      <button id="send" title="Wyślij (Enter)" data-en-title="Send (Enter)" aria-label="Wyślij" data-en-aria-label="Send"><svg viewBox="0 0 20 20"><path d="M10 16V4.5M5.2 9.2 10 4.4l4.8 4.8"/></svg></button>
     </form>
   </section>
 

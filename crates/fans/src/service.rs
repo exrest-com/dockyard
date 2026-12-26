@@ -62,13 +62,13 @@ enum Fault {
 impl Fault {
     fn told(code: u32) -> &'static str {
         match code {
-            20 => "Zabrakło uprawnień administratora.",
-            21 => "Nie udało się założyć folderu w Program Files.",
-            22 => "Poprzedni pomocnik nie chce się zatrzymać. Spróbuj po ponownym uruchomieniu komputera.",
-            23 => "Nie udało się skopiować pomocnika do Program Files. Mógł go zatrzymać program antywirusowy.",
-            24 => "Windows nie pozwolił założyć albo usunąć pomocnika.",
-            25 => "Karta albo płyta główna nie odpowiada i nie przejęła jeszcze wentylatorów, więc pomocnik musi zostać. Uruchom komputer ponownie i spróbuj jeszcze raz.",
-            _ => "Pomocnik nie dokończył pracy.",
+            20 => words::pick("Zabrakło uprawnień administratora.", "Administrator rights are missing."),
+            21 => words::pick("Nie udało się założyć folderu w Program Files.", "Could not create the folder in Program Files."),
+            22 => words::pick("Poprzedni pomocnik nie chce się zatrzymać. Spróbuj po ponownym uruchomieniu komputera.", "The previous helper will not stop. Try again after restarting the computer."),
+            23 => words::pick("Nie udało się skopiować pomocnika do Program Files. Mógł go zatrzymać program antywirusowy.", "Could not copy the helper to Program Files. An antivirus program may have stopped it."),
+            24 => words::pick("Windows nie pozwolił założyć albo usunąć pomocnika.", "Windows did not let the helper be installed or removed."),
+            25 => words::pick("Karta albo płyta główna nie odpowiada i nie przejęła jeszcze wentylatorów, więc pomocnik musi zostać. Uruchom komputer ponownie i spróbuj jeszcze raz.", "The graphics card or the motherboard is not responding and has not taken over the fans yet, so the helper must stay. Restart the computer and try again."),
+            _ => words::pick("Pomocnik nie dokończył pracy.", "The helper did not finish its work."),
         }
     }
 }
@@ -125,8 +125,8 @@ fn elevated(argument: &str) -> Result<(), String> {
         let started = ShellExecuteExW(&mut job);
         CoUninitialize();
         started.map_err(|e| match e.code() == ERROR_CANCELLED.to_hresult() {
-            true => "Bez zgody administratora Dockyard nie może tego zrobić.".to_owned(),
-            false => format!("Nie udało się zapytać o zgodę administratora: {}", e.message()),
+            true => words::pick("Bez zgody administratora Dockyard nie może tego zrobić.", "Dockyard cannot do this without administrator consent.").to_owned(),
+            false => words::say!("Nie udało się zapytać o zgodę administratora: {}", "Could not ask for administrator consent: {}", e.message()),
         })?;
         let process = Process(job.hProcess);
         let mut code = u32::MAX;
@@ -189,7 +189,7 @@ fn folder() -> Win<PathBuf> {
 }
 
 fn journal() -> Win<Journal> {
-    Ok(Journal::open(folder()?.join("wentylatory.txt")))
+    Ok(Journal::open(folder()?.join("wentylatory.txt"))) // bez tłumaczenia
 }
 
 fn is_administrator() -> bool {
@@ -215,7 +215,7 @@ fn install() -> Result<(), Fault> {
     if let Some(service) = &old {
         stop(service)?;
     }
-    let (exe, fresh) = (folder.join(FILE), folder.join("DockyardFans.nowy"));
+    let (exe, fresh) = (folder.join(FILE), folder.join("DockyardFans.nowy")); // bez tłumaczenia
     let copied = env::current_exe().and_then(|own| fs::copy(own, &fresh)).and_then(|_| patiently(|| fs::rename(&fresh, &exe)));
     if copied.is_err() {
         let _ = fs::remove_file(&fresh);

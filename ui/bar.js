@@ -1,5 +1,6 @@
 import { el, forgetIcon, iconFor, invoke, label as windowName, listen, onFiles, onLook, onShift, stands, warms, warmsMenu } from "./common.js";
 import { trashIcon } from "./trash.js";
+import { t } from "./words.js";
 
 const root = document.documentElement;
 const shelf = document.getElementById("shelf");
@@ -229,7 +230,7 @@ function feed(on) {
   setNear(null);
   clearTimeout(problemTimer);
   label.classList.remove("problem");
-  showLabel("Przenieś do Kosza", trash);
+  showLabel(t("Przenieś do Kosza", "Move to Recycle Bin"), trash);
 }
 
 /** Pliki zabrano znad półki. */
@@ -304,10 +305,10 @@ async function dropFiles({ paths, x, y }) {
 /* ---- Kosz ---- */
 
 const edge = el("div", "line"); // kreska przed Koszem
-const trash = el("button", "app", { ariaLabel: "Kosz" });
+const trash = el("button", "app", { ariaLabel: t("Kosz", "Recycle Bin") });
 trash.dataset.kind = "trash";
 trash.dataset.target = "shell:RecycleBinFolder";
-trash.dataset.name = "Kosz";
+trash.dataset.name = t("Kosz", "Recycle Bin");
 trash.append(trashIcon());
 trash.addEventListener("click", () => launch(trash));
 trash.addEventListener("contextmenu", (event) => {
@@ -327,8 +328,8 @@ async function throwAway(paths) {
   closeSlot();
   play(trash, "fed");
   try {
-    const { undo, stopped } = await invoke("trash_take", { paths });
-    if (stopped && undo) showProblem(undo.includes(", bez ") ? undo : `${undo}. Reszta została pominięta.`); // „Przeniesiono do Kosza: 2, bez …” mówi już samo
+    const { undo, stopped, skipped } = await invoke("trash_take", { paths });
+    if (stopped && undo) showProblem(skipped ? undo : t(`${undo}. Reszta została pominięta.`, `${undo}. The rest was skipped.`)); // gdy zdanie już mówi, co zostało, nic nie dopisujemy
   } catch (reason) {
     showProblem(String(reason));
   }
@@ -413,7 +414,7 @@ async function launch(node) {
   try {
     await invoke("launch", { target: node.dataset.target });
   } catch (reason) {
-    showProblem(`Nie udało się otworzyć „${node.dataset.name}”: ${reason}`);
+    showProblem(t(`Nie udało się otworzyć „${node.dataset.name}”: ${reason}`, `Could not open “${node.dataset.name}”: ${reason}`));
   }
 }
 
@@ -439,7 +440,7 @@ function moveDragged(event) {
   if (leaving !== drag.leaving) {
     drag.leaving = leaving;
     node.classList.toggle("leaving", leaving);
-    if (leaving) showLabel(gap ? "Puść, żeby usunąć separator" : "Puść, żeby zdjąć z półki", shelf);
+    if (leaving) showLabel(gap ? t("Puść, żeby usunąć separator", "Release to remove the separator") : t("Puść, żeby zdjąć z półki", "Release to take it off the shelf"), shelf);
     else label.classList.remove("shown");
   }
   if (pinnedOne && !leaving) {

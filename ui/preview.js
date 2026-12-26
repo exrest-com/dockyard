@@ -1,5 +1,6 @@
 import { el, iconFor, invoke, listen, onOpen, reconcile } from "./common.js";
 import { fit } from "./fit.js";
+import { t } from "./words.js";
 
 const SIDE = 8; // odstęp panelu od krawędzi ekranu
 const RISE = 8; // o ile panel podjeżdża przy pojawianiu się
@@ -12,7 +13,7 @@ let middle = null; // środek panelu przed zmianą, żeby nowy wjechał z tamteg
 
 function createCard({ id }) {
   const card = el("div", "card", { role: "button" });
-  const close = el("button", "close", { ariaLabel: "Zamknij okno" });
+  const close = el("button", "close", { ariaLabel: t("Zamknij okno", "Close window") });
   close.innerHTML = '<svg viewBox="0 0 12 12"><path d="m2 2 8 8m0-8-8 8"/></svg>';
   const header = el("header", "");
   header.append(iconFor(app), el("span", "name"), close);
