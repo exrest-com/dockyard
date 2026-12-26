@@ -217,6 +217,8 @@ Dockyard sees no token, opens no file of theirs and does not talk to anyone's se
 - `src/limits.rs` keeps the list of accounts and decides when to ask: every 5 minutes while the bar is seen, every 30 when it is not, 10 seconds after a limit renews, and when the pop-up opens with numbers older than a minute. After a failure it waits 1, 2, 4… up to 60 minutes.
   One thread asks, one account after another, so there are never two processes. Accounts that are not on the bar are asked only for the pop-up or the Widgets section. With the widget off nothing is started. One question takes one to two seconds.
 - Without a choice the bar has Claude Code's account, Codex and Gemini, if they have numbers. The rest is switched on in Dockyard Center, in Widgets, together with what stands next to the rings (`limits` in the settings).
+- Every account is a button of its own, with its own hint and a pop-up only about it (`apart` in the settings, on by default). Switched off, all accounts share one button and one pop-up. For the layout of the bar both are one piece, `limits`, so a style moves them together.
+  The bar says whose pop-up to open (`about` in `open_popup`), and `aim` in `src/limits.rs` remembers it until the pop-up closes. A click on another account moves the open pop-up there instead of closing it.
 - `ui/limits-ring.js` draws both windows as two joined rings, the five hours outside and the week inside, with the logo in the middle. `ui/limits-words.js` has the texts shared by the bar, the pop-up and Dockyard Center. Claude Code gives the levels for the colours (`warning`, `critical`); for the others they are 75 and 90.
 
 ## OpenBot

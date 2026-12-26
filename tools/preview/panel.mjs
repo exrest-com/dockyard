@@ -142,22 +142,31 @@ const clockOf = (at) => new Date(at * 1000).toLocaleTimeString("pl", { hour: "nu
 // One account: the tones of both rings, then the lines next to them.
 const gauges = `const box = document.querySelector("#limits"), seen = (n) => n.getBoundingClientRect().width > 0;
   return { list: [...box.querySelectorAll(".account")].filter(seen).map((n) => [n.querySelector(".rings-two").dataset.kind + (seen(n.querySelector(".who")) ? ":" + n.querySelector(".who").innerText : ""), ...["session", "week"].map((k) => { const a = n.querySelector(".arc." + k); return getComputedStyle(a).opacity === "0" ? "-" : Math.round(parseFloat(a.style.getPropertyValue("--part"))) + (a.classList.contains("hot") ? "hot" : a.classList.contains("warm") ? "warm" : ""); }), ...[...n.querySelectorAll(".line")].map((l) => [...l.children].filter(seen).map((c) => c.innerText).join(" ")).filter(Boolean)].join("|")),
-    out: [...box.querySelectorAll(".account *")].filter((n) => seen(n) && (n.getBoundingClientRect().right > box.getBoundingClientRect().right + 1 || n.getBoundingClientRect().bottom > box.getBoundingClientRect().bottom + 1)).length, logo: Math.round(box.querySelector(".logo")?.getBoundingClientRect().width ?? 0), stale: Boolean(box.querySelector(".stale")), tone: box.querySelector(".arc.session") && getComputedStyle(box.querySelector(".arc.session")).stroke, title: box.title, width: box.offsetWidth }`;
+    out: [...box.querySelectorAll(".account *")].filter((n) => seen(n) && (n.getBoundingClientRect().right > box.getBoundingClientRect().right + 1 || n.getBoundingClientRect().bottom > box.getBoundingClientRect().bottom + 1)).length, logo: Math.round(box.querySelector(".logo")?.getBoundingClientRect().width ?? 0), stale: Boolean(box.querySelector(".stale")), tone: box.querySelector(".arc.session") && getComputedStyle(box.querySelector(".arc.session")).stroke, width: box.offsetWidth,
+    // Each field with its own hint, and how far the wallpaper behind it is from where the desktop has it.
+    ...(() => { const isles = [...box.querySelectorAll(".limits-isle")].filter(seen); return { title: isles.map((n) => n.title).join("\\n\\n"), hints: isles.map((n) => n.title.split("\\n")[0]),
+      drift: Math.max(...isles.map((n) => { const [, share, move] = /^(?:calc\\()?(?:([\\d.]+)%)?(?: \\+ )?(-?[\\d.]+px)?/.exec(getComputedStyle(n).getPropertyValue("--at-x").trim()), b = n.getBoundingClientRect(); return Math.abs((parseFloat(share ?? 0) / 100) * (b.width - innerWidth) + parseFloat(move ?? 0) + b.left); })) }; })() }`;
 const on = { parts: { limits: true } }, tight = { left: ["weather", "music", "github", "limits"], center: ["start", "search", "assistant", "apps", "meters"], right: ["tray", "status", "clock"] };
 const has = (s, ...list) => s.list.join(" / ") === list.join(" / ") && !s.out;
 for (const [name, width, height, id, change, more, scheme, expect] of [
   ["limits on islands", 2560, 48, "dockyard", {}, { limits: limits(41, 9) }, "dark", (s) => has(s, "claude|41|9|5 godz. 41%|Tydz. 9%") && s.logo >= 13 && s.title.includes(`Odnowi się o ${clockOf(soon)}, za 2 godz. 5 min`) && s.title.includes("ania@example.com")],
   ["limits on islands light", 2560, 48, "dockyard", {}, { limits: limits(82, 100) }, "light", (s) => /^claude\|82warm\|100hot\|5 godz\. 82%\|\S+ \d+:\d\d 100%$/.test(s.list.join())],
-  ["limits of three accounts", 3440, 48, "dockyard", {}, { limits: three() }, "dark", (s) => s.list.length === 3 && s.list[1] === "claude|12|80warm|5 godz. 12%|Tydz. 80%" && s.list[2].startsWith("codex|2|96hot|") && !s.out],
+  ["limits of three accounts", 3440, 48, "dockyard", {}, { limits: three() }, "dark", (s) => s.list.length === 3 && s.list[1] === "claude|12|80warm|5 godz. 12%|Tydz. 80%" && s.list[2].startsWith("codex|2|96hot|") && s.hints.join("; ") === "Claude, ania@example.com; Claude, praca@example.com; Codex, ania@example.com" && s.drift < 1 && !s.out],
   ["limits with everything", 3840, 48, "dockyard", {}, { limits: three({ reset: true, name: true, brand: true }) }, "dark", (s) => s.list.length === 3 && s.tone === "rgb(217, 119, 87)" && !s.out],
   ["limits with everything light", 3840, 48, "dockyard", {}, { limits: three({ reset: true, name: true, brand: true }) }, "light", (s) => s.list.length === 3 && !s.out],
   ["limits of one with everything", 2560, 48, "dockyard", {}, { limits: limits(41, 9, {}, { reset: true, name: true, brand: true }) }, "dark", (s) => s.list[0].startsWith(`claude:ania|41|9|5 godz. 41% o ${clockOf(soon)}|`) && !s.out],
+  ["limits together", 3440, 48, "dockyard", {}, { limits: three({ apart: false }) }, "dark", (s) => s.list.length === 3 && s.hints.join() === "Limity" && s.title.includes("praca@example.com") && s.title.includes("Codex") && s.drift < 1 && !s.out],
+  ["limits together on a strip", 2560, 32, "macos", {}, { docked: true, limits: three({ apart: false }) }, "light", (s) => s.list.length === 3 && s.hints.join() === "Limity" && !s.out],
+  ["limits together as one ring", 2560, 48, "dockyard", { widths: { limits: 42 } }, { limits: three({ apart: false }) }, "dark", (s) => has(s, "codex|2|96hot") && s.width === 42],
+  ["limits apart on the right", 3440, 48, "dockyard", { bar: { left: ["weather"], center: ["start", "search", "apps"], right: ["limits", "tray", "status", "clock"] } }, { limits: three({ percent: false }) }, "dark", (s) => s.hints.length === 3 && s.drift < 1.5 && !s.out],
+  ["limits apart in the centre", 3440, 48, "dockyard", { bar: { left: ["weather"], center: ["start", "search", "apps", "limits"], right: ["tray", "status", "clock"] } }, { limits: three() }, "light", (s) => s.hints.length === 3 && s.drift < 1.5 && !s.out],
   ["limits as rings only", 2560, 48, "dockyard", {}, { limits: three({ percent: false }) }, "light", (s) => has(s, "claude|41|9", "claude|12|80warm", "codex|2|96hot")],
   ["limits on a strip", 2560, 32, "macos", {}, { docked: true, limits: limits(93, 80) }, "dark", (s) => has(s, `claude|93hot|80warm|o ${clockOf(soon)} 93%|Tydz. 80%`)],
   ["limits of three on a strip", 2560, 32, "macos", {}, { docked: true, limits: three({ brand: true }) }, "light", (s) => s.list.length === 3 && !s.out],
-  ["limits as one ring", 2560, 48, "dockyard", { widths: { limits: 42 } }, { limits: three() }, "dark", (s) => has(s, "codex|2|96hot") && s.width === 42],
+  ["limits as one ring", 2560, 48, "dockyard", { widths: { limits: 42 } }, { limits: three() }, "dark", (s) => has(s, "codex|2|96hot") && s.width === 42 && s.hints.join() === "Codex, ania@example.com"],
   ["limits as one ring on a strip", 1920, 32, "macos", { widths: { limits: 42 } }, { docked: true, limits: limits(70, 64) }, "light", (s) => has(s, "claude|70|64")],
-  ["narrow limits", 2560, 48, "dockyard", { widths: { limits: 130 } }, { limits: three() }, "light", (s) => s.list.length === 3 && s.list[0] === "claude|41|9" && s.width === 130],
+  ["narrow limits", 2560, 48, "dockyard", { widths: { limits: 130 } }, { limits: three({ apart: false }) }, "light", (s) => s.list.length === 3 && s.list[0] === "claude|41|9" && s.width === 130],
+  ["narrow limits apart", 2560, 48, "dockyard", { widths: { limits: 130 } }, { limits: three() }, "light", (s) => s.list.length === 3 && s.list[0] === "claude|41|9" && s.width < 160],
   ["wide limits", 2560, 32, "macos", { widths: { limits: 360 } }, { docked: true, limits: limits(12, 64) }, "dark", (s) => s.width === 360 && has(s, "claude|12|64|5 godz. 12%|Tydz. 64%")],
   ["limits with little room", 1366, 48, "dockyard", { bar: tight }, { apps: 9, limits: three() }, "dark", (s) => s.list.length >= 1 && !s.out],
   ["limits on the lowest strip", 1920, 28, "macos", { bar: { height: 28 } }, { docked: true, limits: limits(100, 7) }, "dark", (s) => s.list[0].startsWith("claude|100hot|7|") && !s.out],
@@ -249,7 +258,8 @@ if (!process.env.ONLY) {
   ok("limits are off until switched on", !(await page.run(measure)).order.includes("limits")); await parts(true);
   await page.run(`fire("limits", ${JSON.stringify(limits(41, 9))})`); const calm = await page.run(gauges); await page.run(`fire("limits", ${JSON.stringify(limits(95, 9))})`); const full = await page.run(gauges);
   ok("limits follow the program, and a used up one says when it is back", calm.list[0]?.startsWith("claude|41|9") && full.list[0]?.startsWith("claude|95hot") && full.title.includes(clockOf(soon)), JSON.stringify([calm.list, full.list]));
-  await click("#limits"); ok("click opens: limits", (await last("open_popup"))?.name === "limits"); await parts(false);
+  await click(".limits-isle"); const own = await last("open_popup"); ok("click opens: limits of one account", own?.name === "limits" && own.about === "claude", JSON.stringify(own));
+  await page.run(`fire("limits", ${JSON.stringify(three({ apart: false }))})`); await click(".limits-isle"); const both = await last("open_popup"); ok("click opens: limits of all, when they are together", both?.name === "limits" && both.about === null, JSON.stringify(both)); await parts(false);
   // The same for OpenBot, which also changes its width with its text.
   const show = (openbot) => page.run(`fire("parts", ${JSON.stringify({ ...all, openbot, music: !openbot, github: !openbot })}); await new Promise((r) => setTimeout(r, 60))`), say = async (view) => (await page.run(`fire("openbot", ${JSON.stringify(view)}); await new Promise((r) => setTimeout(r, 300))`), page.run(robot));
   ok("OpenBot is off until switched on", !(await page.run(measure)).order.includes("openbot")); await show(true);
@@ -286,6 +296,11 @@ if (!process.env.ONLY) {
   const strip = await open(1366, 40, { apps: 12 });
   for (const height of [48, 40]) await strip.run(`fire("look", ${JSON.stringify({ style: made("macos", { bar: { height } }), docked: false })}); await new Promise((r) => setTimeout(r, 150))`);
   await check("a strip lowered while running", strip);
+  { // the one field that fits changes to another account: its wallpaper has to be in place too
+    const one = await open(2560, 48, { ...on, style: made("dockyard", { widths: { limits: 42 }, bar: { left: ["weather"], center: ["start", "search", "apps"], right: ["limits", "tray", "status", "clock"] } }), limits: three() });
+    const calm = three(); calm.sources[0].usage = usage(41, 97); calm.sources[2].usage = usage(2, 36); await one.run(`fire("limits", ${JSON.stringify(calm)})`); await sleep(150);
+    const now = await one.run(gauges); ok("another account in the only field keeps the wallpaper in place", now.hints.join() === "Claude, ania@example.com" && now.drift < 1.5, JSON.stringify([now.hints, now.drift])); logs.push(...one.log); await one.close();
+  }
   // Numbers of the limits come after the bar is drawn, and on a low strip they are wider than the dash before them.
   const inside = `const b = document.querySelector("#limits"), r = b.getBoundingClientRect(), all = [...b.querySelectorAll(".account *, .sign")].map((n) => n.getBoundingClientRect()).filter((c) => c.width); const out = all.filter((c) => c.left < r.left - 0.5 || c.right > r.right + 0.5); return all.length > 0 && !out.length ? "in" : ["out", r.left, r.right, ...out.flatMap((c) => [c.left, c.right])].map(String).join(" ")`;
   for (const [base, height] of [["macos", 32], ["dockyard", 48]]) {

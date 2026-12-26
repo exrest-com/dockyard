@@ -49,6 +49,8 @@ pub struct Limits {
     /// Zajęte, gdy działa program na dodanym koncie i jego katalogu nie wolno usunąć.
     working: Mutex<()>,
     wake: Sender<Ask>,
+    /// O kim jest otwarte okienko. `None`: o wszystkich.
+    about: Mutex<Option<String>>,
 }
 
 /// Skąd są liczby. Każde źródło to jedno konto.
@@ -98,11 +100,13 @@ pub struct Options {
     name: bool,
     /// Kolor z logo zamiast koloru ze stylu.
     brand: bool,
+    /// Każde konto we własnym polu, z własnym dymkiem i okienkiem.
+    apart: bool,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Self { show: BTreeMap::new(), percent: true, reset: false, name: false, brand: false }
+        Self { show: BTreeMap::new(), percent: true, reset: false, name: false, brand: false, apart: true }
     }
 }
 
@@ -113,6 +117,7 @@ pub enum Detail {
     Reset,
     Name,
     Brand,
+    Apart,
 }
 
 impl Options {
@@ -126,6 +131,7 @@ impl Options {
             Detail::Reset => &mut self.reset,
             Detail::Name => &mut self.name,
             Detail::Brand => &mut self.brand,
+            Detail::Apart => &mut self.apart,
         } = on;
     }
 }
@@ -138,8 +144,8 @@ pub fn options_from_file<'de, D: Deserializer<'de>>(from: D) -> Result<Options, 
 enum Ask {
     /// Coś się zmieniło, więc trzeba na nowo policzyć, kiedy pytać.
     Look,
-    /// O wszystkie źródła, nie tylko te z paska. `true`: ktoś kliknął.
-    Now(bool),
+    /// O jedno konto albo o wszystkie, nie tylko te z paska. `true`: ktoś kliknął.
+    Now(bool, Option<String>),
 }
 
 #[derive(Default)]
@@ -162,6 +168,8 @@ struct Board {
 pub struct View {
     sources: Vec<Seen>,
     options: Options,
+    /// Jedyne konto w okienku.
+    about: Option<String>,
 }
 
 #[derive(Clone, Serialize)]
@@ -258,7 +266,7 @@ pub fn start(app: &AppHandle) {
     let (wake, asked) = channel();
     let mut boards = Vec::new();
     gather(&mut boards, agent::added_accounts(app).into_iter().map(|(number, _)| number));
-    app.manage(Limits { boards: Mutex::new(boards), working: Mutex::new(()), wake });
+    app.manage(Limits { boards: Mutex::new(boards), working: Mutex::new(()), wake, about: Mutex::default() });
     let app = app.clone();
     // Pyta tylko ten wątek, więc nigdy nie działają dwa programy naraz.
     thread::spawn(move || loop {
@@ -273,10 +281,8 @@ pub fn start(app: &AppHandle) {
         };
         match ask {
             Ask::Look => check(&app, |source, board| is_wanted(&app, source) && board.wait(is_watched(&app)).is_zero()),
-            Ask::Now(clicked) => {
-                check(&app, |_, board| board.is_due(clicked));
-                while asked.try_recv().is_ok() {} // kto pytał w tym czasie, ma już odpowiedź
-            }
+            // Kto pytał w czasie sprawdzania, mógł pytać o inne konto. Świeżych liczb `is_due` i tak nie bierze drugi raz.
+            Ask::Now(clicked, about) => check(&app, |source, board| is_about(&about, source) && board.is_due(clicked)),
         }
     });
 }
@@ -303,9 +309,13 @@ fn refresh(app: &AppHandle) -> Vec<Source> {
     sources
 }
 
-/// Otwarte okienko pokazuje wszystkich, pasek tylko wybranych.
+fn is_about(about: &Option<String>, source: Source) -> bool {
+    about.as_ref().is_none_or(|id| *id == source.id())
+}
+
+/// Otwarte okienko pokazuje jedno konto albo wszystkie, pasek tylko wybrane.
 fn is_wanted(app: &AppHandle, source: Source) -> bool {
-    popup_open(app) || app.state::<Store>().peek(|config| config.replace_taskbar && config.parts.limits && config.limits.has(source))
+    (popup_open(app) && is_about(&app.state::<Limits>().about.lock().unwrap(), source)) || app.state::<Store>().peek(|config| config.replace_taskbar && config.parts.limits && config.limits.has(source))
 }
 
 fn is_watched(app: &AppHandle) -> bool {
@@ -406,10 +416,11 @@ fn is_offline() -> bool {
 fn view(app: &AppHandle) -> View {
     let options = app.state::<Store>().peek(|config| config.limits.clone());
     let sources = app.state::<Limits>().boards.lock().unwrap().iter().map(|(source, board)| board.view(*source, &options)).collect();
-    View { sources, options }
+    let about = app.state::<Limits>().about.lock().unwrap().clone();
+    View { sources, options, about }
 }
 
-fn tell(app: &AppHandle) {
+pub fn tell(app: &AppHandle) {
     let _ = app.emit("limits", view(app));
 }
 
@@ -417,6 +428,15 @@ fn wake(app: &AppHandle, ask: Ask) {
     if let Some(limits) = app.try_state::<Limits>() {
         let _ = limits.wake.send(ask);
     }
+}
+
+/// O kim ma być okienko. `true`: teraz o kimś innym niż przed chwilą.
+pub fn aim(app: &AppHandle, about: Option<String>) -> bool {
+    let state = app.state::<Limits>();
+    let mut now = state.about.lock().unwrap();
+    let changed = *now != about;
+    *now = about;
+    changed
 }
 
 /// Pasek się pokazał albo schował, widget włączono lub wyłączono, ubyło konta.
@@ -458,7 +478,8 @@ pub fn limits_state(app: AppHandle) -> View {
 /// Okienko się otworzyło albo (`now`) ktoś kliknął „Sprawdź teraz”.
 #[tauri::command]
 pub fn limits_check(app: AppHandle, now: bool) {
-    wake(&app, Ask::Now(now));
+    let about = app.state::<Limits>().about.lock().unwrap().clone();
+    wake(&app, Ask::Now(now, about));
 }
 
 /// Pokazuje albo chowa jedno konto na pasku.
@@ -594,7 +615,10 @@ mod tests {
         assert_eq!([Source::Claude, Source::Added(1), Source::Codex, Source::Gemini].map(|source| options.has(source)), [true, false, true, true]);
         options.show.extend([("claude".into(), false), ("claude-1".into(), true)]);
         assert!(!options.has(Source::Claude) && options.has(Source::Added(1)) && !options.has(Source::Added(2)));
+        assert!(options.apart);
         options.set(Detail::Brand, true);
+        options.set(Detail::Apart, false);
+        assert!(options.brand && !options.apart);
         let back = |text: &str| options_from_file(&mut serde_json::Deserializer::from_str(text)).unwrap();
         assert_eq!(back(&serde_json::to_string(&options).unwrap()), options);
         assert_eq!((back("7"), back("{}"), back(r#"{ "show": 5 }"#)), (Options::default(), Options::default(), Options::default()));

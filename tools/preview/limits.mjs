@@ -62,6 +62,15 @@ for (const [name, extra, scheme] of [["dark", {}, "dark"], ["mac-light", top, "l
   if (scheme === "dark") { await page.run(`document.querySelector("#setup").click()`); ok("the button leads to the settings", await page.run(`return calls.some(([n]) => n === "limits_settings")`)); }
 }
 
+/* ---- one account ---- */
+{
+  const page = await open({ ...several, about: "codex" }), seen = await read(page);
+  ok("opened from one account, it is only about it", seen.who === "Codex ania@example.com" && seen.rows.length === 2 && seen.fit === seen.height, seen); await page.shot("limits-one");
+  await page.run(`fire("limits", ${JSON.stringify({ ...several, about: "claude-1" })}); fire("open")`); await sleep(300); const next = await read(page); ok("another account takes its place", next.who === "Claude praca@example.com" && next.fit === next.height, next);
+  await page.run(`fire("limits", ${JSON.stringify({ ...several, about: "claude-7" })})`); ok("an account that is gone does not leave it empty", (await read(page)).who.split("; ").length === 4);
+  await page.run(`fire("limits", ${JSON.stringify({ ...several, sources: several.sources.map((one) => (one.id === "codex" ? { ...one, usage: null, trouble: "missing" } : one)), about: "codex" })})`); const none = await read(page); ok("the button for Claude Code is not under another program", none.empty?.includes("Codex") && !none.get, none);
+}
+
 /* ---- without numbers ---- */
 for (const [trouble, title] of [["signedOut", "Claude Code czeka na logowanie"], ["noLimits", "To konto nie ma limitów"], ["offline", "Brak połączenia"], ["silent", "Claude Code nie odpowiada"], ["unclear", "Nie da się odczytać limitów"]]) {
   const page = await open(view({ trouble }), ["signedOut", "unclear"].includes(trouble) ? top : {}, trouble === "noLimits" ? "light" : "dark"), seen = await read(page);

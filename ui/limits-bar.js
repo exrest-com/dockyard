@@ -1,4 +1,7 @@
-/** Limity na pasku: każde konto to para złączonych pierścieni z logo, a obok liczby i to, co ktoś włączył w Centrum. */
+/**
+ * Limity na pasku: każde konto to para złączonych pierścieni z logo, a obok liczby i to, co ktoś włączył w Centrum.
+ * Konta stoją osobno, każde we własnym polu z własnym dymkiem i okienkiem, albo razem w jednym.
+ */
 import { el, invoke, listen } from "./common.js";
 import { rings } from "./limits-ring.js";
 import { brief, MAKERS, renewal, SIGN, spans, tone, used, why } from "./limits-words.js";
@@ -6,7 +9,7 @@ import { t } from "./words.js";
 
 const WINDOWS = ["session", "week"];
 
-/** Jedno konto. Cały widget to jeden przycisk, więc w środku są tylko obrazki i napisy. */
+/** Jedno konto. Leży w przycisku, więc w środku są tylko obrazki i napisy. */
 function gauge(kind) {
   const node = el("span", "account", { ariaHidden: "true" });
   const ring = rings(kind);
@@ -25,9 +28,24 @@ export function visible(sources) {
   return good.length ? good : on.slice(0, 1);
 }
 
-/** `resized` woła, gdy zmieniły się podpisy, a z nimi szerokość. */
-export function createLimits(box, resized) {
+function fill(box, list) {
+  if (list.length !== box.childElementCount || list.some((node, index) => box.children[index] !== node)) box.replaceChildren(...list);
+}
+
+const say = (isle, lines) => {
+  const text = lines.join("\n");
+  if (isle.title !== text) [isle.title, isle.ariaLabel] = [text, lines.filter(Boolean).join(". ")];
+};
+
+/** `resized` woła, gdy zmieniły się podpisy, a z nimi szerokość. `opens` podpina pod pole okienko o jednym koncie albo o wszystkich. */
+export function createLimits(box, resized, opens) {
+  const field = (id) => {
+    const isle = el("button", "limits-isle island glass");
+    opens(isle, id);
+    return isle;
+  };
   const gauges = new Map(); // konto → jego elementy
+  const whole = field(null);
   let view = null;
   let shape = null;
 
@@ -36,10 +54,13 @@ export function createLimits(box, resized) {
     const { sources, options } = view;
     const now = new Date();
     const list = visible(sources);
-    for (const source of list) if (!gauges.has(source.id)) gauges.set(source.id, gauge(source.kind));
+    for (const source of list) if (!gauges.has(source.id)) gauges.set(source.id, { ...gauge(source.kind), isle: field(source.id) });
     const nodes = list.map(({ id }) => gauges.get(id).node);
-    if (!nodes.length) box.innerHTML = `<svg class="sign" viewBox="0 0 20 20" aria-hidden="true">${SIGN}</svg>`;
-    else if (nodes.length !== box.childElementCount || nodes.some((node, index) => box.children[index] !== node)) box.replaceChildren(...nodes);
+    const apart = options.apart && nodes.length > 0;
+    if (apart) for (const { id } of list) fill(gauges.get(id).isle, [gauges.get(id).node]);
+    else if (nodes.length) fill(whole, nodes);
+    else whole.innerHTML = `<svg class="sign" viewBox="0 0 20 20" aria-hidden="true">${SIGN}</svg>`;
+    fill(box, apart ? list.map(({ id }) => gauges.get(id).isle) : [whole]);
     for (const id of gauges.keys()) if (!list.some((source) => source.id === id)) gauges.delete(id);
     box.classList.toggle("brand", options.brand);
 
@@ -50,7 +71,7 @@ export function createLimits(box, resized) {
       const { node, ring, name, lines, info } = gauges.get(id);
       const names = spans(usage);
       let peak = 0;
-      title.push("", `${MAKERS[kind][0]}${source.who ? `, ${source.who}` : ""}`);
+      const about = [`${MAKERS[kind][0]}${source.who ? `, ${source.who}` : ""}`];
       for (const key of WINDOWS) {
         const value = used(usage?.[key], now);
         const level = tone(value, usage);
@@ -69,23 +90,29 @@ export function createLimits(box, resized) {
         time.hidden = !time.textContent;
         // Okno, którego plan nie ma, nie zajmuje wiersza.
         lines[key].hidden = Boolean(usage && kind !== "claude" && !usage[key]);
-        if (usage && !lines[key].hidden) title.push(`${names[key].full}: ${whole === null ? t("nie wiadomo", "unknown") : `${whole}%`}. ${renewal(usage[key], now)}`);
+        if (usage && !lines[key].hidden) about.push(`${names[key].full}: ${whole === null ? t("nie wiadomo", "unknown") : `${whole}%`}. ${renewal(usage[key], now)}`);
       }
       info.hidden = !options.percent && !options.reset;
       name.hidden = !options.name;
       name.textContent = source.who?.split("@")[0] ?? MAKERS[kind][0];
       node.classList.toggle("stale", Boolean(usage && trouble));
-      if (trouble) title.push(why(source)[0]);
-      else if (!usage) title.push(busy ? t("Sprawdzam…", "Checking…") : t("Jeszcze nie sprawdzone", "Not checked yet"));
-      if (peak > most) [first, most] = [node, peak];
+      if (trouble) about.push(why(source)[0]);
+      else if (!usage) about.push(busy ? t("Sprawdzam…", "Checking…") : t("Jeszcze nie sprawdzone", "Not checked yet"));
+      if (apart) say(gauges.get(id).isle, about);
+      else title.push("", ...about);
+      if (peak > most) [first, most] = [id, peak];
     }
     // Gdy miejsca starcza na jedno konto, zostaje to, którego limit skończy się najwcześniej.
-    for (const node of nodes) node.classList.toggle("rest", node !== first);
+    for (const { id } of list) {
+      const { isle, node } = gauges.get(id);
+      isle.classList.toggle("rest", id !== first);
+      node.classList.toggle("rest", !apart && id !== first);
+    }
     if (!list.length) title.push(t("Wybierz konta w Centrum Dockyard, w dziale Widgety.", "Choose accounts in Dockyard Center, in the Widgets section."));
+    if (!apart) say(whole, title);
 
-    const text = title.join("\n");
-    if (box.title !== text) [box.title, box.ariaLabel] = [text, title.filter(Boolean).join(". ")];
-    const next = shapeOf(box);
+    // Inne konto na wierzchu ma własne szkło, więc trzeba je na nowo zgrać z pulpitem.
+    const next = [shapeOf(box), first, ...list.map(({ id }) => id)].join(" ");
     if (next !== shape) {
       shape = next;
       resized();
@@ -105,4 +132,4 @@ export function createLimits(box, resized) {
 }
 
 /** Od czego zależy szerokość. Z procentów liczy się tylko to, ile mają znaków: na niskim pasku nie mają stałego miejsca. */
-export const shapeOf = (box) => `${box.childElementCount} ` + [...box.querySelectorAll(".account")].map(({ children: [, name, info] }) => [name.hidden || name.textContent, info.hidden || [...info.children].map((line) => line.hidden || [...line.children].map((one) => one.hidden || (one.localName === "b" ? one.textContent.length : one.textContent)).join("/")).join("|")].join(":")).join(" ");
+export const shapeOf = (box) => `${box.childElementCount} ${box.querySelectorAll(".account").length} ` + [...box.querySelectorAll(".account")].map(({ children: [, name, info] }) => [name.hidden || name.textContent, info.hidden || [...info.children].map((line) => line.hidden || [...line.children].map((one) => one.hidden || (one.localName === "b" ? one.textContent.length : one.textContent)).join("/")).join("|")].join(":")).join(" ");

@@ -479,7 +479,7 @@ fn reorder(app: AppHandle, targets: Vec<String>) -> Reply<()> {
 // Komendy tworzące okna muszą być async: synchroniczne blokują wątek główny na Windows.
 /// Okienko pojawia się na tym monitorze, na którym kliknięto.
 #[tauri::command]
-async fn open_popup(window: WebviewWindow, name: Popup, area: Option<preview::Area>) -> Reply<()> {
+async fn open_popup(window: WebviewWindow, name: Popup, area: Option<preview::Area>, about: Option<String>) -> Reply<()> {
     let screen = window.hwnd().ok().and_then(|h| win::screen_of(HWND(h.0)));
     let center = || {
         let corner = window.outer_position().ok()?;
@@ -487,7 +487,7 @@ async fn open_popup(window: WebviewWindow, name: Popup, area: Option<preview::Ar
         Some((area.left + area.right) / 2)
     };
     let center = center();
-    show_popup(window.app_handle(), name, screen, center).map_err(|e| e.to_string())
+    show_popup_about(window.app_handle(), name, about, screen, center).map_err(|e| e.to_string())
 }
 
 /// Jak daleko od lewej i górnej krawędzi monitora stoi okienko, w pikselach CSS; pod to dopasowuje swoją tapetę.
@@ -535,6 +535,9 @@ fn prepare_popups(app: AppHandle) {
 pub fn hide_popup(app: &AppHandle) {
     let dock = app.state::<Dock>();
     let Some(popup) = dock.popup.lock().unwrap().take() else { return };
+    if popup == Popup::Limits {
+        limits::aim(app, None);
+    }
     let (label, app) = (popup.shape().0, app.clone());
     let _ = app.emit_to(label, "close", ());
     std::thread::spawn(move || {
@@ -545,9 +548,18 @@ pub fn hide_popup(app: &AppHandle) {
 
 /// Otwiera okienko nad paskiem; gdy jest już otwarte, zamyka je. `over` to środek klikniętego przycisku.
 fn show_popup(app: &AppHandle, popup: Popup, screen: Option<Screen>, over: Option<i32>) -> tauri::Result<()> {
+    show_popup_about(app, popup, None, screen, over)
+}
+
+/// `about`: jedyne konto w okienku limitów.
+fn show_popup_about(app: &AppHandle, popup: Popup, about: Option<String>, screen: Option<Screen>, over: Option<i32>) -> tauri::Result<()> {
     let turn = app.state::<PopupTurn>();
     let _turn = turn.0.lock().unwrap();
     let dock = app.state::<Dock>();
+    if popup == Popup::Limits && limits::aim(app, about) {
+        // Okienko o innym koncie przesuwa się nad kliknięte pole, a nie zamyka.
+        dock.popup.lock().unwrap().take_if(|open| *open == popup);
+    }
     let before = *dock.popup.lock().unwrap();
     hide_popup(app);
     preview::hide(app);
@@ -586,6 +598,9 @@ fn show_popup(app: &AppHandle, popup: Popup, screen: Option<Screen>, over: Optio
 fn reveal_popup(app: &AppHandle, popup: Popup, window: &WebviewWindow) -> tauri::Result<()> {
     *app.state::<Dock>().popup.lock().unwrap() = Some(popup);
     page::sleep(window, false);
+    if popup == Popup::Limits {
+        limits::tell(app); // okienko mogło zapamiętać, że było o jednym koncie
+    }
     app.emit_to(window.label(), "open", popup)?;
     window.show()?;
     win::activate(HWND(window.hwnd()?.0));
@@ -781,7 +796,7 @@ async fn place_settings(window: WebviewWindow) -> Reply<()> {
         return Ok(()); // drugie z szybkich kliknięć zamknęłoby je z powrotem
     }
     window.state::<Finder>().0.store(true, Relaxed);
-    open_popup(window, Popup::Weather, None).await
+    open_popup(window, Popup::Weather, None, None).await
 }
 
 /// Okienko pogody pyta o to przy każdym otwarciu.
