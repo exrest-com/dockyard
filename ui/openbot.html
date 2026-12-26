@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="pl" class="hug">
+<meta charset="utf-8">
+<title>OpenBot</title>
+<link rel="stylesheet" href="theme.css">
+<link rel="stylesheet" href="popup.css">
+<link rel="stylesheet" href="openbot.css">
+<body class="glass">
+  <header><span id="face"></span><span><b>OpenBot</b><small id="state" role="status"></small></span><span id="version" hidden></span></header>
+  <section id="list" hidden></section>
+  <p id="some" data-en="Only agents with Local scripts turned on are shown here." hidden>Widać tu tylko agentów z włączonymi „Lokalnymi skryptami”.</p>
+  <section id="why" hidden><b></b><p></p><p id="risk"></p></section>
+  <footer><button id="main" hidden></button></footer>
+  <script type="module" src="openbot.js"></script>
+</body>
+</html>

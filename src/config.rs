@@ -43,11 +43,13 @@ pub struct Parts {
     pub fileskey: bool,
     /// Limity na pasku. Wyłączone, bo pytanie o nie uruchamia Claude Code, Codexa i Antigravity CLI.
     pub limits: bool,
+    /// OpenBot na pasku. Wyłączony, bo to osobny program, którego mało kto ma.
+    pub openbot: bool,
 }
 
 impl Default for Parts {
     fn default() -> Self {
-        Self { shelf: true, trash: true, start: true, search: true, quick: true, calendar: true, preview: true, weather: true, music: true, assistant: true, launchpad: true, winkey: true, files: true, fileskey: false, limits: false }
+        Self { shelf: true, trash: true, start: true, search: true, quick: true, calendar: true, preview: true, weather: true, music: true, assistant: true, launchpad: true, winkey: true, files: true, fileskey: false, limits: false, openbot: false }
     }
 }
 
@@ -304,7 +306,7 @@ mod tests {
         let config = Store::open(dir).get();
         assert!(config.always_visible && config.replace_taskbar && !config.music.others);
         assert!(config.parts.shelf && config.parts.trash && config.parts.start && config.parts.assistant); // nic samo nie zniknęło
-        assert!(config.parts.winkey && config.parts.files && !config.parts.fileskey && !config.parts.limits);
+        assert!(config.parts.winkey && config.parts.files && !config.parts.fileskey && !config.parts.limits && !config.parts.openbot);
         assert_eq!((config.items.len(), config.music.last), (1, None));
     }
 

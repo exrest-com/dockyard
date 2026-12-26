@@ -37,11 +37,11 @@ Do not name the file `dockyard.json` or `macos.json`, because those names belong
     "edge": "top",
     "look": "strip",
     "height": 32,
-    "left": ["start", "title", "weather", "music", "github", "limits"],
+    "left": ["start", "title", "weather", "music", "github", "limits", "openbot"],
     "center": ["apps"],
     "right": ["meters", "tray", "search", "assistant", "status", "clock"]
   },
-  "widths": { "weather": null, "music": 220, "github": 260, "limits": null },
+  "widths": { "weather": null, "music": 220, "github": 260, "limits": null, "openbot": null },
   "dock": { "apps": true, "icon": 44, "zoom": 1.5 },
   "launcher": "launchpad",
   "files": "columns",
@@ -66,6 +66,7 @@ Do not name the file `dockyard.json` or `macos.json`, because those names belong
 | `widths.weather` | 64 to 360, or `null` | width of the weather widget; `null` means automatic |
 | `widths.music`, `widths.github` | 42, 150 to 480, or `null` | the same; 42 leaves only the picture |
 | `widths.limits` | 42, 130 to 360, or `null` | the same; 42 leaves one account, the one closest to its limit |
+| `widths.openbot` | 42, 130 to 360, or `null` | the same; 42 leaves only the picture |
 | `dock.apps` | `true`, `false` | whether running programs stand in the dock. Works only with the bar at the top |
 | `dock.icon` | 24 to 64 | size of the icons on the shelf or in the dock |
 | `dock.zoom` | 1 to 2 | how much an icon grows under the mouse |
@@ -88,6 +89,7 @@ Do not name the file `dockyard.json` or `macos.json`, because those names belong
 | `weather`, `music`, `github` | widgets |
 | `meters` | system load |
 | `limits` | how much of the limits of Claude, Codex and Gemini is used. Each person switches it on, and an older Dockyard skips it |
+| `openbot` | whether OpenBot is running, how many agents it has and what they do next. Switched on and skipped in the same way |
 | `tray` | hidden icons |
 | `status` | network, sound and battery |
 | `clock` | time and date |

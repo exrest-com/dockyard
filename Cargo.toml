@@ -33,6 +33,7 @@ fans = { path = "crates/fans" }
 files = { path = "crates/files" }
 github = { path = "crates/github" }
 link = { path = "crates/link" }
+openbot = { path = "crates/openbot" }
 voice = { path = "crates/voice" }
 words = { path = "crates/words" }
 windows-registry = "0.6"

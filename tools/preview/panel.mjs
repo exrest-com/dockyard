@@ -1,7 +1,7 @@
 // The bar: today's look against the last commit, the macOS style, and pieces in other places and widths. Nothing may overlap or stick out.
 // The comparison takes the old page from git: `node tools/preview/panel.mjs <commit>`, HEAD without it. After a deliberate change of the look it says BAD until the commit.
 import http from "node:http"; import fs from "node:fs"; import path from "node:path"; import { execFileSync } from "node:child_process";
-import { look, style, sleep, end } from "./preview.mjs"; import { all, limitsOf, usageOf } from "./computer.mjs";
+import { look, style, sleep, end } from "./preview.mjs"; import { agentOf, all, botOf, limitsOf, usageOf } from "./computer.mjs";
 const ok = (name, good, extra = "") => console.log(good ? "ok  " : "BAD ", name, extra);
 const logs = [];
 
@@ -13,7 +13,7 @@ const answers = (more = {}) => ({
   panel_ready: { groups: groups(more.apps ?? 6, more.active), shown: true, parts: { ...all, ...more.parts }, status: { volume: 60, muted: false, network: "wifi", battery: more.battery ?? null, charging: false } },
   weather: more.offline ? null : { place: { name: "Przykładowo" }, show_place: true, data: { current: { temperature_2m: more.cold ? -12 : 3.4, apparent_temperature: 1, weather_code: 2, is_day: 1 } } },
   music_state: { starting: false, track: { id: "t", title: "Nocny kurs przez całe miasto", artist: "Zespół", cover: "c", playing: true, position: 60_000, duration: 200_000, rate: 0, can: { play: true, pause: true, next: true, previous: true } } },
-  music_cover: icon("#5fb3a3"), music_volume: { level: 40, muted: false }, github_news: news, limits_state: more.limits ?? null, icon: icon("#4a8fe0"), agent_state: null,
+  music_cover: icon("#5fb3a3"), music_volume: { level: 40, muted: false }, github_news: news, limits_state: more.limits ?? null, openbot_state: more.openbot ?? null, icon: icon("#4a8fe0"), agent_state: null,
   load_state: { cpu: 16, memory: { used: 18 * 2 ** 30, total: 32 * 2 ** 30 }, disks: [{ letter: "C", used: 5e11, total: 1e12 }], cpu_heat: more.heat ?? null, gpu: { name: "Karta", heat: 53 } },
   look: { style: more.style ?? style("dockyard"), docked: more.docked ?? false },
 });
@@ -174,6 +174,42 @@ for (const [name, width, height, id, change, more, scheme, expect] of [
     await page.close();
   });
 }
+
+/* ---- OpenBot ---- */
+const agents = (...times) => botOf({ scripts: true, agents: times.map((time, i) => agentOf(["Ada", "Bruno", "Celina", "Darek", "Ewa"][i], ["Raport dzienny", time])) });
+const robot = `const box = document.querySelector("#openbot"), seen = (n) => n.getBoundingClientRect().width > 0, dot = getComputedStyle(box.querySelector(".bot"), "::after"), text = box.querySelector("small"), face = box.querySelector(".bot svg").getBoundingClientRect(), home = box.getBoundingClientRect();
+  return { text: [...box.querySelectorAll(".names > *")].filter(seen).map((n) => n.innerText).join(" | "), cut: seen(text) && text.scrollWidth > text.clientWidth, dot: dot.content !== "none" && dot.backgroundColor, dim: getComputedStyle(box.querySelector(".bot svg")).opacity < 1, off: Math.abs((face.left + face.right - home.left - home.right) / 2), title: box.title, width: box.offsetWidth }`;
+const bot = { parts: { openbot: true } }, crew = agents(soon, later, false), beside = { left: ["weather", "music", "github", "openbot"], center: ["start", "search", "assistant", "apps", "meters"], right: ["tray", "status", "clock"] };
+const told = (s, text) => s.text === `OpenBot | ${text}` && !s.cut;
+for (const [name, width, height, id, change, more, scheme, expect] of [
+  ["openbot with agents", 2560, 48, "dockyard", {}, { openbot: crew }, "dark", (s) => told(s, `3 agentów, następne ${clockOf(soon)}`) && s.dot && !s.dim && s.title.startsWith("OpenBot 0.95.0\nDziała\nAda: Raport dzienny, o ")],
+  ["openbot with agents light", 2560, 48, "dockyard", {}, { openbot: crew }, "light", (s) => told(s, `3 agentów, następne ${clockOf(soon)}`) && s.dot],
+  ["openbot running", 2560, 48, "dockyard", {}, { openbot: botOf() }, "light", (s) => told(s, "Działa") && s.dot && !s.dim],
+  ["openbot without some times", 2560, 48, "dockyard", {}, { openbot: { ...agents(soon), agents: [...agents(soon).agents, { ...agentOf("Bruno", ["Raport", null]), unsure: true }] } }, "dark", (s) => told(s, "2 agentów")],
+  ["openbot closed", 2560, 48, "dockyard", {}, { openbot: botOf({ running: false }) }, "dark", (s) => told(s, "Wyłączony") && !s.dot && s.dim],
+  ["openbot missing", 2560, 48, "dockyard", {}, { openbot: botOf({ installed: false, version: null, running: false }) }, "light", (s) => told(s, "Nie zainstalowany") && !s.dot && s.dim],
+  ["openbot one agent", 2560, 48, "dockyard", {}, { openbot: agents(false) }, "dark", (s) => told(s, "1 agent")],
+  ["openbot five agents", 2560, 48, "dockyard", {}, { openbot: agents(NOW - 60, later, later, false, null) }, "dark", (s) => /^OpenBot \| 5 agentów, następne \S+ \d+:\d\d$/.test(s.text) && !s.cut],
+  ["openbot not known yet", 2560, 48, "dockyard", {}, {}, "dark", (s) => s.text === "OpenBot" && !s.dot],
+  ["openbot narrow", 2560, 48, "dockyard", { widths: { openbot: 42 } }, { openbot: crew }, "dark", (s) => s.width === 42 && !s.text && s.off < 0.6 && s.dot],
+  ["openbot narrow light", 2560, 48, "dockyard", { widths: { openbot: 42 } }, { openbot: botOf({ running: false }) }, "light", (s) => s.width === 42 && !s.text && s.off < 0.6],
+  ["openbot at its narrowest with words", 2560, 48, "dockyard", { widths: { openbot: 130 } }, { openbot: crew }, "light", (s) => s.width === 130 && s.cut],
+  ["openbot wide", 3440, 48, "dockyard", { widths: { openbot: 360 } }, { openbot: crew }, "dark", (s) => s.width === 360 && !s.cut],
+  ["openbot on a strip", 2560, 32, "macos", {}, { docked: true, openbot: crew }, "dark", (s) => told(s, `3 agentów, następne ${clockOf(soon)}`) && s.dot],
+  ["openbot on a strip light", 2560, 32, "macos", {}, { docked: true, openbot: botOf({ running: false }) }, "light", (s) => told(s, "Wyłączony") && s.dim],
+  ["openbot narrow on a strip", 1920, 32, "macos", { widths: { openbot: 42 } }, { docked: true, openbot: crew }, "light", (s) => !s.text && s.width < 42 && s.off < 0.6 && s.dot],
+  ["openbot on the lowest strip", 1920, 28, "macos", { bar: { height: 28 } }, { docked: true, openbot: crew }, "dark", (s) => s.text.startsWith("OpenBot | 3") && s.dot],
+  ["openbot with little room", 1366, 48, "dockyard", { bar: beside }, { apps: 9, openbot: crew }, "dark", (s) => s.width >= 42],
+  ["openbot next to limits", 3440, 48, "dockyard", {}, { parts: { limits: true, openbot: true }, limits: limits(41, 9), openbot: crew }, "dark", (s) => told(s, `3 agentów, następne ${clockOf(soon)}`)],
+]) {
+  if (process.env.ONLY && !name.includes(process.env.ONLY)) continue;
+  queue.push(async () => {
+    const page = await open(width, height, { ...bot, style: made(id, change), ...more }, scheme), seen = await page.run(robot);
+    await check(name, page, ({ order }) => order.includes("openbot") && expect(seen));
+    if (!expect(seen)) console.log("     ", JSON.stringify(seen));
+    await page.close();
+  });
+}
 await Promise.all(Array.from({ length: 5 }, async () => { while (queue.length) await queue.shift()(); }));
 
 /* ---- changing the style in a running bar ---- */
@@ -200,6 +236,12 @@ if (!process.env.ONLY) {
   await page.run(`fire("limits", ${JSON.stringify(limits(41, 9))})`); const calm = await page.run(gauges); await page.run(`fire("limits", ${JSON.stringify(limits(95, 9))})`); const full = await page.run(gauges);
   ok("limits follow the program, and a used up one says when it is back", calm.list[0]?.startsWith("claude|41|9") && full.list[0]?.startsWith("claude|95hot") && full.title.includes(clockOf(soon)), JSON.stringify([calm.list, full.list]));
   await click("#limits"); ok("click opens: limits", (await last("open_popup"))?.name === "limits"); await parts(false);
+  // The same for OpenBot, which also changes its width with its text.
+  const show = (openbot) => page.run(`fire("parts", ${JSON.stringify({ ...all, openbot, music: !openbot, github: !openbot })}); await new Promise((r) => setTimeout(r, 60))`), say = async (view) => (await page.run(`fire("openbot", ${JSON.stringify(view)}); await new Promise((r) => setTimeout(r, 300))`), page.run(robot));
+  ok("OpenBot is off until switched on", !(await page.run(measure)).order.includes("openbot")); await show(true);
+  const steps = [await say(botOf({ running: false })), await say(botOf()), await say(crew), await say(botOf({ running: false }))];
+  ok("OpenBot follows the program", steps[0].dim && !steps[0].dot && steps[1].text === "OpenBot | Działa" && steps[1].dot && steps[2].text.includes("3 agentów") && steps[2].width > steps[1].width && steps[3].text === "OpenBot | Wyłączony" && steps.every(({ cut }) => !cut), JSON.stringify(steps));
+  await click("#openbot"); ok("click opens: openbot", (await last("open_popup"))?.name === "openbot"); await show(false);
   await put("macos", {}, true); await page.send("Emulation.setDeviceMetricsOverride", { width: 1920, height: 32, screenWidth: 1920, screenHeight: 1440, deviceScaleFactor: 1, mobile: false }); await sleep(150);
   await check("switched to macos while running", page, ({ order }) => !order.includes("apps"));
   for (const [selector, name] of [["#weather", "weather"], ["#music-cover", "music"], ["#github", "github"], ["#toggle", "tray"], ["#status", "quick"], ["#clock", "calendar"], ['[data-popup="start"]', "start"], ['[data-popup="search"]', "search"]]) {

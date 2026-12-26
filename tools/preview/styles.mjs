@@ -49,17 +49,17 @@ check("nothing is sent on opening", !(await P.sent()).length);
   check("the ghost follows the cursor, the others make room", Math.abs(seen.ghost - (music.right - 6)) < 3 && seen.music < music.x - 20 && seen.landing > seen.music && seen.shown === "1", seen);
   await P.shot("s-drag");
   await P.drop(music.right - 6, weather.y - 26);
-  moved("weather lands right of music", await P.sent(), dock, [["music", "weather", "github", "limits"], dock.bar.center, dock.bar.right]);
+  moved("weather lands right of music", await P.sent(), dock, [["music", "weather", "github", "limits", "openbot"], dock.bar.center, dock.bar.right]);
 }
 { // to another area
   const before = (await P.rig()).style, [music, meters] = [await P.at("music"), await P.at("meters")];
   await nap(350);
   const from = await P.at("music"); const to = meters.right - from.width / 2; await P.grab(from, to); await P.shot("s-area"); await P.drop(to, music.y);
-  moved("music goes from the left area to the right one", await P.sent(), before, [["weather", "github", "limits"], dock.bar.center, ["meters", "music", "tray", "status", "clock", "desktop"]]);
+  moved("music goes from the left area to the right one", await P.sent(), before, [["weather", "github", "limits", "openbot"], dock.bar.center, ["meters", "music", "tray", "status", "clock", "desktop"]]);
   await nap(400);
   const [clock, start] = [await P.at("clock"), await P.at("start")], now = (await P.rig()).style;
   await P.grab(clock, start.x); await P.drop(start.x, clock.y); // closer to the edge it would be the end of the left area
-  moved("the clock goes to the centre", await P.sent(), now, [["weather", "github", "limits"], ["clock", ...dock.bar.center], ["meters", "music", "tray", "status", "desktop"]]);
+  moved("the clock goes to the centre", await P.sent(), now, [["weather", "github", "limits", "openbot"], ["clock", ...dock.bar.center], ["meters", "music", "tray", "status", "desktop"]]);
   await nap(400);
 }
 { // Escape, a click and a drag back to the same place
@@ -78,7 +78,7 @@ check("back to Dockyard", same((await P.sent()).map(([n, a]) => [n, a.id]), [["s
 
 { // widths
   const width = async (name, side, by) => {
-    const k = await P.k(), { x, y } = await P.brim(name, side), start = { music: 232, github: 300, limits: 190 }[name];
+    const k = await P.k(), { x, y } = await P.brim(name, side), start = { music: 232, github: 300, limits: 190, openbot: 160 }[name];
     await P.grab({ x, y }, x + by); const label = await P.text(".size"); if (by > 0) await P.shot("s-width");
     await P.drop(x + by, y); const sent = await P.sent(); await nap(350);
     return { sent, label, want: start === undefined ? null : Math.round(start + ((side === "after" ? 1 : -1) * by) / k) };
@@ -89,6 +89,8 @@ check("back to Dockyard", same((await P.sent()).map(([n, a]) => [n, a.id]), [["s
   const picture = await width("github", "after", -70); check("pulled in all the way it is only the picture", only(picture, "github") === 42 && picture.label.startsWith("42 px"), picture);
   const more = await width("limits", "after", 20); check("the limits get wider", only(more, "limits") === more.want && more.want > 215, more);
   const ring = await width("limits", "after", -90); check("and pulled in they are one ring", only(ring, "limits") === 42 && ring.label.startsWith("42 px"), ring);
+  const bot = await width("openbot", "after", 20); check("OpenBot gets wider", only(bot, "openbot") === bot.want && bot.want > 180, bot);
+  const face = await width("openbot", "after", -90); check("and pulled in it is only the picture", only(face, "openbot") === 42 && face.label.startsWith("42 px"), face);
   const weather = await width("weather", "after", 400); check("weather stops at 360", only(weather, "weather") === 360, weather);
   await P.shot("s-wide");
   { const { x, y } = await P.brim("music", "after"); await P.grab({ x, y }, x + 40); await P.key("Escape"); await P.drop(x + 40, y); check("Escape gives the width back", !(await P.sent()).length && (await P.rig()).style.widths.music === wider.want); }
@@ -101,11 +103,11 @@ await P.run(`document.querySelector('.use[data-id="dockyard"]').click()`); await
 
 { // keys
   await P.run(`piece("weather").focus()`);
-  await P.key("ArrowRight"); await nap(200); moved("the right arrow moves a piece", await P.sent(), dock, [["music", "weather", "github", "limits"], dock.bar.center, dock.bar.right]);
+  await P.key("ArrowRight"); await nap(200); moved("the right arrow moves a piece", await P.sent(), dock, [["music", "weather", "github", "limits", "openbot"], dock.bar.center, dock.bar.right]);
   check("the piece keeps the focus", (await P.run(`return document.activeElement.dataset.piece`)) === "weather");
-  for (let i = 0; i < 3; i++) { await P.key("ArrowRight"); await nap(200); }
-  const list = await P.sent(); check("further on it enters the centre", list.length === 3 && same(bar(list[2][1].style), [["music", "github", "limits"], ["weather", ...dock.bar.center], dock.bar.right]), list.map(([, a]) => bar(a.style)));
-  for (let i = 0; i < 4; i++) { await P.key("ArrowLeft"); await nap(170); } await P.sent();
+  for (let i = 0; i < 4; i++) { await P.key("ArrowRight"); await nap(200); }
+  const list = await P.sent(); check("further on it enters the centre", list.length === 4 && same(bar(list[3][1].style), [["music", "github", "limits", "openbot"], ["weather", ...dock.bar.center], dock.bar.right]), list.map(([, a]) => bar(a.style)));
+  for (let i = 0; i < 5; i++) { await P.key("ArrowLeft"); await nap(170); } await P.sent();
   await P.run(`piece("music").focus()`); await P.key("ArrowRight", 8); await nap(200); await P.shot("s-keys");
   const wide = await P.sent(); check("Shift and an arrow change the width", wide.length === 1 && wide[0][1].style.widths.music === 242 && same(bar(wide[0][1].style), bar(dock)), wide);
   for (let i = 0; i < 12; i++) await P.key("ArrowLeft", 8); await nap(400);
@@ -166,8 +168,8 @@ await P.run(`document.querySelector('.use[data-id="dockyard"]').click()`); await
   await P.run(`document.querySelector('.use[data-id="macos"]').click()`); await nap(700); await P.shot("s-macos"); await P.sent();
   check("the programs are in the dock, not on the bar", await P.run(`return piece("apps").closest(".shelf") !== null && !document.querySelector('.bar [data-piece="apps"]')`));
   const [from, to] = [await P.at("weather"), await P.at("github")]; const goal = to.right - from.width / 2; await P.grab(from, goal, from.y + 30); await nap(250); await P.shot("s-macos-drag"); await P.drop(goal, from.y + 30);
-  moved("dragging on the strip keeps the hidden piece", await P.sent(), mac, [["start", "title", "music", "github", "weather", "limits"], mac.bar.center, mac.bar.right]); await nap(350);
-  const [clock, last] = [await P.at("clock"), await P.at("limits")], middle = last.right + 14 + clock.width / 2; await P.grab(clock, middle); await P.drop(middle, clock.y);
+  moved("dragging on the strip keeps the hidden piece", await P.sent(), mac, [["start", "title", "music", "github", "weather", "limits", "openbot"], mac.bar.center, mac.bar.right]); await nap(350);
+  const [clock, last] = [await P.at("clock"), await P.at("openbot")], middle = last.right + 14 + clock.width / 2; await P.grab(clock, middle); await P.drop(middle, clock.y);
   const list = await P.sent(); check("the empty centre takes a piece", list.length === 1 && same([...list[0][1].style.bar.center].sort(), ["apps", "clock"]) && list[0][1].style.bar.right.at(-1) === "status", list.map(([, a]) => bar(a.style))); await nap(300);
   await P.run(`document.querySelectorAll(".section")[1].click()`); await nap(300); const switched = (key) => P.run(`return calls.filter(([n]) => n === "center_set").length`);
   for (const key of ["preview", "start"]) { await P.run(`document.querySelector('.bit[data-part="${key}"]').dispatchEvent(new PointerEvent("pointerenter"))`); await nap(350); await P.shot(`s-macos-${key}`); }
@@ -193,6 +195,6 @@ await P.run(`document.querySelector('.use[data-id="dockyard"]').click()`); await
 
 const L = await open({ scheme: "light", look: styles({ base: "macos" }) }); await L.shot("s-light-macos");
 await L.run(`document.querySelector('.use[data-id="dockyard"]').click()`); await nap(600); await L.sent(); const g = await L.at("github"), right = (await L.at("meters")).left - g.width / 2; await L.grab(g, right, g.y - 40); await nap(250); await L.shot("s-light"); await L.drop(right, g.y - 40);
-moved("the light theme: GitHub goes right", await L.sent(), dock, [["weather", "music", "limits"], dock.bar.center, ["github", ...dock.bar.right]]);
+moved("the light theme: GitHub goes right", await L.sent(), dock, [["weather", "music", "limits", "openbot"], dock.bar.center, ["github", ...dock.bar.right]]);
 console.log(logs.flat().filter((l) => !l.includes("favicon")));
 end();

@@ -14,7 +14,7 @@ The interface is in English and Polish, and the code comments are in Polish.
   and deleting always means the Recycle Bin. Windows Explorer stays, and other programs still open it.
 - **Control center** (Centrum sterowania): network, Bluetooth, volume, microphone, brightness, volume of each program and music, in two looks that change with the style. The mouse wheel over the network and sound icons changes
   the volume without opening anything, and over the music widget it turns down only the player.
-- **Widgets**: weather, music, changes from GitHub, system load and temperatures, and how much of the limits of Claude, Codex and Gemini is used (off by default).
+- **Widgets**: weather, music, changes from GitHub, system load and temperatures, and how much of the limits of Claude, Codex and Gemini is used, and what the agents of OpenBot do next (both off by default).
 - **GitHub in a pop-up**: code, pull requests with file diffs, issues, checks with logs and releases, without a browser. A button in the corner opens the same place in a large window.
   On the left there is every organization of the account, others can be added, and each has its pinned repositories under it. The order of both is changed by dragging or with Alt and the arrow keys (`ui/github-order.js`), and an organization can be folded. The account at the bottom can be changed, and a new one signs in with a code.
 - **Styles**: the bar at the bottom with a shelf, or a thin bar at the top with a dock, as in macOS. Order, widths and colours can be changed on the preview,
@@ -97,6 +97,7 @@ The choice is in the Program section of Dockyard Center (`src/language.rs`). Unt
 | `crates/link` | the MCP server (`Dockyard.exe --mcp`) through which other applications can take control |
 | `crates/chat`, `crates/codex` | conversation through Claude Code and through Codex; `usage.rs`, `gemini.rs` and `crates/codex/src/limits.rs` read the limits |
 | `crates/voice` | listening and speaking on the computer, without the internet |
+| `crates/openbot` | OpenBot: where it is, its version, and its agents with their routines, through its own command |
 | `crates/controls` | volume, brightness, Wi-Fi, Bluetooth, music, system load |
 | `crates/files` | files and folders for the Files window: lists, search, copying, moving and undo through Windows, clipboard, dragging |
 | `crates/fans` | fans: curves, safeguards and the service that changes speeds |
@@ -176,6 +177,20 @@ Dockyard sees no token, opens no file of theirs and does not talk to anyone's se
   One thread asks, one account after another, so there are never two processes. Accounts that are not on the bar are asked only for the pop-up or the Widgets section. With the widget off nothing is started. One question takes one to two seconds.
 - Without a choice the bar has Claude Code's account, Codex and Gemini, if they have numbers. The rest is switched on in Dockyard Center, in Widgets, together with what stands next to the rings (`limits` in the settings).
 - `ui/limits-ring.js` draws both windows as two joined rings, the five hours outside and the week inside, with the logo in the middle. `ui/limits-words.js` has the texts shared by the bar, the pop-up and Dockyard Center. Claude Code gives the levels for the colours (`warning`, `critical`); for the others they are 75 and 90.
+
+## OpenBot
+
+[OpenBot](https://github.com/openbot-hub/openbot) is a separate program with a team of AI agents. The widget shows whether it is running, how many agents allow Local scripts and when the next routine of those starts. Other agents are not on OpenBot's list, and the pop-up says so. It only shows: it never gives an agent anything to do.
+Its licence is PolyForm Noncommercial, so nothing of it is here, neither code nor texts nor the logo. Only its commands and the names of its fields are used, and the picture is ours.
+
+- `crates/openbot` finds the program in its usual folder, or where its installer wrote it down, and reads the version from the file. Agents come only from the official command, `resources\cli\openbot-cli.mjs`, run with the `node.exe` found in `PATH`. Of its commands only `list` and `routine list` are ever used, and a test watches over it.
+- The command works only when the person has turned on **Local scripts** for an agent in OpenBot. OpenBot then keeps a password in `%APPDATA%\OpenBot\automation`. Dockyard checks only whether that folder exists and never opens it.
+  The setting lets every program of the same Windows account give orders to that agent. So the pop-up says where it is, says this too, and leaves the choice to the person. Without it the widget still shows whether OpenBot is running.
+- `src/openbot.rs` looks at the list of processes every 15 seconds and asks about agents every 5 minutes, at once when OpenBot starts, and when the pop-up opens with a list older than a minute. After a failure the first three tries come every 30 seconds. All of it only while the widget is on a visible bar or the pop-up is open. Otherwise nothing is started or checked.
+- Times come from `routine list`, asked for at most 20 agents that have an active routine. When some times could not be had, the pop-up says it by that agent, and nothing is called the next one. All questions together have 10 seconds, one runs after another, and a job object ends each with everything it started, also when Dockyard is closed or crashes.
+- Every field may be missing. A time that has passed is not shown, because nobody knows whether the routine has started. When OpenBot closes, its agents disappear from the widget.
+- The button starts `OpenBot.exe` like any other program. Only one OpenBot can run, so a second start brings its window to the front.
+- `ui/openbot-words.js` has the picture and the texts shared by the bar, the pop-up and Dockyard Center.
 
 ## Dockyard Center in two places
 

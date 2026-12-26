@@ -25,6 +25,7 @@ mod music;
 mod load;
 mod look;
 mod native;
+mod openbot;
 mod own;
 mod page;
 mod pins;
@@ -103,13 +104,14 @@ pub enum Popup {
     Tray,
     Github,
     Limits,
+    Openbot,
     Center,
     Launchpad,
 }
 
 impl Popup {
-    const ALL: [Popup; 12] = [
-        Popup::Start, Popup::Search, Popup::Launchpad, Popup::Weather, Popup::Calendar, Popup::Quick, Popup::Music, Popup::Tray, Popup::Github, Popup::Limits, Popup::Center, Popup::Picker,
+    const ALL: [Popup; 13] = [
+        Popup::Start, Popup::Search, Popup::Launchpad, Popup::Weather, Popup::Calendar, Popup::Quick, Popup::Music, Popup::Tray, Popup::Github, Popup::Limits, Popup::Openbot, Popup::Center, Popup::Picker,
     ];
     /// Przezroczysty zapas wokół okienka na cień i zaokrąglone rogi, taki sam jak w popup.css.
     const ROOM: (f64, f64) = (8.0, 10.0);
@@ -130,6 +132,7 @@ impl Popup {
             Popup::Github => ("github", "GitHub", (1000.0, 700.0)),
             // Najwyższe, na ile pozwalamy, jak muzyka.
             Popup::Limits => ("limits", words::pick("Limity", "Limits"), (340.0, 560.0)),
+            Popup::Openbot => ("openbot", "OpenBot", (340.0, 560.0)),
             Popup::Center => ("center", "Dockyard", (1080.0, 610.0)),
             // Zajmuje cały ekran, a ile dokładnie, mówi `launchpad::area`.
             Popup::Launchpad => ("launchpad", "Launchpad", (0.0, 0.0)),
@@ -148,6 +151,7 @@ impl Popup {
             Popup::Tray => Piece::Tray,
             Popup::Github => Piece::Github,
             Popup::Limits => Piece::Limits,
+            Popup::Openbot => Piece::Openbot,
             Popup::Picker | Popup::Center | Popup::Launchpad => return None,
         })
     }
@@ -1170,6 +1174,9 @@ fn main() {
             limits::limits_show,
             limits::limits_option,
             limits::limits_settings,
+            openbot::openbot_state,
+            openbot::openbot_check,
+            openbot::openbot_open,
             github::github_news,
             github::github_state,
             github::github_refresh,
@@ -1307,6 +1314,7 @@ fn main() {
             music::start(app.handle());
             github::start(app.handle());
             limits::start(app.handle());
+            openbot::start(app.handle());
             fans::start(app.handle());
             update::start(app.handle());
             voice::start(app.handle())?;

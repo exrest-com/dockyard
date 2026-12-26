@@ -1,7 +1,7 @@
 //! Centrum Dockyard: jedno miejsce, w którym włącza się i wyłącza każdą część programu.
 //! Tych samych przełączników używają okno centrum, menu paska i asystent.
 
-use crate::{agent, center_window, config::{Config, Store}, github, keys, limits, look, spare, trash, win, Dock, Popup, Reply};
+use crate::{agent, center_window, config::{Config, Store}, github, keys, limits, look, openbot, spare, trash, win, Dock, Popup, Reply};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use std::{path::Path, sync::Mutex};
@@ -42,14 +42,16 @@ pub enum Part {
     Meters,
     /// Ile zostało z limitów Claude.
     Limits,
+    /// OpenBot i jego agenci.
+    Openbot,
     Assistant,
     Autostart,
 }
 
 impl Part {
-    pub const ALL: [Part; 20] = {
+    pub const ALL: [Part; 21] = {
         use Part::*;
-        [Bar, Shelf, Always, Trash, Start, Search, Quick, Calendar, Launchpad, Winkey, Files, Fileskey, Preview, Weather, Music, Github, Meters, Limits, Assistant, Autostart]
+        [Bar, Shelf, Always, Trash, Start, Search, Quick, Calendar, Launchpad, Winkey, Files, Fileskey, Preview, Weather, Music, Github, Meters, Limits, Openbot, Assistant, Autostart]
     };
 
     /// Miejsce w ustawieniach. Autostart pamięta sam Windows.
@@ -74,6 +76,7 @@ impl Part {
             Part::Github => &mut config.github,
             Part::Meters => &mut config.meters,
             Part::Limits => &mut parts.limits,
+            Part::Openbot => &mut parts.openbot,
             Part::Assistant => &mut parts.assistant,
             Part::Autostart => return None,
         })
@@ -125,6 +128,7 @@ pub fn set(app: &AppHandle, part: Part, on: bool) -> Reply<()> {
     match part {
         Part::Github => github::switched(app),
         Part::Limits => limits::look(app),
+        Part::Openbot => openbot::look(app),
         Part::Assistant => agent::switched(app, on)?,
         // Od tych dwóch zależy, gdzie stoją otwarte programy i z której strony otwierają się okienka.
         Part::Bar | Part::Shelf | Part::Launchpad => look::announce(app),
