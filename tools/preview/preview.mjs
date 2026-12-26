@@ -36,7 +36,9 @@ export async function look(file, answers, label, w, h, scheme = "dark") {
   await go(`http://127.0.0.1:${PORT}/${file}`, 900);
   /** Turns animations off, as a person can in Windows. */
   const calm = () => send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: scheme }, { name: "prefers-reduced-motion", value: "reduce" }] });
-  return { log, send, run, go, calm,
+  /** A page left open keeps its memory and connections, and a small machine runs out of them after a few dozen. */
+  const close = async () => { ws.close(); await fetch(`http://127.0.0.1:${PORT + 1}/json/close/${t.id}`).catch(() => {}); };
+  return { log, send, run, go, calm, close,
     async shot(name, clip) { const { result } = await send("Page.captureScreenshot", { format: "png", ...(clip && { clip: { ...clip, scale: clip.scale ?? 1 } }) }); fs.writeFileSync(path.join(OUT, `${name}.png`), Buffer.from(result.data, "base64")); } };
 }
 export function end() { edge.kill(); server.close(); setTimeout(() => process.exit(process.exitCode ?? 0), 200); }

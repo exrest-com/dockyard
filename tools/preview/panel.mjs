@@ -100,7 +100,7 @@ for (const [name, width, more, scheme] of [
   ["mac docked 1366", 1366, { docked: true, battery: 80 }, "dark"], ["mac loose 1366", 1366, { apps: 9 }, "light"],
 ]) queue.push(async () => {
   const page = await open(width, 32, { style: made("macos"), ...more }, scheme);
-  await check(name, page, ({ order }) => order.includes("apps") === !more.docked && order.startsWith("start title weather"));
+  await check(name, page, ({ order }) => order.includes("apps") === !more.docked && order.startsWith("start title weather")); await page.close();
 });
 
 /* ---- other orders, widths and heights ---- */
@@ -129,7 +129,7 @@ for (const [name, width, height, id, change, more, scheme, expect] of [
   ["almost nothing on", 1366, 32, "macos", {}, { docked: true, active: -1, parts: { weather: false, music: false, meters: false, assistant: false } }, "dark", ({ order }) => order === "start github tray+search status+clock" || order === "start github tray search status+clock"],
 ]) {
   if (process.env.ONLY && !name.includes(process.env.ONLY)) continue;
-  queue.push(async () => check(name, await open(width, height, { style: made(id, change), ...more }, scheme), expect));
+  queue.push(async () => { const page = await open(width, height, { style: made(id, change), ...more }, scheme); await check(name, page, expect); await page.close(); });
 }
 await Promise.all(Array.from({ length: 5 }, async () => { while (queue.length) await queue.shift()(); }));
 
@@ -171,6 +171,7 @@ for (const [name, width, height, id, change, more, scheme, expect] of [
     const page = await open(width, height, { ...on, style: made(id, change), ...more }, scheme), seen = await page.run(gauges);
     await check(name, page, ({ order }) => order.includes("limits") && expect(seen));
     if (!expect(seen)) console.log("     ", JSON.stringify(seen));
+    await page.close();
   });
 }
 await Promise.all(Array.from({ length: 5 }, async () => { while (queue.length) await queue.shift()(); }));
