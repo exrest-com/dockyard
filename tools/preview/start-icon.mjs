@@ -18,7 +18,8 @@ await set("islands", { mark: "own", stamp: 1 }); { const s = await shown(); ok("
 logs.push(...P.log);
 
 // ---- choosing ----
-const C = await centre(); await sleep(300);
+const layout = `[...document.querySelectorAll(".heading .chips button")].find((n) => n.textContent === "Układ").click();`;
+const C = await centre(); await C.run(layout); await sleep(300);
 const press = (what) => C.run(`document.querySelector('.signs ${what}').click(); await new Promise((r) => setTimeout(r, 60)); return calls.filter(([n]) => n.startsWith("start_") && n !== "start_picture").at(-1)`);
 const fitting = `const row = document.querySelector(".signs"), r = row.getBoundingClientRect(), p = row.closest(".panel").getBoundingClientRect(); return { inside: r.right <= p.right && r.left >= p.left && row.previousElementSibling.getBoundingClientRect().right <= r.left && row.previousElementSibling.scrollWidth <= row.previousElementSibling.clientWidth, picks: [...row.querySelectorAll(".sign-pick")].filter((n) => n.offsetParent).length, now: row.querySelector('[aria-pressed="true"]')?.textContent, mark: row.querySelector('[aria-pressed="true"]')?.dataset.mark }`, fits = await C.run(fitting);
 ok("the row fits, and the style decides at first", fits.inside && fits.picks === 6 && fits.now === "Ze stylu", fits);
@@ -38,7 +39,7 @@ await give(broken); { const s = await C.run(`return [document.querySelector("#no
 fs.rmSync(folder, { recursive: true });
 logs.push(...C.log);
 // With an own picture already on the disk.
-const D = await centre(undefined, { more: { start_picture: mine } });
+const D = await centre(undefined, { more: { start_picture: mine } }); await D.run(layout);
 await D.run(`fire("look", ${JSON.stringify({ ...looks.islands, sign: { mark: "own", stamp: 7 } })}); await new Promise((r) => setTimeout(r, 120))`);
 const more = await D.run(fitting); ok("the row still fits with an own picture, and it is the chosen one", more.inside && more.picks === 7 && more.mark === "own", more);
 { const s = await D.run(`return [document.querySelector('.bit[data-piece="start"] > *').className, document.querySelector('.signs [data-mark="own"] img')?.naturalWidth > 0]`); ok("and stands in the preview", s[0] === "sign mine" && s[1], s); }
