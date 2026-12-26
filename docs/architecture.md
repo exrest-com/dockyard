@@ -20,7 +20,8 @@ The interface and the code comments are in Polish. The names of the interface pa
 - **Styles**: the bar at the bottom with a shelf, or a thin bar at the top with a dock, as in macOS. Order, widths and colours can be changed on the preview,
   and a style is one file that can be shared. See [styles.md](styles.md). The picture on the Start button is chosen separately: one of ours or any picture from the disk.
 - **Dockyard Center** (Centrum Dockyard): in Overlays (Nakładki) and Widgets (Widgety) you can turn each of these parts on and off on a live preview of the desktop.
-  Fans (Wentylatory) shows graphics card readings and can drive its fans along your own curves (NVIDIA only for now, off by default).
+  Fans (Wentylatory) opens on temperatures and one tile per fan: its revolutions and who steers it. A tile opens that fan alone, with its curve as a chart and as exact numbers.
+  Dockyard can drive the fans of the graphics card along these curves (NVIDIA only for now, off by default).
   A second switch reads temperatures and speeds from the motherboard and processor, and lets you take selected fan and pump headers
   over from the BIOS (Nuvoton chips). It needs the [PawnIO](https://pawnio.eu) driver.
   Program holds the rest: the assistant, autostart and updates. Weather and music settings live in Widgets. A new section is one entry in `SECTIONS`
