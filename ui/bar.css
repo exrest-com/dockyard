@@ -116,9 +116,6 @@
   transition: width .2s var(--ease);
 }
 .slot.open { width: calc(var(--box) + 8px); }
-/* Także bez animacji luka otwiera się dopiero w następnej klatce. Po przeciąganiu z naszego okna zdarzenia przychodzą wszystkie naraz,
-   a człowiek celował w Kosz tam, gdzie stał przed otwarciem luki. */
-@media (prefers-reduced-motion: reduce) { .slot { transition: width .01ms !important; } }
 .slot .icon { flex: none; opacity: .45; animation: breathe 1s ease-in-out infinite alternate; }
 @keyframes breathe { from { transform: scale(.8); } to { transform: scale(.94); } }
 

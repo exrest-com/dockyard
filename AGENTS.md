@@ -148,7 +148,7 @@ of errors at the end means trouble. A preview stops after 58 seconds; `PREVIEW_L
 - A new layout moves in steps: the page leaves the screen, the window moves, the page comes back. The time to leave is written twice, as `LEAVE` in `src/look.rs` and in `ui/look.js`. Keep both the same.
 - A page whose `body` is made of glass and moves needs an empty background on `html` (`ui/popup.css`, `ui/panel.css`). Without it the browser paints the glass on the whole window and it stays still. The computed style of `body` does not show it, only a picture does.
 - For people with animations turned off, `ui/theme.css` takes transitions away and does not shorten them. A short `transition-duration` on `*` gives a transition to everything, and then every change of size works one frame late:
-  “Show in folder” scrolled one row too little. The space for a dragged file (`.slot` in `ui/bar.css`) needs that one frame, because the events of a drag from our own window come all at once.
+  “Show in folder” scrolled one row too little. The space for a dragged file opens in the next frame on purpose (`openSlot` in `ui/bar.js`), because the events of a drag from our own window come all at once.
 - A pop-up whose card is lower than its window needs `class="hug"` on `<html>`. Without it the card stays at the bottom of the window, and with the bar at the top it is cut off. It happened to the hidden icons.
 - The format of a style file is a promise to other people. Add fields, do not change the meaning of existing ones, and raise `FORMAT` only when an old program would show nonsense.
 - There may be several shelf windows (`bar`, `bar-1`…), so events for them need `emit_to` with the right label.

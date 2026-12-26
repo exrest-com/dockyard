@@ -419,10 +419,13 @@ for (const docked of [true, false]) {
   await E.run(`files("drop", ${first[1] - 60})`); await wait(200);
   check(same(await last(E, "add_paths"), { paths: ["C:\\a.txt"], index: 0 }) && !(await calls(E, "trash_take")).length, `${name}: the hint still works`);
 
-  // Without animations, and all events at once again.
-  const Q = await shelfOf({ docked, items }); await Q.calm(); const [[from], [to]] = [await middle(Q, items[0].target), await middle(Q, BIN)];
-  await Q.run(`files("enter", ${from}); files("over", ${to}); files("drop", ${to})`); await wait(300);
-  check((await calls(Q, "trash_take")).length === 1 && !(await calls(Q, "add_paths")).length, `${name}: late events still find the bin with animations turned off`);
+  // All events at once again, on the way over another icon, with animations and without them.
+  const Q = await shelfOf({ docked, items }); const [[from], [by], [to]] = [await middle(Q, items[0].target), await middle(Q, items[1].target), await middle(Q, BIN)];
+  for (const [i, how] of ["on", "off"].entries()) {
+    if (i) await Q.calm();
+    await Q.run(`files("enter", ${from}); files("over", ${by}); files("over", ${to}); files("drop", ${to})`); await wait(500);
+    check((await calls(Q, "trash_take")).length === i + 1 && !(await calls(Q, "add_paths")).length, `${name}: late events that cross an icon still find the bin, animations ${how}`);
+  }
 
   // Many icons.
   const many = Array.from({ length: docked ? 36 : 40 }, (_, i) => ({ name: `Program ${i}`, target: `C:\\p${i}.exe`, also: [] }));
