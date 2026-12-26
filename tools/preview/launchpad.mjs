@@ -71,7 +71,11 @@ async function open(w, h, slots = [], { list = names, scheme = "dark", closed = 
     window.picked = () => document.querySelector(".slot.current .name")?.textContent ?? null; window.mark = calls.length;`);
   P.mouse = (type, x, y, more = {}) => P.send("Input.dispatchMouseEvent", { type, x, y, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1, ...more });
   P.hover = (x, y) => P.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y, button: "none", buttons: 0 });
-  P.wheel = (deltaX, deltaY, x = w / 2, y = h / 2) => P.send("Input.dispatchMouseEvent", { type: "mouseWheel", x, y, deltaX, deltaY });
+  P.wheel = (deltaX, deltaY, x = w / 2, y = h / 2, time) => P.send("Input.dispatchMouseEvent", { type: "mouseWheel", x, y, deltaX, deltaY, ...(time && { timestamp: time / 1000 }) });
+  /** One movement of the wheel. The page tells movements apart by the time between steps, and a busy computer sends them late, so every step says when it happened. */
+  P.spin = async (steps, start = Date.now() - steps.length * 16) => { for (const [at, [x, y]] of steps.entries()) await P.wheel(x, y, w / 2, h / 2, start + at * 16); };
+  /** Launchpad comes in with a movement, and it starts with the first picture, not at once. */
+  P.settled = () => P.run("await Promise.all(document.body.getAnimations().map((one) => one.finished))");
   P.key = async (key, text) => { for (const type of ["keyDown", "keyUp"]) await P.send("Input.dispatchKeyEvent", { type, key, code: key, ...(text && type === "keyDown" && { text }) }); };
   P.type = async (text) => { for (const letter of text) await P.key(letter, letter); await sleep(60); };
   P.at = (name) => P.run(`return spot(named(${JSON.stringify(name)}))`);
@@ -116,9 +120,9 @@ async function walk(P) {
   ok("only the icons of this page and the next one are read", icons.asked === 34 + 7 + 35 && icons.letters === 74 - 70, icons);
   ok("saved order first, then new programs alphabetically", same((await shown(P)).slice(9, 14), ["Aparat", "Gry", "Czytnik", "Dokumenty", "Dyski"]), await shown(P));
   ok("nothing is sent on opening", !(await P.sent()).length);
-  await P.wheel(0, 100); await sleep(80); const one = await P.run("return dot()"); await P.wheel(0, 100); await P.wheel(0, 100); await sleep(600);
-  ok("one spin of the wheel is one page", one === 1 && (await P.run("return dot()")) === 1);
-  for (const d of [-4, -22, -60, -48, -30, -17, -9, -4, -2, -1]) await P.wheel(d, 0);
+  const start = Date.now(); await P.spin([[0, 100]], start); await sleep(80); const one = await P.run("return dot()"); await P.spin([[0, 100], [0, 100]], start + 80); await sleep(600);
+  ok("one spin of the wheel is one page", one === 1 && (await P.run("return dot()")) === 1, [one, await P.run("return dot()")]);
+  await P.spin([-4, -22, -60, -48, -30, -17, -9, -4, -2, -1].map((x) => [x, 0]));
   await sleep(600); ok("a touchpad gesture with its slow end is one page", (await P.run("return dot()")) === 0, await P.run("return dot()"));
   await P.key("PageDown"); await P.key("PageDown"); await P.key("PageDown"); const last = await P.run("return dot()"); await P.key("PageUp"); await sleep(550);
   ok("Page Down stops at the last page, Page Up goes back", last === 2 && (await P.run("return dot()")) === 1);
@@ -140,8 +144,9 @@ async function walk(P) {
   await P.run("document.activeElement.blur()"); await P.type("lacz"); await P.shot("launchpad-search"); const found = await shown(P); await P.key("Enter");
   ok("without Polish letters and without focus in the field; Enter opens", same(found, ["Łączność"]) && same(await P.sent(), [["open_from_popup", slot("Łączność")]]), found);
   await sleep(450); await P.type("qq"); ok("nothing found says so", (await P.run("return document.querySelector('#note').textContent")) === "Nic nie znaleziono" && !(await shown(P)).length);
-  await P.run(`fire("close"); await new Promise((r) => setTimeout(r, 150)); fire("open", "launchpad"); await new Promise((r) => setTimeout(r, 300))`);
-  ok("opening again starts clean", await P.run("return document.querySelector('#search').value === '' && dot() === 0 && picked() === null && document.activeElement.id === 'search' && seen().length === 35 && getComputedStyle(document.body).opacity === '1'"));
+  await P.run(`fire("close"); await new Promise((r) => setTimeout(r, 150)); fire("open", "launchpad")`); await P.settled();
+  const clean = await P.run("return [document.querySelector('#search').value, dot(), picked(), document.activeElement.id, seen().length, getComputedStyle(document.body).opacity]");
+  ok("opening again starts clean", same(clean, ["", 0, null, "search", 35, "1"]), clean);
 
   const mail = await P.at("Poczta"); await P.click(mail.x, mail.y); await P.click(mail.x, mail.y);
   ok("a click opens, and a double click opens once", same(await P.sent(), [["open_from_popup", slot("Poczta")]])); await sleep(420);
