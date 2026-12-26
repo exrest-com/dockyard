@@ -147,8 +147,7 @@ export async function files({ look: id = "tiles", w = 1200, h = 726, scheme = "d
   logs.push(P.log);
   await P.send("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: 1, mobile: false, screenWidth: 1600, screenHeight: 1000 });
   await P.send("Page.addScriptToEvaluateOnNewDocument", { source: `(${disk})(${JSON.stringify({ now: NOON, maximized, start })})` });
-  await P.send("Page.navigate", { url: (await P.run("return location.href")).replace("theme.css", "files.html") });
-  await sleep(700);
+  await P.go((await P.run("return location.href")).replace("theme.css", "files.html"), 700);
   await P.run(`window.$$ = (what) => [...document.querySelectorAll(what)]; window.$1 = (what) => document.querySelector(what);
     window.item = (name, root = document) => [...root.querySelectorAll(".it")].find((n) => n.entry.name === name);
     window.picked = () => $$('.it[aria-selected="true"]').map((n) => n.entry.name);

@@ -1,7 +1,7 @@
 //! Operacje na plikach wykonywane przez Windows (`IFileOperation`) i to, co z nich wyszło.
 
 use crate::{com, path, watch, Reply};
-use std::{cell::RefCell, collections::HashSet, ffi::c_void, rc::Rc};
+use std::{cell::RefCell, collections::{HashMap, HashSet}, ffi::c_void, rc::Rc};
 use windows::{
     core::{implement, Ref, Result, HRESULT, PCWSTR},
     Win32::{
@@ -56,7 +56,7 @@ impl Ops {
     pub fn perform(&self, flags: FILEOPERATION_FLAGS, paths: &[String], order: impl FnOnce(&IFileOperation) -> Result<()>) -> Reply<Outcome> {
         let seen = Rc::new(RefCell::new(Outcome::default()));
         let recycling = flags.contains(FOFX_RECYCLEONDELETE);
-        let wanted = paths.iter().map(|path| path.to_lowercase()).collect();
+        let wanted = paths.iter().map(|path| (as_told(path).to_lowercase(), path.clone())).collect();
         let sink: IFileOperationProgressSink = Sink { seen: seen.clone(), wanted, landed: RefCell::default(), recycling }.into();
         let _away = watch::step_away(paths);
         let run = || unsafe {
@@ -91,15 +91,29 @@ impl Ops {
 #[implement(IFileOperationProgressSink)]
 struct Sink {
     seen: Rc<RefCell<Outcome>>,
-    /// Zlecone wpisy i te z nich, które już trafiły na miejsce, małymi literami.
-    wanted: HashSet<String>,
+    /// Zlecone wpisy: jak nazwie je powłoka (małymi literami) → jak nazywamy je my.
+    wanted: HashMap<String, String>,
+    /// Te z nich, które już trafiły na miejsce, małymi literami.
     landed: RefCell<HashSet<String>>,
     recycling: bool,
 }
 
+/// Długą ścieżkę powłoka oddaje z przedrostkiem `\\?\`, a na dysku z krótkimi nazwami skróconą (`C:\DOCUME~1\ALA~1.TXT`).
+fn told(item: &IShellItem) -> Option<String> {
+    path::normal(&com::shown(item, SIGDN_FILESYSPATH)?)
+}
+
+/// Jak powłoka nazwie ten wpis. Pytamy przed operacją, bo po niej wpisu już tu nie ma i skróconej nazwy nie da się rozwinąć.
+fn as_told(path: &str) -> String {
+    let asked = (path.encode_utf16().count() >= SHORTENED).then(|| com::item(path).ok().and_then(|item| told(&item)));
+    asked.flatten().unwrap_or_else(|| path.to_owned())
+}
+
+/// Od ok. 260 znaków powłoka zaczyna skracać; z zapasem.
+const SHORTENED: usize = 200;
+
 fn place(item: Ref<IShellItem>) -> Option<String> {
-    // Długą ścieżkę powłoka oddaje z przedrostkiem `\\\\?\\`.
-    path::normal(&com::shown(item.as_ref()?, SIGDN_FILESYSPATH)?)
+    told(item.as_ref()?).map(|path| path::long(&path))
 }
 
 impl Sink {
@@ -109,13 +123,13 @@ impl Sink {
             seen.stopped = true;
         } else if code.is_err() {
             seen.failed.get_or_insert(code);
-        } else if let Some(from) = place(item) {
-            let (key, mut landed) = (from.to_lowercase(), self.landed.borrow_mut());
-            if self.wanted.contains(&key) {
-                landed.insert(key);
-                seen.landed.push(Landed { from, to: place(new) });
+        } else if let Some(from) = item.as_ref().and_then(told) {
+            let mut landed = self.landed.borrow_mut();
+            if let Some(from) = self.wanted.get(&from.to_lowercase()) {
+                landed.insert(from.to_lowercase());
+                seen.landed.push(Landed { from: from.clone(), to: place(new) });
             } else {
-                seen.halfway |= !path::under(&key, &landed);
+                seen.halfway |= !path::under(&path::long(&from).to_lowercase(), &landed);
             }
         }
     }

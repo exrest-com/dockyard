@@ -783,6 +783,15 @@ mod tests {
         assert_eq!(rename(&acts, &a, "a.txt").unwrap(), Done { made: vec![a], ..Default::default() });
     }
 
+    /// Na dysku z krótkimi nazwami `RAPORT~1.TXT` po zmianie nazwy może być skrótem nowej, a to dalej ten sam plik.
+    #[test]
+    fn a_name_like_a_short_one_can_be_changed() {
+        let (temp, acts) = (Temp::new("krótkie"), acts());
+        let a = temp.file("RAPORT~1.TXT", "a");
+        let done = rename(&acts, &a, "Raport roczny za rok.txt").unwrap();
+        assert_eq!((done.made, done.stopped), (vec![temp.at("Raport roczny za rok.txt")], false));
+    }
+
     #[test]
     fn shortcut_stays_a_shortcut() {
         let (temp, acts) = (Temp::new("skrót"), acts());
@@ -833,9 +842,11 @@ mod tests {
         let a = temp.file("a.txt", "a");
         let there = path::join(&deep, "a.txt");
         assert_eq!(shift(&acts, &[&a], &deep).unwrap().made, vec![there.clone()]);
-        assert_eq!(rename(&acts, &there, "b.txt").unwrap().made, vec![path::join(&deep, "b.txt")]);
-        acts.run(0, Act::Undo).unwrap();
-        acts.run(0, Act::Undo).unwrap();
+        // Długa nazwa pliku też nie może wrócić skrócona.
+        let name = format!("{}.txt", "ó".repeat(60));
+        assert_eq!(rename(&acts, &there, &name).unwrap().made, vec![path::join(&deep, &name)]);
+        assert_eq!(acts.run(0, Act::Undo).unwrap().made, vec![there]);
+        assert_eq!(acts.run(0, Act::Undo).unwrap().made, vec![a.clone()]);
         assert_eq!(read(&a), "a");
     }
 

@@ -107,5 +107,6 @@ button {
 .asleep :is(*, *::before, *::after) { animation-play-state: paused !important; }
 
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
+  /* Samo skrócenie `transition-duration` dałoby przejście także temu, co go nie ma, i każda zmiana rozmiaru działałaby o klatkę za późno. */
+  *, *::before, *::after { transition: none !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
 }

@@ -62,7 +62,7 @@ async function open(w, h, slots = [], { list = names, scheme = "dark", closed = 
   await P.send("Page.addScriptToEvaluateOnNewDocument", { source: `(${fake})(${JSON.stringify({ slots, grid, top: 32, bottom: 76, icons })})` });
   await P.send("Emulation.setDeviceMetricsOverride", { width: w, height: h, screenWidth: w, screenHeight: h, deviceScaleFactor: 1, mobile: false }); // the wallpaper is as big as the screen
   P.log.length = 0; logs.push(P.log);
-  await P.send("Page.navigate", { url: (await P.run("return location.origin")) + "/launchpad.html" }); await sleep(700);
+  await P.go((await P.run("return location.origin")) + "/launchpad.html", 700);
   await P.run(`window.all = () => [...document.querySelectorAll("#grid .slot")];
     window.named = (name) => [...document.querySelectorAll((document.querySelector("#folder").hidden || !document.body.classList.contains("behind") ? "#grid" : "#inside") + " .slot")].find((n) => n.querySelector(".name").textContent === name);
     window.spot = (node) => { const b = node.firstChild.getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2, w: b.width }; };
