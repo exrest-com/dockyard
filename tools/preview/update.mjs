@@ -10,6 +10,8 @@ const now = (page) => page.run(`${see} return { row: seen(row), status: row.quer
 const calls = (page, name) => page.run(`return calls.filter(([x]) => x === "${name}").length`);
 const click = (page, what) => page.run(`${see} ${what}.click()`);
 const send = (page, more) => page.run(`fire("update", ${JSON.stringify(state(more))})`);
+/** The older notes come from the program, so on a busy computer they can be late. */
+const written = (page, version) => page.run(`${see} for (let i = 0; i < 100 && !row.querySelector(".notes h3")?.textContent.includes("${version}"); i++) await new Promise((r) => setTimeout(r, 50))`);
 const clip = { x: 226, y: 0, width: 440, height: 480, scale: 1.6 };
 const history = [{ version: null, notes: "- Już w programie, a bez wydania", when: "" }, { version: "0.1.0", notes: "Pierwsze wydanie.\n\n- Pasek i półka\n- Długi punkt,\n  który ma drugi wiersz", when: "" }, { version: "0.0.9", notes: "- Próba", when: "" }];
 async function open(first, scheme, more = {}) {
@@ -28,12 +30,13 @@ await send(P, { available: news }); await P.run(`window.slow = {}`); await sleep
 ok("a double-click asks once", (await calls(P, "update_check")) === 1);
 { const s = await now(P); ok("there is a new version", s.status === "Czeka wersja 0.2.0" && s.button === "Zaktualizuj" && s.enabled && s.about && s.dot && s.notes === null && !s.cut.length, s); }
 await P.shot("u-new"); await P.shot("u-new-window");
-await click(P, "about"); await sleep(50);
+await click(P, "about");
+await written(P, "0.2.0");
 { const s = await now(P); ok("notes are plain text", s.notes.includes("<b>pogrubienie</b>") && s.notes.includes("25 grudnia 2026") && (await P.run(`${see} return !row.querySelector(".notes :not(h3, p, ul, li, details, summary)") && !window.harm`)), s.notes); }
 ok("each change is its own item, and what is already here stands below", (await P.run(`${see} return [...row.querySelectorAll(".notes h3")].map((n) => n.textContent + ":" + (n.nextElementSibling.tagName === "UL" ? n.nextElementSibling : n.nextElementSibling.nextElementSibling).children.length).join("|")`)) === "Wersja 0.2.0, 25 grudnia 2026:3|Masz też zmiany sprzed następnego wydania:1|Masz wersję 0.1.0:2|Wersja 0.0.9:1");
 ok("a longer item is one item", (await P.run(`${see} return [...row.querySelectorAll(".notes li")].at(-2).textContent`)) === "Długi punkt, który ma drugi wiersz");
 await P.shot("u-notes", clip);
-await send(P, { available: { ...news, version: "0.4.0", older: [{ ...news, version: "0.3.0" }] } }); await sleep(100);
+await send(P, { available: { ...news, version: "0.4.0", older: [{ ...news, version: "0.3.0" }] } }); await written(P, "0.4.0");
 ok("a newer version changes an open description, with those skipped on the way", (await P.run(`${see} return [...row.querySelectorAll(".notes h3")].slice(0, 2).map((n) => n.textContent.slice(0, 12)).join()`)) === "Wersja 0.4.0,Wersja 0.3.0");
 await send(P, { available: news }); await sleep(50); await click(P, "about");
 
