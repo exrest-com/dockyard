@@ -149,6 +149,7 @@ await P.run(`document.querySelector('.use[data-id="dockyard"]').click()`); await
   check("the bar and the shelf look the same in every section", new Set(sizes).size === 1, sizes);
   const before = (await P.rig()).style, [weather, music] = [await P.at("weather"), await P.at("music")]; await P.sent(); await P.grab(weather, music.right - 6); await P.drop(music.right - 6, weather.y);
   const list = await P.sent(); check("widgets are moved from the Widgety section too", list.length === 1 && !same(bar(list[0][1].style), bar(before)), list.map(([, a]) => bar(a.style)));
+  await P.run(`piece("search").focus()`); await P.key("ArrowRight"); await nap(200); check("but the arrow keys only in Wygląd", !(await P.sent()).length);
   await P.run(`document.querySelectorAll(".section")[0].click(); press("Style")`); await nap(200);
 }
 

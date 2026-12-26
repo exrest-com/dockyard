@@ -349,6 +349,7 @@ export function createStyles({ stage, on, say, tell, grows = false }) {
   /* ---- układanie ---- */
 
   let pointed = "";
+  let arranging = false; // czy układa się też klawiaturą
   let keyed = false; // ostatnio rządziła klawiatura
   let dropped = false; // puszczenie po przeciągnięciu to nie kliknięcie
   stage.addEventListener("pointerdown", () => (dropped = false), { capture: true });
@@ -456,7 +457,7 @@ export function createStyles({ stage, on, say, tell, grows = false }) {
   bar.addEventListener("keydown", (event) => {
     const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
     const name = event.target.dataset.piece;
-    if (!step || !name || held || event.ctrlKey || event.altKey) return;
+    if (!arranging || !step || !name || held || event.ctrlKey || event.altKey) return;
     event.preventDefault();
     keyed = true;
     if (!event.shiftKey) {
@@ -492,6 +493,7 @@ export function createStyles({ stage, on, say, tell, grows = false }) {
 
   /** Klawiaturą układa się tylko w Wyglądzie: w innych działach te same części mają pod podglądem swoje karty. */
   function byKeys(yes) {
+    arranging = yes;
     if (held) settle(false);
     pointed = "";
     keyed = false;
