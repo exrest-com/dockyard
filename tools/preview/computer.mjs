@@ -9,7 +9,7 @@ export const answers = (parts) => ({ center_state: parts, current_popup: "center
 /* ---- fans ---- */
 
 export const usual = [[30, 20], [50, 30], [60, 46], [70, 68], [80, 92], [88, 100]];
-export const fan = (n, more = {}) => ({ id: `nvidia/0/fan${n}`, name: `Wentylator ${n + 1}`, device: "NVIDIA GeForce RTX 5070", pump: false, min: 30, max: 100, rest: true, speed: 41, rpm: 1200 + n * 60, driven: null, wish: null, curve: usual, sensors: ["nvidia/0/core"], ...more });
+export const fan = (n, more = {}) => ({ id: `nvidia/0/fan${n}`, name: `Wentylator ${n + 1}`, device: "NVIDIA GeForce RTX 5070", pump: false, min: 30, max: 100, rest: true, speed: 41, rpm: 1200 + n * 60, hands: "auto", driven: null, wish: null, curve: usual, sensors: ["nvidia/0/core"], ...more });
 export const fans = (more = {}) => ({ on: false, status: "off", trouble: null, installed: false, outdated: false, support: null, sensors: [{ id: "nvidia/0/core", name: "Karta graficzna", heat: 60 }], fans: [fan(0), fan(1)], machine: machine(), ...more });
 
 /** Motherboard and processor; `seen` is a reading from the owner's board. */
@@ -28,7 +28,7 @@ function rigged(rig, usual, seen) {
   const { core } = window.__TAURI__, rest = core.invoke, nap = (ms) => new Promise((r) => setTimeout(r, ms));
   const drive = (on) => {
     Object.assign(rig, { on, status: on ? "works" : "off" });
-    for (const fan of rig.fans) Object.assign(fan, on ? { driven: "curve", wish: 45 } : { driven: null, wish: null });
+    for (const fan of rig.fans) Object.assign(fan, on ? { driven: "curve", wish: 45, hands: "manual" } : { driven: null, wish: null, hands: "auto" });
   };
   core.invoke = async (name, args) => {
     if (!name.startsWith("fans_")) return rest(name, args);
@@ -56,8 +56,9 @@ function rigged(rig, usual, seen) {
     if (name === "fans_spin") {
       await nap(late);
       const socket = rig.machine.fans.find(({ id }) => id === args.fan);
-      Object.assign(socket, { spinning: true, driven: socket.driven ?? "curve" });
-      setTimeout(() => Object.assign(socket, { spinning: false, driven: socket.on ? socket.driven : null }), window.spinFor ?? 6000);
+      const { wish } = socket;
+      Object.assign(socket, { spinning: true, driven: socket.driven ?? "curve", wish: 100 }); // the service gets a flat curve for this time, so it asks for 100%
+      setTimeout(() => Object.assign(socket, { spinning: false, driven: socket.on ? socket.driven : null, wish }), window.spinFor ?? 6000);
     }
     if (name === "fans_switch" || name === "fans_remove") {
       await nap(late);

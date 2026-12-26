@@ -34,11 +34,11 @@ const wrong = `
   if (document.documentElement.scrollWidth > innerWidth || document.documentElement.scrollHeight > innerHeight) out.push("the window scrolls");
   if (page.scrollWidth > page.clientWidth) out.push("the page scrolls sideways");
   for (const node of page.querySelectorAll(".page *")) if (shown(node) && !node.closest(".thumb, svg, .monitor") && (box(node).left < left - 1 || box(node).right > right + 1)) out.push("sticks out: " + name(node));
-  for (const node of document.querySelectorAll(".card b, .card small, h2, .section, nav h1, #caption, .page button, .reading small, .reading span")) if (shown(node) && node.scrollWidth > node.clientWidth + 1 && node.clientWidth && getComputedStyle(node).display !== "inline") out.push("cut off: " + node.textContent.trim());
+  for (const node of document.querySelectorAll(".card b, .card small, h2, .section, nav h1, #caption, .page button, .reading small, .reading span, .tile :is(b, small, span), .spot :is(dt, dd), .entry input")) if (shown(node) && node.scrollWidth > node.clientWidth + 1 && node.clientWidth && getComputedStyle(node).display !== "inline") out.push("cut off: " + node.textContent.trim());
   const cross = (a, b) => { const [p, q] = [box(a), box(b)]; return p.left < q.right - 1 && q.left < p.right - 1 && p.top < q.bottom - 1 && q.top < p.bottom - 1; };
   const parts = [...document.querySelectorAll("#frame button, #title, nav h1, .section, #stage, #page")].filter(shown);
   parts.forEach((a, i) => parts.slice(i + 1).forEach((b) => cross(a, b) && out.push(name(a) + " lies on " + name(b))));
-  const cards = [...page.querySelectorAll(".card, .group > h2, .reading, .chart")].filter(shown);
+  const cards = [...page.querySelectorAll(".card, .group > h2, .reading, .tile, .spots, .curve, .numbers, .heard, .fan > .about")].filter(shown);
   cards.forEach((a, i) => cards.slice(i + 1).forEach((b) => !a.contains(b) && !b.contains(a) && cross(a, b) && out.push("on each other: " + name(a) + ", " + name(b))));
   return out;`;
 
@@ -54,6 +54,12 @@ for (const [base, scheme] of [["dockyard", "dark"], ["dockyard", "light"], ["mac
       for (const one of await P.run(wrong)) told.push(`${w} ${name}: ${one}`);
       await P.shot(`cw-${base}-${scheme}-${w}-${name}`);
     }
+    // A header has the most on its page: two extra buttons, a hint and eight sensors.
+    await P.run(`[...document.querySelectorAll(".section")].find((n) => n.textContent === "Wentylatory").click(); [...document.querySelectorAll("button.tile")].find((n) => n.textContent.startsWith("Obudowa 3")).click()`);
+    await sleep(330);
+    for (const one of await P.run(wrong)) told.push(`${w} one fan: ${one}`);
+    if (!(await P.run(`return document.querySelector(".curve").getBoundingClientRect().bottom <= innerHeight`))) told.push(`${w} one fan: the chart does not fit`);
+    await P.shot(`cw-${base}-${scheme}-${w}-fan`);
   }
   ok(`${base}, ${scheme}: nothing cut off or overlapping`, !told.length, told.slice(0, 12));
   ok(`${base}, ${scheme}: no errors`, !P.log.length, P.log);

@@ -27,6 +27,8 @@ use tauri::{async_runtime::spawn_blocking, AppHandle, Manager};
 
 /// Co tyle odzywamy się do usługi. Po 15 sekundach ciszy oddałaby wentylatory.
 const EVERY: Duration = Duration::from_secs(3);
+/// Tyle wierzymy ostatniej odpowiedzi usługi. Zawieszona potrafi milczeć dłużej, a stare obroty wyglądałyby jak obecne.
+const STALE: Duration = Duration::from_secs(8);
 /// Tyle czekamy, aż uruchomiona usługa zacznie słuchać.
 const WARM_UP: Duration = Duration::from_secs(6);
 const LONGEST_PAUSE: Duration = Duration::from_secs(60);
@@ -156,10 +158,19 @@ struct Board {
     outdated: bool,
     /// Ostatnia odpowiedź usługi.
     state: Option<State>,
+    /// Kiedy przyszła.
+    heard: Option<Instant>,
     /// Gra, na czas której nie czytamy płyty.
     game: Option<&'static str>,
     /// Inny program od wentylatorów, który teraz działa.
     rival: Option<&'static str>,
+}
+
+impl Board {
+    /// Ostatnia odpowiedź, o ile mówi jeszcze o tym, co jest teraz.
+    fn fresh(&self) -> Option<&State> {
+        self.state.as_ref().filter(|_| self.heard.is_some_and(|heard| heard.elapsed() < STALE))
+    }
 }
 
 /// Co budzi wątek.
@@ -244,7 +255,7 @@ fn view(app: &AppHandle) -> View {
     let (curve, options) = app.state::<Store>().peek(|config| (config.curve.clone(), config.fans.clone()));
     let (status, lost, outdated, state, game, rival) = {
         let board = fans.board.lock().unwrap();
-        (board.status, board.trouble.clone(), board.outdated, board.state.clone(), board.game, board.rival)
+        (board.status, board.trouble.clone(), board.outdated, board.fresh().cloned(), board.game, board.rival)
     };
     let status = if fans.asking.load(SeqCst) { Status::Starting } else { status };
     let on = options.on && !fans.halted.load(SeqCst);
@@ -328,7 +339,7 @@ fn view(app: &AppHandle) -> View {
 pub fn cpu_heat(app: &AppHandle) -> Option<u8> {
     let fans = app.try_state::<Fans>()?;
     let board = fans.board.lock().unwrap();
-    let machine = board.state.as_ref()?.machine.as_ref()?;
+    let machine = board.fresh()?.machine.as_ref()?;
     machine.sensors.iter().find(|sensor| sensor.id == "cpu/package")?.heat
 }
 
@@ -434,7 +445,7 @@ fn run(app: &AppHandle, woken: &Receiver<Wake>) {
             let mut board = fans.board.lock().unwrap();
             match answer {
                 Ok(state) => {
-                    *board = Board { status: Status::Works, state: Some(state), game, rival, ..Board::default() };
+                    *board = Board { status: Status::Works, state: Some(state), heard: Some(Instant::now()), game, rival, ..Board::default() };
                     failures = 0;
                     // Rozkręcone na próbę gniazdo ma wrócić na czas.
                     Some(fans.until_still().map_or(EVERY, |left| EVERY.min(left)))
@@ -446,7 +457,7 @@ fn run(app: &AppHandle, woken: &Receiver<Wake>) {
                     // Pierwsze potknięcie, np. po uśpieniu komputera, naprawia się samo.
                     let status = if failures < 3 && !outdated { Status::Starting } else { Status::Trouble };
                     let trouble = (status == Status::Trouble).then(|| told(&lost));
-                    *board = Board { status, trouble, outdated, state: None, game, rival };
+                    *board = Board { status, trouble, outdated, state: None, heard: None, game, rival };
                     (!outdated).then(|| LONGEST_PAUSE.min(Duration::from_secs(1 << failures.min(6))))
                 }
             }
@@ -738,6 +749,15 @@ mod tests {
 
     fn flat(speed: u8) -> Curve {
         Curve(vec![(30, speed), (60, speed)])
+    }
+
+    #[test]
+    fn old_answer_of_the_service_is_not_shown_as_present() {
+        let heard = |ago: Duration| Board { state: Some(State::default()), heard: Instant::now().checked_sub(ago), ..Board::default() };
+        assert!(heard(Duration::ZERO).fresh().is_some());
+        assert!(heard(EVERY * 2).fresh().is_some(), "jedna spóźniona odpowiedź to jeszcze nie cisza");
+        assert!(heard(STALE).fresh().is_none());
+        assert!(Board::default().fresh().is_none());
     }
 
     #[test]

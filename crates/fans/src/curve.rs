@@ -5,7 +5,7 @@ use std::ops::RangeInclusive;
 
 const HEAT: RangeInclusive<u8> = 20..=100;
 const POINTS: RangeInclusive<usize> = 2..=8;
-/// Tyle stopni dzieli sąsiednie punkty, tak samo jak w ui/heat.js.
+/// Tyle stopni dzieli sąsiednie punkty, tak samo jak w ui/heat-curve.js.
 const GAP: u8 = 3;
 
 /// Punkty (°C, % obrotów) od najchłodniejszego.
@@ -29,7 +29,7 @@ impl Curve {
             && points.windows(2).all(|pair| pair[0].0.saturating_add(GAP) <= pair[1].0 && pair[0].1 <= pair[1].1)
     }
 
-    /// Między punktami obroty rosną równo, a poza nimi się nie zmieniają. Tak samo liczy ui/heat.js.
+    /// Między punktami obroty rosną równo, a poza nimi się nie zmieniają. Tak samo liczy ui/heat-common.js.
     pub fn at(&self, heat: u8) -> u8 {
         let points = &self.0;
         let Some(next) = points.iter().position(|(at, _)| *at >= heat) else {

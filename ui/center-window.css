@@ -58,21 +58,17 @@
   :is(#caption, .size) { font-size: calc(12px / var(--scale, 1)); } /* podgląd się skaluje, a napis ma być zawsze tej samej wielkości */
   #caption { white-space: nowrap; }
   .cards { grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); }
-  :is(.pair, .controls) { grid-template-columns: repeat(auto-fit, minmax(min(350px, 100%), 1fr)); }
+  .pair { grid-template-columns: repeat(auto-fit, minmax(min(350px, 100%), 1fr)); }
   .styles { grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); }
   .thumb { height: auto; aspect-ratio: 844 / 260; }
   .pad { flex-wrap: wrap; justify-content: center; }
   .pad .mesh { flex: 1 1 330px; }
 }
-/* Szeroko: odczyty z boku, a krzywa obok nich, więc widać skutek bez przewijania. */
-@media (min-width: 1330px) {
-  .big .page:has(> .part) { display: grid; grid-template-columns: 372px minmax(0, 1fr); gap: 0 24px; align-items: start; }
-  .big .part { display: block; }
-}
+/* Wykres krzywej bierze resztę wysokości okna. Nad nim są już tylko belka, liczby i przełącznik. */
+.big .curve { height: clamp(200px, 100vh - 376px, 520px); }
 @media (max-width: 899px) {
   .big { --gap: 18px; }
-  .big .readings { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
-  .big .reading :is(small, span) { white-space: normal; }
+  .big .entry { padding: 0 2px 0 4px; }
 }
 
 /* ---- macOS: treść jak w Ustawieniach systemowych, a menu takie samo jak w okienku ---- */

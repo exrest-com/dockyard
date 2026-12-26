@@ -18,13 +18,24 @@ and off by default**. On the test computer the service runs and the gauges show 
 | `crates/board` | reading the motherboard and processor and changing header speeds through PawnIO, with the modules in `modules` |
 | `src/fans/games.rs` | games during which we close PawnIO |
 | `src/fans.rs` | settings, the thread that looks after the conversation, and the `fans_*` commands for Dockyard Center |
-| `ui/heat.js` | the Fans section (Wentylatory) |
+| `ui/heat.js` | the Fans section (Wentylatory): the conversation with Rust, unsaved changes, and going between the overview and a fan |
+| `ui/heat-overview.js`, `ui/heat-fan.js` | what the two levels show |
+| `ui/heat-curve.js` | the curve as a chart and as numbers, and its small picture on a tile |
+| `ui/heat-common.js` | what the fields from Rust mean, in words. The tile, the switch and the captions all take it from there, so they agree |
 
 - A new source (motherboard, AMD, USB) is one more implementation of `Source`: `read`, `set` and `release`. The safety rules are shared and stay in `engine.rs`.
 - The service is a copy of `Dockyard.exe` in `Program Files\Dockyard`, started with `--fans`. After a program update the old copy stays. After every
   change in how `crates/fans` or `crates/board` behaves, raise `VERSION` in `crates/fans/src/lib.rs`, and Dockyard Center will ask for a refresh on its own.
 - The motherboard and the card are two independent switches and one service. The card's curves do not listen to motherboard sensors, so that losing the reading during
   a game does not raise the card's speeds. The other way round is allowed: a case fan can follow the card.
+
+### What the page may say
+
+- `speed` is the duty that was **set**, on the card and on the motherboard. Only `rpm` is measured. The page writes “ustawione 41%”, never “41% of the revolutions”.
+- `rpm: 0` means that a card fan stands, but for a header it means no signal. `rpm: null` is a missing reading, not a zero. A header that gave a signal before and lost it is named separately, because that fan may have stopped.
+- `hands` says who has the card while Dockyard is off. `manual` is then another program, for example MSI Afterburner, except for a few seconds after we let go.
+- `wish` comes from the service. It counts with the smoothed temperature, so it can differ from the chart by a few percent. While a header spins up for a trial it is always 100, and right after a save it still belongs to the old curve. In both cases the page works the number out by itself.
+- An answer older than 8 seconds says nothing about now, neither on the page (`STALE` in `ui/heat.js`) nor in the program (`STALE` in `src/fans.rs`). Numbers then turn into dashes.
 
 ### Motherboard headers
 

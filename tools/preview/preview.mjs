@@ -3,7 +3,9 @@
 import http from "node:http"; import fs from "node:fs"; import path from "node:path"; import { spawn } from "node:child_process";
 const OUT = path.resolve(".preview"); fs.mkdirSync(OUT, { recursive: true }); const UI = path.resolve("ui");
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-setTimeout(() => { console.log("TIME LIMIT"); process.exit(1); }, Number(process.env.PREVIEW_LIMIT ?? 58) * 1000).unref();
+const asked = new Map(); // what a browser was told and has not answered yet, and since when
+const waiting = () => [...asked.values()].map(({ method, since }) => `${method} for ${Math.round((Date.now() - since) / 1000)} s`).slice(0, 5).join(", ") || "nothing from the browser";
+setTimeout(() => { console.log(`TIME LIMIT, waiting for ${waiting()}`); process.exit(1); }, Number(process.env.PREVIEW_LIMIT ?? 58) * 1000).unref();
 const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css" };
 const PORT = Number(process.env.PREVIEW_PORT ?? 9555); // two previews at once need different ports
 const server = http.createServer((q, a) => { const f = path.join(UI, q.url.split("?")[0]); if (!f.startsWith(UI) || !fs.existsSync(f)) return a.writeHead(404).end(); a.writeHead(200, { "content-type": types[path.extname(f)] ?? "application/octet-stream" }).end(fs.readFileSync(f)); }).listen(PORT, "127.0.0.1");
@@ -18,7 +20,7 @@ export async function look(file, answers, label, w, h, scheme = "dark") {
   let t; for (let i = 0; i < 50 && !t; i++) try { t = await (await fetch(`http://127.0.0.1:${PORT + 1}/json/new?about:blank`, { method: "PUT" })).json(); } catch { await sleep(150); }
   const ws = new WebSocket(t.webSocketDebuggerUrl); await new Promise((r) => (ws.onopen = r)); let id = 0, arrived; const wait = new Map(), log = [];
   ws.onmessage = ({ data }) => { const m = JSON.parse(data); if (m.id) { wait.get(m.id)?.(m); } else if (m.method === "Page.loadEventFired") arrived?.(); else if (m.method === "Runtime.exceptionThrown") log.push(m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text); else if (m.method === "Log.entryAdded") log.push(m.params.entry.text + " " + (m.params.entry.url ?? "")); };
-  const send = (method, params = {}) => new Promise((r) => { wait.set(++id, r); ws.send(JSON.stringify({ id, method, params })); });
+  const send = (method, params = {}) => new Promise((r) => { const mine = {}; asked.set(mine, { method, since: Date.now() }); wait.set(++id, (m) => { asked.delete(mine); r(m); }); ws.send(JSON.stringify({ id, method, params })); });
   await send("Runtime.enable"); await send("Log.enable"); await send("Page.enable");
   await send("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: 1, mobile: false });
   // Windows Server has animations turned off, and a page would follow it. The previews see the same everywhere.
