@@ -20,6 +20,15 @@ const FIELDS: &str = "fragment R on Repository {
 pub struct Pins {
     pub added: Vec<String>,
     pub removed: Vec<String>,
+    /// Kolejność ustawiona przez człowieka. Czego tu nie ma, stoi na końcu.
+    pub order: Vec<String>,
+}
+
+impl Pins {
+    pub fn arrange(&self, list: &mut [Pinned]) {
+        let place = |one: &Pinned| self.order.iter().position(|name| same(name, &one.saved) || same(name, &one.repo.name));
+        list.sort_by_key(|one| place(one).unwrap_or(usize::MAX));
+    }
 }
 
 /// Przypięte repozytorium.
@@ -66,7 +75,7 @@ pub fn visit(source: &dyn Ask, name: &str) -> Result<(Account, Vec<Repo>), Troub
     Ok((data::account(found), data::nodes(&found["repositories"]).map(data::repo).collect()))
 }
 
-/// Przypięte repozytoria każdego z podanych, jednym pytaniem: najpierw te z profilu, potem dodane przez człowieka.
+/// Przypięte repozytoria każdego z podanych, jednym pytaniem: najpierw te z profilu, potem dodane przez człowieka, chyba że ustawił je inaczej.
 /// Usunięte i niedostępne odpadają.
 pub fn pinned(source: &dyn Ask, wanted: &[(String, Pins)]) -> Result<Vec<(String, Vec<Pinned>)>, Trouble> {
     let mut asked = Vec::new(); // czyje to, pod jaką nazwą zapisane (z profilu: żadną) i pytanie
@@ -100,6 +109,9 @@ pub fn pinned(source: &dyn Ask, wanted: &[(String, Pins)]) -> Result<Vec<(String
             Some(known) => known.saved.clone_from(saved), // jest też na profilu
             None => list.push(Pinned { repo, saved: (*saved).clone() }),
         }
+    }
+    for ((_, pins), (_, list)) in wanted.iter().zip(&mut found) {
+        pins.arrange(list);
     }
     Ok(found)
 }
@@ -161,7 +173,7 @@ mod tests {
 
     fn pins(added: &[&str], removed: &[&str]) -> Pins {
         let own = |names: &[&str]| names.iter().map(|name| (*name).to_owned()).collect();
-        Pins { added: own(added), removed: own(removed) }
+        Pins { added: own(added), removed: own(removed), order: Vec::new() }
     }
 
     #[test]
@@ -177,6 +189,15 @@ mod tests {
         assert_eq!(names, [vec![("ada/a", "ada/a"), ("ada/c", "ada/c"), ("ada/nowe", "ada/stare")], vec![("firma/x", "firma/x")], vec![]]);
         let asked = source.1.lock().unwrap()[0].clone();
         assert!(asked.contains("p5: repository(owner: \"firma\", name: \"nie-ma\")") && !asked.contains("p6") && !asked.contains("zł"));
+    }
+
+    #[test]
+    fn pins_stand_as_the_person_set_them() {
+        let source = Fake::new(Ok(json!({ "p0": { "pinnedItems": { "nodes": [repo("ada/a"), repo("ada/b"), repo("ada/c")] } }, "p1": repo("ada/nowe") })));
+        let order = ["ADA/c", "ada/usunięte", "ada/stare"].map(String::from).to_vec();
+        let found = pinned(&source, &[("ada".into(), Pins { order, ..pins(&["ada/stare"], &[]) })]).unwrap();
+        let names: Vec<&str> = found[0].1.iter().map(|one| one.repo.name.as_str()).collect();
+        assert_eq!(names, ["ada/c", "ada/nowe", "ada/a", "ada/b"], "„stare” nazywa się dziś „nowe”, a nieustawione stoją na końcu, jak dotąd");
     }
 
     /// Pyta prawdziwego GitHuba, tylko o publiczne rzeczy: `cargo test -p github -- --ignored --nocapture real_owner`

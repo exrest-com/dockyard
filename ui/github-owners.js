@@ -22,14 +22,15 @@ function shelf(load, changed) {
   };
   return {
     /** To, co wiadomo teraz; o nieznane albo nieświeże pyta w tle. */
-    get(key = "") {
+    get(key = "", fresh = FRESH) {
       const entry = kept.get(key);
-      if (!entry || (!entry.asked && Date.now() - entry.at > FRESH)) ask(key);
+      // Po nieudanym pytaniu nie ma czego długo trzymać.
+      if (!entry || (!entry.asked && Date.now() - entry.at > (entry.trouble ? Math.min(fresh, FRESH) : fresh))) ask(key);
       return kept.get(key) ?? {};
     },
     know: (key = "") => kept.get(key)?.data ?? null,
     /** Zmiana po naszej stronie. Trwające pytanie już jej nie nadpisze. */
-    set: (key, data) => kept.set(key, { data, at: Date.now() }),
+    set: (key, data, at = Date.now()) => kept.set(key, { data, at }),
     asks: (key = "") => Boolean(kept.get(key)?.asked),
     /** Pyta od nowa, także gdy poprzednie pytanie jeszcze trwa: jego odpowiedź jest sprzed zmiany. */
     again: (key = "") => ask(key),
@@ -78,6 +79,21 @@ export function makeOwners(changed) {
             throw reason;
           });
         }
+      } finally {
+        if (late) pins.again();
+      }
+    },
+    /** Nowa kolejność u jednego właściciela. Nazwane idą na początek, reszta za nimi. */
+    async arrange(owner, names) {
+      const place = ({ name }) => (names.includes(name) ? names.indexOf(name) : names.length);
+      const before = lists().get(owner) ?? [];
+      const late = pins.asks(); // jak przy przypinaniu
+      put(owner, (list) => list.toSorted((a, b) => place(a) - place(b)));
+      try {
+        await invoke("github_arrange_pins", { owner, names });
+      } catch (reason) {
+        if (lists().has(owner)) put(owner, () => before);
+        throw reason;
       } finally {
         if (late) pins.again();
       }
