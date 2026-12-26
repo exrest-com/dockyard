@@ -276,7 +276,6 @@ async function story() {
 
 /** Pierwsze otwarcie po aktualizacji: od razu widać, co weszło. */
 function welcome() {
-  invoke("leave_note", { note: { news: false } });
   visit(SECTIONS.find(({ page }) => page === program));
   notes.hidden = false;
   if (edition) renewal();
@@ -440,6 +439,8 @@ const running = (groups) => styles.fill({ groups: (groups ?? []).map(({ target, 
 /** Od teraz ktoś na to patrzy: okienko się otworzyło albo duże okno wróciło na ekran. */
 function wake() {
   open = true;
+  // Strona powstaje też na zapas, więc dopiero teraz ktoś widzi listę zmian.
+  if (left?.news) invoke("leave_note", { note: { news: false } });
   shown.start?.();
   refresh(); // autostart można zmienić też w Menedżerze zadań
   dress();

@@ -5,7 +5,7 @@ mod notes;
 mod nurse;
 mod swap;
 
-use crate::{center_window, dock::Dock, open_soon, spare, taskbar::Taskbar, Popup, Reply};
+use crate::{center_window, dock::Dock, open_soon, spare, win::{self, Cover}, Popup, Reply};
 use github::{Bounds, Gh, Release, Trouble};
 use serde::Serialize;
 use std::{
@@ -154,9 +154,9 @@ impl Board {
 }
 
 /// Po aktualizacji samo otwiera się Centrum z listą zmian. W trakcie gry na pełnym ekranie niczego nie zasłania:
-/// lista czeka wtedy na następne otwarcie.
+/// lista czeka wtedy na następne otwarcie. Liczy się ekran, na którym Centrum by stanęło, a nie to, czy pasek widać gdziekolwiek.
 fn welcome(app: &AppHandle) {
-    /// Pasek pokazuje się zwykle po sekundzie.
+    /// Pierwsza strona pokazuje się zwykle po sekundzie.
     const PATIENCE: Duration = Duration::from_secs(20);
     spare::note(app, LABELS[0], serde_json::json!({ "news": true }));
     let app = app.clone();
@@ -164,7 +164,8 @@ fn welcome(app: &AppHandle) {
         let since = Instant::now();
         while since.elapsed() < PATIENCE {
             thread::sleep(Duration::from_millis(500));
-            if nurse::is_alive() && !app.state::<Taskbar>().shown.lock().unwrap().is_empty() {
+            let free = || win::primary_screen().is_some_and(|screen| win::cover(&screen.work, &screen.monitor) != Cover::Fullscreen);
+            if nurse::is_alive() && free() {
                 // Otwartego już okienka nie zamykamy.
                 if app.state::<Dock>().popup.lock().unwrap().is_none() {
                     open_soon(&app, Popup::Center);
