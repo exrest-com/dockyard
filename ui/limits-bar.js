@@ -37,8 +37,8 @@ const say = (isle, lines) => {
   if (isle.title !== text) [isle.title, isle.ariaLabel] = [text, lines.filter(Boolean).join(". ")];
 };
 
-/** `resized` woła, gdy zmieniły się podpisy, a z nimi szerokość. `opens` podpina pod pole okienko o jednym koncie albo o wszystkich. */
-export function createLimits(box, resized, opens) {
+/** `resized` woła, gdy zmieniły się podpisy, a z nimi szerokość, a `ready`, gdy o każdym koncie już coś wiadomo. `opens` podpina pod pole okienko o jednym koncie albo o wszystkich. */
+export function createLimits(box, resized, opens, ready) {
   const field = (id) => {
     const isle = el("button", "limits-isle island glass");
     opens(isle, id);
@@ -92,7 +92,8 @@ export function createLimits(box, resized, opens) {
         lines[key].hidden = Boolean(usage && kind !== "claude" && !usage[key]);
         if (usage && !lines[key].hidden) about.push(`${names[key].full}: ${whole === null ? t("nie wiadomo", "unknown") : `${whole}%`}. ${renewal(usage[key], now)}`);
       }
-      info.hidden = !options.percent && !options.reset;
+      // Bez programu nie będzie też liczb, więc nie trzymamy na nie miejsca.
+      info.hidden = trouble === "missing" || (!options.percent && !options.reset);
       name.hidden = !options.name;
       name.textContent = source.who?.split("@")[0] ?? MAKERS[kind][0];
       node.classList.toggle("stale", Boolean(usage && trouble));
@@ -123,6 +124,7 @@ export function createLimits(box, resized, opens) {
   const take = (next) => {
     view = next;
     draw();
+    if (view?.sources.every(({ on, usage, trouble }) => !on || usage || trouble)) ready();
   };
   listen("limits", ({ payload }) => {
     told = true;

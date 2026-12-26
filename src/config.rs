@@ -2,6 +2,7 @@
 
 use crate::{agent::Options, weather::Place};
 use serde::{de::DeserializeOwned, Deserialize, Deserializer, Serialize};
+use serde_json::{Map, Value};
 use std::{
     fs,
     io::{ErrorKind, Write},
@@ -138,22 +139,64 @@ pub struct Added {
 pub struct Store {
     dir: PathBuf,
     writable: bool,
+    /// Czego z pliku ta wersja nie zna. Wraca do pliku przy każdym zapisie, żeby po powrocie do nowszej wersji nic nie zginęło.
+    foreign: Option<Value>,
     data: Mutex<Config>,
+}
+
+/// To, co jest w `file`, a czego nie ma w `known`, z zachowaniem miejsca. Z list liczą się same napisy, bo tak zapisany jest układ paska.
+fn foreign(file: &Value, known: &Value) -> Option<Value> {
+    match (file, known) {
+        (Value::Object(file), Value::Object(known)) => {
+            let rest: Map<_, _> = file.iter().filter_map(|(key, value)| Some((key.clone(), known.get(key).map_or_else(|| Some(value.clone()), |known| foreign(value, known))?))).collect();
+            (!rest.is_empty()).then_some(Value::Object(rest))
+        }
+        // Obcy napis z listy pamiętamy razem z miejscem: `{ "3": "zegar" }`.
+        (Value::Array(file), Value::Array(known)) => {
+            let rest: Map<_, _> = file.iter().enumerate().filter(|(_, one)| one.is_string() && !known.contains(one)).map(|(at, one)| (at.to_string(), one.clone())).collect();
+            (!rest.is_empty()).then_some(Value::Object(rest))
+        }
+        _ => None,
+    }
+}
+
+/// Wkłada z powrotem to, co odłożyła `foreign`. Niczego, co jest w `into`, nie zmienia.
+fn give_back(into: &mut Value, rest: &Value) {
+    let Value::Object(rest) = rest else { return };
+    match into {
+        Value::Object(into) => {
+            for (key, value) in rest {
+                match into.get_mut(key) {
+                    Some(known) => give_back(known, value),
+                    None => drop(into.insert(key.clone(), value.clone())),
+                }
+            }
+        }
+        Value::Array(into) => {
+            let mut places: Vec<_> = rest.iter().filter_map(|(at, one)| Some((at.parse::<usize>().ok()?, one))).collect();
+            places.sort_by_key(|(at, _)| *at);
+            for (at, one) in places {
+                into.insert(at.min(into.len()), one.clone());
+            }
+        }
+        _ => {}
+    }
 }
 
 impl Store {
     pub fn open(dir: PathBuf) -> Self {
-        let (data, writable) = match read_patiently(&dir.join("config.json")) {
+        let (data, writable, file) = match read_patiently(&dir.join("config.json")) {
             Ok(Some(bytes)) => match serde_json::from_slice(&bytes) {
-                Ok(config) => (config, true),
+                Ok(config) => (config, true, serde_json::from_slice(&bytes).ok()),
                 // Uszkodzonego pliku nie nadpisujemy, żeby dało się go odratować.
-                Err(_) => (Config::default(), set_aside(&dir)),
+                Err(_) => (Config::default(), set_aside(&dir), None),
             },
-            Ok(None) => (Config::default(), true),
+            Ok(None) => (Config::default(), true, None),
             // Plik jest, ale nie da się go odczytać. Zapis skasowałby całą półkę.
-            Err(_) => (Config::default(), false),
+            Err(_) => (Config::default(), false, None),
         };
-        Self { dir, writable, data: Mutex::new(data) }
+        let foreign = file.and_then(|file: Value| foreign(&file, &serde_json::to_value(&data).ok()?));
+        Self { dir, writable, foreign, data: Mutex::new(data) }
     }
 
     /// Zagląda do ustawień bez kopiowania; dla pętli, które robią to wiele razy na sekundę.
@@ -180,9 +223,13 @@ impl Store {
 
     fn write(&self, config: &Config) -> std::io::Result<()> {
         fs::create_dir_all(&self.dir)?;
+        let mut config = serde_json::to_value(config)?;
+        if let Some(foreign) = &self.foreign {
+            give_back(&mut config, foreign);
+        }
         let tmp = self.dir.join("config.json.tmp");
         let mut file = fs::File::create(&tmp)?;
-        file.write_all(&serde_json::to_vec_pretty(config)?)?;
+        file.write_all(&serde_json::to_vec_pretty(&config)?)?;
         file.sync_all()?;
         drop(file);
         fs::rename(tmp, self.dir.join("config.json"))
@@ -308,6 +355,29 @@ mod tests {
         assert!(config.parts.shelf && config.parts.trash && config.parts.start && config.parts.assistant); // nic samo nie zniknęło
         assert!(config.parts.winkey && config.parts.files && !config.parts.fileskey && !config.parts.limits && !config.parts.openbot);
         assert_eq!((config.items.len(), config.music.last), (1, None));
+    }
+
+    /// Tak wygląda powrót do starszej wersji po nieudanej aktualizacji.
+    #[test]
+    fn an_older_version_keeps_what_only_a_newer_one_knows() {
+        let dir = temp_dir("nowsze");
+        let newer = r#"{ "always_visible": false, "later": { "on": true }, "parts": { "music": false, "radio": true }, "look": { "base": "macos", "style": {
+            "bar": { "edge": "top", "left": ["start", "radio", "weather"], "right": ["github", "notes", "clock", "last"] }, "widths": { "github": 260, "radio": 130 } } } }"#;
+        fs::write(dir.join("config.json"), newer).unwrap();
+        Store::open(dir.clone()).update(|config| config.always_visible = true).unwrap();
+        let store = Store::open(dir.clone());
+        store.update(|config| config.parts.weather = false).unwrap(); // drugi zapis niczego nie podwaja
+        let saved: Value = serde_json::from_slice(&fs::read(dir.join("config.json")).unwrap()).unwrap();
+        let bar = &saved["look"]["style"]["bar"];
+        let at = |side: &str, name: &str| bar[side].as_array().unwrap().iter().position(|one| one == name);
+        assert_eq!((at("left", "radio"), at("right", "notes"), at("right", "last")), (Some(1), Some(1), Some(3)));
+        assert_eq!(bar.to_string().matches("radio").count(), 1);
+        assert_eq!((&saved["later"]["on"], &saved["parts"]["radio"], &saved["parts"]["weather"], &saved["always_visible"]), (&true.into(), &true.into(), &false.into(), &true.into()));
+        assert_eq!(saved["look"]["style"]["widths"]["radio"], 130);
+        // Wybór wbudowanego stylu nie wskrzesza starego.
+        store.update(|config| config.look = Default::default()).unwrap();
+        let saved: Value = serde_json::from_slice(&fs::read(dir.join("config.json")).unwrap()).unwrap();
+        assert!(saved["look"]["style"].is_null());
     }
 
     #[test]

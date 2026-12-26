@@ -166,11 +166,13 @@ for (const [name, width, height, id, change, more, scheme, expect] of [
   ["limits of three on a strip", 2560, 32, "macos", {}, { docked: true, limits: three({ brand: true }) }, "light", (s) => s.list.length === 3 && !s.out],
   ["limits as one ring", 2560, 48, "dockyard", { widths: { limits: 42 } }, { limits: three() }, "dark", (s) => has(s, "codex|2|96hot") && s.width === 42 && s.hints.join() === "Codex, ania@example.com"],
   ["limits as one ring on a strip", 1920, 32, "macos", { widths: { limits: 42 } }, { docked: true, limits: limits(70, 64) }, "light", (s) => has(s, "claude|70|64")],
-  ["narrow limits", 2560, 48, "dockyard", { widths: { limits: 130 } }, { limits: three({ apart: false }) }, "light", (s) => s.list.length === 3 && s.list[0] === "claude|41|9" && s.width <= 130],
-  ["narrow limits apart", 2560, 48, "dockyard", { widths: { limits: 130 } }, { limits: three() }, "light", (s) => s.list.length === 3 && s.list[0] === "claude|41|9" && s.width < 160],
+  ["narrow limits", 2560, 48, "dockyard", { widths: { limits: 130 } }, { limits: three({ apart: false }) }, "light", (s) => s.list.length === 3 && s.list[0] === "claude|41|9|41|9" && s.width < 230],
+  ["narrow limits apart", 2560, 48, "dockyard", { widths: { limits: 130 } }, { limits: three() }, "light", (s) => s.list.length === 3 && s.list[0] === "claude|41|9|41|9" && s.width < 260],
   // Numbers stay next to the rings where only they fit, and spare width never pushes the rings apart.
   ...["dark", "light"].map((scheme) => [`two limits in little width ${scheme}`, 2560, 48, "macos", { widths: { limits: 130 }, bar: { height: 48 } }, { docked: true, limits: two(4, 13, 27, 61) }, scheme, (s) => has(s, "claude|4|13|4|13", "codex|27|61|27|61") && s.width <= 130]),
   ["two limits in little width, one used up", 2560, 48, "macos", { widths: { limits: 130 }, bar: { height: 48 } }, { docked: true, limits: two(100, 44, 27, 61) }, "dark", (s) => has(s, "claude|100hot|44|100|44", "codex|27|61|27|61") && s.width <= 130],
+  // A chosen account without its program has a ring, but no room is kept for its numbers.
+  ["two limits and a program that is not there", 2560, 48, "macos", { widths: { limits: 130 }, bar: { height: 48 } }, { docked: true, limits: limitsOf([...two(4, 13, 27, 61).sources, { id: "gemini", chosen: true, trouble: "missing" }]) }, "dark", (s) => has(s, "claude|4|13|4|13", "codex|27|61|27|61", "gemini|-|-") && s.width < 180],
   ["two limits in little width on a low strip", 2560, 32, "macos", { widths: { limits: 150 } }, { docked: true, limits: two(4, 13, 27, 61) }, "dark", (s) => s.list.length === 2 && s.width <= 150],
   ["wide limits", 2560, 32, "macos", { widths: { limits: 360 } }, { docked: true, limits: limits(12, 64) }, "dark", (s) => s.width < 360 && has(s, "claude|12|64|5 godz. 12%|Tydz. 64%")],
   ["limits with little room", 1366, 48, "dockyard", { bar: tight }, { apps: 9, limits: three() }, "dark", (s) => s.list.length >= 1 && !s.out],
@@ -305,6 +307,19 @@ if (!process.env.ONLY) {
     const one = await open(2560, 48, { ...on, style: made("dockyard", { widths: { limits: 42 }, bar: { left: ["weather"], center: ["start", "search", "apps"], right: ["limits", "tray", "status", "clock"] } }), limits: three() });
     const calm = three(); calm.sources[0].usage = usage(41, 97); calm.sources[2].usage = usage(2, 36); await one.run(`fire("limits", ${JSON.stringify(calm)})`); await sleep(150);
     const now = await one.run(gauges); ok("another account in the only field keeps the wallpaper in place", now.hints.join() === "Claude, ania@example.com" && now.drift < 1.5, JSON.stringify([now.hints, now.drift])); logs.push(...one.log); await one.close();
+  }
+  // After a restart the numbers come late, and until then nothing may stand elsewhere than before it.
+  {
+    const change = { widths: { limits: 130 }, bar: { height: 48, left: ["start", "title", "weather", "music"], center: ["apps"], right: ["github", "limits", "openbot", "tray", "search", "assistant", "status", "clock"] } };
+    const page = await open(2560, 48, { parts: { limits: true, openbot: true, meters: false }, docked: true, style: made("macos", change), limits: two(4, 13, 27, 61), openbot: botOf() });
+    const spots = `return JSON.stringify([...document.querySelectorAll("[data-piece]")].filter((n) => n.offsetWidth && getComputedStyle(n).visibility !== "hidden").map((n) => [n.dataset.piece, Math.round(n.getBoundingClientRect().left)]))`;
+    await sleep(400); const before = await page.run(spots);
+    await page.send("Page.addScriptToEvaluateOnNewDocument", { source: `{ const ask = __TAURI__.core.invoke, bare = ${JSON.stringify({ limits_state: limitsOf([{ id: "claude", busy: true }, { id: "codex", busy: true }]), openbot_state: null })};
+      __TAURI__.core.invoke = async (name, args) => { if (name in bare) return bare[name]; if (name === "weather" || name === "github_news") await new Promise((r) => (window["let_" + name] = r)); return ask(name, args); }; }` });
+    await page.go("", 900); const early = await page.run(spots);
+    await page.run(`let_weather(); let_github_news(); fire("limits", ${JSON.stringify(two(5, 13, 27, 61))}); fire("openbot", ${JSON.stringify(botOf())}); await new Promise((r) => setTimeout(r, 300))`); const late = await page.run(spots);
+    ok("nothing moves after a restart", before.includes("limits") && before === early && early === late, before === early && early === late ? "" : `\n   ${before}\n   ${early}\n   ${late}`);
+    await page.close();
   }
   // Numbers of the limits come after the bar is drawn, and on a low strip they are wider than the dash before them.
   const inside = `const b = document.querySelector("#limits"), r = b.getBoundingClientRect(), all = [...b.querySelectorAll(".account *, .sign")].map((n) => n.getBoundingClientRect()).filter((c) => c.width); const out = all.filter((c) => c.left < r.left - 0.5 || c.right > r.right + 0.5); return all.length > 0 && !out.length ? "in" : ["out", r.left, r.right, ...out.flatMap((c) => [c.left, c.right])].map(String).join(" ")`;

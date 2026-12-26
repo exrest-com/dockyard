@@ -34,6 +34,16 @@ pub enum Look {
     Strip,
 }
 
+/// Przy której krawędzi stoi dok.
+#[derive(Clone, Copy, PartialEq, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Side {
+    #[default]
+    Bottom,
+    Left,
+    Right,
+}
+
 /// Co otwiera klawisz Win i przycisk programów.
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -119,13 +129,15 @@ pub struct Widths {
 pub struct Dock {
     /// Na dole stoją też otwarte programy.
     pub apps: bool,
+    /// Liczy się tylko dla doku; zwykła półka stoi nad paskiem.
+    pub side: Side,
     pub icon: f64,
     pub zoom: f64,
 }
 
 impl Default for Dock {
     fn default() -> Self {
-        Self { apps: false, icon: 32.0, zoom: 1.2 }
+        Self { apps: false, side: Side::Bottom, icon: 32.0, zoom: 1.2 }
     }
 }
 
@@ -280,6 +292,9 @@ impl Style {
         self.widths.openbot = self.widths.openbot.map(some);
 
         self.dock.apps &= self.bar.edge == Edge::Top;
+        if !self.dock.apps {
+            self.dock.side = Side::Bottom;
+        }
         self.dock.icon = within(self.dock.icon, 24.0, 64.0);
         // Plik bez tych pól jest sprzed ich czasów. Dok z otwartymi programami to układ w rodzaju macOS.
         self.launcher.get_or_insert(if self.dock.apps { Launcher::Launchpad } else { Launcher::Menu });

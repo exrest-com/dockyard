@@ -5,6 +5,7 @@ import { createLimits, shapeOf } from "./limits-bar.js";
 import { createMeters } from "./meters.js";
 import { createOpenbot } from "./openbot-bar.js";
 import { pace, rest } from "./pace.js";
+import { createMemory } from "./panel-memory.js";
 import { follow, NEXT, NOTE, paintCover, position, press, PREVIOUS, TOGGLE } from "./player.js";
 import { degrees, describe, slowly } from "./sky.js";
 import { paint as paintSign } from "./start-icon.js";
@@ -182,8 +183,17 @@ function meterSizes(box) {
   return known.list;
 }
 
+/** Pasek po starcie od razu stoi tak, jak przed zamknięciem, a treść wchodzi na swoje miejsca. */
+const memory = createMemory(`bar ${label}`, ["weather", "github", "limits", "openbot"], (name) => [look.style.bar.look, look.style.bar.height, look.style.widths[name]].join(), () => lay());
+
 /** Ile widget chce miejsca (`want`), ile musi mieć (`min`) i ile weźmie z danego (`fit`). */
 function widget(node) {
+  const usual = measured(node);
+  const kept = memory.width(usual.name);
+  return kept ? { ...usual, want: kept, fit: (room) => (kept <= room ? kept : usual.fit(room)) } : usual;
+}
+
+function measured(node) {
   const { widths } = look.style;
   const name = node.dataset.piece;
   if (name === "meters") {
@@ -192,8 +202,9 @@ function widget(node) {
   }
   if (name === "limits") {
     const list = meterSizes(node);
-    const [whole, bare, few] = [list[0], ...list.slice(-2)];
-    const want = widths.limits === null ? whole : widths.limits < LONE ? few : Math.max(widths.limits, bare);
+    const [whole, tight, bare, few] = [list[0], ...list.slice(-3)];
+    // Liczby są ważniejsze od podanej szerokości: przy trzecim koncie nie znikają, dopóki na pasku jest na nie miejsce.
+    const want = widths.limits === null ? whole : widths.limits < LONE ? few : Math.max(widths.limits, tight);
     // Podana szerokość to najwyżej tyle. Widget jest tak szeroki jak to, co w nim widać, bo zapas rozsuwałby pierścienie.
     const fit = (room) => list.find((width) => width <= Math.min(want, room));
     return { name, node, want, min: few, fair: want > few ? bare : few, fit };
@@ -305,6 +316,7 @@ function lay() {
   }
   const grown = span(sum(center.all.filter(({ width }) => width), ({ width }) => width)) - middle;
   align(left.all, center.all, right.all, { gap, whole, start: EDGE + share + APART - grown / 2 });
+  for (const { name, node, width } of [left, center, right].flatMap(({ all }) => all)) if (width && !node.classList.contains("loud")) memory.keep(name, width);
   runMeters();
 }
 
@@ -315,7 +327,7 @@ function place(one, free) {
   node.classList.toggle("gone", !width);
   if (!width) return;
   if (name === "meters" || name === "limits") {
-    const shape = SHAPES[name][sizes[name].list.findIndex((least) => least <= width)];
+    const shape = SHAPES[name][sizes[name].list.findIndex((least) => least <= width)] ?? SHAPES[name].at(-1);
     for (const look of ["short", "tight", "bare", "few"]) node.classList.toggle(look, shape.includes(look));
     if (name === "limits") node.style.width = `${width}px`;
   } else if (name === "music" || name === "github") {
@@ -515,7 +527,7 @@ async function showWeather() {
   try {
     const { place, show_place, data } = await invoke("weather");
     pause = 5_000;
-    if (!data) return;
+    if (!data) return memory.settle("weather");
     const now = data.current;
     const { icon, text } = describe(now.weather_code, now.is_day);
     if (icon !== drawn) { // ten sam obrazek nie zaczyna ruchu od nowa
@@ -525,6 +537,7 @@ async function showWeather() {
     $("weather-now").textContent = degrees(now.temperature_2m);
     $("weather-text").textContent = text;
     $("weather").title = `${show_place ? `${place.name}: ` : ""}${text}, ${t("odczuwalna", "feels like")} ${degrees(now.apparent_temperature)}`;
+    memory.settle("weather");
     lay();
   } catch (reason) {
     // Zostaje ostatnia znana pogoda; kolejna próba za chwilę.
@@ -693,6 +706,8 @@ function showGithub({ on, ready, trouble, latest: newest, unread, arrived }) {
   const change = BROKEN.includes(trouble?.kind) ? null : newest;
   const box = $("github");
   box.hidden = !on;
+  memory.settle("github");
+  if (!on) memory.keep("github", 0);
   const badge = $("github-count");
   const more = unread > Number(badge.dataset.unread ?? 0);
   badge.hidden = !unread;
@@ -729,12 +744,12 @@ invoke("github_news").then((news) => {
 
 /* ---- limity ---- */
 
-const limits = createLimits($("limits"), () => lay(), (button, id) => opens(button, "limits", id));
+const limits = createLimits($("limits"), () => lay(), (button, id) => opens(button, "limits", id), () => memory.settle("limits"));
 setInterval(() => visible && parts.limits && limits.draw(), 30_000);
 
 /* ---- OpenBot ---- */
 
-const openbot = createOpenbot($("openbot"), () => lay());
+const openbot = createOpenbot($("openbot"), () => lay(), () => memory.settle("openbot"));
 setInterval(() => visible && parts.openbot && openbot.draw(), 30_000);
 
 /* ---- zegary ---- */
@@ -774,6 +789,7 @@ onLook((next) => {
   document.documentElement.style.setProperty("--cell", `${cell}px`);
   document.documentElement.classList.toggle("low", height < LOW);
   document.body.classList.toggle("glass", strip);
+  if (memory.width("github")) $("github").hidden = false; // czy jest włączony, wiadomo dopiero po chwili
   arrange();
   showGroups();
 });

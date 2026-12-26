@@ -6,8 +6,8 @@ import { about, byUrgency, headline, SIGN } from "./openbot-words.js";
 /** Tyle twarzy naraz. Resztę liczy „+2”. */
 const SHOWN = 3;
 
-/** `resized` woła, gdy zmienił się napis, a z nim szerokość. */
-export function createOpenbot(box, resized) {
+/** `resized` woła, gdy zmienił się napis, a z nim szerokość, a `ready`, gdy już wiadomo, czy OpenBot działa. */
+export function createOpenbot(box, resized, ready) {
   const bot = el("span", "bot", { innerHTML: `<svg viewBox="0 0 20 20" aria-hidden="true">${SIGN}</svg>` });
   const faces = el("span", "faces", { hidden: true });
   const who = el("b", "", { textContent: "OpenBot" });
@@ -50,6 +50,7 @@ export function createOpenbot(box, resized) {
   const take = (next) => {
     view = next;
     draw();
+    if (view) ready();
   };
   listen("openbot", ({ payload }) => {
     told = true;
