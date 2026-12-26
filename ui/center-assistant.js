@@ -203,9 +203,9 @@ export async function createAssistant({ row, group, say, ours, on }) {
     choice("model", "opus", t("Najmądrzejszy", "Smartest"), t("Do trudnych zadań, odpowiada wolniej", "For hard tasks, slower to reply")),
   ];
   const consents = [
-    choice("consent", "all", t("Zawsze, gdy to coś zmienia", "Always, when it changes something"), t("Także przy otwarciu nieznanego pliku i wyrzuceniu do Kosza", "Also when opening an unknown file and putting something in the Recycle Bin")),
+    choice("consent", "all", t("Częściej", "More often"), t("Także przy otwarciu nieznanego pliku i wyrzuceniu do Kosza. Dźwięk, jasność i okna zmienia od razu", "Also when opening an unknown file and putting something in the Recycle Bin. Sound, brightness and windows change at once")),
     choice("consent", "serious", t("Tylko przy poważnych rzeczach", "Only for serious things"), t("Administrator, polecenia, instalowanie, hasła, zakupy, wysyłanie do ludzi i trwałe usuwanie", "Administrator, commands, installing, passwords, purchases, sending to people and permanent deletion")),
-    choice("consent", "never", t("Nigdy", "Never"), t("Bez pytania także wyśle, kupi i usunie na trwałe", "Without asking, it will also send, buy and delete permanently")),
+    choice("consent", "never", t("Nigdy", "Never"), t("Bez pytania także wyśle, kupi i usunie na trwałe. O wyłączenie komputera, sieci albo programu i o pliki poza Twoimi folderami zapyta, ale nie wtedy, gdy klika i pisze w innych programach", "Without asking, it will also send, buy and delete permanently. It still asks about turning off the computer, the network or a program and about files outside your folders, but not when it clicks and types in other programs")),
   ];
   const others = flick(t("Pozwól innym aplikacjom Claude sterować komputerem", "Let other Claude apps control the computer"));
 

@@ -328,14 +328,32 @@ impl Host for Guarded {
         self.host.touch(place);
     }
 
-    /// Pyta z osobnego wątku: pytanie od klienta, którego już nie ma, nie może blokować kolejki.
     fn confirm(&self, question: &str) -> bool {
+        self.ask(question, |host, question, wanted| host.confirm_while(question, wanted))
+    }
+
+    fn insist_while(&self, question: &str, wanted: &dyn Fn() -> bool) -> bool {
+        wanted() && self.ask(question, |host, question, wanted| host.insist_while(question, wanted))
+    }
+
+    fn ours(&self) -> bool {
+        self.host.ours()
+    }
+
+    fn trusts(&self) -> bool {
+        self.host.trusts()
+    }
+}
+
+impl Guarded {
+    /// Pyta z osobnego wątku: pytanie od klienta, którego już nie ma, nie może blokować kolejki.
+    fn ask(&self, question: &str, ask: impl FnOnce(&dyn Host, &str, &dyn Fn() -> bool) -> bool + Send + 'static) -> bool {
         if self.stopped() {
             return false;
         }
         let (tell, answer) = channel();
         let (host, question, cancelled) = (self.host.clone(), question.to_owned(), self.cancelled.clone());
-        thread::spawn(move || tell.send(host.confirm_while(&question, &|| !cancelled.load(SeqCst))));
+        thread::spawn(move || tell.send(ask(&*host, &question, &|| !cancelled.load(SeqCst))));
         loop {
             match answer.recv_timeout(Duration::from_millis(50)) {
                 Ok(agreed) => return agreed && !self.stopped(),
@@ -368,7 +386,7 @@ mod tests {
                 schema: json!({ "type": "object" }),
                 read_only,
             };
-            vec![tool("wait", false), tool("act", false), tool("look", true), tool("ask", false)]
+            vec![tool("wait", false), tool("act", false), tool("look", true), tool("ask", false), tool("insist", false)]
         }
 
         fn call(&self, name: &str, args: &Value, host: &dyn Host) -> Output {
@@ -383,6 +401,7 @@ mod tests {
                     Output::text("koniec")
                 }
                 "ask" => Output::text(format!("zgoda: {}", host.confirm("Usunąć?"))),
+                "insist" => Output::text(format!("nasz: {}, ufa: {}, zgoda: {}", host.ours(), host.trusts(), host.insist("Wyłączyć?"))),
                 _ => Output::text(format!("{name} {args}")),
             }
         }
@@ -572,6 +591,41 @@ mod tests {
             let talk = talk(&shared);
             talk.call(1, "ask");
             assert_eq!(talk.hear()["result"]["content"][0]["text"], format!("zgoda: {agreed}"));
+        }
+    }
+
+    /// Bez tego narzędzia w środku nie wiedziałyby, że woła je obcy program, albo nie mogłyby zapytać na pewno.
+    #[test]
+    fn insisting_and_whose_call_it_is_pass_through() {
+        struct Boss(bool);
+        impl Host for Boss {
+            fn step(&self, _: &str) {}
+            fn stopped(&self) -> bool {
+                false
+            }
+            fn confirm(&self, _: &str) -> bool {
+                panic!("zwykłe pytanie zamiast pewnego")
+            }
+            fn insist_while(&self, _: &str, wanted: &dyn Fn() -> bool) -> bool {
+                wanted() && self.0
+            }
+            fn ours(&self) -> bool {
+                self.0
+            }
+            fn trusts(&self) -> bool {
+                self.0
+            }
+        }
+        for (open, seen) in [
+            (Box::new(|_| Arc::new(Boss(true)) as Arc<dyn Host>) as Open, "nasz: true, ufa: true, zgoda: true"),
+            (Box::new(|_| Arc::new(Boss(false)) as Arc<dyn Host>) as Open, "nasz: false, ufa: false, zgoda: false"),
+            // Kto nic o tym nie wie, jest obcy i niczego nie dostaje.
+            (Box::new(|_| Arc::new(Person(Some(true))) as Arc<dyn Host>) as Open, "nasz: false, ufa: false, zgoda: false"),
+        ] {
+            let shared = Shared::new(Arc::new(Fake::default()), open, Box::new(|_| Ok(()))).unwrap();
+            let talk = talk(&shared);
+            talk.call(1, "insist");
+            assert_eq!(talk.hear()["result"]["content"][0]["text"], seen);
         }
     }
 

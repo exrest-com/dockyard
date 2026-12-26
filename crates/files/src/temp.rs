@@ -7,8 +7,17 @@ pub struct Temp(pub String);
 
 impl Temp {
     pub fn new(name: &str) -> Self {
+        Self::within(std::env::temp_dir(), name)
+    }
+
+    /// Obok programu z testami. Folder tymczasowy leży w `AppData`, które Windows zwykle ukrywa, a od tego zależy ocena miejsc.
+    pub fn in_sight(name: &str) -> Self {
+        Self::within(std::env::current_exe().unwrap().parent().unwrap().into(), name)
+    }
+
+    fn within(folder: std::path::PathBuf, name: &str) -> Self {
         static NEXT: AtomicU32 = AtomicU32::new(0);
-        let here = std::env::temp_dir().join(format!("dockyard-pliki-{}-{}-{name}", std::process::id(), NEXT.fetch_add(1, Relaxed)));
+        let here = folder.join(format!("dockyard-pliki-{}-{}-{name}", std::process::id(), NEXT.fetch_add(1, Relaxed)));
         fs::create_dir_all(&here).unwrap();
         // Folder tymczasowy bywa podany krótką nazwą (`C:\Users\RUNNER~1`), a my oddajemy zawsze długie.
         Temp(path::long(&path::normal(here.to_str().unwrap()).unwrap()))

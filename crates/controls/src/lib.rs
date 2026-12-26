@@ -13,6 +13,7 @@ pub mod network;
 mod policy;
 pub mod program;
 mod radio;
+pub mod tasks;
 mod wifi;
 
 use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};

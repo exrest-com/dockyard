@@ -41,7 +41,7 @@ const again = async (P, more = {}) => open({ section: null, assistant: await P.r
   const P = await open();
   const start = await P.run(`return { account: input("ktos@").checked, out: input("Konto 3").disabled, about: [small("ktos@"), small("drugie"), small("Konto 3")], model: input("Zrównoważony").checked, consent: input("Tylko przy").checked, others: input("Pozwól").checked, engine: input("OpenAI").checked, wake: input("Reaguj").checked, phrase: input("Hasło").value, voices: [...input("Głos").options].map((o) => o.text), links: [small("Claude Code"), small("Aplikacja Claude")] }`);
   ok("shows what the program says", same(start, { account: true, out: true, about: ["Max · Przykładowa firma · to samo co w Claude Code", "Console, płatne za użycie", "Wylogowane"], model: true, consent: true, others: false, engine: true, wake: true, phrase: "Hej asystencie", voices: ["Marin", "Cedar"], links: ["Połączono", "Nie połączono"] }), start);
-  const options = await P.run(`for (const name of ["Najmądrzejszy", "Najszybszy", "Zawsze", "Nigdy", "Tylko przy", "Pozwól"]) { input(name).click(); await rest(30); } return sent("agent_set").map(({ options: o }) => [o.model, o.ask_first, o.trust_basic, o.allow_others].join())`);
+  const options = await P.run(`for (const name of ["Najmądrzejszy", "Najszybszy", "Częściej", "Nigdy", "Tylko przy", "Pozwól"]) { input(name).click(); await rest(30); } return sent("agent_set").map(({ options: o }) => [o.model, o.ask_first, o.trust_basic, o.allow_others].join())`);
   ok("model, consent and other apps", same(options, ["opus,true,true,false", "haiku,true,true,false", "haiku,true,false,false", "haiku,false,false,false", "haiku,true,true,false", "haiku,true,true,true"]), options);
   const accounts = await P.run(`input("drugie").click(); await rest(); const now = input("drugie").checked; card("Konto 3").querySelector("button").click(); await rest(); return [sent("agent_use_account"), now, sent("agent_forget_account"), Boolean(card("Konto 3"))]`);
   ok("choosing and removing an account", same(accounts, [[{ name: "2" }], true, [{ name: "3" }], false]), accounts);
@@ -109,8 +109,8 @@ const again = async (P, more = {}) => open({ section: null, assistant: await P.r
   await P.send("Page.addScriptToEvaluateOnNewDocument", { source: `{ const { core } = __TAURI__, invoke = core.invoke; window.lag = {}; core.invoke = async (name, args) => { const answer = await invoke(name, args); if (lag[name]) await new Promise((r) => setTimeout(r, lag[name])); return answer; }; }` });
   await P.go(null, 700);
   await P.run(`document.querySelectorAll(".section")[4].click(); await rest(400)`);
-  const late = await P.run(`lag = { agent_state: 300, voice_state: 300 }; fire("close"); fire("open", "center"); await rest(100); input("Zawsze").click(); const wake = !input("Reaguj").checked; input("Reaguj").click(); await rest(500);
-    return [input("Zawsze").checked, helperRig.options.trust_basic, input("Reaguj").checked === wake, helperRig.voice.options.wake === wake, sent("agent_state").length > 1]`);
+  const late = await P.run(`lag = { agent_state: 300, voice_state: 300 }; fire("close"); fire("open", "center"); await rest(100); input("Częściej").click(); const wake = !input("Reaguj").checked; input("Reaguj").click(); await rest(500);
+    return [input("Częściej").checked, helperRig.options.trust_basic, input("Reaguj").checked === wake, helperRig.voice.options.wake === wake, sent("agent_state").length > 1]`);
   ok("an answer from before a click does not undo it", same(late, [true, false, true, true, true]), late);
 }
 

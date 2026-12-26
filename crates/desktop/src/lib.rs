@@ -131,15 +131,21 @@ impl Toolbox for Desktop {
             },
             Tool {
                 name: "windows",
-                description: "List open windows (front to back) with their ids, or manage one of them.",
+                description: "List open windows (front to back) with their ids, or manage one of them, or all at once \
+                    with `close_all` and `minimize_all`. Closing never answers questions about unsaved work: leave those to the user.",
                 schema: object(
                     json!({
                         "do": {
                             "type": "string",
-                            "enum": ["list", "activate", "minimize", "maximize", "restore", "close"],
+                            "enum": ["list", "activate", "minimize", "maximize", "restore", "close", "close_all", "minimize_all"],
                             "description": "Default: list"
                         },
-                        "id": { "type": ["string", "integer"], "description": "Window id or part of its title" }
+                        "id": { "type": ["string", "integer"], "description": "Window id or part of its title" },
+                        "except": {
+                            "type": "array",
+                            "items": { "type": ["string", "integer"] },
+                            "description": "close_all, minimize_all: windows to leave alone, each by id or part of its title or program"
+                        }
                     }),
                     &[],
                 ),
@@ -154,11 +160,12 @@ impl Toolbox for Desktop {
                         "window": {
                             "type": ["string", "integer"],
                             "description": "Window id or part of its title, or \"screen\" for the whole monitor. Default: the window in front"
-                        }
+                        },
+                        "save": { "type": "boolean", "description": "Also save it in full size in the user's Pictures\\Screenshots, only when they want a file" }
                     }),
                     &[],
                 ),
-                read_only: true,
+                read_only: false, // `save` zapisuje plik
             },
             Tool {
                 name: "read",

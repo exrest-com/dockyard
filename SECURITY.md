@@ -19,6 +19,8 @@ A way around any of these is a security problem:
 
 - The fan service runs with administrator rights. All it does for other programs is give readings and move fans within safe limits. It does not run, read or write anything else for them.
 - The assistant gets only our own tools. Serious actions wait for a person's click, unless that person has turned the questions off, and a voice cannot answer for them.
+  The assistant's own direct tools, `computer` and `files`, ask even then before turning off the network or the computer, ending a program or touching files outside the person's own folders.
+  That promise is only about those two tools: with questions turned off, the assistant does not ask when it does the same by clicking or typing in other programs, for example in a terminal.
 - A style file from a stranger can only choose from what Dockyard already has: colours, sizes, places, one of the two looks of Files and whether Launchpad or the menu opens. It cannot carry CSS, addresses or scripts.
 - An update is installed only if it matches the checksum published on GitHub.
 - Dockyard does not read or store sign-ins of GitHub or Codex. It asks their own programs. Claude accounts added in Dockyard are kept by Claude Code in the program's data folder, under `konta`, so never attach that folder to a report.

@@ -364,14 +364,35 @@ pub async fn files_watch(app: AppHandle, paths: Vec<String>) {
 
 #[tauri::command]
 pub async fn files_act(window: WebviewWindow, act: Act) -> Reply<Done> {
-    let (app, owner) = (window.app_handle().clone(), owner(&window));
-    let run = move || {
-        let _busy = Busy::new();
+    let work = start(window.app_handle(), owner(&window), act);
+    away(move || work.recv()).await?.map_err(|_| words::pick("Nie udało się wykonać tej zmiany.", "This change could not be made.").to_owned())?
+}
+
+/// Zaczyna zmianę na dysku. Osobny wątek, bo Windows trzyma na nim swoje okno z postępem, czasem przez wiele minut.
+/// Asystent zleca tu to samo, co okno, więc jedno „Cofnij” obejmuje zmiany obu.
+pub fn start(app: &AppHandle, owner: isize, act: Act) -> mpsc::Receiver<Reply<Done>> {
+    let app = app.clone();
+    working(move || {
         win::claim_foreground(); // pytanie Windows ma stanąć przed naszym oknem, a nie za nim
         app.state::<Files>().acts.run(owner, act)
-    };
-    // Osobny wątek, bo Windows trzyma na nim swoje okno z postępem, czasem przez wiele minut.
-    away(|| thread::spawn(run).join()).await?.map_err(|_| words::pick("Nie udało się wykonać tej zmiany.", "This change could not be made.").to_owned())?
+    })
+}
+
+/// Praca na osobnym wątku. Program nie zamknie się przed jej końcem, także gdy nikt już nie czeka na wynik.
+fn working<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> mpsc::Receiver<T> {
+    let (tell, done) = mpsc::channel();
+    let busy = Busy::new();
+    thread::spawn(move || {
+        let result = work();
+        drop(busy);
+        tell.send(result)
+    });
+    done
+}
+
+/// Czego dotknęłoby teraz „Cofnij”, rzecz po rzeczy.
+pub fn undoes(app: &AppHandle) -> Option<Vec<Vec<String>>> {
+    app.state::<Files>().acts.undoes()
 }
 
 #[tauri::command]
@@ -547,6 +568,20 @@ mod tests {
         assert_eq!(act(json!({ "what": "undo" })), Act::Undo);
         assert_eq!(act(json!({ "what": "move", "paths": ["a"], "to": "b" })), Act::Move { paths: vec!["a".into()], to: "b".into() });
         assert_eq!(act(json!({ "what": "folder", "at": "a", "name": null })), Act::Folder { at: "a".into(), name: None });
+    }
+
+    /// Asystent przestaje czekać po kilku sekundach, a kopiowanie trwa dalej.
+    #[test]
+    fn work_nobody_waits_for_still_holds_the_program_open() {
+        let (go, gate) = mpsc::channel::<()>();
+        drop(working(move || gate.recv()));
+        assert!(finished().is_err());
+        go.send(()).unwrap();
+        let ended = (0..500).any(|_| {
+            thread::sleep(std::time::Duration::from_millis(10));
+            finished().is_ok()
+        });
+        assert!(ended);
     }
 
     #[test]

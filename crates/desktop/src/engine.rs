@@ -40,7 +40,7 @@ use std::{
 };
 use windows::Win32::{
     Foundation::HWND,
-    System::SystemInformation::GetSystemTimeAsFileTime,
+    System::SystemInformation::{GetLocalTime, GetSystemTimeAsFileTime},
     UI::{
         Accessibility::{IUIAutomationElement, IUIAutomationTextPattern, UIA_TextPatternId},
         WindowsAndMessaging::{SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE},
@@ -498,6 +498,9 @@ impl Engine {
             link.step(words::pick("Sprawdzam otwarte okna", "Checking the open windows").into())?;
             return Ok(Output::text(window::listing()));
         }
+        if matches!(action, "close_all" | "minimize_all") {
+            return self.all_windows(action == "close_all", &args["except"], link);
+        }
         if args["id"].is_null() {
             return Err(Halt::Failed(format!("\"{action}\" needs \"id\"")));
         }
@@ -538,6 +541,42 @@ impl Engine {
         }
     }
 
+    /// Zamyka albo minimalizuje wszystko poza wyjątkami. Pytania programów o zapis zostają dla człowieka.
+    fn all_windows(&mut self, close: bool, except: &Value, link: &Link) -> Done<Output> {
+        let except: Vec<String> = match except {
+            Value::Null => Vec::new(),
+            Value::Array(some) => some.iter().map(|one| one.as_str().map_or_else(|| one.to_string(), str::to_owned)).collect(),
+            _ => return Err("\"except\" must be a list".into()),
+        };
+        let open: Vec<_> = window::list().into_iter().map(|h| (window::id(h), window::title(h), window::program(h))).collect();
+        let chosen: Vec<HWND> = window::all_but(&open, &except)?.into_iter().map(window::hwnd).collect();
+        link.step(match close {
+            true => words::pick("Zamykam okna", "Closing windows").into(),
+            false => words::pick("Minimalizuję okna", "Minimising windows").into(),
+        })?;
+        if cfg!(test) {
+            return Err("tests never touch the windows of this computer".into());
+        }
+        let (barred, free): (Vec<HWND>, Vec<HWND>) = chosen.into_iter().partition(|h| window::blocked(Some(*h)).is_some());
+        let left = |h: &HWND| if close { window::is_visible(*h) } else { !window::is_minimized(*h) };
+        for hwnd in free.iter().filter(|h| left(h)) {
+            link.check()?;
+            if close { window::close(*hwnd) } else { window::show(*hwnd, SW_MINIMIZE) }
+        }
+        window::within(Duration::from_secs(2), || link.check().is_err() || !free.iter().any(left));
+        link.check()?;
+        let named = |some: &[HWND]| some.iter().map(|h| window::describe(*h)).collect::<Vec<_>>().join("\n");
+        let staying: Vec<HWND> = free.iter().copied().filter(left).collect();
+        let mut text = format!("{} {} of {} windows.", if close { "Closed" } else { "Minimized" }, free.len() - staying.len(), free.len() + barred.len());
+        if !staying.is_empty() {
+            text += &format!("\nStill open, they may be asking the user about unsaved work. Leave the answer to the user:\n{}", named(&staying));
+        }
+        if !barred.is_empty() {
+            text += &format!("\nSkipped, because they run as administrator:\n{}", named(&barred));
+        }
+        Ok(Output::text(text))
+    }
+
     fn screenshot(&mut self, args: &Value, link: &Link) -> Done<Output> {
         let screen = args["window"].as_str().is_some_and(|w| w.eq_ignore_ascii_case("screen"));
         let hwnd = if screen { window::current().unwrap_or_default() } else { pick(&args["window"])? };
@@ -550,23 +589,29 @@ impl Engine {
         let subject = if screen { words::pick("ekranu", "the screen").into() } else { words::say!("okna „{}”", "the window “{}”", short_title(hwnd)) };
         link.step(words::say!("Robię zrzut {subject}", "Taking a screenshot of {subject}"))?;
         let id = window::id(hwnd);
-        let monitor = move || {
-            crate::use_real_pixels();
-            shot::of_monitor(window::hwnd(id))
+        let monitor = move |side| {
+            move || {
+                crate::use_real_pixels();
+                shot::of_monitor(window::hwnd(id), side)
+            }
         };
-        let (frame, bytes) = if screen {
-            let taken = link.detached(Apartment::Multi, Duration::from_secs(4), monitor)?;
-            taken.ok_or("the screen could not be captured")??
-        } else {
-            self.capture(hwnd, shot::MAX_SIDE, link)?
+        let take = |side| -> Done<(Frame, Vec<u8>)> {
+            if !screen {
+                return self.capture(hwnd, side, link);
+            }
+            let taken = link.detached(Apartment::Multi, Duration::from_secs(4), monitor(side))?;
+            Ok(taken.ok_or("the screen could not be captured")??)
         };
+        // Najpierw plik, bo to o niego prosił człowiek.
+        let saved = if args["save"] == true { save(take(shot::FULL)?)? } else { String::new() };
+        let (frame, bytes) = take(shot::MAX_SIDE)?;
         self.shot = Some(frame);
         if !screen {
             self.window = Some(window::id(hwnd));
         }
         let what = if screen { "Whole monitor".into() } else { format!("Window {}", window::describe(hwnd)) };
         Ok(Output {
-            text: format!("{what}, {}x{} px. Use [x,y] of this picture as \"at\" in `act`.", frame.width, frame.height),
+            text: format!("{saved}{what}, {}x{} px. Use [x,y] of this picture as \"at\" in `act`.", frame.width, frame.height),
             image: Some(Image { mime: "image/jpeg", bytes }),
             failed: false,
         })
@@ -602,6 +647,22 @@ impl Engine {
         let labels: Vec<String> = view::lines(&tree.root, &filter).into_iter().map(|line| line.label).collect();
         Some(labels.join("\n")).filter(|text| !text.trim().is_empty())
     }
+}
+
+/// Zapisuje zrzut tam, gdzie robi to Windows. W testach nigdzie, bo to folder człowieka.
+fn save((frame, png): (Frame, Vec<u8>)) -> Done<String> {
+    if cfg!(test) {
+        return Err("tests never write to the user's folders".into());
+    }
+    let folder = crate::files::screenshots().ok_or("the Screenshots folder was not found")?;
+    let now = unsafe { GetLocalTime() };
+    let name = format!(
+        "{} {}-{:02}-{:02} {:02}{:02}{:02}",
+        words::pick("Zrzut ekranu", "Screenshot"),
+        now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute, now.wSecond
+    );
+    let path = shot::save(&folder, &name, &png).map_err(|e| format!("the picture could not be saved: {e}"))?;
+    Ok(format!("Saved in full size, {}x{} px: {}\n", frame.width, frame.height, path.display()))
 }
 
 /// Program gotowy do otwarcia i pytanie, które trzeba przedtem zadać. O okno, które już jest, nie pytamy.

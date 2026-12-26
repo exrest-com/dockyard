@@ -27,7 +27,7 @@ The interface is in English and Polish, and the code comments are in Polish.
   Assistant (Asystent) has all of the assistant's settings: the account, the model, the voice, when to ask for permission and other Claude apps.
   Program holds the rest: autostart and updates. Weather and music settings live in Widgets. A new section is one entry in `SECTIONS`
   in `ui/center.js`. A button next to its name opens the same page in an ordinary large window, which can stay open.
-- **Assistant**: talk to the computer and control it by voice or text. It asks for permission before serious steps.
+- **Assistant**: talk to the computer and control it by voice or text. It sets the sound, brightness, network and theme, manages files, windows and programs, and uses other programs the way a person does. It asks for permission before serious steps.
 
 ## Building
 
@@ -158,6 +158,47 @@ With the bar at the top (`Taskbar::raised`):
 - Windows gives nobody the Windows key through ordinary shortcuts, so `src/keys.rs` listens to the keyboard with a low-level hook. The hook exists only while one of its switches is on, looks at the Windows key
   and at what is pressed together with it, and stores nothing. Shortcuts such as Win+D pass through untouched, and so does the key itself in a full-screen game or over a window running as administrator.
 - The icons of Files and Launchpad are put on the shelf once (`own_tiles` in the settings). Removed, they do not come back, but the list of applications has them.
+
+## What the assistant can do with the computer
+
+The models get tools with a closed list of typed orders, so for ordinary things they do not have to click through Settings, which are closed to them anyway.
+
+| Tool | Where | What for |
+|---|---|---|
+| `look`, `act`, `open`, `windows`, `screenshot`, `read` | `crates/desktop` | windows of other programs; `windows` can also close or minimise all but the named ones, and `screenshot` can save a full-size picture in Pictures\Screenshots |
+| `dockyard` | `src/control.rs` | the bar, the shelf, music, weather, styles |
+| `computer` | `src/computer.rs` | sound, brightness, theme, Wi-Fi, Bluetooth, power, what uses the most memory or processor, ending a program |
+| `files` | `src/file_orders.rs` | finding, copying, moving, renaming, new folders, the Recycle Bin, undo, how a long change is going |
+
+There is no shell, no free access to the registry and no restarting of Explorer. The two theme values are the only thing written to the registry.
+
+How serious an order is, is decided in one place in each tool (`weight`), and `src/consent.rs` decides who is asked:
+
+| Order | Dockyard's own assistant | Another application over MCP |
+|---|---|---|
+| reading: state, programs, finding files in the person's folders, how a change it started is going | at once | at once |
+| volume, mute, output, brightness, theme, Wi-Fi or Bluetooth on, lock, sleep | at once | asks |
+| copying, moving, renaming, a new folder, undo, in the person's folders | at once | asks |
+| `close_all`, `minimize_all`, saving a screenshot | at once | asks |
+| to the Recycle Bin, in the person's folders | asks, like about other steps that are easy to undo | asks |
+| Wi-Fi or Bluetooth off, restart, shut down, sign out, ending a program | always asks | always asks |
+| any file or folder outside the person's folders, also only looking for it | always asks | always asks |
+
+“Always asks” is `Host::insist`: the question comes even when the person has turned questions off, and like every other one it is answered only by a click. A host that does not know how to ask so refuses. `Host::ours` says whose order it is, and also defaults to the careful answer.
+It is a promise of `computer` and `files` only. `act` and `open` go by the person's choice, so with questions turned off the assistant does not ask when it does the same by clicking or typing in other programs, for example in a terminal. No text for people may say more than that.
+The question about ending a program says how many processes will end. The one about files counts things, not names: places outside the person's folders come first and always with their folder, and when there is no room for all of them, it says how many more are outside.
+
+Where a path given by a model leads is judged by `crates/files/src/judge.rs`. The person's folders are Desktop, Documents, Downloads, Pictures, Music and Videos. It follows links one folder at a time, so that it knows about a link to the network before Windows goes there, and judges both the place itself and what it leads to.
+Never touched, and not even asked about: the network, Startup folders and the folders of PowerShell profiles, folders of Windows, of programs and of their settings, the Recycle Bin, and anything hidden. What is judged is not only the source and the folder but also the final path (`judge_result`), because a profile folder usually does not exist yet. When it is a link, both the link and what it leads to are closed: nothing may get its name, and no folder may be put where such a place would be inside it. A file keeps its ending when it is renamed.
+The changes are made by the same `Acts` as in the Files window, so “Undo” there covers them too. Nothing is ever overwritten: a taken name is an error.
+After the person's answer everything is judged again, and if anything changed in the meantime, nothing is done.
+
+One change of files runs at a time, on its own thread. The turn for clicking is given back as soon as the person has answered, and after about five seconds the tool answers that the work goes on, so that volume or music do not wait for a long copy.
+The result is told once, at the next use of `files` or with `status`, and only to the side that ordered it: Dockyard's own assistant, or the other applications, which count as one side here. A change done in part says what was done, what was not and that it must not be repeated, because a second undo would take back something older. The program still does not close or update itself before the end (`files::finished`).
+
+Ending a program refuses Dockyard, parts of Windows and parts of other programs without asking. Closing windows only asks them to close: questions about unsaved work are left for the person.
+
+In test builds the real computer and disk behind these tools do nothing. The tests use made-up ones (`Machine`, `Disk`).
 
 ## Limits of Claude, Codex and Gemini
 

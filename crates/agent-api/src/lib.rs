@@ -51,6 +51,18 @@ pub trait Host: Send + Sync {
     fn confirm_while(&self, question: &str, wanted: &dyn Fn() -> bool) -> bool {
         wanted() && self.confirm(question)
     }
+    /// Jak `confirm_while`, ale pyta zawsze, także gdy człowiek wyłączył pytania. Kto nie umie tak zapytać, odmawia.
+    fn insist_while(&self, _question: &str, _wanted: &dyn Fn() -> bool) -> bool {
+        false
+    }
+    /// To samo bez warunku.
+    fn insist(&self, question: &str) -> bool {
+        self.insist_while(question, &|| true)
+    }
+    /// Zleca to nasz asystent, a nie inny program podłączony przez MCP. Kto tego nie wie, uchodzi za obcego.
+    fn ours(&self) -> bool {
+        false
+    }
     /// Człowiek zwolnił nas z pytań o zwykłe rzeczy, które łatwo cofnąć. O poważne pytamy zawsze.
     fn trusts(&self) -> bool {
         false
