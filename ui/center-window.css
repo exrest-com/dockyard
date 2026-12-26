@@ -25,14 +25,14 @@
 /* ---- rama ---- */
 
 .big {
-  --side: 220px;
+  --side: 206px; /* tyle ma menu w okienku */
   --widest: 1240px;
   --gap: max(28px, calc((100vw - var(--side) - var(--widest)) / 2)); /* szersze okno dokłada miejsce po bokach, a nie w kartach */
   padding: 0;
 
   body { position: relative; opacity: 1; border: 0; border-radius: 0; box-shadow: none; }
   #enlarge { display: none; }
-  nav { width: var(--side); border-radius: 0; }
+  nav { border-radius: 0; }
   main { padding: 0 var(--gap); }
   /* Okno nie ma belki z Windows, więc chwyta się je za górę; dwuklik je powiększa. */
   :is(nav > header, #top) { app-region: drag; }
@@ -64,40 +64,24 @@
   .pad { flex-wrap: wrap; justify-content: center; }
   .pad .mesh { flex: 1 1 330px; }
 }
-/* Krótki panel mieści się pod pierwszym, obok wysokiego. */
-@media (min-width: 1000px) {
-  .big .pair:has(> .under) { grid-template-rows: auto 1fr; }
-  .big .pair:has(> .under) > :nth-child(2) { grid-area: 1 / 2 / span 2; }
-  .big .pair > .under { grid-column: 1; }
-}
 /* Wykres krzywej bierze resztę wysokości okna. Nad nim są już tylko belka, liczby i przełącznik. */
 .big .curve { height: clamp(200px, 100vh - 376px, 520px); }
 @media (max-width: 899px) {
-  .big { --side: 188px; --gap: 18px; }
+  .big { --gap: 18px; }
   .big .entry { padding: 0 2px 0 4px; }
 }
 
-/* ---- macOS: jak Ustawienia systemowe ---- */
+/* ---- macOS: treść jak w Ustawieniach systemowych, a menu takie samo jak w okienku ---- */
 
 [data-frame="mac"] {
   --widest: 1000px;
   --pane: rgb(16 16 19 / 52%);
 
   main { background: var(--pane); }
-  nav { padding: 0 10px 12px; background: rgb(255 255 255 / 5%); }
-  nav > header { padding: 54px 8px 14px; }
-  nav h1 { font-size: 16px; }
+  nav > header { padding-top: 54px; } /* nad znakiem stoją przyciski okna */
   #frame { position: absolute; left: 14px; top: 15px; gap: 0; }
   #top { height: 52px; }
   #title { font-size: 15px; }
-
-  #sections { gap: 2px; }
-  .section { gap: 9px; height: 32px; padding: 0 8px; color: var(--text); border-radius: 8px; }
-  .section > svg { width: 22px; height: 22px; padding: 3px; color: #fff; background: var(--hue, #8a8a90); border-radius: 6px; }
-  .section:hover > svg { transform: scale(1.08); }
-  .section::before { display: none; }
-  .section[aria-current] { font-weight: 400; color: var(--on-accent); background: var(--accent); }
-  .section.news[aria-current]::after { background: var(--on-accent); }
 
   /* Przełączniki to wiersze jednej listy, a listy stoją w dwóch szpaltach. */
   .page:has(> .group) { columns: 2 380px; column-gap: 20px; }
@@ -115,8 +99,5 @@
   .panel { border-radius: 12px; }
 }
 @media (prefers-color-scheme: light) {
-  [data-frame="mac"] {
-    --pane: rgb(255 255 255 / 58%);
-    nav { background: rgb(0 0 0 / 3%); }
-  }
+  [data-frame="mac"] { --pane: rgb(255 255 255 / 58%); }
 }

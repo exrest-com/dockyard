@@ -7,6 +7,7 @@
 
 use crate::{
     agent::{Agent, LABEL},
+    center,
     config::Config,
     live::{self, Do, Expired, Page, Session},
     Reply, Store,
@@ -29,7 +30,7 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-use tauri::{async_runtime::spawn_blocking, AppHandle, Emitter, Manager};
+use tauri::{async_runtime::spawn_blocking, AppHandle, Emitter, Manager, WebviewWindow};
 use windows::{
     core::PWSTR,
     Win32::{
@@ -95,7 +96,7 @@ const LOAD_EVERY: Duration = Duration::from_millis(150);
 const SAMPLE: &str = "Cześć, tak brzmię.";
 const CONSENT: &str = "Potrzebuję Twojej zgody.";
 const LOCKED: &str = "Ekran jest zablokowany. Odblokuj go i spróbuj jeszcze raz.";
-const MISSING: &str = "Najpierw pobierz rozpoznawanie mowy w ustawieniach asystenta.";
+const MISSING: &str = "Najpierw pobierz rozpoznawanie mowy w Centrum Dockyard, w dziale Asystent.";
 
 /// Kto prowadzi rozmowę: OpenAI na żywo czy ten komputer.
 #[derive(Clone, Copy, Default, PartialEq, Debug, Serialize, Deserialize)]
@@ -1652,8 +1653,12 @@ impl Conductor {
         let status = self.mind.status();
         let mut shown = lock(&self.status);
         if *shown != status {
+            let news = shown.problem != status.problem;
             *shown = status.clone();
             drop(shown);
+            if news {
+                center::tell(&self.app, json!({ "kind": "voice", "problem": status.problem }));
+            }
             let event = tagged("voice", &status);
             let _ = self.app.emit("agent", &event);
             crate::island::hear(&self.app, &event);
@@ -1735,10 +1740,6 @@ impl Voice {
 
     pub fn status(&self) -> Status {
         lock(&self.status).clone()
-    }
-
-    pub fn is_loading(&self) -> bool {
-        lock(&self.load).is_some()
     }
 
     /// Czy coś może się zaraz zacząć: czekamy na hasło albo już słuchamy.
@@ -1831,7 +1832,7 @@ impl Voice {
             }
             if shown.is_none_or(|(stage, at)| stage != progress.stage || at.elapsed() >= LOAD_EVERY) {
                 shown = Some((progress.stage, Instant::now()));
-                let _ = app.emit_to(LABEL, "agent", tagged("voice-load", &progress));
+                center::tell(app, tagged("voice-load", &progress));
             }
         };
         let result = models::download(&self.dir, &mut report, &cancel);
@@ -1844,6 +1845,7 @@ impl Voice {
             Err(message) => Err(message),
         };
         *lock(&self.load) = None; // dopiero teraz, bo okno pyta, czy to już koniec
+        center::tell(app, json!({ "kind": "voice-over" }));
         result
     }
 
@@ -1902,7 +1904,7 @@ pub async fn voice_state(app: AppHandle) -> Reply<Value> {
 }
 
 #[tauri::command]
-pub async fn voice_set(app: AppHandle, options: Options) -> Reply<()> {
+pub async fn voice_set(app: AppHandle, window: WebviewWindow, options: Options) -> Reply<()> {
     let options = Options {
         phrase: options.phrase.trim().into(),
         rate: options.rate.clamp(0.5, 6.0),
@@ -1910,13 +1912,16 @@ pub async fn voice_set(app: AppHandle, options: Options) -> Reply<()> {
         ..options
     };
     Wake::new(&options.phrase)?;
-    with(app, |voice, app| voice.change(app, |current| *current = options)).await
+    with(app, |voice, app| voice.change(app, |current| *current = options)).await?;
+    center::tell_other(&window, "voice-set");
+    Ok(())
 }
 
 /// Kończy się po instalacji albo przerwaniu. Pół gigabajta pobieramy tylko na wyraźne kliknięcie.
 #[tauri::command]
-pub async fn voice_download(app: AppHandle) -> Reply<()> {
-    with(app, |voice, app| voice.download(app)).await
+pub async fn voice_download(app: AppHandle, window: WebviewWindow) -> Reply<()> {
+    let done = with(app, |voice, app| voice.download(app)).await;
+    done.inspect_err(|reason| center::failed(&window, json!({ "failure": reason })))
 }
 
 #[tauri::command]
@@ -1927,8 +1932,10 @@ pub fn voice_cancel(app: AppHandle) {
 }
 
 #[tauri::command]
-pub async fn voice_remove(app: AppHandle) -> Reply<()> {
-    with(app, |voice, app| voice.remove(app)).await
+pub async fn voice_remove(app: AppHandle, window: WebviewWindow) -> Reply<()> {
+    let done = with(app, |voice, app| voice.remove(app)).await;
+    center::tell_other(&window, "voice-set");
+    done
 }
 
 #[tauri::command]

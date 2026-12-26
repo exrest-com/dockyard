@@ -2,7 +2,7 @@
 //! w pamięci cały swój obraz, także na karcie graficznej, a nawet pusta i mała waży kilkanaście megabajtów.
 //! Na stałe zostaje tylko menu, które otwiera klawisz Windows: jego nie zapowiada żaden ruch myszy.
 
-use crate::{agent::{self, Agent}, center, island, launchpad, page, preview, voice::Voice, win, Dock, Popup, PopupTurn};
+use crate::{agent::{self, Agent}, center, island, launchpad, page, preview, win, Dock, Popup, PopupTurn};
 use serde_json::Value;
 use std::{
     collections::HashMap,
@@ -50,9 +50,7 @@ fn is_open(app: &AppHandle, label: &str) -> bool {
         return app.get_webview_window(label).and_then(|window| window.hwnd().ok()).is_some_and(|hwnd| win::is_visible(HWND(hwnd.0)));
     }
     if label == agent::LABEL {
-        // Logowanie konta i pobieranie rozpoznawania mowy trwają dalej za zamkniętym oknem, a tylko ono umie je przerwać.
-        let agent = app.state::<Arc<Agent>>();
-        return agent.is_shown() || agent.is_signing_in() || app.state::<Voice>().is_loading();
+        return app.state::<Arc<Agent>>().is_shown();
     }
     app.state::<Dock>().popup.lock().unwrap().is_some_and(|popup| popup.shape().0 == label)
 }
@@ -211,7 +209,7 @@ fn close(app: &AppHandle, window: &WebviewWindow) {
     }
 }
 
-/// Dopisuje do tego, co już leży. Ustawienia otwierane z centrum nie mogą skasować zaczętego polecenia.
+/// Dopisuje do tego, co już leży. Kłopot z logowaniem nie może skasować działu, w którym było Centrum.
 pub fn note(app: &AppHandle, label: &str, note: Value) {
     add(app.state::<Spare>().notes.lock().unwrap().entry(label.to_owned()).or_default(), note);
 }
@@ -251,8 +249,8 @@ mod tests {
     #[test]
     fn a_new_note_keeps_what_it_does_not_mention() {
         let mut kept = Value::default();
-        add(&mut kept, json!({ "text": "Otwórz", "settings": false }));
-        add(&mut kept, json!({ "settings": true }));
-        assert_eq!(kept, json!({ "text": "Otwórz", "settings": true }));
+        add(&mut kept, json!({ "section": 4, "trouble": null }));
+        add(&mut kept, json!({ "trouble": "Brak sieci" }));
+        assert_eq!(kept, json!({ "section": 4, "trouble": "Brak sieci" }));
     }
 }

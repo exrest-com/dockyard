@@ -4,7 +4,7 @@ use crate::{
     center::{self, Part},
     control::Tools,
     bar_line, place_popup,
-    voice::{Status, Voice, Work},
+    voice::{tagged, Status, Voice, Work},
     island, spare, win, Popup, PopupTurn, Reply, Side, Store,
 };
 use agent_api::{Host, Output};
@@ -17,7 +17,7 @@ use link::{
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, AtomicIsize, AtomicU64, Ordering::Relaxed},
         Arc, Condvar, Mutex, MutexGuard, OnceLock,
@@ -43,7 +43,7 @@ const HALT: Duration = Duration::from_secs(10);
 /// Po tym model poznaje, że mówiono do niego i że odpowiedź zostanie przeczytana; patrz instrukcja w crate `chat`.
 const SPOKEN: &str = "[voice] ";
 const NOT_ALLOWED: &str = "The user has not allowed other apps to control this computer. \
-    They can turn it on in Dockyard: assistant window, settings.";
+    They can turn it on in Dockyard Center, section “Asystent”.";
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -110,7 +110,13 @@ pub struct Agent {
     /// Uchwyt okna rozmowy; 0, dopóki go nie pokazano.
     hwnd: AtomicIsize,
     /// Trwające logowanie nowego konta; wyjęte stąd przerywa się.
-    login: Mutex<Option<account::Login>>,
+    login: Mutex<Option<SignIn>>,
+}
+
+struct SignIn {
+    _login: account::Login,
+    /// Adres strony logowania, gdy Claude Code już go podał.
+    link: Option<String>,
 }
 
 pub fn start(app: &AppHandle) {
@@ -241,29 +247,50 @@ impl Agent {
     fn add_account(self: &Arc<Self>, console: bool) -> Result<(), String> {
         let name = (self.account_names()?.last().unwrap_or(&0) + 1).to_string();
         let dir = self.accounts()?.join(&name);
-        let app = self.app.clone();
         let wait = {
             let mut current = self.login.lock().unwrap();
             if current.is_some() {
                 return Err("Logowanie już trwa. Dokończ je w przeglądarce albo anuluj.".into());
             }
-            let on_link = move |link: &str| drop(app.emit_to(LABEL, "login-link", link));
+            let agent = self.clone();
+            let on_link = move |link: &str| {
+                if let Some(current) = agent.login.lock().unwrap().as_mut() {
+                    current.link = Some(link.into());
+                }
+                agent.tell_login();
+            };
             let (login, wait) = account::login(&dir, console, on_link)?;
-            *current = Some(login);
+            *current = Some(SignIn { _login: login, link: None });
             wait
         };
-        let result = wait();
+        self.tell_login();
+        let done = self.signed_in(&name, &dir, wait());
+        self.tell_login();
+        done
+    }
+
+    fn signed_in(self: &Arc<Self>, name: &str, dir: &Path, result: Result<(), String>) -> Result<(), String> {
         let cancelled = self.login.lock().unwrap().take().is_none();
-        let logged_in = || account::status(Some(&dir)).is_ok_and(|account| account.logged_in);
+        let logged_in = || account::status(Some(dir)).is_ok_and(|account| account.logged_in);
         if !cancelled && result.is_ok() && logged_in() {
-            return self.use_account(&name);
+            return self.use_account(name);
         }
-        let _ = std::fs::remove_dir_all(&dir); // świeży katalog bez konta
+        let _ = std::fs::remove_dir_all(dir); // świeży katalog bez konta
         match result {
             _ if cancelled => Ok(()),
             Err(reason) => Err(reason),
             Ok(()) => Err("Logowanie się nie udało. Spróbuj jeszcze raz.".into()),
         }
+    }
+
+    /// Co się dzieje z logowaniem: `on`, dopóki trwa, i `link`, gdy jest już adres strony.
+    fn login(&self) -> Value {
+        let login = self.login.lock().unwrap();
+        json!({ "on": login.is_some(), "link": login.as_ref().and_then(|login| login.link.as_ref()) })
+    }
+
+    fn tell_login(&self) {
+        center::tell(&self.app, tagged("login", &self.login()));
     }
 
     fn forget_account(self: &Arc<Self>, name: &str) -> Result<(), String> {
@@ -626,10 +653,6 @@ impl Agent {
         self.talk().busy
     }
 
-    pub fn is_signing_in(&self) -> bool {
-        self.login.lock().unwrap().is_some()
-    }
-
     pub fn is_shown(&self) -> bool {
         self.shown.load(Relaxed)
     }
@@ -918,13 +941,13 @@ pub fn switched(app: &AppHandle, on: bool) -> Reply<()> {
     app.state::<Voice>().switched(app, on)
 }
 
-/// Okno asystenta od razu na ustawieniach.
+/// Ustawienia asystenta są w Centrum. `voice`: od razu przy rozmowie głosowej. Okno rozmowy zostaje otwarte obok.
 #[tauri::command]
-pub async fn assistant_settings(app: AppHandle) -> Reply<()> {
-    awake(&app)?;
-    crate::hide_popup(&app);
-    spare::note(&app, LABEL, json!({ "settings": true })); // dla strony, która dopiero się wczyta
-    agent(&app).show(None, true).and_then(|_| app.emit_to(LABEL, "settings", ())).map_err(|e| e.to_string())
+pub async fn assistant_settings(window: WebviewWindow, voice: Option<bool>) -> Reply<()> {
+    let app = window.app_handle().clone();
+    let screen = window.hwnd().ok().and_then(|h| win::screen_of(HWND(h.0)));
+    let at = voice.unwrap_or(false).then_some("voice");
+    spawn_blocking(move || center::open_at(&app, center::ASSISTANT, at, screen)).await.map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -948,13 +971,14 @@ pub fn agent_answer(app: AppHandle, id: u64, yes: bool) {
 }
 
 #[tauri::command]
-pub async fn agent_set(app: AppHandle, options: Options) -> Reply<()> {
+pub async fn agent_set(app: AppHandle, window: WebviewWindow, options: Options) -> Reply<()> {
     let model = options.model.clone();
     // Konto zmienia tylko `agent_use_account`, bo wymaga ono nowego procesu.
     app.state::<Store>().update(|c| c.agent = Options { account: c.agent.account.clone(), ..options })?;
     if let Some(chat) = agent(&app).chat.lock().unwrap().as_ref() {
         chat.configure(model, EFFORT);
     }
+    center::tell_other(&window, "options");
     Ok(())
 }
 
@@ -1000,13 +1024,23 @@ pub async fn agent_accounts(app: AppHandle) -> Reply<Vec<AccountView>> {
 }
 
 #[tauri::command]
-pub async fn agent_use_account(app: AppHandle, name: String) -> Reply<()> {
-    spawn_blocking(move || agent(&app).use_account(&name)).await.map_err(|e| e.to_string())?
+pub async fn agent_use_account(app: AppHandle, window: WebviewWindow, name: String) -> Reply<()> {
+    spawn_blocking(move || agent(&app).use_account(&name)).await.map_err(|e| e.to_string())??;
+    center::tell_other(&window, "accounts");
+    Ok(())
 }
 
 #[tauri::command]
-pub async fn agent_add_account(app: AppHandle, console: bool) -> Reply<()> {
-    spawn_blocking(move || agent(&app).add_account(console)).await.map_err(|e| e.to_string())?
+pub async fn agent_add_account(app: AppHandle, window: WebviewWindow, console: bool) -> Reply<()> {
+    let done = spawn_blocking(move || agent(&app).add_account(console)).await.map_err(|e| e.to_string())?;
+    done.inspect_err(|reason| center::failed(&window, json!({ "trouble": reason })))
+}
+
+/// O trwające logowanie pyta każda strona, która się otwiera: zaczęło się może w tamtym oknie.
+#[tauri::command]
+pub async fn agent_login(app: AppHandle) -> Reply<Value> {
+    // Blokada czeka, aż ruszy Claude Code, a wątek okien nie może stać.
+    spawn_blocking(move || agent(&app).login()).await.map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -1015,8 +1049,10 @@ pub fn agent_cancel_login(app: AppHandle) {
 }
 
 #[tauri::command]
-pub async fn agent_forget_account(app: AppHandle, name: String) -> Reply<()> {
-    spawn_blocking(move || agent(&app).forget_account(&name)).await.map_err(|e| e.to_string())?
+pub async fn agent_forget_account(app: AppHandle, window: WebviewWindow, name: String) -> Reply<()> {
+    let done = spawn_blocking(move || agent(&app).forget_account(&name)).await.map_err(|e| e.to_string())?;
+    center::tell_other(&window, "accounts"); // także po odmowie: wybrane mogło być już inne
+    done
 }
 
 #[derive(Serialize)]
@@ -1044,7 +1080,7 @@ pub async fn agent_connections() -> Reply<Vec<Link>> {
 
 /// Podłączenie jest wyraźną zgodą, więc od razu pozwala tej aplikacji sterować.
 #[tauri::command]
-pub async fn agent_connect(app_handle: AppHandle, app: String, on: bool) -> Reply<()> {
+pub async fn agent_connect(app_handle: AppHandle, window: WebviewWindow, app: String, on: bool) -> Reply<()> {
     let target = match app.as_str() {
         "code" => App::ClaudeCode,
         "desktop" => App::ClaudeDesktop,
@@ -1064,6 +1100,7 @@ pub async fn agent_connect(app_handle: AppHandle, app: String, on: bool) -> Repl
     if on || !any {
         app_handle.state::<Store>().update(|c| c.agent.allow_others = on)?;
     }
+    center::tell_other(&window, "links");
     Ok(())
 }
 

@@ -2,7 +2,7 @@
 import { end, sleep } from "./preview.mjs";
 import { centre, fans, machine, seen, styles } from "./computer.mjs";
 
-const NAMES = ["look", "overlays", "widgets", "fans", "program"];
+const NAMES = ["look", "overlays", "widgets", "fans", "assistant", "program"];
 const SIZES = [[760, 520], [1180, 800], [1920, 1040]];
 const ok = (what, fine, seen = "") => {
   console.log(fine ? "ok " : "BAD", what, typeof seen === "string" ? seen : JSON.stringify(seen));
@@ -22,6 +22,7 @@ async function open(base, scheme, section = 0) {
   await size(P, 1180, 800);
   P.log.length = 0;
   await P.go(null, 800);
+  await P.run(`for (let i = 0; i < 60 && !document.querySelector("#frame button")?.offsetWidth; i++) await new Promise((r) => setTimeout(r, 50))`); // a busy computer shows the page later
   return P;
 }
 
@@ -62,6 +63,23 @@ for (const [base, scheme] of [["dockyard", "dark"], ["dockyard", "light"], ["mac
   }
   ok(`${base}, ${scheme}: nothing cut off or overlapping`, !told.length, told.slice(0, 12));
   ok(`${base}, ${scheme}: no errors`, !P.log.length, P.log);
+}
+
+// The menu is the same one as in the pop-up. Only the room above the logo differs, where macOS has its lights, and the header is what the window is dragged by.
+const menu = `const nav = document.querySelector("nav"), at = nav.getBoundingClientRect(), all = [...document.querySelectorAll(".section")], first = all[0].getBoundingClientRect().top;
+  const css = (node, pseudo) => { const now = getComputedStyle(node, pseudo); return Object.fromEntries([...now].filter((key) => !/^--|app-region|window-drag/.test(key)).map((key) => [key, now.getPropertyValue(key)])); };
+  const seen = { h1: css(nav.querySelector("h1")), logo: css(nav.querySelector("header > :first-child")), sections: css(document.getElementById("sections")), current: css(all[2]), mark: css(all[2], "::before"), icon: css(all[2].querySelector("svg")), other: css(all[3]), "other icon": css(all[3].querySelector("svg")) };
+  const place = (node) => { const r = node.getBoundingClientRect(); return [r.left - at.left, r.top - first, r.width, r.height].map((n) => Math.round(n * 10) / 10).join(); };
+  const { backgroundColor, backgroundImage, borderRight, paddingLeft, paddingRight } = getComputedStyle(nav);
+  return { seen, nav: { width: at.width, backgroundColor, backgroundImage, borderRight, paddingLeft, paddingRight }, places: all.map((node) => [node, node.querySelector("svg")].map(place).join(" ")), h1: Math.round(nav.querySelector("h1").getBoundingClientRect().left - at.left), names: all.map((node) => node.textContent) };`;
+for (const base of ["dockyard", "macos"]) for (const scheme of ["dark", "light"]) {
+  const small = await centre(undefined, { scheme, look: styles({ base }) }), big = await open(base, scheme, 2);
+  await small.run(`document.querySelectorAll(".section")[2].click()`);
+  await sleep(500);
+  const [a, b] = [await small.run(menu), await big.run(menu)];
+  const differs = Object.keys(a.seen).flatMap((part) => Object.keys(a.seen[part]).filter((key) => a.seen[part][key] !== b.seen[part][key]).map((key) => `${part} ${key}: ${a.seen[part][key]} / ${b.seen[part][key]}`));
+  for (const key of ["nav", "places", "h1", "names"]) if (JSON.stringify(a[key]) !== JSON.stringify(b[key])) differs.push(`${key}: ${JSON.stringify(a[key])} / ${JSON.stringify(b[key])}`);
+  ok(`${base}, ${scheme}: the same menu as in the pop-up`, !differs.length && a.names.length === 6, differs.slice(0, 12));
 }
 
 const P = await open("macos", "dark", 3);
