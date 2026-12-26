@@ -1,12 +1,13 @@
 /** Okienko OpenBota: czy działa, co planują jego agenci i co zrobić, gdy ich nie widać. */
 import { el, invoke, label, listen, onOpen } from "./common.js";
 import { moment } from "./limits-words.js";
-import { crew, isSure, plans, SIGN, status } from "./openbot-words.js";
+import { faceOf, lively } from "./openbot-faces.js";
+import { byUrgency, crew, doing, isSure, plans, SIGN, status } from "./openbot-words.js";
 import { plural, t } from "./words.js";
 
 const $ = (id) => document.getElementById(id);
 const HOME = "https://github.com/openbot-hub/openbot";
-$("face").innerHTML = `<svg viewBox="0 0 20 20" aria-hidden="true">${SIGN}</svg>`;
+$("sign").innerHTML = `<svg viewBox="0 0 20 20" aria-hidden="true">${SIGN}</svg>`;
 
 let view = null;
 
@@ -34,9 +35,12 @@ function why({ installed, running, scripts, agents, trouble }) {
   }
 }
 
-function card({ name, active, paused, unsure }, first, now) {
+function card(agent, first, now) {
+  const { name, active, paused, unsure } = agent;
   const box = el("article", "agent");
-  box.append(el("b", "", { textContent: name, title: name }));
+  const head = el("header");
+  head.append(faceOf(agent), el("b", "", { textContent: name, title: name }), el("em", agent.status ?? "", { textContent: doing(agent, now) }));
+  box.append(head);
   active.forEach((routine, index) => {
     const row = el("div", first && !index && routine.next ? "first" : "");
     row.append(el("span", "", { textContent: routine.name, title: routine.name }), el("time", "", { textContent: routine.next ? moment(routine.next, now) : "" }));
@@ -48,6 +52,8 @@ function card({ name, active, paused, unsure }, first, now) {
   return box;
 }
 
+const move = lively($("list"));
+let open = false;
 let drawn = "";
 function draw() {
   if (!view) return;
@@ -59,12 +65,16 @@ function draw() {
   $("version").textContent = view.version ?? "";
 
   $("list").hidden = !list.length;
-  const cards = list.map((agent, index) => card(agent, !index && isSure(list), now));
+  // Wyróżniony jest najbliższy termin, a na górze stoją ci, co czekają albo pracują.
+  const nearest = isSure(list) ? list[0] : null;
+  const cards = byUrgency(list).map((agent) => card(agent, agent === nearest, now));
   const next = cards.map(({ outerHTML }) => outerHTML).join("");
   if (next !== drawn) $("list").replaceChildren(...cards); // inaczej lista wracałaby na początek pod palcem
   drawn = next;
+  move(open);
 
   $("some").hidden = !list.length;
+  $("older").hidden = !list.length || Boolean(view.trouble) || list.some((agent) => agent.status);
   const reason = why(view);
   $("why").hidden = !reason;
   const [title, text] = $("why").children;
@@ -99,8 +109,13 @@ if (!told) view = first;
 draw();
 
 let timer = 0; // terminy mijają, ale tylko wtedy, gdy ktoś patrzy
-await listen("close", () => clearInterval(timer), { target: { kind: "AnyLabel", label } });
+await listen("close", () => {
+  open = false;
+  move(false);
+  clearInterval(timer);
+}, { target: { kind: "AnyLabel", label } });
 onOpen(() => {
+  open = true;
   clearTimeout(settled);
   settled = 0;
   fit();

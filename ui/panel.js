@@ -204,7 +204,7 @@ function widget(node) {
     return { name, node, want, min: small, fit: (room) => (Math.min(want, room) < TIGHT ? small : Math.min(want, room)) };
   }
   node.style.width = "";
-  node.classList.remove("small");
+  node.classList.remove("small", "tight");
   const natural = widthOf(node);
   if (name === "openbot") {
     const small = cell + 8;
@@ -330,7 +330,10 @@ function place(one, free) {
     // Bez podanej szerokości tekst mieści się co do ułamka piksela.
     if (width !== natural) node.style.width = `${width}px`;
     const text = $("weather-text");
-    if (name === "openbot") node.classList.toggle("small", width === cell + 8);
+    if (name === "openbot") {
+      node.classList.toggle("small", width === cell + 8);
+      node.classList.toggle("tight", width < natural); // napis jest ważniejszy od drugiej i trzeciej twarzy
+    }
     if (name === "weather") node.classList.toggle("small", text.clientWidth < Math.min(SCRAP, text.scrollWidth));
   }
 }

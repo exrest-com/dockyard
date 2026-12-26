@@ -7,7 +7,7 @@ export const limitsOf = (sources, more = {}) => ({ sources: sources.map((one) =>
 /** What src/openbot.rs says. Without `more` OpenBot is running, but keeps its agents to itself. */
 export const botOf = (more = {}) => ({ installed: true, version: "0.95.0", running: true, scripts: false, agents: null, trouble: null, ...more });
 /** One agent; each routine is its name and the next run, or `false` when it is paused. */
-export const agentOf = (name, ...routines) => ({ id: `id-${name}`, name, routines: routines.map(([name, next]) => ({ name, active: next !== false, next: next || null })) });
+export const agentOf = (name, ...routines) => ({ id: `id-${name}`, name, status: null, since: null, unsure: false, routines: routines.map(([name, next]) => ({ name, active: next !== false, next: next || null })) });
 /** The numbers of one account: how much is used and when it renews. */
 export const usageOf = (session, week, more = {}) => ({ plan: null, session, week, models: [], hours: 5, days: 7, warning: 75, critical: 90, ...more });
 export const answers = (parts) => ({ center_state: parts, limits_state: limitsOf([{ id: "claude", who: "ania@example.com", usage: usageOf({ used: 41, resets: null }, { used: 9, resets: null }) }, { id: "claude-1", who: "praca@example.com" }, { id: "codex", trouble: "signedOut" }, { id: "gemini", trouble: "missing" }]), openbot_state: botOf(), language_state: { chosen: "system", now: "pl" }, current_popup: "center", icon: icon("#4a8fe0"), items: ["Kod", "Notatki", "Poczta", "Muzyka", "Pliki"].map((name) => ({ name, target: name, also: name === "Kod" ? ["code.exe"] : [] })),

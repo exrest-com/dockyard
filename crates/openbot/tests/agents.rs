@@ -1,7 +1,7 @@
 //! Pytanie o agentów: czy uruchamiamy tylko listy i czy program kończy się po odpowiedzi, po ciszy i razem ze swoimi
 //! programami. Ten sam plik uruchomiony z poleceniem OpenBota udaje `node`, a sposób zachowania podaje zmienna.
 
-use openbot::{ask, Agent, Routine, Trouble};
+use openbot::{ask, Agent, Routine, Status, Trouble};
 use serde_json::{json, Value};
 use std::{
     env, fs,
@@ -20,8 +20,9 @@ fn main() {
     if env::args().nth(1).is_some_and(|arg| arg.ends_with(CLI)) {
         return fake(&env::var(ROLE).unwrap());
     }
-    let tests: [(&str, fn()); 8] = [
+    let tests: [(&str, fn()); 9] = [
         ("lists_agents_with_the_next_run", lists_agents_with_the_next_run),
+        ("known_times_are_not_asked_for_again", known_times_are_not_asked_for_again),
         ("asks_for_times_of_a_few_agents_only", asks_for_times_of_a_few_agents_only),
         ("a_failed_question_about_times_keeps_the_list", a_failed_question_about_times_keeps_the_list),
         ("tells_a_closed_program_from_a_strange_one", tells_a_closed_program_from_a_strange_one),
@@ -57,6 +58,14 @@ fn fake(role: &str) {
         ("nobody", _) => (0, json!({ "agents": [] })),
         ("changed", _) => (0, json!({ "team": [] })),
         ("long", ["list", _]) => return println!("{}", "a".repeat(9 << 20)),
+        ("next", ["list", "--json"]) => {
+            // Pierwszy ma już oba zadania z `routine list`, tylko w innej kolejności, a czwarty zmienił nazwę swojego.
+            let mut agents = agents(role);
+            agents[0]["routines"] = json!([{ "name": "Porządki", "active": false }, { "name": "Raport", "active": true }]);
+            agents[0]["status"] = "needs-person".into();
+            agents[3]["routines"][0]["name"] = "Nowe".into();
+            (0, json!({ "agents": agents }))
+        }
         (_, ["list", "--json"]) => (0, json!({ "agents": agents(role) })),
         ("slow", ["routine", ..]) => return sleep(Duration::from_secs(60)),
         ("half", ["routine", "list", "agent-1", _]) => (1, json!({ "error": "HTTP 404" })),
@@ -77,7 +86,7 @@ fn fake(role: &str) {
 }
 
 fn agents(role: &str) -> Value {
-    let agent = |n: usize, active: bool| json!({ "id": format!("agent-{n}"), "name": format!("Agent {n}"), "routines": [{ "id": "r1", "name": "Raport", "active": active }] });
+    let agent = |n: usize, active: bool| json!({ "id": format!("agent-{n}"), "name": format!("Agent {n}"), "status": if n == 1 { "working" } else { "ready" }, "routines": [{ "id": "r1", "name": "Raport", "active": active }] });
     if role == "many" {
         return (1..=22).map(|n| agent(n, true)).collect();
     }
@@ -94,6 +103,10 @@ struct Tried {
 }
 
 fn attempt(role: &str, limit: Duration) -> Tried {
+    attempt_knowing(role, &[], limit)
+}
+
+fn attempt_knowing(role: &str, known: &[Agent], limit: Duration) -> Tried {
     let dir = env::temp_dir().join(format!("dockyard-openbot-test-{}", std::process::id()));
     fs::create_dir_all(&dir).unwrap();
     let log: PathBuf = dir.join("polecenia");
@@ -102,7 +115,7 @@ fn attempt(role: &str, limit: Duration) -> Tried {
     }
     env::set_var(LOG, &log);
     let since = Instant::now();
-    let found = ask(&env::current_exe().unwrap(), &dir.join(CLI), limit);
+    let found = ask(&env::current_exe().unwrap(), &dir.join(CLI), known, limit);
     let took = since.elapsed();
     sleep(Duration::from_millis(200));
     let mut asked = Vec::new();
@@ -139,6 +152,16 @@ fn lists_agents_with_the_next_run() {
     assert_eq!(agents[1].routines, [routine("Raport", false, None)]);
     assert_eq!(agents.iter().map(|agent| agent.unsure).collect::<Vec<_>>(), [false, false, true, false], "udającego opcję nie pytamy, więc nie zna godzin");
     assert_eq!(asked, ["list", "routine list agent-1", "routine list agent-4"], "bez wstrzymanych i bez udającego opcję");
+}
+
+fn known_times_are_not_asked_for_again() {
+    let known = attempt("whole", LONG).found.unwrap();
+    assert_eq!(known.iter().map(|agent| agent.status).collect::<Vec<_>>(), [Some(Status::Working), Some(Status::Ready), None, Some(Status::Ready)]);
+    let Tried { found, asked, .. } = attempt_knowing("next", &known, LONG);
+    let agents = found.unwrap();
+    assert_eq!(asked, ["list", "routine list agent-4"]);
+    assert_eq!((agents[0].status, &agents[0].routines), (Some(Status::NeedsPerson), &known[0].routines));
+    assert_eq!(agents[2].unsure, known[2].unsure);
 }
 
 fn asks_for_times_of_a_few_agents_only() {
@@ -178,5 +201,5 @@ fn a_long_answer_is_not_kept() {
 }
 
 fn a_program_that_does_not_start_is_silent() {
-    assert_eq!(ask(Path::new(r"C:\nie-ma\node.exe"), Path::new(CLI), LONG), Err(Trouble::Silent));
+    assert_eq!(ask(Path::new(r"C:\nie-ma\node.exe"), Path::new(CLI), &[], LONG), Err(Trouble::Silent));
 }

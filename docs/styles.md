@@ -89,7 +89,7 @@ Do not name the file `dockyard.json` or `macos.json`, because those names belong
 | `weather`, `music`, `github` | widgets |
 | `meters` | system load |
 | `limits` | how much of the limits of Claude, Codex and Gemini is used. Each person switches it on, and an older Dockyard skips it |
-| `openbot` | whether OpenBot is running, how many agents it has and what they do next. Switched on and skipped in the same way |
+| `openbot` | the agents of OpenBot, what they are doing and what they do next. Switched on and skipped in the same way |
 | `tray` | hidden icons |
 | `status` | network, sound and battery |
 | `clock` | time and date |

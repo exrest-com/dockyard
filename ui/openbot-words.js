@@ -21,16 +21,47 @@ const nearest = (a, b) => (a ?? Infinity) - (b ?? Infinity) || 0; // bez terminu
 /** Agenci od tego, którego zadanie ruszy najwcześniej. Wstrzymane zadania są tylko policzone, a termin, który minął, nic już nie mówi. */
 export function plans(view, now = new Date()) {
   return (view?.agents ?? [])
-    .map(({ name, routines, unsure }) => {
+    .map(({ id, name, status, since, routines, unsure }) => {
       const active = routines.filter(({ active }) => active)
         .map(({ name, next }) => ({ name: name ?? t("Zadanie bez nazwy", "Unnamed routine"), next: next * 1000 > now ? next : null }))
         .sort((a, b) => nearest(a.next, b.next));
-      return { name: name ?? t("Agent bez nazwy", "Unnamed agent"), active, paused: routines.length - active.length, next: active[0]?.next ?? null, unsure: !!unsure };
+      return { id, status: status ?? null, since: since ?? null, name: name ?? t("Agent bez nazwy", "Unnamed agent"), active, paused: routines.length - active.length, next: active[0]?.next ?? null, unsure: !!unsure };
     })
     .sort((a, b) => nearest(a.next, b.next));
 }
 
 export const crew = (count) => `${count} ${plural(count, ["agent", "agentów", "agentów"], ["agent", "agents"])}`;
+
+/** Od najpilniejszego. Kto nic nie robi, zostaje w kolejności OpenBota. */
+const URGENT = ["needsPerson", "working", "queued"];
+const urgency = ({ status }) => (URGENT.indexOf(status) + 1 || URGENT.length + 1);
+export const byUrgency = (list) => [...list].sort((a, b) => urgency(a) - urgency(b));
+
+/** Co robi agent. O wolnym nie ma czego pisać. Po polsku pasuje też do „2 agentów”. */
+export function doing({ status, since }, now) {
+  const minutes = since ? Math.floor((now / 1000 - since) / 60) : 0;
+  const long = minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} ${t("godz.", "h")}`;
+  switch (status) {
+    case "needsPerson": return t("czeka na Ciebie", "needs you");
+    case "working": return minutes > 0 ? t(`pracuje od ${long}`, `working for ${long}`) : t("pracuje", "working");
+    case "queued": return t("ma coś w kolejce", "has work queued");
+    default: return "";
+  }
+}
+
+/** Dwa napisy na pasku: kto i co. Najpierw ten, kto czeka na człowieka, potem ci, co pracują. */
+export function headline(view, now = new Date()) {
+  const list = view?.agents ?? [];
+  for (const status of URGENT) {
+    const busy = list.filter((agent) => agent.status === status);
+    if (!busy.length) continue;
+    const many = busy.length > 1;
+    // Bez czasu, bo widget zmieniałby szerokość co minutę. Czas jest w dymku i w okienku.
+    const what = many && status === "needsPerson" ? t("czeka na Ciebie", "need you") : many && status === "queued" ? t("ma coś w kolejce", "have work queued") : doing({ status }, now);
+    return [many ? crew(busy.length) : (busy[0].name ?? t("Agent bez nazwy", "Unnamed agent")), what];
+  }
+  return ["OpenBot", line(view, now)];
+}
 
 /** Jedno słowo: czy jest i czy działa. */
 export const status = (view) => (!view ? "" : !view.installed ? t("Nie zainstalowany", "Not installed") : view.running ? t("Działa", "Running") : t("Wyłączony", "Closed"));
@@ -47,6 +78,8 @@ export function line(view, now = new Date()) {
 
 /** Cały dymek nad widgetem. */
 export function about(view, now = new Date()) {
-  const plan = plans(view, now).filter(({ next }) => next).slice(0, 4);
-  return [["OpenBot", view?.version].filter(Boolean).join(" "), status(view), ...plan.map(({ name, active, next }) => `${name}: ${active[0].name}, ${moment(next, now)}`)].filter(Boolean).join("\n");
+  const list = plans(view, now);
+  const busy = byUrgency(list).map((agent) => [agent.name, doing(agent, now)]).filter(([, what]) => what).slice(0, 4).map((pair) => pair.join(" "));
+  const plan = list.filter(({ next }) => next).slice(0, 4);
+  return [["OpenBot", view?.version].filter(Boolean).join(" "), status(view), ...busy, ...plan.map(({ name, active, next }) => `${name}: ${active[0].name}, ${moment(next, now)}`)].filter(Boolean).join("\n");
 }
