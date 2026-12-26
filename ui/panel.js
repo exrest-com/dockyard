@@ -341,25 +341,28 @@ function place(one, free) {
 /** Ustawia tapetę za każdym szkłem tak, żeby zgrywała się z pulpitem. */
 function align(left, center, right, { gap, whole, start }) {
   const seen = (list) => list.filter(({ width }) => width);
-  const put = ({ node }, at, shift = 0) => {
-    node.style.setProperty("--at-x", at);
+  // `at` dostaje odległość szkła od lewego i prawego brzegu elementu, bo limity mają w sobie kilka szkieł.
+  const put = ({ name, node, width }, at, shift = 0) => {
+    const panes = name === "limits" ? [...node.children] : [node];
+    const spots = panes.map((pane) => (pane === node ? [0, 0] : [pane.offsetLeft, Math.round(width) - pane.offsetLeft - pane.offsetWidth]));
+    panes.forEach((pane, index) => pane.style.setProperty("--at-x", at(...spots[index])));
     node.style.marginRight = shift ? `${shift}px` : "";
   };
   let at = EDGE;
   for (const one of seen(left)) {
-    put(one, `${-at}px`);
+    put(one, (before) => `${-at - before}px`);
     at += Math.round(one.width) + gap;
   }
   at = EDGE;
   let shift = 0; // napisy obok zegara stoją na całych pikselach, bo między nimi się rozmywają
   for (const one of seen(right).reverse()) {
-    put(one, `calc(100% + ${at}px)`, shift);
+    put(one, (before, after) => `calc(100% + ${at + after}px)`, shift);
     at += Math.round(one.width) + gap;
     shift = Math.round(one.width) - one.width;
   }
   at = start;
   for (const one of seen(center)) {
-    put(one, `calc(50% + ${Math.round(whole / 2 - at - one.width / 2)}px)`);
+    put(one, (before, after) => `calc(50% + ${Math.round(whole / 2 - at - (one.width + before - after) / 2)}px)`);
     at += one.width + gap;
   }
 }
@@ -435,9 +438,13 @@ function tick() {
 for (const button of document.querySelectorAll("[data-system]")) {
   button.addEventListener("click", () => invoke("system", { action: button.dataset.system }));
 }
+/** `about`: o kim ma być okienko, które umie być o jednym koncie. */
+function opens(button, name, about = null) {
+  button.addEventListener("click", () => invoke("open_popup", { name, area: areaOf(button), about }));
+  warms(button, name);
+}
 for (const button of document.querySelectorAll("[data-popup]")) {
-  button.addEventListener("click", () => invoke("open_popup", { name: button.dataset.popup, area: areaOf(button) }));
-  warms(button, button.dataset.popup);
+  opens(button, button.dataset.popup);
 }
 addEventListener("contextmenu", () => invoke("show_menu", { target: null }));
 warmsMenu();
@@ -721,7 +728,7 @@ invoke("github_news").then((news) => {
 
 /* ---- limity ---- */
 
-const limits = createLimits($("limits"), () => lay());
+const limits = createLimits($("limits"), () => lay(), (button, id) => opens(button, "limits", id));
 setInterval(() => visible && parts.limits && limits.draw(), 30_000);
 
 /* ---- OpenBot ---- */

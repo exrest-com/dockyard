@@ -3,7 +3,7 @@ import { look, sleep, style } from "./preview.mjs";
 export const all = Object.fromEntries("bar shelf always trash start search quick calendar launchpad winkey files preview weather music github meters assistant autostart".split(" ").map((k) => [k, true]).concat([["fileskey", false], ["limits", false], ["openbot", false]]));
 const icon = (c) => "data:image/svg+xml," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="${c}"/></svg>`);
 /** What src/limits.rs says: one entry for every account. `more` adds to or replaces the usual options. */
-export const limitsOf = (sources, more = {}) => ({ sources: sources.map((one) => ({ kind: one.id.replace(/-\d+$/, ""), on: !/-\d+$/.test(one.id), chosen: false, who: null, usage: null, trouble: null, seen: null, busy: false, ...one })), options: { show: {}, percent: true, reset: false, name: false, brand: false, ...more } });
+export const limitsOf = (sources, more = {}) => ({ sources: sources.map((one) => ({ kind: one.id.replace(/-\d+$/, ""), on: !/-\d+$/.test(one.id), chosen: false, who: null, usage: null, trouble: null, seen: null, busy: false, ...one })), options: { show: {}, percent: true, reset: false, name: false, brand: false, apart: true, ...more }, about: null });
 /** What src/openbot.rs says. Without `more` OpenBot is running, but keeps its agents to itself. */
 export const botOf = (more = {}) => ({ installed: true, version: "0.95.0", running: true, scripts: false, agents: null, trouble: null, ...more });
 /** One agent; each routine is its name and the next run, or `false` when it is paused. */

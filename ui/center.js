@@ -297,6 +297,7 @@ function welcome() {
 const accounts = el("div", "panel");
 const accountRows = new Map();
 const DETAILS = {
+  apart: [t("Osobno", "Separately"), t("Każde konto we własnym polu", "Each account in its own field"), '<rect x="2.5" y="5" width="6.500" height="10" rx="2.500"/><rect x="11" y="5" width="6.500" height="10" rx="2.500"/>'],
   percent: [t("Procenty", "Percentages"), t("Ile już poszło", "How much is used"), '<path d="m5 15 10-10"/><circle cx="6" cy="6.5" r="2"/><circle cx="14" cy="13.5" r="2"/>'],
   reset: [t("Odnowienie", "Renewal"), t("O której limit wróci", "When the limit is back"), '<circle cx="10" cy="10" r="6.8"/><path d="M10 6v4.200l2.700 1.600"/>'],
   name: [t("Nazwa konta", "Account name"), t("Obok pierścieni", "Next to the rings"), '<circle cx="10" cy="7" r="3"/><path d="M4.500 16.500c.6-3 2.700-4.500 5.500-4.500s4.900 1.500 5.500 4.500"/>'],
@@ -310,6 +311,7 @@ const limitState = follow("limits_state", (view) => {
     input.disabled = !view;
     input.checked = Boolean(view?.options[key]);
   }
+  bits.get("limits").classList.toggle("apart", Boolean(view?.options.apart));
   const list = (view?.sources ?? []).map((source) => {
     if (!accountRows.has(source.id)) {
       const input = option(t("Pokazuj na pasku", "Show on the bar"));

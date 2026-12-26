@@ -48,14 +48,14 @@ body.glass { border: 0; box-shadow: none; --at-x: 0; --at-y: 100%; }
 [data-look="strip"] .island { background: none; border-color: transparent; box-shadow: none; }
 [data-look="strip"] .group { gap: 2px; padding: 0; border: 0; }
 [data-look="strip"] .divider { display: none !important; }
-[data-look="strip"] :is(#title, #weather, #music, #github, #limits, #openbot, #meters) { height: min(42px, calc(var(--bar) - 6px)); border-radius: var(--radius-small); }
-[data-look="strip"] :is(#weather, #limits, #openbot) { transition: background .12s; }
+[data-look="strip"] :is(#title, #weather, #music, #github, .limits-isle, #openbot, #meters) { height: min(42px, calc(var(--bar) - 6px)); border-radius: var(--radius-small); }
+[data-look="strip"] :is(#weather, .limits-isle, #openbot) { transition: background .12s; }
 [data-look="strip"] :is(#music, #github) { transition: width .42s var(--ease), background .12s; }
-[data-look="strip"] :is(#weather:hover, #music:hover, #github:hover, #limits:hover, #openbot:hover, #github.loud) { background: var(--raised); border-color: transparent; }
+[data-look="strip"] :is(#weather:hover, #music:hover, #github:hover, .limits-isle:hover, #openbot:hover, #github.loud) { background: var(--raised); border-color: transparent; }
 [data-look="strip"] #github { overflow: visible; }
 [data-look="strip"] #github-news { overflow: hidden; }
 /* Mysz dosunięta do samej krawędzi ekranu też trafia. */
-[data-look="strip"] :is(.tile, .status, .clock, #weather, #music-open, #github, #limits, #openbot)::before { content: ""; position: absolute; inset: -7px 0; }
+[data-look="strip"] :is(.tile, .status, .clock, #weather, #music-open, #github, .limits-isle, #openbot)::before { content: ""; position: absolute; inset: -7px 0; }
 
 /* ---- zmiana układu ---- */
 
@@ -106,8 +106,9 @@ body.glass { border: 0; box-shadow: none; --at-x: 0; --at-y: 100%; }
 #meters.bare { gap: 5px; padding: 0 5px; }
 #meters.bare .meter > span, #meters.few .heat { display: none; }
 
-/* Limity to jeden przycisk. Szerokość ze stylu może być większa niż to, co w nim jest. */
-#limits { position: relative; justify-content: center; gap: 13px; padding: 0 12px 0 5px; text-align: left; white-space: nowrap; }
+/* Limity to jedno pole na konto albo jedno na wszystkie. Szerokość ze stylu może być większa niż to, co w nich jest. */
+#limits { position: relative; display: flex; gap: var(--gap, 8px); }
+.limits-isle { position: relative; flex: 1 0 auto; justify-content: center; gap: 13px; padding: 0 12px 0 5px; text-align: left; white-space: nowrap; }
 #limits [hidden] { display: none !important; }
 #limits .account { --ring: var(--picture); display: flex; align-items: center; gap: 7px; height: var(--cell, 34px); }
 #limits .who { max-width: 92px; overflow: hidden; text-overflow: ellipsis; font-size: 12px; font-style: normal; }
@@ -123,11 +124,11 @@ body.glass { border: 0; box-shadow: none; --at-x: 0; --at-y: 100%; }
 #limits .line.hot :is(b, i) { color: var(--danger); }
 /* Gdy brakuje miejsca, najpierw znikają nazwy okien, potem liczby, a na końcu zostaje jedno konto. */
 #limits.short .line:not(.hot) i { display: none; }
-#limits.bare { gap: 5px; padding: 0 5px; }
-#limits.few { padding: 0 4px; }
+#limits.bare .limits-isle { gap: 5px; padding: 0 5px; }
+#limits.few .limits-isle { padding: 0 4px; }
 #limits.bare :is(.who, .info), #limits.few .rest { display: none !important; }
-#limits:hover { border-color: var(--shine); }
-#limits:hover .rings-two { transform: scale(1.07); }
+.limits-isle:hover { border-color: var(--shine); }
+.limits-isle:hover .rings-two { transform: scale(1.07); }
 #limits .stale { opacity: .5; }
 
 /* ---- OpenBot ---- */
@@ -410,12 +411,12 @@ svg { width: var(--sign); height: var(--sign); fill: none; stroke: currentColor;
 .low #meters .ring b { width: 22px; font-size: 12px; text-align: left; }
 .low #meters.bare { gap: 4px; }
 /* Niski pas ma jeden wiersz. */
-.low #limits { padding: 0 8px 0 5px; }
+.low .limits-isle { padding: 0 8px 0 5px; }
 .low #limits .account { --ring: min(24px, var(--cell)); gap: 6px; }
 .low #limits .info { display: flex; gap: 8px; font-size: 12px; }
 .low #limits .line { display: flex; gap: 4px; }
 .low #limits .line b { min-width: 0; text-align: left; }
-.low #limits.bare { padding: 0 4px; }
+.low #limits.bare .limits-isle { padding: 0 4px; }
 .low #openbot { gap: 6px; padding: 0 9px 0 4px; }
 .low #openbot.small { padding: 0; }
 .low #openbot .faces { --face: min(20px, calc(var(--cell) - 4px)); gap: 3px; }

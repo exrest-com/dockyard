@@ -69,7 +69,8 @@ function card(source, now) {
 function draw() {
   if (!view) return;
   const now = new Date();
-  const { sources } = view;
+  const one = view.sources.filter(({ id }) => id === view.about);
+  const sources = one.length ? one : view.sources;
   // Program, którego nie ma, nie zajmuje miejsca. Chyba że nie ma żadnego.
   const there = sources.filter(({ trouble, chosen, on }) => trouble !== "missing" || (chosen && on));
   const alone = there.length ? null : sources[0];
