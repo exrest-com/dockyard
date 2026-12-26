@@ -47,7 +47,7 @@ const again = async (P, more = {}) => open({ section: null, assistant: await P.r
   ok("choosing and removing an account", same(accounts, [[{ name: "2" }], true, [{ name: "3" }], false]), accounts);
   const voice = await P.run(`const last = () => sent("voice_set").at(-1).options, seen = [];
     input("Reaguj").click(); await rest(); seen.push(last().wake); put(input("Głos"), "cedar"); await rest(); seen.push(last().live_voice);
-    input("Hasło").value = " Hej domku "; input("Hasło").dispatchEvent(new Event("blur")); await rest(); seen.push(last().phrase);
+    input("Hasło").value = " Hej domku "; input("Hasło").dispatchEvent(new Event("input")); input("Hasło").dispatchEvent(new Event("blur")); await rest(); seen.push(last().phrase);
     const hints = () => [...box.querySelectorAll(".tip")].filter(shown).map((node) => node.textContent).join(" "); seen.push(hints().includes("trafiają do OpenAI"), hints().includes("Nagrania zostają"));
     input("Na tym komputerze").click(); await rest(); seen.push(last().engine, hints().includes("trafiają do OpenAI"), hints().includes("Nagrania zostają"), [...input("Głos").options].map((o) => o.text).join());
     put(input("Głos"), "Microsoft David"); await rest(); seen.push(last().voice); input("Czytaj").click(); await rest(); seen.push(last().read); return seen`);
@@ -67,7 +67,7 @@ const again = async (P, more = {}) => open({ section: null, assistant: await P.r
     deny("agent_connect"); button("Połącz").click(); await rest(); seen.push([Boolean(button("Połącz")) && !button("Połącz").disabled, note()]);
     deny("voice_set"); input("Reaguj").click(); await rest(); seen.push([input("Reaguj").checked, problem()]);
     input("Na tym komputerze").click(); await rest(); seen.push([input("OpenAI").checked, problem()]);
-    input("Hasło").value = "x"; input("Hasło").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" })); await rest(); seen.push([input("Hasło").value === "Hej asystencie", document.getElementById("phrase-problem").textContent]);
+    input("Hasło").value = "x"; input("Hasło").dispatchEvent(new Event("input")); input("Hasło").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" })); await rest(); seen.push([input("Hasło").value === "Hej asystencie", document.getElementById("phrase-problem").textContent]);
     deny("voice_remove"); button("Usuń pliki").click(); await rest(); seen.push([Boolean(button("Usuń pliki")), problem()]); return seen`);
   ok("each one", said.every(([fine]) => fine) && same(said.map(([, why]) => why), ["agent_set refused", "agent_use_account refused", "agent_connect refused", "voice_set refused", "voice_set refused", "voice_set refused", "voice_remove refused"]), said);
   await P.shot("ca-refused");
