@@ -20,6 +20,7 @@ function complaints(text) {
 export function troubles(text, code) {
   const found = text.split("\n").filter((line) => /\bBAD\b|TIME LIMIT/.test(line)).map((line) => line.trim());
   found.push(...complaints(text.replaceAll("\r\n", "\n")).map((one) => `error: ${one}`));
+  if (/TIME LIMIT/.test(text)) found.push(`the last thing before it: ${text.split("\n").filter((line) => line.trim() && !/TIME LIMIT/.test(line)).at(-1)?.slice(0, 200) ?? "nothing"}`);
   if (!text.trim()) found.push("it printed nothing");
   if (code !== 0 && !found.length) found.push(`ended with ${code}: ${text.trim().split("\n").slice(-6).join("\n    ")}`);
   return found;
