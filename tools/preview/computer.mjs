@@ -146,10 +146,79 @@ export const styles = ({ base = "dockyard", own = [], broken = [] } = {}) => {
   return { base, style: structuredClone(all.find(({ id }) => id === base).style), styles: all, broken };
 };
 
+/* ---- the assistant ---- */
+
+const PACKAGE = { name: "parakeet", source: "huggingface.co", download: 487_000_000, disk: 1_240_000_000 };
+/** The state behind the assistant's settings. */
+export const helper = ({ voice = {}, ...more } = {}) => ({
+  options: { model: "sonnet", ask_first: true, trust_basic: true, allow_others: false, account: "" },
+  accounts: [
+    { name: "", email: "ktos@example.com", organization: "Przykładowa firma", plan: "max", logged_in: true, current: true },
+    { name: "2", email: "drugie.konto@example.com", organization: null, plan: null, logged_in: true, current: false },
+    { name: "3", email: null, organization: null, plan: null, logged_in: false, current: false },
+  ],
+  links: [{ app: "code", name: "Claude Code", installed: true, connected: true, detail: "" }, { app: "desktop", name: "Aplikacja Claude", installed: true, connected: false, detail: "" }],
+  login: { on: false, link: null },
+  note: {},
+  ...more,
+  voice: { installed: true, package: PACKAGE, loading: null, problem: null, voices: [{ name: "Microsoft Paulina", language: "pl-PL" }, { name: "Microsoft David", language: "en-US" }], live: { ready: true, problem: null, login: false, voices: ["marin", "cedar"] }, ...voice,
+    options: { engine: "openai", wake: true, phrase: "Hej asystencie", live_voice: "marin", voice: "Microsoft Paulina", rate: 1, read: false, ...voice.options } },
+});
+
+/** Fakes the agent_* and voice_* commands and the notes a page leaves for itself. The page can set `deny` (a command refuses) and has `signed` and `loaded`,
+ *  which end a sign-in and a download, with a reason when they failed. */
+function assisted(rig) {
+  window.helperRig = rig;
+  const { core } = window.__TAURI__, rest = core.invoke, copy = (value) => structuredClone(value), tell = (kind, more) => window.fire("assistant", { kind, ...copy(more ?? {}) });
+  const login = (now) => { rig.login = now; tell("login", now); };
+  const does = {
+    left_note: async () => ({ ...(await rest("left_note")), ...rig.note }),
+    leave_note: ({ note }) => void Object.assign(rig.note, note),
+    agent_state: () => ({ messages: [], busy: false, shown: false, ask: null, options: rig.options, ready: true, problem: null, voice: null }),
+    agent_set: ({ options }) => void Object.assign(rig.options, options),
+    agent_accounts: () => rig.accounts,
+    agent_use_account: ({ name }) => rig.accounts.forEach((one) => (one.current = one.name === name)),
+    agent_forget_account: ({ name }) => void (rig.accounts = rig.accounts.filter((one) => one.name !== name)),
+    agent_login: () => rig.login,
+    agent_cancel_login: () => window.signed(),
+    agent_add_account: ({ console }) => new Promise((done, failed) => {
+      login({ on: true, link: null });
+      window.signed = (reason, account) => {
+        if (account) rig.accounts = [...rig.accounts.map((one) => ({ ...one, current: false })), { name: "4", email: account, organization: null, plan: console ? null : "pro", logged_in: true, current: true }];
+        login({ on: false, link: null });
+        if (reason) failed(reason);
+        else done(null);
+      };
+    }),
+    agent_connections: () => rig.links,
+    agent_connect: ({ app, on }) => { rig.links.find((one) => one.app === app).connected = on; rig.options.allow_others = rig.links.some((one) => one.connected); },
+    voice_state: () => rig.voice,
+    voice_set: ({ options }) => void (rig.voice.options = options),
+    voice_cancel: () => { if (window.loaded) return window.loaded(); rig.voice.loading = null; tell("voice-over"); }, // the download began on another page
+    voice_remove: () => { rig.voice.installed = false; rig.voice.options.wake = false; },
+    voice_download: () => new Promise((done, failed) => {
+      rig.voice.loading = { stage: "downloading", done: 0, total: rig.voice.package.download };
+      window.loaded = (reason, installed) => {
+        if (installed) { rig.voice.installed = true; rig.voice.options.wake = true; }
+        rig.voice.loading = null;
+        tell("voice-over");
+        if (reason) failed(reason);
+        else done(null);
+      };
+    }),
+  };
+  core.invoke = async (name, args) => {
+    if (!does[name]) return rest(name, args);
+    if (name !== "left_note") window.calls.push([name, copy(args)]);
+    if (window.deny?.[name]) throw window.deny[name];
+    return copy(await does[name](args ?? {})) ?? null;
+  };
+}
+
 /** Opens Dockyard Center with these fans. The fake has to be in place before the page, hence the second load. */
-export async function centre(rig = fans(), { scheme = "dark", parts = all, more = {}, height = 630, look: chosen = styles() } = {}) {
+export async function centre(rig = fans(), { scheme = "dark", parts = all, more = {}, height = 630, look: chosen = styles(), assistant = helper() } = {}) {
   const P = await look("center.html", { ...answers(parts), ...more }, "center", 1096, height, scheme);
-  await P.send("Page.addScriptToEvaluateOnNewDocument", { source: `(${rigged})(${JSON.stringify(rig)}, ${JSON.stringify(usual)}, ${JSON.stringify(seen)}); (${styled})(${JSON.stringify({ ...chosen, parts: { ...parts }, grid: { icon: null, cols: null, rows: null } })})` });
+  await P.send("Page.addScriptToEvaluateOnNewDocument", { source: `(${rigged})(${JSON.stringify(rig)}, ${JSON.stringify(usual)}, ${JSON.stringify(seen)}); (${styled})(${JSON.stringify({ ...chosen, parts: { ...parts }, grid: { icon: null, cols: null, rows: null } })}); (${assisted})(${JSON.stringify(assistant)})` });
   P.log.length = 0; // the first load had no fans
   await P.go(null, 700);
   return P;

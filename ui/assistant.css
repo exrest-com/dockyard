@@ -1,6 +1,5 @@
 /* Okno stoi przy prawej krawędzi, więc szkło liczymy od prawej. */
 body { --at-x: calc(100% + 8px); position: relative; isolation: isolate; }
-body:has(#talk[hidden]) .aurora { opacity: 0; }
 
 svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 
@@ -8,12 +7,11 @@ header { flex: none; display: flex; align-items: center; gap: 2px; padding: 9px 
 header .orb { --size: 18px; margin-right: 9px; }
 header h1 { margin: 0; font-size: 14px; font-weight: 600; }
 header button { display: grid; place-items: center; width: 32px; height: 32px; color: var(--muted); border-radius: 50%; transition: background .12s, color .12s; }
-header:has(#back:not([hidden])) { padding-left: 8px; }
 #status { flex: 1; min-width: 0; padding: 0 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--muted); }
 
 button { outline: none; }
 :is(header button, #mic):is(:hover, :focus-visible) { color: var(--text); background: var(--raised); }
-:is(.example, .choice button, #send, #stop, .link button, #accounts button, #add button):focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+:is(.example, .choice button, #send, #stop):focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 
 section { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 
@@ -100,9 +98,9 @@ section { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .card { flex: none; margin: 0 12px 10px; padding: 12px 14px; background: var(--shade); border-radius: 16px; box-shadow: inset 0 0 0 1px var(--edge); animation: arrive .32s var(--ease); }
 .card p { margin: 0 0 12px; font-size: 14px; line-height: 1.4; overflow-wrap: anywhere; max-height: 30vh; overflow-y: auto; }
 .choice { display: flex; justify-content: flex-end; gap: 8px; }
-:where(.choice, .link, #accounts, #add) button { flex: none; height: 32px; padding: 0 14px; font-weight: 500; background: var(--raised); border-radius: 16px; transition: background .12s, scale .12s; }
-:where(.choice, .link, #accounts, #add) button:hover { background: var(--edge); }
-:where(.choice, .link, #accounts, #add) button:active, #composer button:active { scale: .97; }
+:where(.choice) button { flex: none; height: 32px; padding: 0 14px; font-weight: 500; background: var(--raised); border-radius: 16px; transition: background .12s, scale .12s; }
+:where(.choice) button:hover { background: var(--edge); }
+:where(.choice) button:active, #composer button:active { scale: .97; }
 .choice button { min-width: 84px; }
 .choice .main, #send, #composer #stop { color: var(--on-primary); background: var(--primary); }
 .choice .main:hover { background: var(--text); }
@@ -145,58 +143,3 @@ section { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 #unheard { flex: none; margin: 0 24px 8px; font-size: 12px; color: var(--danger); overflow-wrap: anywhere; }
 #unheard:empty { display: none; }
 #stop i { width: 10px; height: 10px; border-radius: 2.5px; background: currentColor; }
-
-/* ---- ustawienia ---- */
-
-#settings { overflow: hidden auto; padding: 4px 14px 16px; gap: 2px; }
-#settings > * { flex: none; }
-#settings :is(h2, legend) { margin: 0; padding: 16px 4px 7px; font-size: 13px; font-weight: 500; color: var(--muted); }
-#settings small { display: block; font-size: 12px; color: var(--muted); }
-fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
-:is(fieldset, #engines, #consent) label { display: flex; align-items: center; gap: 12px; padding: 9px 14px; transition: background .12s; }
-:is(fieldset, #engines, #consent) label:hover { background: var(--raised); }
-:is(fieldset, #engines, #consent) label > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-#accounts:empty::before { content: "Sprawdzam konta…"; display: block; padding: 11px 14px; color: var(--muted); }
-#add { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
-#login { margin: 8px 0 0; }
-#login p { font-size: 13px; }
-.choice button:disabled { color: var(--muted); }
-.hint { margin: 0; font-size: 12px; line-height: 1.45; color: var(--muted); }
-#links + #trouble + .hint { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
-#trouble { margin: 6px 0 0; color: var(--danger); }
-#trouble:empty { display: none; }
-
-[type="radio"] { width: 18px; height: 18px; border: 1.5px solid var(--muted); border-radius: 50%; }
-[type="radio"]:checked { border: 5.5px solid var(--accent); }
-
-
-/* ---- głos ---- */
-
-#voice { outline: none; }
-#voice .card, #engines { margin: 0 0 8px; }
-#live-state.wrong { color: var(--danger); }
-#voice:not(.live) .openai, #voice.live .local { display: none; }
-#voice .card p { font-size: 13px; }
-#progress { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; margin-bottom: 12px; font-size: 13px; }
-#percent { font-variant-numeric: tabular-nums; color: var(--muted); }
-#meter { width: 100%; height: 6px; overflow: hidden; background: var(--edge); border-radius: 3px; }
-#meter i { display: block; height: 100%; background: var(--accent); transform: scaleX(0); transform-origin: 0 50%; transition: transform .2s linear; }
-#speech .switch { flex-wrap: wrap; gap: 6px 16px; min-height: 42px; }
-#speech label.switch { flex-wrap: nowrap; }
-#phrase, #speaker, #live-voice { width: 190px; height: 30px; padding: 0 12px; font: inherit; color: inherit; background: var(--raised); border: 0; border-radius: 15px; outline: none; }
-#phrase { user-select: text; }
-#speaker, #live-voice { padding-right: 8px; text-overflow: ellipsis; }
-:is(#speaker, #live-voice) option { color: var(--text); background: var(--solid); }
-:is(#phrase, #speaker, #live-voice, #remove):focus-visible { box-shadow: 0 0 0 2px var(--focus); }
-#phrase-problem, #voice-problem { margin: 0; font-size: 12px; line-height: 1.45; color: var(--danger); overflow-wrap: anywhere; }
-#phrase-problem { width: 100%; }
-:is(#phrase-problem, #voice-problem):empty { display: none; }
-#voice :is(#voice-problem, .hint) { margin: 8px 4px 0; }
-#remove { margin-top: 4px; padding: 4px; font-size: 12px; color: var(--muted); border-radius: 6px; transition: color .12s; }
-#remove:hover { color: var(--text); }
-
-.link { display: flex; align-items: center; gap: 12px; padding: 9px 10px 9px 14px; }
-#links { margin-top: 8px; }
-.link span { flex: 1; min-width: 0; }
-.link small { overflow-wrap: anywhere; }
-.link button:disabled { color: var(--muted); }

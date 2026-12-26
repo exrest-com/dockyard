@@ -1221,6 +1221,7 @@ fn main() {
             agent::ask_assistant,
             agent::toggle_assistant,
             agent::assistant_settings,
+            agent::agent_login,
             agent::agent_stop,
             agent::agent_reset,
             agent::agent_answer,
