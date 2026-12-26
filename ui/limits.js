@@ -82,7 +82,7 @@ function draw() {
   fill($("list"), there.map((source) => card(source, now)));
   $("empty").hidden = !alone;
   if (alone) [$("empty").querySelector("b").textContent, $("empty").querySelector("p").textContent] = why(alone);
-  $("get").hidden = !alone;
+  $("get").hidden = alone?.kind !== "claude"; // przycisk prowadzi do Claude Code
 
   // Najstarsza z pokazanych odpowiedzi, żeby żadna liczba nie udawała świeższej.
   const seen = Math.min(...there.filter(({ usage }) => usage).map(({ seen }) => seen));

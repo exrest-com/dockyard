@@ -487,12 +487,7 @@ async fn open_popup(window: WebviewWindow, name: Popup, area: Option<preview::Ar
         Some((area.left + area.right) / 2)
     };
     let center = center();
-    if name == Popup::Limits && limits::aim(window.app_handle(), about) {
-        // Okienko o innym koncie przesuwa się nad kliknięte pole, a nie zamyka.
-        let dock = window.state::<Dock>();
-        dock.popup.lock().unwrap().take_if(|popup| *popup == name);
-    }
-    show_popup(window.app_handle(), name, screen, center).map_err(|e| e.to_string())
+    show_popup_about(window.app_handle(), name, about, screen, center).map_err(|e| e.to_string())
 }
 
 /// Jak daleko od lewej i górnej krawędzi monitora stoi okienko, w pikselach CSS; pod to dopasowuje swoją tapetę.
@@ -553,9 +548,18 @@ pub fn hide_popup(app: &AppHandle) {
 
 /// Otwiera okienko nad paskiem; gdy jest już otwarte, zamyka je. `over` to środek klikniętego przycisku.
 fn show_popup(app: &AppHandle, popup: Popup, screen: Option<Screen>, over: Option<i32>) -> tauri::Result<()> {
+    show_popup_about(app, popup, None, screen, over)
+}
+
+/// `about`: jedyne konto w okienku limitów.
+fn show_popup_about(app: &AppHandle, popup: Popup, about: Option<String>, screen: Option<Screen>, over: Option<i32>) -> tauri::Result<()> {
     let turn = app.state::<PopupTurn>();
     let _turn = turn.0.lock().unwrap();
     let dock = app.state::<Dock>();
+    if popup == Popup::Limits && limits::aim(app, about) {
+        // Okienko o innym koncie przesuwa się nad kliknięte pole, a nie zamyka.
+        dock.popup.lock().unwrap().take_if(|open| *open == popup);
+    }
     let before = *dock.popup.lock().unwrap();
     hide_popup(app);
     preview::hide(app);

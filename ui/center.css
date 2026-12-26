@@ -57,6 +57,8 @@ h1 { margin: 0; font: 600 19px/1.3 "Segoe UI Variable Display", "Segoe UI", sans
 /* Konta osobno: każde ma na podglądzie własne szkło. */
 #stage[data-look="islands"] .bit.lone.apart:not(.off, .held, .narrow) { padding: 0; background: none; border-color: transparent; backdrop-filter: none; }
 #stage[data-look="islands"] .bit.lone.apart:not(.off, .held, .narrow) > .rings-two { flex: 1; height: 100%; background: var(--tint); border: 1px solid var(--edge); border-radius: inherit; backdrop-filter: blur(9px) saturate(1.3); }
+#stage[data-look="islands"] .bit.lone.apart:not(.off, .held, .narrow) > .rings-two > .turn { inset: auto; width: var(--ring); height: var(--ring); }
+#stage[data-look="islands"] .bit.lone.apart:not(.off, .held, .narrow) > .rings-two > .logo { width: calc(var(--ring) * .44); height: calc(var(--ring) * .44); }
 .bit[data-piece="desktop"] { width: 3px; height: calc(var(--tall) * .6); top: calc((var(--h, 36px) - var(--tall) * .6) / 2); margin-left: 5px; padding: 0; background: var(--edge); border-radius: 2px; }
 #stage[data-edge="top"] .bit[data-piece="tray"] svg { rotate: 180deg; }
 .bit svg { width: 18px; height: 18px; }

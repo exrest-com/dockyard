@@ -111,7 +111,8 @@ export function createLimits(box, resized, opens) {
     if (!list.length) title.push(t("Wybierz konta w Centrum Dockyard, w dziale Widgety.", "Choose accounts in Dockyard Center, in the Widgets section."));
     if (!apart) say(whole, title);
 
-    const next = shapeOf(box);
+    // Inne konto na wierzchu ma własne szkło, więc trzeba je na nowo zgrać z pulpitem.
+    const next = [shapeOf(box), first, ...list.map(({ id }) => id)].join(" ");
     if (next !== shape) {
       shape = next;
       resized();

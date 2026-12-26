@@ -144,8 +144,8 @@ pub fn options_from_file<'de, D: Deserializer<'de>>(from: D) -> Result<Options, 
 enum Ask {
     /// Coś się zmieniło, więc trzeba na nowo policzyć, kiedy pytać.
     Look,
-    /// O wszystkie źródła, nie tylko te z paska. `true`: ktoś kliknął.
-    Now(bool),
+    /// O jedno konto albo o wszystkie, nie tylko te z paska. `true`: ktoś kliknął.
+    Now(bool, Option<String>),
 }
 
 #[derive(Default)]
@@ -281,11 +281,8 @@ pub fn start(app: &AppHandle) {
         };
         match ask {
             Ask::Look => check(&app, |source, board| is_wanted(&app, source) && board.wait(is_watched(&app)).is_zero()),
-            Ask::Now(clicked) => {
-                let about = app.state::<Limits>().about.lock().unwrap().clone();
-                check(&app, |source, board| about.as_ref().is_none_or(|id| *id == source.id()) && board.is_due(clicked));
-                while asked.try_recv().is_ok() {} // kto pytał w tym czasie, ma już odpowiedź
-            }
+            // Kto pytał w czasie sprawdzania, mógł pytać o inne konto. Świeżych liczb `is_due` i tak nie bierze drugi raz.
+            Ask::Now(clicked, about) => check(&app, |source, board| is_about(&about, source) && board.is_due(clicked)),
         }
     });
 }
@@ -312,9 +309,13 @@ fn refresh(app: &AppHandle) -> Vec<Source> {
     sources
 }
 
-/// Otwarte okienko pokazuje wszystkich, pasek tylko wybranych.
+fn is_about(about: &Option<String>, source: Source) -> bool {
+    about.as_ref().is_none_or(|id| *id == source.id())
+}
+
+/// Otwarte okienko pokazuje jedno konto albo wszystkie, pasek tylko wybrane.
 fn is_wanted(app: &AppHandle, source: Source) -> bool {
-    popup_open(app) || app.state::<Store>().peek(|config| config.replace_taskbar && config.parts.limits && config.limits.has(source))
+    (popup_open(app) && is_about(&app.state::<Limits>().about.lock().unwrap(), source)) || app.state::<Store>().peek(|config| config.replace_taskbar && config.parts.limits && config.limits.has(source))
 }
 
 fn is_watched(app: &AppHandle) -> bool {
@@ -477,7 +478,8 @@ pub fn limits_state(app: AppHandle) -> View {
 /// Okienko się otworzyło albo (`now`) ktoś kliknął „Sprawdź teraz”.
 #[tauri::command]
 pub fn limits_check(app: AppHandle, now: bool) {
-    wake(&app, Ask::Now(now));
+    let about = app.state::<Limits>().about.lock().unwrap().clone();
+    wake(&app, Ask::Now(now, about));
 }
 
 /// Pokazuje albo chowa jedno konto na pasku.

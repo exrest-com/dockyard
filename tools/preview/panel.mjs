@@ -296,6 +296,11 @@ if (!process.env.ONLY) {
   const strip = await open(1366, 40, { apps: 12 });
   for (const height of [48, 40]) await strip.run(`fire("look", ${JSON.stringify({ style: made("macos", { bar: { height } }), docked: false })}); await new Promise((r) => setTimeout(r, 150))`);
   await check("a strip lowered while running", strip);
+  { // the one field that fits changes to another account: its wallpaper has to be in place too
+    const one = await open(2560, 48, { ...on, style: made("dockyard", { widths: { limits: 42 }, bar: { left: ["weather"], center: ["start", "search", "apps"], right: ["limits", "tray", "status", "clock"] } }), limits: three() });
+    const calm = three(); calm.sources[0].usage = usage(41, 97); calm.sources[2].usage = usage(2, 36); await one.run(`fire("limits", ${JSON.stringify(calm)})`); await sleep(150);
+    const now = await one.run(gauges); ok("another account in the only field keeps the wallpaper in place", now.hints.join() === "Claude, ania@example.com" && now.drift < 1.5, JSON.stringify([now.hints, now.drift])); logs.push(...one.log); await one.close();
+  }
   // Numbers of the limits come after the bar is drawn, and on a low strip they are wider than the dash before them.
   const inside = `const b = document.querySelector("#limits"), r = b.getBoundingClientRect(), all = [...b.querySelectorAll(".account *, .sign")].map((n) => n.getBoundingClientRect()).filter((c) => c.width); const out = all.filter((c) => c.left < r.left - 0.5 || c.right > r.right + 0.5); return all.length > 0 && !out.length ? "in" : ["out", r.left, r.right, ...out.flatMap((c) => [c.left, c.right])].map(String).join(" ")`;
   for (const [base, height] of [["macos", 32], ["dockyard", 48]]) {
