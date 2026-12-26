@@ -28,7 +28,7 @@ const TOLD: usize = 3;
 pub struct Github {
     board: Mutex<Board>,
     wake: Sender<()>,
-    signing: Mutex<Option<accounts::Signing>>,
+    signing: Mutex<accounts::Desk>,
 }
 
 #[derive(Default)]
@@ -140,16 +140,24 @@ fn popup_open(app: &AppHandle) -> bool {
     *app.state::<Dock>().popup.lock().unwrap() == Some(Popup::Github)
 }
 
-fn check(app: &AppHandle, watch: &mut Option<Watch>) {
+/// To, co zapamiętano dla tego konta. Po zmianie konta powstaje od nowa.
+fn kept_for<T>(kept: &mut Option<(u64, T)>, turn: u64, make: impl FnOnce() -> Option<T>) -> Option<&mut T> {
+    if kept.as_ref().is_none_or(|(of, _)| *of != turn) {
+        *kept = make().map(|new| (turn, new));
+    }
+    kept.as_mut().map(|(_, kept)| kept)
+}
+
+fn check(app: &AppHandle, watch: &mut Option<(u64, Watch)>) {
     let state = app.state::<Github>();
     let turn = state.board.lock().unwrap().turn;
-    if watch.is_none() {
+    let watch = kept_for(watch, turn, || {
         let seen = app.state::<Store>().get().github_seen;
         // Za pierwszym razem cała historia jest nowa, ale to nie nowości.
         let seen = if seen.is_empty() { mark(app) } else { seen };
-        *watch = Gh::find().ok().map(|gh| Watch::new(Arc::new(gh), seen));
-    }
-    let found = watch.as_mut().ok_or(Trouble::Missing).and_then(|watch| watch.pulse(&now()));
+        Gh::find().ok().map(|gh| Watch::new(Arc::new(gh), seen))
+    });
+    let found = watch.ok_or(Trouble::Missing).and_then(|watch| watch.pulse(&now()));
     let mut board = state.board.lock().unwrap();
     if board.turn != turn {
         return; // konto zmieniło się w trakcie, a następne pytanie jest już zamówione
@@ -171,14 +179,16 @@ fn check(app: &AppHandle, watch: &mut Option<Watch>) {
     tell_view(app);
 }
 
-/// Mówi coś otwartym oknom. Schowane okienko nie może dostać nowości, bo od razu uznałoby je za obejrzane.
-fn tell<T: Serialize + Clone>(app: &AppHandle, event: &str, what: &T) {
-    if popup_open(app) {
-        let _ = app.emit_to(LABEL, event, what);
+/// Mówi coś otwartym oknom; `false`, gdy żadnego nie ma. Schowane okienko nie może dostać nowości, bo od razu uznałoby je za obejrzane.
+fn tell<T: Serialize + Clone>(app: &AppHandle, event: &str, what: &T) -> bool {
+    let mut heard = false;
+    for (label, open) in [(LABEL, popup_open(app)), (github_window::WINDOW.label, github_window::WINDOW.exists())] {
+        if open {
+            let _ = app.emit_to(label, event, what);
+            heard = true;
+        }
     }
-    if github_window::WINDOW.exists() {
-        let _ = app.emit_to(github_window::WINDOW.label, event, what);
-    }
+    heard
 }
 
 fn tell_view(app: &AppHandle) {
@@ -318,6 +328,15 @@ mod tests {
         board.forget();
         let news = board.news(true, &[]);
         assert_eq!((news.ready, news.unread, board.turn), (false, 0, 1));
+    }
+
+    #[test]
+    fn what_was_kept_belongs_to_one_account() {
+        let mut kept = None;
+        assert_eq!(kept_for(&mut kept, 0, || None::<&str>), None);
+        assert_eq!(kept_for(&mut kept, 0, || Some("ada")), Some(&mut "ada"));
+        assert_eq!(kept_for(&mut kept, 0, || unreachable!()), Some(&mut "ada"));
+        assert_eq!(kept_for(&mut kept, 1, || Some("ewa")), Some(&mut "ewa"));
     }
 
     #[test]

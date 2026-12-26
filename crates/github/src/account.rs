@@ -21,6 +21,8 @@ use windows::Win32::System::Threading::CREATE_NO_WINDOW;
 
 /// Kod z GitHuba działa 15 minut, a potem `gh` samo rezygnuje.
 const CODE: Duration = Duration::from_secs(16 * 60);
+/// Co tyle zaglądamy, czy człowiek się nie rozmyślił i czy `gh` nie skończyło.
+const STEP: Duration = Duration::from_millis(50);
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Login {
@@ -65,31 +67,39 @@ impl Gh {
             .map_err(other)?;
         let (tell, told) = channel();
         if let Some(pipe) = child.stderr.take() {
-            thread::spawn(move || BufReader::new(pipe).lines().map_while(Result::ok).try_for_each(|line| tell.send(line)));
+            let lines = BufReader::new(pipe).split(b'\n').map_while(Result::ok);
+            thread::spawn(move || lines.map(|line| String::from_utf8_lossy(&line).into_owned()).try_for_each(|line| tell.send(line)));
         }
         let (since, mut said) = (Instant::now(), String::new());
-        loop {
-            match told.recv_timeout(Duration::from_millis(100)) {
-                Ok(line) => match code(&line) {
+        let status = loop {
+            let line = told.recv_timeout(STEP);
+            match &line {
+                Ok(line) => match code(line) {
                     Some(code) => shown(code),
-                    None => said = said + &line + "\n",
+                    None => said = said + line + "\n",
                 },
                 Err(RecvTimeoutError::Timeout) => {}
-                Err(RecvTimeoutError::Disconnected) => break,
+                Err(RecvTimeoutError::Disconnected) => thread::sleep(STEP),
             }
             if stop.load(Relaxed) || since.elapsed() > CODE {
                 let _ = child.kill();
                 let _ = child.wait();
                 return if stop.load(Relaxed) { Ok(false) } else { Err(expired()) };
             }
-        }
-        if child.wait().map_err(other)?.success() { Ok(true) } else { Err(refused("Nie udało się zalogować", &said)) }
+            // Najpierw wszystko, co `gh` zdążyło napisać: na końcu bywa powód.
+            if let (Err(_), Some(status)) = (line, child.try_wait().map_err(other)?) {
+                break status;
+            }
+        };
+        if status.success() { Ok(true) } else { Err(refused("Nie udało się zalogować", &said)) }
     }
 }
 
 fn logins(answer: &Value) -> Vec<Login> {
     let all = answer["hosts"]["github.com"].as_array().into_iter().flatten();
-    let one = |found: &Value| Some(Login { login: found["login"].as_str()?.to_owned(), active: found["active"] == true, fine: found["state"] == "success" });
+    // Bez sieci `gh` też zgłasza błąd przy każdym koncie, ale to nie znaczy, że trzeba się na nim logować.
+    let fine = |found: &Value| found["state"] != "error" || found["error"].as_str().is_some_and(offline);
+    let one = |found: &Value| Some(Login { login: found["login"].as_str()?.to_owned(), active: found["active"] == true, fine: fine(found) });
     all.filter_map(one).filter(|found| login(&found.login)).collect()
 }
 
@@ -144,6 +154,9 @@ mod tests {
         let want = |login: &str, active, fine| Login { login: login.into(), active, fine };
         assert_eq!(found, [want("ada", true, true), want("firma_ada", false, false)]);
         assert_eq!(logins(&json!({ "hosts": {} })), []);
+        let broken = |state: &str, error: &str| logins(&json!({ "hosts": { "github.com": [{ "login": "ada", "active": true, "state": state, "error": error }] } }))[0].fine;
+        assert!(broken("timeout", "") && broken("error", "Get \"https://api.github.com/\": dial tcp: lookup api.github.com: no such host"));
+        assert!(!broken("error", "HTTP 401: Bad credentials (https://api.github.com/)"));
     }
 
     #[test]

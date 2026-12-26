@@ -8,7 +8,6 @@ function shelf(load, changed) {
   const kept = new Map(); // klucz → { data, trouble, at, asked }
   const ask = async (key) => {
     const entry = kept.get(key) ?? {};
-    if (entry.asked) return;
     const asked = {}; // inne pytanie albo zapomnienie w międzyczasie unieważnia tę odpowiedź
     kept.set(key, { ...entry, asked });
     let next;
@@ -28,8 +27,11 @@ function shelf(load, changed) {
       if (!entry || (!entry.asked && Date.now() - entry.at > FRESH)) ask(key);
       return kept.get(key) ?? {};
     },
-    know: (key) => kept.get(key ?? "")?.data ?? null,
-    set: (key, data) => kept.set(key ?? "", { data, at: Date.now() }),
+    know: (key = "") => kept.get(key)?.data ?? null,
+    /** Zmiana po naszej stronie. Trwające pytanie już jej nie nadpisze. */
+    set: (key, data) => kept.set(key, { data, at: Date.now() }),
+    asks: (key = "") => Boolean(kept.get(key)?.asked),
+    /** Pyta od nowa, także gdy poprzednie pytanie jeszcze trwa: jego odpowiedź jest sprzed zmiany. */
     again: (key = "") => ask(key),
     clear: () => kept.clear(),
   };
@@ -40,6 +42,12 @@ export function makeOwners(changed) {
   const pins = shelf(async () => new Map(await invoke("github_pinned")), changed);
   const ownerOf = (name) => name.split("/")[0];
   const lists = () => pins.know() ?? new Map();
+  const has = (list, name) => list.some((repo) => repo.name === name);
+  /** Zmienia u jednego właściciela jeden wpis, a o reszcie nie rozstrzyga. */
+  const put = (key, change) => {
+    pins.set("", new Map(lists()).set(key, change(lists().get(key) ?? [])));
+    changed();
+  };
 
   return {
     visits,
@@ -49,20 +57,28 @@ export function makeOwners(changed) {
       const all = owner ? lists().get(owner) ?? [] : [...lists().values()].flat();
       return all.filter((repo, at) => all.findIndex(({ name }) => name === repo.name) === at);
     },
+    /** Bez listy właściciela nie wiadomo, co już ma przypięte na profilu, więc przypinanie czeka. */
+    canPin: (repo, owner) => lists().has(owner || ownerOf(repo.name)),
     /** Przypina albo odpina. Bez wybranego właściciela liczy się ten, do którego repozytorium należy. */
     async pin(repo, on, owner) {
-      const before = new Map(lists());
-      const where = on ? [owner || ownerOf(repo.name)] : [...before.keys()].filter((key) => (!owner || key === owner) && before.get(key).some(({ name }) => name === repo.name));
-      const next = new Map(before);
-      for (const key of where) next.set(key, [...(before.get(key) ?? []).filter(({ name }) => name !== repo.name), ...(on ? [repo] : [])]);
-      pins.set("", next);
-      changed();
+      const { name } = repo;
+      const where = on ? [owner || ownerOf(name)] : [...lists().keys()].filter((key) => (!owner || key === owner) && has(lists().get(key), name));
+      const late = pins.asks(); // to pytanie właśnie przepada, a mogło dotyczyć kogoś nowego na liście
+      const without = (list) => list.filter((each) => each.name !== name);
       try {
-        for (const key of where) await invoke("github_pin", { owner: key, names: next.get(key).map(({ name }) => name) });
-      } catch (reason) {
-        pins.set("", before);
-        changed();
-        throw reason;
+        for (const key of where) {
+          const before = lists().get(key);
+          if (!before || has(before, name) === on) continue;
+          const at = before.findIndex((each) => each.name === name);
+          put(key, (list) => (on ? [...list, repo] : without(list)));
+          await invoke("github_pin", { owner: key, name, on, shown: before.map((each) => each.name) }).catch((reason) => {
+            // W międzyczasie mogło się zmienić konto, a wtedy nie ma czego cofać.
+            if (lists().has(key)) put(key, (list) => (on ? without(list) : list.toSpliced(at, 0, repo)));
+            throw reason;
+          });
+        }
+      } finally {
+        if (late) pins.again();
       }
     },
     clear() {

@@ -152,7 +152,7 @@ mod tests {
         let found = pinned(&gh, &[("github".into(), None), ("cli".into(), Some(vec!["cli/cli".into(), "cli/nie-ma-takiego".into()]))]).unwrap();
         println!("{found:?}");
         assert!(!found[0].1.is_empty() && found[1].1.len() == 1 && found[1].1[0].open > 0);
-        assert!(matches!(visit(&gh, "nie-ma-takiego-konta-xyz-123"), Err(Trouble::Other(_))));
+        assert_eq!(visit(&gh, "nie-ma-takiego-konta-xyz-123").unwrap_err(), Trouble::Other("Nie ma takiej organizacji ani konta na GitHubie.".into()));
         assert!(!gh.logins().unwrap().is_empty());
     }
 

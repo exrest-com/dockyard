@@ -92,6 +92,7 @@ fn accounts(args: &[String]) {
         ["login", ..] => {
             assert!(env::var_os("GH_PROMPT_DISABLED").is_some());
             eprintln!("\n! First copy your one-time code: AB12-CD34\nOpen this URL to continue in your web browser: https://github.com/login/device");
+            std::io::stderr().write_all(b"\xb9\xea\n").unwrap(); // nie każda linia musi być w UTF-8
             match env::var("FAKE_LOGIN").unwrap().as_str() {
                 "dobre" => sleep(Duration::from_millis(300)),
                 "odmowa" => {

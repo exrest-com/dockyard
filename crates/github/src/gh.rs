@@ -248,9 +248,11 @@ fn received(fine: bool, answer: Vec<u8>, complaint: &str) -> Result<Option<Vec<u
 }
 
 /// Część danych bywa niedostępna (np. organizacja wymaga osobnej zgody), a reszta odpowiedzi jest dobra.
+/// Sama pustka bez żadnego błędu też jest odpowiedzią: tak GitHub mówi, że nie ma takiego konta.
 fn understand(answer: &str, complaint: &str) -> Result<Value, Trouble> {
     let mut answer: Value = serde_json::from_str(answer).unwrap_or_default();
-    if answer["data"].as_object().is_some_and(|data| data.values().any(|part| !part.is_null())) {
+    let faultless = answer["errors"].is_null();
+    if answer["data"].as_object().is_some_and(|data| faultless || data.values().any(|part| !part.is_null())) {
         return Ok(answer["data"].take());
     }
     Err(trouble(&answer, complaint))
@@ -299,6 +301,7 @@ mod tests {
         let answer = r#"{"data":{"r0":null,"r1":{"name":"a"}},"errors":[{"message":"SAML"}]}"#;
         assert_eq!(understand(answer, "gh: SAML").unwrap()["r1"]["name"], "a");
         assert!(understand(r#"{"data":{"r0":null},"errors":[{"message":"SAML"}]}"#, "").is_err());
+        assert_eq!(understand(r#"{"data":{"o":null}}"#, ""), Ok(json!({ "o": null })));
         let gone = r#"{"data":{"r":null},"errors":[{"type":"NOT_FOUND","message":"Could not resolve"}]}"#;
         assert_eq!(understand(gone, "gh: Could not resolve"), Err(Trouble::gone()));
     }

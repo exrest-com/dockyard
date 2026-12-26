@@ -101,6 +101,7 @@ const LOCK = '<svg class="lock" viewBox="0 0 20 20" aria-label="Prywatne"><rect 
 
 function repoRow(repo) {
   const node = row("", () => go(start("changes", repo.name)));
+  node.dataset.repo = repo.name;
   const changes = view.now.changes.filter((change) => change.repo === repo.name);
   const fresh = changes.filter((change) => marks.has(change.id)).length;
   const body = el("span", "body");
@@ -123,7 +124,8 @@ function pinButton(repo) {
   const on = more.pinned(owner).some(({ name }) => name === repo.name);
   const button = el("button", "round pin", { innerHTML: PIN, title: on ? "Odepnij" : "Przypnij", ariaPressed: String(on) });
   button.ariaLabel = `${button.title}: ${repo.name}`;
-  button.disabled = !more.pins.know(); // bez listy przypięcie zgubiłoby to, co już na niej jest
+  button.dataset.repo = repo.name;
+  button.disabled = !on && !more.canPin(repo, owner);
   button.addEventListener("click", () => more.pin(repo, !on, owner).catch(showTrouble));
   return button;
 }
@@ -185,6 +187,8 @@ function choose(login) {
   leave(true);
 }
 
+let adding = 0; // człowiek mógł w międzyczasie zrezygnować albo wpisać coś innego
+
 function startAdding() {
   $("adding").hidden = false;
   $("adding-note").textContent = "";
@@ -193,6 +197,7 @@ function startAdding() {
 }
 
 function stopAdding() {
+  adding += 1;
   $("adding").hidden = true;
 }
 
@@ -208,7 +213,6 @@ async function remove(login) {
   else drawOwners();
 }
 
-let adding = 0; // człowiek mógł w międzyczasie zrezygnować albo wpisać coś innego
 $("adding").addEventListener("submit", async (event) => {
   event.preventDefault();
   const text = $("added-name").value.trim();
@@ -220,7 +224,7 @@ $("adding").addEventListener("submit", async (event) => {
     more.visits.set(account.login, { account, repos });
     if (!own(account.login) && !view.added.some(({ login }) => login === account.login)) view.added = [...view.added, account];
     more.pins.again();
-    if (mine !== adding || $("adding").hidden) return drawOwners();
+    if (mine !== adding) return drawOwners();
     stopAdding();
     choose(account.login);
   } catch (reason) {
@@ -463,12 +467,13 @@ async function ask(look, again = false) {
   if (old?.asked) return old.asked;
   const asked = look.what === "changes" ? invoke("github_repo", { name: look.repo }) : invoke("github_look", { look });
   keep(key, { ...old, asked });
+  const mine = () => kept.get(key)?.asked === asked; // po zmianie konta ta odpowiedź nic już nie znaczy
   try {
     const data = await asked;
-    keep(key, { data, at: Date.now() });
+    if (mine()) keep(key, { data, at: Date.now() });
     return data;
   } catch (trouble) {
-    kept.delete(key);
+    if (mine()) kept.delete(key);
     throw trouble;
   }
 }
@@ -520,8 +525,15 @@ function moved(at = 0) {
 
 function redraw() {
   const at = $("content").scrollTop;
+  const held = $("content").contains(document.activeElement) && document.activeElement.dataset.repo;
+  const kind = held && `button.${document.activeElement.classList[0]}`;
+  const place = held && [...$("content").querySelectorAll(kind)].indexOf(document.activeElement);
   draw();
   $("content").scrollTop = at;
+  if (!held) return;
+  // Klawiatura zostaje przy tym samym repozytorium, a gdy zniknęło z listy, przy następnym.
+  const all = [...$("content").querySelectorAll(kind)];
+  (all.find(({ dataset }) => dataset.repo === held) ?? all[Math.min(place, all.length - 1)] ?? $("search")).focus({ preventScroll: true });
 }
 
 function refresh() {

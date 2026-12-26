@@ -83,7 +83,8 @@ let code = null;
 export function signIn() {
   close();
   showSigning({ on: true, code: null, trouble: null });
-  invoke("github_sign_in").catch((trouble) => showSigning({ on: false, code: null, trouble }));
+  // Kod przychodzi zdarzeniem. W odpowiedzi jest tylko wtedy, gdy logowanie już trwało.
+  invoke("github_sign_in").then((step) => step?.code && showSigning(step), (trouble) => showSigning({ on: false, code: null, trouble }));
 }
 
 /** `step` to { on, code, trouble }; bez logowania i bez kłopotu karta znika. */
@@ -101,7 +102,7 @@ export function showSigning(step) {
 
 $("signing-go").addEventListener("click", async () => {
   if (!code) return signIn();
-  await navigator.clipboard.writeText(code).catch(() => {}); // kod i tak widać
+  await navigator.clipboard.writeText(code).catch(() => {}); // kod wraca po otwarciu okienka i wtedy można go przepisać
   invoke("github_open", { url: DEVICE }).catch((reason) => console.error(reason));
 });
 $("signing-stop").addEventListener("click", () => {

@@ -31,7 +31,7 @@ ok("no window buttons in the pop-up", await a.run(`return !document.getElementBy
 // Accounts, organisations and pins.
 {
   const more = { name: "Other", login: "other", avatar: "" }, theirs = ["kit", "docs"].map((name) => ({ ...repos[0], name: "other/" + name, owner: "other", private: false, open: 0 }));
-  const own = { github_pinned: [["someone", []], ["acme", [repos[0]]]], github_signing: { on: false, code: null, trouble: null }, github_accounts: [{ login: "someone", active: true, fine: true }, { login: "work", active: false, fine: true }, { login: "old", active: false, fine: false }], github_add_owner: { account: more, repos: theirs }, github_visit: { account: more, repos: theirs } };
+  const own = { github_pinned: [["someone", []], ["acme", [repos[0]]]], github_signing: { on: false, code: null, trouble: null }, github_sign_in: { on: true, code: null, trouble: null }, github_accounts: [{ login: "someone", active: true, fine: true }, { login: "work", active: false, fine: true }, { login: "old", active: false, fine: false }], github_add_owner: { account: more, repos: theirs }, github_visit: { account: more, repos: theirs } };
   const p = await look("github.html", { ...base, ...own, github_place: null, github_maximized: false }, "github-window", 1280, 700);
   await p.send("Network.enable"); await p.send("Network.setBlockedURLs", { urls: ["*githubusercontent*"] }); // the names are made up, but someone may have them
   const click = (what) => p.run(`(${what}).click(); await new Promise((r) => setTimeout(r, 60))`);
@@ -48,7 +48,8 @@ ok("no window buttons in the pop-up", await a.run(`return !document.getElementBy
   is("a list shows what is pinned", await p.run(`return [...document.querySelectorAll("#content .pin")].map((n) => n.ariaPressed).join()`), "true,false,false");
   await p.shot("g-repos");
   await pin(1);
-  is("pinning keeps what was there", await called("github_pin"), JSON.stringify([{ owner: "acme", names: ["acme/panel", "acme/shop"] }]));
+  is("pinning changes one entry and says what was there", await called("github_pin"), JSON.stringify([{ owner: "acme", name: "acme/shop", on: true, shown: ["acme/panel"] }]));
+  is("the keyboard stays on the pin", await p.run(`const pins = [...document.querySelectorAll("#content .pin")]; pins[2].focus(); pins[2].click(); await new Promise((r) => setTimeout(r, 60)); const on = document.activeElement; on.click(); await new Promise((r) => setTimeout(r, 60)); return on.ariaLabel + "|" + document.activeElement.ariaLabel`), "Odepnij: acme/site|Przypnij: acme/site");
   is("the row stays closed", await p.run(`return String(document.body.classList.contains("inside"))`), "false");
   await tab("pinned"); await pin(0);
   is("unpinning", await names(), "acme/shop");
@@ -61,10 +62,19 @@ ok("no window buttons in the pop-up", await a.run(`return !document.getElementBy
   await tab("changes");
   await p.run(`window.refuse = { github_add_owner: { kind: "other", message: "Nobody" } }`); await add("nobody");
   is("someone who is not there", await p.run(`window.refuse = {}; return document.getElementById("adding-note").textContent`), "Nobody");
+  await click(`document.querySelector("#owners .add")`);
+  await p.run(`window.slow = { github_add_owner: 300 }; window.refuse = { github_add_owner: { kind: "other", message: "Late" } }`); await add("slow");
+  await p.run(`dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }))`); await click(`document.querySelector("#owners .add")`);
+  is("an answer to a name given up says nothing", await p.run(`await new Promise((r) => setTimeout(r, 400)); window.slow = {}; window.refuse = {}; return document.getElementById("adding").hidden + document.getElementById("adding-note").textContent`), "false");
   await click(`document.querySelector("#owners .add")`); await add("https://github.com/other");
   is("an added organisation opens with its repositories", await names(), "kit,docs");
   is("it has no list of changes", await p.run(`return String(!document.querySelector('[data-tab="changes"]').offsetWidth) + document.getElementById("title").textContent`), "trueOther");
   await p.shot("g-added");
+  // Its list of pins has not come yet. Pinning now would replace the ones from its profile.
+  is("no pinning before its pins are known", await p.run(`const pins = [...document.querySelectorAll("#content .pin")]; pins[1].click(); return pins.map((n) => n.disabled).join() + calls.filter(([n, a]) => n === "github_pin" && a.owner === "other").length`), "true,true0");
+  await p.run(`(await __TAURI__.core.invoke("github_pinned")).push(["other", ${JSON.stringify([theirs[0]])}]); document.getElementById("refresh").click(); await new Promise((r) => setTimeout(r, 60)); fire("github", ${JSON.stringify({ ...base.github_state, added: [more] })})`);
+  await pin(1);
+  is("then those from its profile stay", await p.run(`return JSON.stringify(calls.filter(([n, a]) => n === "github_pin" && a.owner === "other").map(([, a]) => a)) + [...document.querySelectorAll("#content .pin")].map((n) => n.ariaPressed).join()`), JSON.stringify([{ owner: "other", name: "other/docs", on: true, shown: ["other/kit"] }]) + "true,true");
   await p.run(`fire("github", { ...(${JSON.stringify(base.github_state)}), added: [${JSON.stringify(more)}] })`);
   is("it stays after a refresh", await names(), "kit,docs");
   await click(`document.querySelector("#owners .drop")`);
@@ -83,6 +93,9 @@ ok("no window buttons in the pop-up", await a.run(`return !document.getElementBy
   await click(`document.getElementById("account")`); await click(`document.querySelector("#accounts-list .add")`);
   ok("signing in waits for the code", await p.run(`return !document.getElementById("signing").hidden && document.getElementById("signing-go").disabled && !document.getElementById("content").offsetHeight`));
   await p.run(`fire("github-signing", { on: true, code: "AB12-CD34", trouble: null })`); await p.shot("g-code");
+  await p.run(`(await __TAURI__.core.invoke("github_sign_in")).code = "AB12-CD34"`);
+  await click(`document.getElementById("account")`); await click(`document.querySelector("#accounts-list .add")`);
+  is("asking again shows the code that is already there", await p.run(`return document.getElementById("code").textContent + document.getElementById("signing-go").disabled`), "AB12-CD34false");
   await p.run(`Object.defineProperty(navigator, "clipboard", { value: { writeText: async (t) => calls.push(["copied", t]) } })`);
   await click(`document.getElementById("signing-go")`);
   is("the code is copied and the page opens", (await called("copied")) + await called("github_open"), '["AB12-CD34"][{"url":"https://github.com/login/device"}]');
