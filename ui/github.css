@@ -6,26 +6,50 @@ svg { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; s
 .face img { width: 100%; height: 100%; object-fit: cover; }
 
 /* ---- konta i organizacje ---- */
-#side { position: relative; flex: none; display: flex; flex-direction: column; width: 212px; background: var(--shade); border-radius: 21px 0 0 21px; }
-nav { flex: 1; display: flex; flex-direction: column; gap: 2px; min-height: 0; padding: 14px 10px; overflow: hidden auto; }
+#side { position: relative; flex: none; display: flex; flex-direction: column; width: 220px; background: var(--shade); border-radius: 21px 0 0 21px; }
+nav { position: relative; flex: 1; display: flex; flex-direction: column; gap: 2px; min-height: 0; padding: 14px 10px; overflow: hidden auto; }
 :is(nav button:not(.round), #account, #accounts button) { flex: none; display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 10px 0 8px; border-radius: 12px; outline: none; text-align: left; transition: background .12s; }
 :is(nav button:not(.round), #account, #accounts button):is(:hover, :focus-visible) { background: var(--raised); }
 nav button[aria-current="true"] { background: var(--raised); font-weight: 600; }
 #side .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #side .face { transition: transform var(--spring); }
 #side button:hover .face { transform: scale(1.1); }
-nav button:first-child { margin-bottom: 8px; }
+nav > button:first-child { margin-bottom: 8px; }
 .count { flex: none; min-width: 20px; padding: 1px 6px; font-size: 11.5px; font-weight: 600; line-height: 18px; text-align: center; font-variant-numeric: tabular-nums; color: var(--on-accent); background: var(--accent); border-radius: 10px; }
 
 /* Drugi przycisk w wierszu stoi obok, bo przycisk nie może być w przycisku. */
 .line { position: relative; }
-nav .line > button:first-child { width: 100%; margin: 0; }
-nav .line:is(:hover, :focus-within) > button:first-child { padding-right: 38px; }
 .line > .round { position: absolute; right: 6px; top: 50%; width: 28px; height: 28px; margin-top: -14px; color: var(--muted); opacity: 0; transition: opacity .14s; }
 .line > .round svg { width: 16px; height: 16px; }
 .line > .round:is(:hover, :focus-visible) { color: var(--text); background: var(--edge); }
 .line:is(:hover, :focus-within) > .round { opacity: 1; }
 .drop:is(:hover, :focus-visible) svg { transform: rotate(90deg); }
+
+/* Organizacja, a pod nią jej przypięte repozytoria: jedno kliknięcie i jesteśmy w środku. */
+#owners .line { display: flex; border-radius: 12px; transition: background .12s; }
+#owners .line > button:first-child { flex: 1; min-width: 0; }
+#owners .line:has(> .round) > button:first-child { padding-right: 4px; }
+#owners .line:hover, #owners .line:has(> [aria-current="true"]) { background: var(--raised); }
+#owners .line > button:first-child:not(:focus-visible) { background: none; }
+#owners .line > .round { position: static; flex: none; align-self: center; width: 24px; height: 24px; margin: 0; }
+#owners .line > .round:last-child { margin-right: 6px; }
+#owners .line > .drop { opacity: .7; } /* widać go zawsze, żeby było wiadomo, że dodane można usunąć */
+#owners .line > .fold[aria-expanded="false"] { opacity: 1; }
+#owners .line:is(:hover, :focus-within) > .round { opacity: 1; }
+.fold svg { transform: rotate(-90deg); }
+.fold[aria-expanded="true"] svg { transform: none; }
+.nails { display: flex; flex-direction: column; margin: 1px 0 6px; }
+#owners .nails > button { gap: 9px; height: 28px; padding: 0 8px 0 17px; border-radius: 9px; color: var(--muted); }
+#owners .nails > button:is(:hover, :focus-visible, [aria-current="true"]) { color: var(--text); }
+.nails .tests { transition: transform var(--spring); }
+.nail:hover .tests { transform: scale(1.35); }
+.nails .count { min-width: 18px; padding: 0 5px; font-size: 11px; line-height: 16px; }
+#owners .nails > .rest { padding-left: 34px; font-size: 12px; }
+
+/* Przestawianie: trzymane unosi się nad resztą, a sąsiedzi ustępują mu miejsca. */
+nav.ordering, nav.ordering * { cursor: grabbing; }
+#owners .held { position: relative; z-index: 2; background: var(--solid); border-radius: 12px; box-shadow: 0 8px 24px rgb(0 0 0 / 30%); }
+#owners .nail.held { border-radius: 9px; color: var(--text); }
 
 .add { color: var(--muted); }
 .add .face { background: none; box-shadow: inset 0 0 0 1.5px var(--edge); }
