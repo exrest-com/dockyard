@@ -9,13 +9,21 @@ button:focus-visible { box-shadow: 0 0 0 2px var(--focus); }
 header { flex: none; display: flex; align-items: center; gap: 9px; padding: 14px 16px 4px; }
 header b { flex: 1; font-size: 15px; font-weight: 600; }
 #sign { display: grid; }
-/* Klepsydra przewraca się także wtedy, gdy trwa sprawdzanie. */
-.busy .sand { animation: flip 1.6s var(--ease) infinite; }
-@keyframes flip { 60%, to { transform: rotate(180deg); } }
-#plan { padding: 0 10px; font-size: 12px; font-weight: 600; line-height: 22px; background: var(--raised); border-radius: 11px; }
+.busy #sign svg { animation: turn 1.6s var(--ease) infinite; }
+@keyframes turn { to { transform: rotate(360deg); } }
+#setup { display: grid; padding: 5px; margin: -5px -5px -5px 0; border-radius: 50%; transition: background .14s; }
+#setup:hover { background: var(--raised); }
 
-#list { min-height: 0; padding: 4px 16px 8px; overflow: hidden auto; }
-.limit { padding: 9px 0; }
+#list { min-height: 0; padding: 0 12px 4px; overflow: hidden auto; }
+.source { padding: 10px 12px 4px; margin: 8px 0; background: var(--shade); border-radius: 16px; }
+.source > header { padding: 0; gap: 10px; }
+.source > header > span:not(.plan) { flex: 1; min-width: 0; }
+.source > header :is(b, small) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.source > header b { font-size: 14px; }
+.source > header small { font-size: 12px; color: var(--muted); }
+.plan { flex: none; padding: 0 10px; font-size: 12px; font-weight: 600; line-height: 22px; background: var(--raised); border-radius: 11px; }
+.source > p { margin: 6px 0 8px; font-size: 12px; line-height: 1.4; color: var(--muted); }
+.limit { padding: 7px 0; }
 .limit div { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
 .limit :is(b, span) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .limit b { font-weight: 600; }
@@ -23,6 +31,7 @@ header b { flex: 1; font-size: 15px; font-weight: 600; }
 .limit strong { margin-left: 4px; font-size: 15px; font-weight: 600; color: var(--text); }
 .limit i { display: block; height: 6px; margin: 6px 0 5px; overflow: hidden; background: var(--edge); border-radius: 3px; }
 .limit i::before { content: ""; display: block; height: 100%; background: var(--tone); border-radius: inherit; transform: translateX(calc(var(--part, 0) * 1% - 100%)); transition: transform .5s var(--ease), background .4s; }
+.brand [data-kind] .limit:not(.warm, .hot) { --tone: var(--own); }
 .limit.unknown i { opacity: .5; }
 .limit small { display: block; font-size: 12px; color: var(--muted); }
 
@@ -31,8 +40,6 @@ header b { flex: 1; font-size: 15px; font-weight: 600; }
 #empty p { margin: 5px 0 0; line-height: 1.45; text-wrap: balance; color: var(--muted); }
 #empty button { margin-top: 14px; padding: 8px 16px; font-weight: 600; color: var(--on-primary); background: var(--primary); border-radius: 17px; transition: opacity .14s; }
 #empty button:hover { opacity: .88; }
-
-#trouble { flex: none; margin: 0 12px 10px; padding: 8px 12px; font-size: 12px; line-height: 1.4; background: var(--raised); border-radius: 12px; }
 
 footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 46px; padding: 8px 10px 8px 16px; }
 #check { flex: none; padding: 6px 13px; color: var(--text); background: var(--raised); border-radius: 15px; transition: background .14s, opacity .14s; }

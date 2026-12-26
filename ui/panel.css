@@ -92,26 +92,43 @@ body.glass { border: 0; box-shadow: none; --at-x: 0; --at-y: 100%; }
 
 /* ---- zegary i limity ---- */
 
-:is(#meters, #limits) { gap: 10px; padding: 0 12px 0 6px; }
+#meters { gap: 10px; padding: 0 12px 0 6px; }
 :is(#meters, #limits)[hidden] { display: none; }
-:is(#meters, #limits) .meter { --ring: var(--picture); display: flex; align-items: center; gap: 6px; height: var(--cell, 34px); white-space: nowrap; border-radius: 17px; }
-:is(#meters, #limits) .meter > span { color: var(--muted); font-size: 12px; }
-:is(#meters, #limits) .ring > svg { width: 100%; height: 100%; stroke-width: 5; }
+#meters .meter { --ring: var(--picture); display: flex; align-items: center; gap: 6px; height: var(--cell, 34px); white-space: nowrap; border-radius: 17px; }
+#meters .meter > span { color: var(--muted); font-size: 12px; }
+#meters .ring > svg { width: 100%; height: 100%; stroke-width: 5; }
 /* Bez ruchu: na dwóch monitorach płynny łuk podwajał zużycie procesora przez cały program. */
-:is(#meters, #limits) .ring .arc { transition: none; }
-:is(#meters, #limits) .ring b { font-size: 11.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
+#meters .ring .arc { transition: none; }
+#meters .ring b { font-size: 11.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
 /* Jednostka nie zmieściłaby się w tak małym kółku; mówią o niej podpis i dymek. */
-:is(#meters, #limits) small { display: none; }
+#meters small { display: none; }
 /* Gdy brakuje miejsca, najpierw znikają podpisy, potem temperatury. */
-:is(#meters, #limits).bare { gap: 5px; padding: 0 5px; }
-:is(#meters, #limits).bare .meter > span, #meters.few .heat, #limits.few :is(.sand, .rest) { display: none; }
-/* Limity to jeden przycisk z dwoma zegarami. Szerokość ze stylu może być większa niż one. */
-#limits { position: relative; justify-content: center; }
+#meters.bare { gap: 5px; padding: 0 5px; }
+#meters.bare .meter > span, #meters.few .heat { display: none; }
+
+/* Limity to jeden przycisk. Szerokość ze stylu może być większa niż to, co w nim jest. */
+#limits { position: relative; justify-content: center; gap: 13px; padding: 0 12px 0 5px; text-align: left; white-space: nowrap; }
+#limits [hidden] { display: none !important; }
+#limits .account { --ring: var(--picture); display: flex; align-items: center; gap: 7px; height: var(--cell, 34px); }
+#limits .who { max-width: 92px; overflow: hidden; text-overflow: ellipsis; font-size: 12px; font-style: normal; }
+#limits .info { display: grid; grid-template-columns: auto auto auto; align-items: baseline; column-gap: 6px; font-size: 11px; line-height: 14px; font-variant-numeric: tabular-nums; }
+#limits .line { display: contents; }
+#limits i { grid-column: 1; }
+#limits .line b { grid-column: 2; }
+#limits time { grid-column: 3; }
+#limits :is(i, time) { font-style: normal; color: var(--muted); }
+#limits .sign { width: 20px; height: 20px; margin: 0 2px 0 9px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; }
+#limits .line b { min-width: 29px; font-weight: 600; text-align: right; }
+#limits .line.warm b { color: var(--sun); }
+#limits .line.hot :is(b, i) { color: var(--danger); }
+/* Gdy brakuje miejsca, najpierw znikają nazwy okien, potem liczby, a na końcu zostaje jedno konto. */
+#limits.short .line:not(.hot) i { display: none; }
+#limits.bare { gap: 5px; padding: 0 5px; }
 #limits.few { padding: 0 4px; }
+#limits.bare :is(.who, .info), #limits.few .rest { display: none !important; }
 #limits:hover { border-color: var(--shine); }
-#limits:hover .ring { transform: scale(1.07); }
-#limits .meter { pointer-events: none; }
-#limits.stale .meter { opacity: .5; }
+#limits:hover .rings-two { transform: scale(1.07); }
+#limits .stale { opacity: .5; }
 
 /* ---- muzyka ---- */
 
@@ -353,11 +370,16 @@ svg { width: var(--sign); height: var(--sign); fill: none; stroke: currentColor;
 .low #github.small #github-count { top: 0; right: 0; min-width: 14px; padding: 0 3px; font-size: 9.5px; line-height: 13px; }
 
 /* Liczba nie zmieści się czytelnie w tak małym kółku, więc staje obok. */
-.low :is(#meters, #limits) { gap: 8px; padding: 0 8px; }
-.low :is(#meters, #limits) .meter { --ring: min(16px, calc(var(--cell) - 4px)); gap: 0; }
-.low :is(#meters, #limits) .ring { display: flex; align-items: center; gap: 5px; width: auto; }
-.low :is(#meters, #limits) .ring > svg { position: static; flex: none; width: var(--ring); height: var(--ring); stroke-width: 8; }
-.low :is(#meters, #limits) .ring b { width: 22px; font-size: 12px; text-align: left; }
-.low :is(#meters, #limits).bare { gap: 4px; }
-.low #limits .meter { gap: 3px; } /* „100” dotykałoby terminu */
-.low #limits .sand { width: 14px; height: 14px; }
+.low #meters { gap: 8px; padding: 0 8px; }
+.low #meters .meter { --ring: min(16px, calc(var(--cell) - 4px)); gap: 0; }
+.low #meters .ring { display: flex; align-items: center; gap: 5px; width: auto; }
+.low #meters .ring > svg { position: static; flex: none; width: var(--ring); height: var(--ring); stroke-width: 8; }
+.low #meters .ring b { width: 22px; font-size: 12px; text-align: left; }
+.low #meters.bare { gap: 4px; }
+/* Niski pas ma jeden wiersz. */
+.low #limits { padding: 0 8px 0 5px; }
+.low #limits .account { --ring: min(24px, var(--cell)); gap: 6px; }
+.low #limits .info { display: flex; gap: 8px; font-size: 12px; }
+.low #limits .line { display: flex; gap: 4px; }
+.low #limits .line b { min-width: 0; text-align: left; }
+.low #limits.bare { padding: 0 4px; }

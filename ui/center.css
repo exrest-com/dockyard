@@ -52,7 +52,8 @@ h1 { margin: 0; font: 600 19px/1.3 "Segoe UI Variable Display", "Segoe UI", sans
 .bit[data-piece="weather"]:not(.roomy) { justify-content: center; }
 .bit.narrow .words, .bit[data-piece="weather"]:not(.roomy) .words { display: none; }
 .bit.narrow b { font-size: 11.5px; }
-.bit.narrow[data-piece="limits"] > :is(.sand, .sand + svg) { display: none; }
+.bit .rings-two { --ring: 24px; }
+.bit.narrow[data-piece="limits"] > .rings-two + .rings-two { display: none; }
 .bit[data-piece="desktop"] { width: 3px; height: calc(var(--tall) * .6); top: calc((var(--h, 36px) - var(--tall) * .6) / 2); margin-left: 5px; padding: 0; background: var(--edge); border-radius: 2px; }
 #stage[data-edge="top"] .bit[data-piece="tray"] svg { rotate: 180deg; }
 .bit svg { width: 18px; height: 18px; }
@@ -67,9 +68,9 @@ h1 { margin: 0; font: 600 19px/1.3 "Segoe UI Variable Display", "Segoe UI", sans
 .apps i { width: 18px; height: 18px; border-radius: 5px; background: var(--edge); }
 .apps .icon { font-size: 11px; }
 .rings { gap: 5px; }
-.rings svg:not(.sand) { width: 22px; height: 22px; stroke-width: 2; rotate: -90deg; }
-.rings circle { stroke: var(--raised); }
-.rings circle + circle { stroke: var(--accent); stroke-dasharray: var(--part) 100; }
+.rings > svg { width: 22px; height: 22px; stroke-width: 2; rotate: -90deg; }
+.rings > svg circle { stroke: var(--raised); }
+.rings > svg circle + circle { stroke: var(--accent); stroke-dasharray: var(--part) 100; }
 
 /* Wyłączone zostaje jako pusty ślad, żeby dało się je stąd włączyć z powrotem. */
 #stage .bit.off { opacity: .55; background: none; border-color: transparent; box-shadow: inset 0 0 0 1px var(--muted); backdrop-filter: none; filter: grayscale(1); }

@@ -143,6 +143,7 @@ pub fn set(app: &AppHandle, part: Part, on: bool) -> Reply<()> {
 pub const WINDOWS: [&str; 2] = ["center", center_window::LABEL];
 /// Które z kolei w menu jest „Asystent”. Kolejność ustala `SECTIONS` w ui/center.js.
 pub const ASSISTANT: usize = 4;
+pub const WIDGETS: usize = 2;
 
 /// Otwiera Centrum w tym dziale: w dużym oknie, jeśli stoi na ekranie, a inaczej w okienku na tym monitorze.
 /// `at` to miejsce w dziale, do którego strona ma się przewinąć.
@@ -268,7 +269,7 @@ mod tests {
         let menu = page.split_once("const SECTIONS = [").unwrap().1.split_once("\n];").unwrap().0;
         let names: Vec<_> = menu.lines().filter_map(|line| line.trim().strip_prefix("{ name: t(\"")?.split('"').next()).collect();
         assert_eq!(names, ["Wygląd", "Nakładki", "Widgety", "Wentylatory", "Asystent", "Program"]);
-        assert_eq!(names[ASSISTANT], "Asystent");
+        assert_eq!((names[ASSISTANT], names[WIDGETS]), ("Asystent", "Widgety"));
     }
 
     #[test]

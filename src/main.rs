@@ -129,7 +129,7 @@ impl Popup {
             Popup::Tray => ("tray", words::pick("Ukryte ikony", "Hidden icons"), (384.0, 440.0)),
             Popup::Github => ("github", "GitHub", (1000.0, 700.0)),
             // Najwyższe, na ile pozwalamy, jak muzyka.
-            Popup::Limits => ("limits", words::pick("Limity Claude", "Claude limits"), (340.0, 560.0)),
+            Popup::Limits => ("limits", words::pick("Limity", "Limits"), (340.0, 560.0)),
             Popup::Center => ("center", "Dockyard", (1080.0, 610.0)),
             // Zajmuje cały ekran, a ile dokładnie, mówi `launchpad::area`.
             Popup::Launchpad => ("launchpad", "Launchpad", (0.0, 0.0)),
@@ -1167,6 +1167,9 @@ fn main() {
             update::update_install,
             limits::limits_state,
             limits::limits_check,
+            limits::limits_show,
+            limits::limits_option,
+            limits::limits_settings,
             github::github_news,
             github::github_state,
             github::github_refresh,

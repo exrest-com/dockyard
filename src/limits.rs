@@ -1,10 +1,23 @@
-//! Limity Claude na pasku: ile poszło z okna pięciu godzin i z tygodnia. Liczby podaje Claude Code (`chat::usage`),
-//! a że każde jego uruchomienie kosztuje chwilę pracy procesora, pytamy rzadko i tylko wtedy, gdy ktoś chce je widzieć.
+//! Limity na pasku: ile poszło z okna pięciu godzin i z tygodnia na każdym koncie Claude, w Codexie i w Gemini.
+//! Liczby podają programy, na których ktoś jest zalogowany (`chat::usage`, `codex::limits`, `chat::gemini`), a że każde
+//! uruchomienie kosztuje chwilę pracy procesora, pytamy rzadko, po kolei i tylko o to, co ktoś chce widzieć.
 
-use crate::{config::Store, dock::Dock, taskbar::Taskbar, Popup};
-use chat::usage::{self, Trouble, Usage};
-use serde::Serialize;
+use crate::{
+    agent, center,
+    config::{lenient, Store},
+    dock::Dock,
+    taskbar::Taskbar,
+    win, Popup, Reply,
+};
+use chat::{
+    gemini,
+    usage::{self, Answer, Scoped, Trouble, Usage, Window},
+};
+use codex::limits::Lack;
+use serde::{Deserialize, Deserializer, Serialize};
 use std::{
+    collections::BTreeMap,
+    path::Path,
     sync::{
         mpsc::{channel, Sender},
         Mutex,
@@ -12,8 +25,11 @@ use std::{
     thread,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
-use tauri::{AppHandle, Emitter, Manager};
-use windows::Networking::Connectivity::{NetworkConnectivityLevel, NetworkInformation};
+use tauri::{async_runtime::spawn_blocking, AppHandle, Emitter, Manager, WebviewWindow};
+use windows::{
+    Networking::Connectivity::{NetworkConnectivityLevel, NetworkInformation},
+    Win32::Foundation::HWND,
+};
 
 const EVERY: Duration = Duration::from_secs(5 * 60);
 /// Gdy paska nie widać (gra, blokada ekranu), nikt na te liczby nie patrzy.
@@ -25,23 +41,112 @@ const AFTER_RESET: Duration = Duration::from_secs(10);
 /// Pierwsza powtórka po kłopocie; każda następna czeka dwa razy dłużej, aż do `LONGEST`.
 const AGAIN: Duration = Duration::from_secs(60);
 const LONGEST: Duration = Duration::from_secs(60 * 60);
-/// Po udanej odpowiedzi „Sprawdź teraz” dopiero po takiej chwili uruchamia Claude Code jeszcze raz.
+/// Po udanej odpowiedzi „Sprawdź teraz” dopiero po takiej chwili uruchamia program jeszcze raz.
 const GAP: Duration = Duration::from_secs(10);
 
 pub struct Limits {
-    board: Mutex<Board>,
+    boards: Mutex<Vec<(Source, Board)>>,
+    /// Zajęte, gdy działa program na dodanym koncie i jego katalogu nie wolno usunąć.
+    working: Mutex<()>,
     wake: Sender<Ask>,
+}
+
+/// Skąd są liczby. Każde źródło to jedno konto.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Source {
+    /// Konto, na którym jest zalogowany Claude Code.
+    Claude,
+    /// Konto dodane w Dockyard.
+    Added(u32),
+    Codex,
+    Gemini,
+}
+
+impl Source {
+    /// Nazwa dla strony i dla ustawień.
+    fn id(self) -> String {
+        match self {
+            Source::Claude => "claude".into(),
+            Source::Added(number) => format!("claude-{number}"),
+            Source::Codex => "codex".into(),
+            Source::Gemini => "gemini".into(),
+        }
+    }
+
+    fn kind(self) -> &'static str {
+        match self {
+            Source::Claude | Source::Added(_) => "claude",
+            Source::Codex => "codex",
+            Source::Gemini => "gemini",
+        }
+    }
+
+    /// Kto nic nie wybrał, ma na pasku po jednym koncie z każdego programu. Dodane konta włącza się samemu.
+    fn usual(self) -> bool {
+        !matches!(self, Source::Added(_))
+    }
+}
+
+/// Co widać na pasku.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(default)]
+pub struct Options {
+    /// Wybory człowieka: źródło i czy ma być na pasku.
+    show: BTreeMap<String, bool>,
+    percent: bool,
+    reset: bool,
+    name: bool,
+    /// Kolor z logo zamiast koloru ze stylu.
+    brand: bool,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Self { show: BTreeMap::new(), percent: true, reset: false, name: false, brand: false }
+    }
+}
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Detail {
+    Percent,
+    Reset,
+    Name,
+    Brand,
+}
+
+impl Options {
+    fn has(&self, source: Source) -> bool {
+        self.show.get(&source.id()).copied().unwrap_or(source.usual())
+    }
+
+    fn set(&mut self, detail: Detail, on: bool) {
+        *match detail {
+            Detail::Percent => &mut self.percent,
+            Detail::Reset => &mut self.reset,
+            Detail::Name => &mut self.name,
+            Detail::Brand => &mut self.brand,
+        } = on;
+    }
+}
+
+/// Zepsuty wpis wraca do domyślnego i nie zabiera ze sobą innych ustawień.
+pub fn options_from_file<'de, D: Deserializer<'de>>(from: D) -> Result<Options, D::Error> {
+    lenient(from).map(Option::unwrap_or_default)
 }
 
 enum Ask {
     /// Coś się zmieniło, więc trzeba na nowo policzyć, kiedy pytać.
     Look,
-    Now,
+    /// O wszystkie źródła, nie tylko te z paska. `true`: ktoś kliknął.
+    Now(bool),
 }
 
 #[derive(Default)]
 struct Board {
     usage: Option<Usage>,
+    /// Czyje to konto.
+    who: Option<String>,
     trouble: Option<Trouble>,
     /// Kiedy przyszły liczby, w sekundach od 1970 roku.
     seen: Option<u64>,
@@ -52,9 +157,21 @@ struct Board {
     busy: bool,
 }
 
-/// To samo dla paska i okienka.
+/// To samo dla paska, okienka i Centrum.
 #[derive(Clone, Serialize)]
 pub struct View {
+    sources: Vec<Seen>,
+    options: Options,
+}
+
+#[derive(Clone, Serialize)]
+struct Seen {
+    id: String,
+    kind: &'static str,
+    /// Czy ma być na pasku i czy tak wybrał człowiek.
+    on: bool,
+    chosen: bool,
+    who: Option<String>,
     usage: Option<Usage>,
     trouble: Option<Trouble>,
     seen: Option<u64>,
@@ -62,13 +179,28 @@ pub struct View {
 }
 
 impl Board {
-    fn view(&self) -> View {
-        View { usage: self.usage.clone(), trouble: self.trouble, seen: self.seen, busy: self.busy }
+    fn view(&self, source: Source, options: &Options) -> Seen {
+        let id = source.id();
+        Seen {
+            kind: source.kind(),
+            on: options.has(source),
+            chosen: options.show.contains_key(&id),
+            id,
+            who: self.who.clone(),
+            usage: self.usage.clone(),
+            trouble: self.trouble,
+            seen: self.seen,
+            busy: self.busy,
+        }
     }
 
-    fn take(&mut self, found: Result<Usage, Trouble>, now: u64) {
+    fn take(&mut self, Answer { usage, who }: Answer, now: u64) {
         self.busy = false;
-        match found {
+        // Nowe liczby bez adresu mogą być już z innego konta, więc stary adres przy nich nie zostaje.
+        if who.is_some() || usage.is_ok() {
+            self.who = who;
+        }
+        match usage {
             Ok(usage) => (self.usage, self.trouble, self.seen, self.failures) = (Some(usage), None, Some(now), 0),
             Err(trouble) => {
                 self.trouble = Some(trouble);
@@ -76,6 +208,9 @@ impl Board {
                 // Bez konta stare liczby są już nieprawdą. Przy innych kłopotach to ostatnie, co wiadomo.
                 if matches!(trouble, Trouble::Missing | Trouble::SignedOut | Trouble::NoLimits) {
                     (self.usage, self.seen) = (None, None);
+                }
+                if matches!(trouble, Trouble::Missing | Trouble::SignedOut) {
+                    self.who = None;
                 }
             }
         }
@@ -107,35 +242,70 @@ fn pause(watched: bool, failures: u32, reset: Option<Duration>) -> Duration {
     }
 }
 
+/// Uzgadnia listę źródeł z tym, co jest na komputerze, i mówi, czy się zmieniła. Kto został, zachowuje swoje liczby.
+fn gather(boards: &mut Vec<(Source, Board)>, added: impl Iterator<Item = u32>) -> bool {
+    let before: Vec<_> = boards.iter().map(|(source, _)| *source).collect();
+    let mut old = std::mem::take(boards);
+    let sources = [Source::Claude].into_iter().chain(added.map(Source::Added)).chain([Source::Codex, Source::Gemini]);
+    boards.extend(sources.map(|source| {
+        let known = old.iter().position(|(one, _)| *one == source).map(|at| old.swap_remove(at).1);
+        (source, known.unwrap_or_default())
+    }));
+    !boards.iter().map(|(source, _)| *source).eq(before)
+}
+
 pub fn start(app: &AppHandle) {
     let (wake, asked) = channel();
-    app.manage(Limits { board: Mutex::default(), wake });
+    let mut boards = Vec::new();
+    gather(&mut boards, agent::added_accounts(app).into_iter().map(|(number, _)| number));
+    app.manage(Limits { boards: Mutex::new(boards), working: Mutex::new(()), wake });
     let app = app.clone();
     // Pyta tylko ten wątek, więc nigdy nie działają dwa programy naraz.
     thread::spawn(move || loop {
-        let ask = if wanted(&app) {
-            let watched = is_watched(&app);
-            let wait = app.state::<Limits>().board.lock().unwrap().wait(watched);
-            if wait.is_zero() {
-                Ask::Now
-            } else {
-                // Po odczekaniu liczymy od nowa, bo w tym czasie okienko mogło się zamknąć, a widget zniknąć.
-                asked.recv_timeout(wait).unwrap_or(Ask::Look)
+        let ask = match next(&app) {
+            Some(wait) if wait.is_zero() => Ask::Look,
+            // Po odczekaniu liczymy od nowa, bo w tym czasie okienko mogło się zamknąć, a widget zniknąć.
+            Some(wait) => asked.recv_timeout(wait).unwrap_or(Ask::Look),
+            None => {
+                let Ok(ask) = asked.recv() else { return };
+                ask
             }
-        } else {
-            let Ok(ask) = asked.recv() else { return };
-            ask
         };
-        if let Ask::Now = ask {
-            check(&app);
-            while asked.try_recv().is_ok() {} // kto pytał w tym czasie, ma już odpowiedź
+        match ask {
+            Ask::Look => check(&app, |source, board| is_wanted(&app, source) && board.wait(is_watched(&app)).is_zero()),
+            Ask::Now(clicked) => {
+                check(&app, |_, board| board.is_due(clicked));
+                while asked.try_recv().is_ok() {} // kto pytał w tym czasie, ma już odpowiedź
+            }
         }
     });
 }
 
-/// Czy ktokolwiek chce widzieć te liczby. Bez tego program nie pyta wcale.
-fn wanted(app: &AppHandle) -> bool {
-    popup_open(app) || app.state::<Store>().peek(|config| config.replace_taskbar && config.parts.limits)
+/// Ile poczekać z najbliższym pytaniem. `None`: nikt nie chce tych liczb i program nie pyta wcale.
+fn next(app: &AppHandle) -> Option<Duration> {
+    let (watched, sources) = (is_watched(app), refresh(app));
+    let wanted: Vec<_> = sources.into_iter().filter(|source| is_wanted(app, *source)).collect();
+    let state = app.state::<Limits>();
+    let boards = state.boards.lock().unwrap();
+    boards.iter().filter(|(source, _)| wanted.contains(source)).map(|(_, board)| board.wait(watched)).min()
+}
+
+fn refresh(app: &AppHandle) -> Vec<Source> {
+    let added = agent::added_accounts(app);
+    let state = app.state::<Limits>();
+    let mut boards = state.boards.lock().unwrap();
+    let changed = gather(&mut boards, added.into_iter().map(|(number, _)| number));
+    let sources = boards.iter().map(|(source, _)| *source).collect();
+    drop(boards);
+    if changed {
+        tell(app);
+    }
+    sources
+}
+
+/// Otwarte okienko pokazuje wszystkich, pasek tylko wybranych.
+fn is_wanted(app: &AppHandle, source: Source) -> bool {
+    popup_open(app) || app.state::<Store>().peek(|config| config.replace_taskbar && config.parts.limits && config.limits.has(source))
 }
 
 fn is_watched(app: &AppHandle) -> bool {
@@ -150,29 +320,79 @@ fn clock() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_secs())
 }
 
-fn check(app: &AppHandle) {
+/// Pyta po kolei źródła, które wskaże `due`.
+fn check(app: &AppHandle, due: impl Fn(Source, &Board) -> bool) {
+    let sources = refresh(app);
     let state = app.state::<Limits>();
-    let change = |change: &dyn Fn(&mut Board)| {
-        let view = {
-            let mut board = state.board.lock().unwrap();
-            change(&mut board);
-            board.view()
-        };
-        let _ = app.emit("limits", view);
-    };
-    change(&|board| board.busy = true);
-    // Pusty folder, żeby Claude Code nie czytał niczego obok naszego programu.
-    let found = match app.path().app_local_data_dir() {
-        // Claude Code odpowiedziałby wtedy starymi liczbami i nie powiedziałby, że są stare.
-        _ if is_offline() => Err(Trouble::Offline),
-        Ok(data) => usage::read(None, &data.join("limity"), usage::LIMIT),
-        Err(_) => Err(Trouble::Silent),
-    };
-    change(&|board| {
-        let now = clock();
-        board.take(found.clone(), now);
-        board.tried = Some((Instant::now(), now));
+    let find = |source: Source| state.boards.lock().unwrap().iter().any(|(one, board)| *one == source && due(source, board));
+    let list: Vec<_> = sources.into_iter().filter(|source| find(*source)).collect();
+    if list.is_empty() {
+        return;
+    }
+    for (source, board) in state.boards.lock().unwrap().iter_mut() {
+        board.busy = list.contains(source);
+    }
+    tell(app);
+    let offline = is_offline();
+    for source in list {
+        // Bez sieci programy odpowiedziałyby starymi liczbami i nie powiedziałyby, że są stare.
+        let found = if offline { Trouble::Offline.into() } else { read(app, source) };
+        if let Some((_, board)) = state.boards.lock().unwrap().iter_mut().find(|(one, _)| *one == source) {
+            let now = clock();
+            board.take(found, now);
+            board.tried = Some((Instant::now(), now));
+        }
+        tell(app);
+    }
+}
+
+fn read(app: &AppHandle, source: Source) -> Answer {
+    // Pusty folder, żeby programy nie czytały niczego obok naszego.
+    let Ok(dir) = app.path().app_local_data_dir().map(|data| data.join("limity")) else { return Trouble::Silent.into() };
+    match source {
+        Source::Claude => usage::read(None, None, &dir, usage::LIMIT),
+        Source::Added(number) => {
+            let limits = app.state::<Limits>();
+            let _working = limits.working.lock().unwrap();
+            // Konto mogło zniknąć, gdy pytaliśmy o poprzednie.
+            match agent::added_accounts(app).into_iter().find(|(one, _)| *one == number) {
+                Some((_, account)) => usage::read(None, Some(&account), &dir, usage::LIMIT),
+                None => Trouble::SignedOut.into(),
+            }
+        }
+        Source::Codex => from_codex(&dir),
+        Source::Gemini => gemini::read(None, &dir, usage::LIMIT),
+    }
+}
+
+fn from_codex(dir: &Path) -> Answer {
+    let (found, who) = codex::limits::limits(dir, usage::LIMIT);
+    let usage = found.map(sorted).map_err(|lack| match lack {
+        Lack::Missing => Trouble::Missing,
+        Lack::SignedOut => Trouble::SignedOut,
+        Lack::Key => Trouble::NoLimits,
+        Lack::Offline => Trouble::Offline,
+        Lack::Silent => Trouble::Silent,
+        Lack::Unclear => Trouble::Unclear,
     });
+    Answer { usage, who }
+}
+
+/// Codex podaje okna z czasem trwania zamiast nazwy. Do doby to okno krótkie, a dłuższe to tydzień albo miesiąc.
+fn sorted(from: codex::limits::Limits) -> Usage {
+    const DAY: u64 = 24 * 60;
+    let window = |one: codex::limits::Window| Window { used: Some(one.used), resets: one.resets };
+    let mut usage = Usage { plan: from.plan, session: None, week: None, models: Vec::new(), hours: 5, days: 7, warning: 75.0, critical: 90.0 };
+    for one in from.windows {
+        match one.minutes {
+            Some(minutes) if minutes > DAY => (usage.days, usage.week) = (minutes.div_ceil(DAY), Some(window(one))),
+            Some(minutes) => (usage.hours, usage.session) = (minutes.div_ceil(60).max(1), Some(window(one))),
+            None if usage.session.is_none() => usage.session = Some(window(one)),
+            None => usage.week = Some(window(one)),
+        }
+    }
+    usage.models = from.others.into_iter().map(|(name, one)| Scoped { name, window: window(one) }).collect();
+    usage
 }
 
 /// Tylko gdy Windows mówi to wprost. Przy każdej wątpliwości lepiej zapytać.
@@ -183,35 +403,108 @@ fn is_offline() -> bool {
     }
 }
 
-/// Pasek się pokazał albo schował, a widget włączono lub wyłączono.
-pub fn look(app: &AppHandle) {
+fn view(app: &AppHandle) -> View {
+    let options = app.state::<Store>().peek(|config| config.limits.clone());
+    let sources = app.state::<Limits>().boards.lock().unwrap().iter().map(|(source, board)| board.view(*source, &options)).collect();
+    View { sources, options }
+}
+
+fn tell(app: &AppHandle) {
+    let _ = app.emit("limits", view(app));
+}
+
+fn wake(app: &AppHandle, ask: Ask) {
     if let Some(limits) = app.try_state::<Limits>() {
-        let _ = limits.wake.send(Ask::Look);
+        let _ = limits.wake.send(ask);
     }
+}
+
+/// Pasek się pokazał albo schował, widget włączono lub wyłączono, ubyło konta.
+pub fn look(app: &AppHandle) {
+    wake(app, Ask::Look);
+}
+
+/// Czeka, aż żaden program nie działa na dodanym koncie, i zapomina wybór dla tego numeru, bo dostanie go następne.
+/// Wołać dopiero wtedy, gdy `agent::added_accounts` już tego konta nie podaje.
+pub fn let_go(app: &AppHandle, number: u32) {
+    if let Some(limits) = app.try_state::<Limits>() {
+        drop(limits.working.lock().unwrap());
+    }
+    let id = Source::Added(number).id();
+    let store = app.state::<Store>();
+    if store.peek(|config| config.limits.show.contains_key(&id)) {
+        let _ = store.update(|config| {
+            config.limits.show.remove(&id);
+        });
+    }
+}
+
+/// Ktoś się właśnie zalogował, więc wcześniejsze kłopoty nic już nie znaczą.
+pub fn recheck(app: &AppHandle) {
+    if let Some(limits) = app.try_state::<Limits>() {
+        for (_, board) in limits.boards.lock().unwrap().iter_mut().filter(|(_, board)| board.trouble.is_some()) {
+            (board.tried, board.failures) = (None, 0);
+        }
+    }
+    look(app);
 }
 
 #[tauri::command]
 pub fn limits_state(app: AppHandle) -> View {
-    app.state::<Limits>().board.lock().unwrap().view()
+    refresh(&app);
+    view(&app)
 }
 
 /// Okienko się otworzyło albo (`now`) ktoś kliknął „Sprawdź teraz”.
 #[tauri::command]
 pub fn limits_check(app: AppHandle, now: bool) {
-    let limits = app.state::<Limits>();
-    let due = limits.board.lock().unwrap().is_due(now);
-    let _ = limits.wake.send(if due { Ask::Now } else { Ask::Look });
+    wake(&app, Ask::Now(now));
+}
+
+/// Pokazuje albo chowa jedno konto na pasku.
+#[tauri::command]
+pub fn limits_show(app: AppHandle, id: String, on: bool) -> Reply<()> {
+    if !refresh(&app).iter().any(|source| source.id() == id) {
+        return Err(words::pick("Nie ma takiego konta.", "There is no such account.").into());
+    }
+    change(&app, |options| {
+        options.show.insert(id, on);
+    })
+}
+
+/// Co widać przy pierścieniach.
+#[tauri::command]
+pub fn limits_option(app: AppHandle, option: Detail, on: bool) -> Reply<()> {
+    change(&app, |options| options.set(option, on))
+}
+
+/// Konta i to, co widać na pasku, ustawia się w Centrum.
+#[tauri::command]
+pub async fn limits_settings(window: WebviewWindow) -> Reply<()> {
+    let app = window.app_handle().clone();
+    let screen = window.hwnd().ok().and_then(|h| win::screen_of(HWND(h.0)));
+    spawn_blocking(move || center::open_at(&app, center::WIDGETS, None, screen)).await.map_err(|e| e.to_string())?
+}
+
+fn change(app: &AppHandle, change: impl FnOnce(&mut Options)) -> Reply<()> {
+    app.state::<Store>().update(|config| change(&mut config.limits))?;
+    tell(app);
+    look(app);
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chat::usage::Window;
 
     const MINUTE: Duration = Duration::from_secs(60);
 
+    fn answer(resets: u64) -> Answer {
+        Answer { usage: Ok(usage(resets)), who: Some("ania@example.com".into()) }
+    }
+
     fn usage(resets: u64) -> Usage {
-        Usage { plan: Some("Pro"), session: Some(Window { used: Some(4.0), resets: Some(resets) }), week: None, models: vec![], warning: 75.0, critical: 90.0 }
+        Usage { plan: Some("Pro".into()), hours: 5, days: 7, session: Some(Window { used: Some(4.0), resets: Some(resets) }), week: None, models: vec![], warning: 75.0, critical: 90.0 }
     }
 
     #[test]
@@ -233,7 +526,7 @@ mod tests {
     fn the_first_question_goes_at_once_and_an_old_reset_does_not_repeat_it() {
         let mut board = Board::default();
         assert_eq!(board.wait(true), Duration::ZERO);
-        board.take(Ok(usage(1000)), 940);
+        board.take(answer(1000), 940);
         board.tried = Some((Instant::now(), 940));
         assert!(board.wait(true) <= MINUTE + AFTER_RESET && board.wait(true) > MINUTE);
         // Limit już się odnowił, a odpowiedź nadal podaje stary termin.
@@ -244,23 +537,26 @@ mod tests {
     #[test]
     fn old_numbers_stay_only_while_they_can_be_true() {
         let mut board = Board::default();
-        board.take(Ok(usage(1000)), 900);
-        board.take(Err(Trouble::Offline), 950);
-        assert!(board.usage.is_some() && board.seen == Some(900) && board.trouble == Some(Trouble::Offline) && board.failures == 1);
-        board.take(Err(Trouble::SignedOut), 960);
-        assert!(board.usage.is_none() && board.seen.is_none() && board.failures == 2);
-        board.take(Ok(usage(2000)), 970);
+        board.take(answer(1000), 900);
+        board.take(Trouble::Offline.into(), 950);
+        assert!(board.usage.is_some() && board.who.is_some() && board.seen == Some(900) && board.trouble == Some(Trouble::Offline) && board.failures == 1);
+        board.take(Trouble::SignedOut.into(), 960);
+        assert!(board.usage.is_none() && board.who.is_none() && board.seen.is_none() && board.failures == 2);
+        board.take(answer(2000), 970);
         assert!(board.trouble.is_none() && board.failures == 0 && board.seen == Some(970));
+        board.who = Some("ania@example.com".into());
+        board.take(Answer { who: None, ..answer(2000) }, 980);
+        assert_eq!(board.who, None, "liczby bez adresu mogą być z innego konta");
     }
 
     #[test]
     fn a_click_does_not_start_it_twice_in_a_row_and_the_internet_is_not_awaited_for_an_hour() {
         let mut board = Board::default();
         assert!(board.is_due(true) && board.is_due(false));
-        board.take(Ok(usage(9000)), 900);
+        board.take(answer(9000), 900);
         board.tried = Some((Instant::now(), 900));
         assert!(!board.is_due(true) && !board.is_due(false));
-        board.take(Err(Trouble::Offline), 950);
+        board.take(Trouble::Offline.into(), 950);
         assert!(board.is_due(true) && !board.is_due(false));
         board.failures = 9;
         assert!(board.wait(true) <= EVERY && board.wait(false) <= RARELY);
@@ -272,8 +568,46 @@ mod tests {
     #[test]
     fn the_page_gets_plain_names() {
         let board = Board { usage: Some(usage(1000)), trouble: Some(Trouble::SignedOut), ..Board::default() };
-        let view = serde_json::to_value(board.view()).unwrap();
+        let view = serde_json::to_value(board.view(Source::Added(2), &Options::default())).unwrap();
+        assert_eq!((&view["id"], &view["kind"], &view["on"], &view["chosen"]), (&"claude-2".into(), &"claude".into(), &false.into(), &false.into()));
         assert_eq!(view["trouble"], "signedOut");
         assert_eq!(view["usage"]["session"], serde_json::json!({ "used": 4.0, "resets": 1000 }));
+    }
+
+    #[test]
+    fn an_account_that_stays_keeps_its_numbers() {
+        let ids = |boards: &[(Source, Board)]| boards.iter().map(|(source, _)| source.id()).collect::<Vec<_>>().join(" ");
+        let mut boards = Vec::new();
+        assert!(gather(&mut boards, [1, 3].into_iter()));
+        assert_eq!(ids(&boards), "claude claude-1 claude-3 codex gemini");
+        boards[2].1.take(answer(1000), 900);
+        boards[3].1.take(answer(2000), 900);
+        assert!(gather(&mut boards, [3].into_iter()));
+        assert!(!gather(&mut boards, [3].into_iter()));
+        assert_eq!(ids(&boards), "claude claude-3 codex gemini");
+        assert_eq!(boards.iter().map(|(_, board)| board.usage.is_some()).collect::<Vec<_>>(), [false, true, true, false]);
+    }
+
+    #[test]
+    fn a_person_decides_what_is_on_the_bar_and_a_broken_setting_is_forgotten() {
+        let mut options = Options::default();
+        assert_eq!([Source::Claude, Source::Added(1), Source::Codex, Source::Gemini].map(|source| options.has(source)), [true, false, true, true]);
+        options.show.extend([("claude".into(), false), ("claude-1".into(), true)]);
+        assert!(!options.has(Source::Claude) && options.has(Source::Added(1)) && !options.has(Source::Added(2)));
+        options.set(Detail::Brand, true);
+        let back = |text: &str| options_from_file(&mut serde_json::Deserializer::from_str(text)).unwrap();
+        assert_eq!(back(&serde_json::to_string(&options).unwrap()), options);
+        assert_eq!((back("7"), back("{}"), back(r#"{ "show": 5 }"#)), (Options::default(), Options::default(), Options::default()));
+    }
+
+    #[test]
+    fn windows_of_codex_are_told_apart_by_how_long_they_last() {
+        let window = |used, minutes| codex::limits::Window { used, minutes, resets: Some(1000) };
+        let from = |windows| sorted(codex::limits::Limits { plan: Some("Plus".into()), windows, others: vec![("Mini".into(), window(3.0, None))] });
+        let used = |usage: &Usage| (usage.session.as_ref().and_then(|w| w.used), usage.week.as_ref().and_then(|w| w.used), usage.hours, usage.days);
+        assert_eq!(used(&from(vec![window(2.0, Some(10_080)), window(1.0, Some(300))])), (Some(1.0), Some(2.0), 5, 7));
+        assert_eq!(used(&from(vec![window(1.0, None), window(2.0, None)])), (Some(1.0), Some(2.0), 5, 7));
+        let monthly = from(vec![window(9.0, Some(43_200))]);
+        assert_eq!((used(&monthly), monthly.models.len()), ((None, Some(9.0), 5, 30), 1));
     }
 }

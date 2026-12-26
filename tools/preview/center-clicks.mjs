@@ -60,5 +60,16 @@ console.log("clicks", JSON.stringify(await P.run(`const nap = (ms) => new Promis
  errors.push(...L.log);
  for (const [what, more, words] of [["a style without Launchpad", {}, "W tym stylu"], ["our bar turned off", { ...mac, parts: { ...all, bar: false } }, "Launchpad działa tylko z paskiem"]]) { const Q = await centre(undefined, more); await Q.run(`document.querySelectorAll(".section")[1].click(); await new Promise((r) => setTimeout(r, 100))`); seen = await pad(Q); ok(`${what}: one line instead of controls`, !seen.controls && seen.note.startsWith(words), seen); errors.push(...Q.log); }
  console.log(errors.filter((l) => !l.includes("favicon"))); if (bad) process.exitCode = 1; }
+{ // the limits widget: which accounts are on the bar and what stands next to the rings
+ let bad = 0; const ok = (what, right, seen) => { if (!right) bad++; console.log(right ? "ok  " : "BAD ", what, right ? "" : JSON.stringify(seen)); };
+ const L = await centre(), kept = (await L.run(`return __TAURI__.core.invoke("limits_state")`)), panel = (name) => `[...document.querySelectorAll("#page .group")].find((g) => g.querySelector("h2").textContent.startsWith("Limity: ${name}"))`;
+ await L.run(`document.querySelectorAll(".section")[2].click(); await new Promise((r) => setTimeout(r, 350))`);
+ const read = () => L.run(`const rows = (g) => [...g.querySelectorAll(".card")].map((c) => [c.querySelector("small").textContent, c.querySelector("input").checked, c.querySelector("input").disabled]); return { people: rows(${panel("konta")}), what: rows(${panel("co")}).map(([, on]) => on), cut: [...document.querySelectorAll("#page .card :is(b, small)")].filter((n) => n.scrollWidth > n.clientWidth + 1).map((n) => n.textContent) }`);
+ let seen = await read(); ok("every account is there with its address or its trouble", seen.people.map(([text]) => text).join("; ") === "ania@example.com; praca@example.com; Codex czeka na logowanie; Brak programu Antigravity CLI" && seen.people.map(([, on]) => +on).join("") === "1011" && seen.people.every(([, , off]) => !off) && seen.what.join() === "true,false,false,false" && !seen.cut.length, seen);
+ ok("nothing is asked while the widget is off", !(await L.run(`return calls.some(([n]) => n === "limits_check")`)));
+ await L.run(`${panel("konta")}.querySelectorAll("input")[1].click(); ${panel("co")}.querySelectorAll("input")[3].click(); await new Promise((r) => setTimeout(r, 80))`);
+ const sent = await L.run(`return calls.filter(([n]) => n === "limits_show" || n === "limits_option").map(([, a]) => a)`); ok("a switch says which account and what", JSON.stringify(sent) === '[{"id":"claude-1","on":true},{"option":"brand","on":true}]', sent);
+ kept.sources[1].on = true; kept.sources[1].who = "nowy@example.com"; kept.options.reset = true; await L.run(`fire("limits", ${JSON.stringify(kept)})`); seen = await read(); ok("a change made elsewhere shows here", seen.people[1][0] === "nowy@example.com" && seen.people[1][1] && seen.what[1], seen);
+ await L.run(`${panel("konta")}.scrollIntoView({ block: "center" })`); await L.shot("cc-limits"); console.log(L.log.filter((l) => !l.includes("favicon"))); if (bad) process.exitCode = 1; }
 console.log(P.log.filter((l) => !l.includes("favicon")));
 end();

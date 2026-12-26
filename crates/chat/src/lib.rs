@@ -2,6 +2,7 @@
 //! Jeden proces czeka rozgrzany w tle, bo jego start trwa dłużej niż reszta naszej pracy.
 
 pub mod account;
+pub mod gemini;
 mod process;
 mod progress;
 mod protocol;

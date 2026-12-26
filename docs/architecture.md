@@ -14,7 +14,7 @@ The interface is in English and Polish, and the code comments are in Polish.
   and deleting always means the Recycle Bin. Windows Explorer stays, and other programs still open it.
 - **Control center** (Centrum sterowania): network, Bluetooth, volume, microphone, brightness, volume of each program and music, in two looks that change with the style. The mouse wheel over the network and sound icons changes
   the volume without opening anything, and over the music widget it turns down only the player.
-- **Widgets**: weather, music, changes from GitHub, system load and temperatures, and how much of the Claude limits is used (off by default).
+- **Widgets**: weather, music, changes from GitHub, system load and temperatures, and how much of the limits of Claude, Codex and Gemini is used (off by default).
 - **GitHub in a pop-up**: code, pull requests with file diffs, issues, checks with logs and releases, without a browser. A button in the corner opens the same place in a large window.
   On the left there is every organization of the account, others can be added, and each has its pinned repositories under it. The order of both is changed by dragging or with Alt and the arrow keys (`ui/github-order.js`), and an organization can be folded. The account at the bottom can be changed, and a new one signs in with a code.
 - **Styles**: the bar at the bottom with a shelf, or a thin bar at the top with a dock, as in macOS. Order, widths and colours can be changed on the preview,
@@ -95,7 +95,7 @@ The choice is in the Program section of Dockyard Center (`src/language.rs`). Unt
 | `styles` | built-in styles, in the same format as [people's own](styles.md) |
 | `crates/desktop` | reading the screen and controlling windows for the assistant, risk assessment and permissions |
 | `crates/link` | the MCP server (`Dockyard.exe --mcp`) through which other applications can take control |
-| `crates/chat`, `crates/codex` | conversation through Claude Code and through Codex; `crates/chat/src/usage.rs` reads the limits of Claude |
+| `crates/chat`, `crates/codex` | conversation through Claude Code and through Codex; `usage.rs`, `gemini.rs` and `crates/codex/src/limits.rs` read the limits |
 | `crates/voice` | listening and speaking on the computer, without the internet |
 | `crates/controls` | volume, brightness, Wi-Fi, Bluetooth, music, system load |
 | `crates/files` | files and folders for the Files window: lists, search, copying, moving and undo through Windows, clipboard, dragging |
@@ -158,17 +158,24 @@ With the bar at the top (`Taskbar::raised`):
   and at what is pressed together with it, and stores nothing. Shortcuts such as Win+D pass through untouched, and so does the key itself in a full-screen game or over a window running as administrator.
 - The icons of Files and Launchpad are put on the shelf once (`own_tiles` in the settings). Removed, they do not come back, but the list of applications has them.
 
-## Limits of Claude
+## Limits of Claude, Codex and Gemini
 
-The widget shows how much of the five-hour window and of the week is used. The numbers come from the Claude Code installed on the computer, for the account it is signed in to.
+The widget shows how much of the five-hour window and of the week is used, for every account separately. The numbers come from the programs installed on the computer, for the accounts they are signed in to.
+Dockyard sees no token, opens no file of theirs and does not talk to anyone's servers itself. Nothing goes to a model, and no limit is used up.
 
-- `crates/chat/src/usage.rs` starts `claude` without a prompt, sends one control request (`get_usage`) and ends the process right after the answer, or after 20 seconds without one. Nothing goes to a model, and no limit is used up. Dockyard sees no token, opens no file of Claude Code and does not talk to Anthropic's servers itself.
-  A job object holds the process, so it also ends when Dockyard is closed or crashes.
-- **The request is not documented and may change with any version of Claude Code.** It was checked with 2.1.346 in December 2026. Every part of the answer is optional, a kind of limit we do not know is skipped, and an answer we do not understand becomes a sentence in the pop-up.
-  A value that is missing is unknown, never 0. The same goes for a number from before a renewal: Claude Code may answer from its own memory, also without a network, and nothing in the answer says so. So nothing is asked while Windows reports no connection at all, and the last numbers stay dimmed.
-- `src/limits.rs` decides when to ask: every 5 minutes while the bar is seen, every 30 when it is not, 10 seconds after a limit renews, and when the pop-up opens with numbers older than a minute. After a failure it waits 1, 2, 4… up to 60 minutes. One thread asks, so there are never two processes.
-  With the widget off nothing is started. One question takes about a second.
-- Claude Code gives the levels for the colours (`warning`, `critical`). `ui/limits-words.js` has the texts shared by the bar and the pop-up. The hourglass is our own drawing; there is no Claude logo.
+| Account | Who is asked | Where it is described |
+|---|---|---|
+| Claude Code's own, and each one added in the Assistant section | `claude`, the `get_usage` control request (`crates/chat/src/usage.rs`) | **nowhere, so it may change with any version**; checked with 2.1.346 in December 2026 |
+| ChatGPT | `codex app-server`, `account/rateLimits/read` (`crates/codex/src/limits.rs`) | the documentation of the Codex app server |
+| Google | Antigravity CLI, `agy usage --json` (`crates/chat/src/gemini.rs`) | the command is documented, the shape of the answer is not. **Written from public examples and never tried with a real account** |
+
+- A program is started for one question and ends right after the answer, or after 20 seconds without one. A job object holds it, so it also ends when Dockyard is closed or crashes. The exception is `agy`, which updates itself in the background: only the process we started is ended, not what it started.
+- Every part of an answer is optional, a kind of limit we do not know is skipped, and an answer we do not understand becomes a sentence in the pop-up. A value that is missing is unknown, never 0. The same goes for a number from before a renewal: a program may answer from its own memory, also without a network, and nothing in the answer says so.
+  So nothing is asked while Windows reports no connection at all, and the last numbers stay dimmed.
+- `src/limits.rs` keeps the list of accounts and decides when to ask: every 5 minutes while the bar is seen, every 30 when it is not, 10 seconds after a limit renews, and when the pop-up opens with numbers older than a minute. After a failure it waits 1, 2, 4… up to 60 minutes.
+  One thread asks, one account after another, so there are never two processes. Accounts that are not on the bar are asked only for the pop-up or the Widgets section. With the widget off nothing is started. One question takes one to two seconds.
+- Without a choice the bar has Claude Code's account, Codex and Gemini, if they have numbers. The rest is switched on in Dockyard Center, in Widgets, together with what stands next to the rings (`limits` in the settings).
+- `ui/limits-ring.js` draws both windows as two joined rings, the five hours outside and the week inside, with the logo in the middle. `ui/limits-words.js` has the texts shared by the bar, the pop-up and Dockyard Center. Claude Code gives the levels for the colours (`warning`, `critical`); for the others they are 75 and 90.
 
 ## Dockyard Center in two places
 

@@ -10,7 +10,7 @@ const EDGES = { weather: [64, 360], music: [150, 480], github: [150, 480], limit
 const PICTURE = 42; // muzyka, GitHub i limity zwinięte do samego obrazka
 const NAMES = {
   start: "Start", search: t("Szukajka", "Search"), assistant: t("Asystent", "Assistant"), apps: t("Otwarte programy", "Open programs"), weather: t("Pogoda", "Weather"), music: t("Muzyka", "Music"), github: "GitHub",
-  meters: t("Obciążenie", "Load"), limits: t("Limity Claude", "Claude limits"), tray: t("Ukryte ikony", "Hidden icons"), status: t("Dźwięk i sieć", "Sound and network"), clock: t("Zegar", "Clock"), title: t("Nazwa programu", "Program name"), desktop: t("Pokaż pulpit", "Show desktop"),
+  meters: t("Obciążenie", "Load"), limits: t("Limity", "Limits"), tray: t("Ukryte ikony", "Hidden icons"), status: t("Dźwięk i sieć", "Sound and network"), clock: t("Zegar", "Clock"), title: t("Nazwa programu", "Program name"), desktop: t("Pokaż pulpit", "Show desktop"),
 };
 /** Czego styl nie podaje. To samo jest w theme.css i look.js. */
 const PLAIN = { dark: { accent: "#4fb0fe", tint: "#141417", glass: 76 }, light: { accent: "#0f6fd0", tint: "#fafafb", glass: 80 } };
@@ -30,7 +30,7 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 /** Rodziny z panel.js: obok siebie dzielą wyspę. Pozostałe elementy mają własne. */
 const KIN = { start: "nav", search: "nav", assistant: "nav", apps: "nav", tray: "aside", status: "aside", clock: "aside", desktop: "aside" };
 const WIDTH = { start: 30, search: 30, assistant: 30, apps: 78, meters: 92, tray: 24, status: 52, clock: 48, title: 88, desktop: 12 };
-const AUTO = { weather: 150, music: 232, github: 300, limits: 216 }; // szerokość, gdy styl jej nie podaje
+const AUTO = { weather: 150, music: 232, github: 300, limits: 190 }; // szerokość, gdy styl jej nie podaje
 const [SQUARE, GAP, RIM, APART] = [36, 6, 3, 10]; // obrazek, odstęp, brzeg wyspy, odstęp między częściami paska
 const MOST = 0.34; // największa skala szerokości widgetów
 const [ROOM, TALL] = [844, 206]; // podgląd w okienku

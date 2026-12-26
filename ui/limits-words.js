@@ -1,9 +1,26 @@
-/** Limity Claude, wspólne dla paska i okienka: ich znak i terminy słowami. Liczby podaje src/limits.rs. */
+/** Limity, wspólne dla paska, okienka i Centrum: znak, nazwy i terminy słowami. Liczby podaje src/limits.rs. */
 import { locale, t } from "./words.js";
 
-/** Klepsydra. Po najechaniu się przewraca. */
-export const HOURGLASS = '<path d="M5 3h10M5 17h10M6.3 3v2.4c0 2.2 3.7 3 3.7 4.6s-3.7 2.4-3.7 4.6V17M13.7 3v2.4c0 2.2-3.7 3-3.7 4.6s3.7 2.4 3.7 4.6V17"/><path fill="currentColor" stroke-width="1" d="M8.2 15.6 10 13.7l1.8 1.9Z"/>';
-export const SAND = `<svg class="sand" viewBox="0 0 20 20" aria-hidden="true">${HOURGLASS}</svg>`;
+/** Znak limitów w Centrum: dwa złączone pierścienie. */
+export const SIGN = '<path d="M10 2.800a7.200 7.200 0 1 1-6.700 4.600"/><path d="M10 6.300a3.700 3.700 0 1 1-3.500 4.900"/>';
+
+/** Nazwa u kogoś i program, który podaje jego limity. */
+export const MAKERS = { claude: ["Claude", "Claude Code"], codex: ["Codex", "Codex"], gemini: ["Gemini", "Antigravity CLI"] };
+
+/** Czyje to limity, gdy konto nie podało adresu. */
+export const owner = ({ id, kind, who }) => who ?? (id === "claude" ? t("Konto z Claude Code", "Claude Code's account") : id.startsWith("claude-") ? t(`Konto dodane w Dockyard, nr ${id.slice(7)}`, `Account ${id.slice(7)} added in Dockyard`) : MAKERS[kind][1]);
+
+/** Podpisy obu okien. Zwykle to 5 godzin i tydzień, ale plan może mieć inne. */
+export function spans(usage) {
+  const [hours, days] = [usage?.hours ?? 5, usage?.days ?? 7];
+  return {
+    session: { short: t(`${hours} godz.`, `${hours} h`), full: t(hours === 1 ? "Godzina" : hours % 10 > 1 && hours % 10 < 5 && (hours < 10 || hours > 20) ? `${hours} godziny` : `${hours} godzin`, hours === 1 ? "1 hour" : `${hours} hours`) },
+    week: days === 7 ? { short: t("Tydz.", "Week"), full: t("Tydzień", "Week") } : { short: t(`${days} dni`, `${days} d`), full: t(`${days} dni`, `${days} days`) },
+  };
+}
+
+/** Poziom, od którego kółko zmienia kolor. */
+export const tone = (value, usage) => (value === null || !usage || value < usage.warning ? "" : value < usage.critical ? "warm" : "hot");
 
 const clock = new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit" });
 const date = new Intl.DateTimeFormat(locale, { day: "numeric", month: "long" });
@@ -40,7 +57,7 @@ export const used = (window, now = Date.now()) => (!window || (window.resets && 
 
 /** Kiedy limit się odnowi, całym zdaniem. */
 export function renewal(window, now = new Date()) {
-  if (!window) return t("Claude Code nie podaje tego limitu", "Claude Code does not report this limit");
+  if (!window) return t("Program nie podaje tego limitu", "The program does not report this limit");
   if (!window.resets) return window.used === 0 ? t("Jeszcze nic nie poszło", "Nothing used yet") : t("Nie wiadomo, kiedy się odnowi", "Not known when it resets");
   if (window.resets * 1000 <= now) return `${t("Limit odnowił się", "Limit reset")} ${moment(window.resets, now)}`;
   return `${t("Odnowi się", "Resets")} ${[moment(window.resets, now), left(window.resets, now)].filter(Boolean).join(", ")}`;
@@ -53,11 +70,16 @@ export function brief(seconds, now = new Date()) {
 }
 
 /** Dlaczego nie ma liczb: krótko i co można z tym zrobić. */
-export const TROUBLES = {
-  missing: [t("Nie ma Claude Code", "Claude Code is missing"), t("Limity podaje program Claude Code. Zainstaluj go i zaloguj się, a liczby pojawią się tutaj.", "Claude Code reports the limits. Install it and sign in, and the numbers will appear here.")],
-  signedOut: [t("Claude Code czeka na logowanie", "Claude Code is waiting to sign in"), t("Uruchom Claude Code, zaloguj się na swoje konto i sprawdź jeszcze raz.", "Start Claude Code, sign in to your account and check again.")],
-  noLimits: [t("To konto nie ma limitów", "This account has no limits"), t("Limity mają plany takie jak Pro, Max i Team. Z\u00a0kluczem API płaci się za użycie.", "Limits apply to plans such as Pro, Max and Team. With an API key you pay for use.")],
-  offline: [t("Brak połączenia", "No connection"), t("Nie udało się pobrać limitów. Sprawdź internet i spróbuj jeszcze raz.", "The limits could not be fetched. Check your internet and try again.")],
-  silent: [t("Claude Code nie odpowiada", "Claude Code is not responding"), t("Spróbuj jeszcze raz za chwilę.", "Try again in a moment.")],
-  unclear: [t("Nie da się odczytać limitów", "The limits cannot be read"), t("Zaktualizuj Claude Code i sprawdź jeszcze raz. Jeśli to nie pomoże, trzeba poczekać na nowszy Dockyard.", "Update Claude Code and check again. If that does not help, wait for a newer Dockyard.")],
-};
+export function why({ id, kind, trouble }) {
+  const program = MAKERS[kind][1];
+  switch (trouble) {
+    case "missing": return [t(`Brak programu ${program}`, `${program} is missing`), t(`Limity podaje ${program}. Zainstaluj go i zaloguj się, a liczby pojawią się tutaj.`, `${program} reports the limits. Install it and sign in, and the numbers will appear here.`)];
+    case "signedOut": return id.startsWith("claude-")
+      ? [t("To konto czeka na logowanie", "This account is waiting to sign in"), t("Dodaj je jeszcze raz w Centrum Dockyard, w dziale Asystent.", "Add it again in Dockyard Center, in the Assistant section.")]
+      : [t(`${program} czeka na logowanie`, `${program} is waiting to sign in`), t(`Uruchom ${program}, zaloguj się na swoje konto i sprawdź jeszcze raz.`, `Start ${program}, sign in to your account and check again.`)];
+    case "noLimits": return [t("To konto nie ma limitów", "This account has no limits"), t("Limity mają plany. Z\u00a0kluczem API płaci się za użycie.", "Limits apply to plans. With an API key you pay for use.")];
+    case "offline": return [t("Brak połączenia", "No connection"), t("Nie udało się pobrać limitów. Sprawdź internet i spróbuj jeszcze raz.", "The limits could not be fetched. Check your internet and try again.")];
+    case "silent": return [t(`${program} nie odpowiada`, `${program} is not responding`), t("Spróbuj jeszcze raz za chwilę.", "Try again in a moment.")];
+    default: return [t("Nie da się odczytać limitów", "The limits cannot be read"), t(`Zaktualizuj ${program} i sprawdź jeszcze raz. Jeśli to nie pomoże, trzeba poczekać na nowszy Dockyard.`, `Update ${program} and check again. If that does not help, wait for a newer Dockyard.`)];
+  }
+}

@@ -104,6 +104,11 @@ impl Process {
     pub fn write(&self, line: String) {
         let _ = self.input.send(line);
     }
+
+    /// Zamyka wejście, a to prosi program o zakończenie. Porzucenie wyniku kończy go siłą.
+    pub(crate) fn dismiss(self) -> impl Sized {
+        self._job
+    }
 }
 
 impl Output {

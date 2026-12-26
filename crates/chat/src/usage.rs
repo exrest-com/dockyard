@@ -54,7 +54,10 @@ pub struct Scoped {
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Usage {
     /// Nazwa planu, o ile ją znamy.
-    pub plan: Option<&'static str>,
+    pub plan: Option<String>,
+    /// Ile trwają oba okna. U Claude zawsze tyle samo, u innych zależy od planu.
+    pub hours: u64,
+    pub days: u64,
     /// Okno pięciu godzin.
     pub session: Option<Window>,
     pub week: Option<Window>,
@@ -88,39 +91,76 @@ pub enum Trouble {
     Unclear,
 }
 
-/// Uruchamia Claude Code, pyta i kończy go. `dir` to pusty katalog roboczy.
-pub fn read(claude: Option<&Path>, dir: &Path, limit: Duration) -> Result<Usage, Trouble> {
+/// Odpowiedź i to, czyja jest. Konto podaje ten sam program w tej samej chwili, więc podpis nie może być cudzy.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Answer {
+    pub usage: Result<Usage, Trouble>,
+    pub who: Option<String>,
+}
+
+impl From<Trouble> for Answer {
+    fn from(trouble: Trouble) -> Self {
+        Answer { usage: Err(trouble), who: None }
+    }
+}
+
+/// Uruchamia Claude Code, pyta i kończy go. `account` to katalog osobnego konta, a `dir` pusty katalog roboczy.
+pub fn read(claude: Option<&Path>, account: Option<&Path>, dir: &Path, limit: Duration) -> Answer {
+    let mut who = None;
+    let usage = ask(claude, account, dir, limit, &mut who);
+    Answer { usage, who }
+}
+
+fn ask(claude: Option<&Path>, account: Option<&Path>, dir: &Path, limit: Duration, who: &mut Option<String>) -> Result<Usage, Trouble> {
     let until = Instant::now() + limit;
-    let mut command = command(claude, None).map_err(|_| Trouble::Missing)?;
+    let mut command = command(claude, account).map_err(|_| Trouble::Missing)?;
     fs::create_dir_all(dir).map_err(|_| Trouble::Silent)?;
     let child = command.args(ARGUMENTS).current_dir(dir).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn();
-    let mut child = Running::hold(child.map_err(|_| Trouble::Silent)?)?;
+    let mut child = Running::hold(child.map_err(|_| Trouble::Silent)?, Children::Inside)?;
     let lines = child.lines()?;
 
     child.say(&question())?;
     let answer = child.wait(&lines, until, |line| answer(line))?;
     let found = answer.and_then(|answer| parse(&answer));
-    let Err(Lack::Account) = found else { return found.map_err(Lack::trouble) };
-    // Brak logowania i klucz API wyglądają w tej odpowiedzi tak samo, a różni je dopiero powitanie.
-    child.say(&protocol::hello(1))?;
-    let logged_in = child.wait(&lines, until, |line| {
-        protocol::parse(line).into_iter().find_map(|signal| match signal {
-            Signal::Hello { logged_in } => Some(logged_in),
-            _ => None,
+    // Powitanie mówi, czyje to konto. Odróżnia też brak logowania od klucza API, bo w tamtej odpowiedzi wyglądają tak samo.
+    let greeted = child.say(&protocol::hello(1)).and_then(|()| {
+        child.wait(&lines, until, |line| {
+            protocol::parse(line).into_iter().find_map(|signal| match signal {
+                Signal::Hello { logged_in } => Some((logged_in, owner(line))),
+                _ => None,
+            })
         })
-    })?;
-    Err(if logged_in { Trouble::NoLimits } else { Trouble::SignedOut })
+    });
+    if let Ok((_, name)) = &greeted {
+        who.clone_from(name);
+    }
+    match found {
+        Err(Lack::Account) => Err(if greeted?.0 { Trouble::NoLimits } else { Trouble::SignedOut }),
+        found => found.map_err(Lack::trouble), // liczby są ważniejsze od podpisu
+    }
+}
+
+/// Adres konta z powitania.
+fn owner(line: &str) -> Option<String> {
+    let message: Value = serde_json::from_str(line).ok()?;
+    label(&message["response"]["response"]["account"]["email"])
+}
+
+/// Podpis, który można pokazać.
+pub(crate) fn label(value: &Value) -> Option<String> {
+    let text: String = value.as_str()?.trim().chars().filter(|c| !c.is_control()).take(80).collect();
+    (!text.is_empty()).then_some(text)
 }
 
 /// Działający program. Porzucony kończy się: najpierw po dobroci, a po chwili na pewno.
-struct Running {
-    child: Child,
+pub(crate) struct Running {
+    pub(crate) child: Child,
     job: Option<Job>,
 }
 
 impl Running {
-    fn hold(mut child: Child) -> Result<Self, Trouble> {
-        match Job::holding(&child, Children::Inside) {
+    pub(crate) fn hold(mut child: Child, children: Children) -> Result<Self, Trouble> {
+        match Job::holding(&child, children) {
             Ok(job) => Ok(Self { child, job: Some(job) }),
             Err(_) => {
                 let _ = child.kill();
@@ -238,6 +278,8 @@ fn parse(answer: &Value) -> Result<Usage, Lack> {
         session: find("five_hour", "session"),
         week: find("seven_day", "weekly_all"),
         models: models(limits, list),
+        hours: 5,
+        days: 7,
         warning: 75.0,
         critical: 90.0,
     };
@@ -272,18 +314,19 @@ fn window(from: &Value) -> Option<Window> {
     from.is_object().then(|| Window { used, resets: from["resets_at"].as_str().and_then(seconds) })
 }
 
-fn named(plan: &str) -> Option<&'static str> {
-    Some(match plan {
+fn named(plan: &str) -> Option<String> {
+    let name = match plan {
         "pro" => "Pro",
         "max" => "Max",
         "team" => "Team",
         "enterprise" => "Enterprise",
         _ => return None,
-    })
+    };
+    Some(name.into())
 }
 
 /// `2026-12-26T10:20:00.5+01:00` w sekundach od 1970 roku.
-fn seconds(text: &str) -> Option<u64> {
+pub(crate) fn seconds(text: &str) -> Option<u64> {
     let (date, time) = text.split_once('T')?;
     let numbers = |part: &str, by: char| part.split(by).map(|n| n.parse::<u32>().ok().map(i64::from)).collect::<Option<Vec<_>>>();
     let [year, month, day] = numbers(date, '-')?[..] else { return None };
@@ -344,7 +387,7 @@ mod tests {
     #[test]
     fn reads_a_whole_answer() {
         let usage = parse(&whole()).unwrap();
-        assert_eq!(usage.plan, Some("Team"));
+        assert_eq!(usage.plan.as_deref(), Some("Team"));
         assert_eq!(usage.session, Some(Window { used: Some(4.0), resets: Some(SOON) }));
         assert_eq!(usage.week, Some(Window { used: Some(9.0), resets: Some(LATER) }));
         assert_eq!(usage.models, [Scoped { name: "Fable".into(), window: Window { used: Some(0.0), resets: Some(LATER) } }]);
@@ -412,6 +455,13 @@ mod tests {
     }
 
     #[test]
+    fn the_greeting_says_whose_it_is() {
+        let hello = |account: Value| owner(&json!({ "type": "control_response", "response": { "response": { "account": account } } }).to_string());
+        assert_eq!(hello(json!({ "email": " ania@example.com\n" })).as_deref(), Some("ania@example.com"));
+        assert_eq!((hello(json!({ "email": "" })), hello(json!({})), hello(Value::Null)), (None, None, None));
+    }
+
+    #[test]
     fn understands_dates_only_when_they_are_whole() {
         assert_eq!(seconds("1970-01-01T00:00:00Z"), Some(0));
         assert_eq!(seconds("2024-02-29T12:00:00+00:00"), Some(1_709_208_000));
@@ -427,8 +477,8 @@ mod tests {
     #[ignore = "wymaga Claude Code"]
     fn asks_the_real_one() {
         let since = Instant::now();
-        let usage = read(None, &std::env::temp_dir().join("dockyard-limity"), LIMIT);
-        println!("{usage:?} {:?}", since.elapsed());
+        let Answer { usage, who } = read(None, None, &std::env::temp_dir().join("dockyard-limity"), LIMIT);
+        println!("{usage:?}, podpis: {}, {:?}", who.is_some(), since.elapsed());
         assert!(!matches!(usage, Err(Trouble::Unclear | Trouble::Silent)));
     }
 }

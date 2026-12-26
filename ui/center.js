@@ -6,7 +6,8 @@ import { createPad } from "./center-launchpad.js";
 import { createStyles } from "./center-look.js";
 import { el, invoke, label, listen, onOpen, warms } from "./common.js";
 import { createHeat } from "./heat.js";
-import { HOURGLASS, SAND } from "./limits-words.js";
+import { rings, logo } from "./limits-ring.js";
+import { MAKERS, owner, SIGN, why } from "./limits-words.js";
 import { NOTE, paintCover } from "./player.js";
 import { degrees, describe } from "./sky.js";
 import { locale, t } from "./words.js";
@@ -37,7 +38,7 @@ const PARTS = {
   music: { name: t("Muzyka", "Music"), on: t("Utwór i sterowanie", "Track and controls"), off: t("Schowana", "Hidden"), needs: "bar", icon: '<path d="M7.6 14.4V5.6l7-1.6v8.6"/><circle cx="5.7" cy="14.4" r="1.9"/><circle cx="12.7" cy="12.6" r="1.9"/>' },
   github: { name: t("GitHub", "GitHub"), on: t("Zmiany w repozytoriach", "Changes in repositories"), off: t("Schowany", "Hidden"), needs: "bar", icon: '<circle cx="6" cy="5" r="1.9"/><circle cx="6" cy="15" r="1.9"/><circle cx="14" cy="7" r="1.9"/><path d="M6 6.9v6.2M14 8.9c0 2.6-3.6 2.4-7.4 4"/>' },
   meters: { name: t("Obciążenie", "Load"), on: t("Procesor, pamięć, dysk", "Processor, memory, disk"), off: t("W ukrytych ikonach", "In hidden icons"), needs: "bar", icon: '<path d="M4.6 15a7 7 0 1 1 10.8 0"/><path d="m10 11 3-3.4"/>' },
-  limits: { name: t("Limity Claude", "Claude limits"), on: t("Okno 5 godzin i tydzień", "5-hour window and week"), off: t("Schowane", "Hidden"), needs: "bar", icon: HOURGLASS },
+  limits: { name: t("Limity", "Limits"), on: t("Claude, Codex i Gemini", "Claude, Codex and Gemini"), off: t("Schowane", "Hidden"), needs: "bar", icon: SIGN },
   assistant: { name: t("Asystent", "Assistant"), on: t("Rozmowa i sterowanie", "Talk and control"), off: t("Nie słucha i nie działa", "Not listening or working"), icon: '<path d="M10 3c.6 4.2 2.8 6.4 7 7-4.2.6-6.4 2.8-7 7-.6-4.2-2.8-6.4-7-7 4.2-.6 6.4-2.8 7-7Z"/>' },
   autostart: { name: t("Autostart", "Start with Windows"), on: t("Rusza razem z Windows", "Starts with Windows"), off: t("Uruchamiasz ręcznie", "You start it yourself"), icon: '<path d="M10 3v6.5"/><path d="M6 5.4a6 6 0 1 0 8 0"/>' },
 };
@@ -54,7 +55,7 @@ const styles = createStyles({ stage, say, on: (part) => state[part] !== false, g
 const SECTIONS = [
   { name: t("Wygląd", "Look"), stage: true, keys: true, page: () => styles.nodes, stop: styles.stop, icon: '<path d="M10 3a7 7 0 1 0 0 14c1.4 0 1.9-.9 1.5-1.9-.5-1.3.2-2.4 1.6-2.4h1.5c1.5 0 2.4-1 2.4-2.6C17 6.1 13.9 3 10 3Z"/><circle class="dot" cx="6.7" cy="9.8" r="1.1"/><circle class="dot" cx="9.3" cy="6.5" r="1.1"/><circle class="dot" cx="13" cy="7.5" r="1.1"/>' },
   { name: t("Nakładki", "Overlays"), stage: true, page: overlays, start: () => pad.ask(), icon: '<rect x="2.8" y="3.5" width="14.4" height="13" rx="2.4"/><path d="M6 13.3h8"/>' },
-  { name: t("Widgety", "Widgets"), stage: true, page: widgets, icon: '<rect x="3" y="3" width="6" height="8" rx="1.7"/><rect x="11" y="3" width="6" height="4.6" rx="1.7"/><rect x="3" y="13" width="6" height="4" rx="1.7"/><rect x="11" y="9.6" width="6" height="7.4" rx="1.7"/>' },
+  { name: t("Widgety", "Widgets"), stage: true, page: widgets, start: () => limitState.ask().then(() => state.limits && invoke("limits_check", { now: false })), icon: '<rect x="3" y="3" width="6" height="8" rx="1.7"/><rect x="11" y="3" width="6" height="4.6" rx="1.7"/><rect x="3" y="13" width="6" height="4" rx="1.7"/><rect x="11" y="9.6" width="6" height="7.4" rx="1.7"/>' },
   { name: t("Wentylatory", "Fans"), page: () => heat.nodes, start: heat.start, stop: heat.stop, icon: '<circle cx="10" cy="10" r="1.6"/><path d="M10 8.4c-1.6-1.7-1.7-5 .6-5.3 2.500-.3 2.800 3.300.9 5.600M11.400 10.800c2.300-.5 5.100 1.100 4.200 3.200-1 2.300-4.300.8-5.300-2M8.600 10.800c-.7 2.200-3.500 3.900-4.900 2.100-1.500-2 1.400-4.100 4.300-3.500"/>' },
   { name: t("Asystent", "Assistant"), page: assistant, load: meet, start: () => meet().then((mind) => mind.start()), stop: () => mind?.then((mind) => mind.stop()), leave: () => mind?.then((mind) => mind.leave()), icon: PARTS.assistant.icon },
   { name: t("Program", "Program"), stage: true, page: program, start: () => heard(), icon: PARTS.autostart.icon },
@@ -288,10 +289,51 @@ function welcome() {
   if (edition) renewal();
 }
 
+/* ---- limity ---- */
+
+/** Kolejność kont podaje program, a wiersze zostają, żeby przełącznik nie zniknął pod palcem. */
+const accounts = el("div", "panel");
+const accountRows = new Map();
+const DETAILS = {
+  percent: [t("Procenty", "Percentages"), t("Ile już poszło", "How much is used"), '<path d="m5 15 10-10"/><circle cx="6" cy="6.5" r="2"/><circle cx="14" cy="13.5" r="2"/>'],
+  reset: [t("Odnowienie", "Renewal"), t("O której limit wróci", "When the limit is back"), '<circle cx="10" cy="10" r="6.8"/><path d="M10 6v4.200l2.700 1.600"/>'],
+  name: [t("Nazwa konta", "Account name"), t("Obok pierścieni", "Next to the rings"), '<circle cx="10" cy="7" r="3"/><path d="M4.500 16.500c.6-3 2.700-4.500 5.500-4.500s4.900 1.500 5.500 4.500"/>'],
+  brand: [t("Kolor z logo", "Colour of the logo"), t("Zamiast koloru ze stylu", "Instead of the style's colour"), SECTIONS[0].icon],
+};
+const details = Object.fromEntries(Object.entries(DETAILS).map(([key, [name]]) => [key, option(name)]));
+for (const [key, input] of Object.entries(details)) input.addEventListener("change", () => limitState.change("limits_option", { option: key, on: input.checked }));
+
+const limitState = follow("limits_state", (view) => {
+  for (const [key, input] of Object.entries(details)) {
+    input.disabled = !view;
+    input.checked = Boolean(view?.options[key]);
+  }
+  const list = (view?.sources ?? []).map((source) => {
+    if (!accountRows.has(source.id)) {
+      const input = option(t("Pokazuj na pasku", "Show on the bar"));
+      const box = row(MAKERS[source.kind][0], "", "", input);
+      box.firstChild.outerHTML = logo(source.kind);
+      input.addEventListener("change", () => limitState.change("limits_show", { id: source.id, on: input.checked }));
+      accountRows.set(source.id, box);
+    }
+    const box = accountRows.get(source.id);
+    const [text, input] = [box.querySelector("small"), box.querySelector("input")];
+    text.textContent = source.trouble && !source.usage ? why(source)[0] : owner(source);
+    [input.disabled, input.checked] = [false, source.on];
+    input.ariaLabel = `${t("Pokazuj na pasku", "Show on the bar")}: ${MAKERS[source.kind][0]}, ${owner(source)}`;
+    return box;
+  });
+  if (list.length !== accounts.childElementCount || list.some((box, index) => accounts.children[index] !== box)) accounts.replaceChildren(...list);
+});
+
 /** Przełączniki widgetów, a pod nimi ustawienia tych, które je mają. */
 function widgets() {
+  const people = el("section", "group");
+  people.append(el("h2", "", { textContent: t("Limity: konta na pasku", "Limits: accounts on the bar") }), accounts);
   const pair = el("div", "pair");
   pair.append(
+    people,
+    group(t("Limity: co widać", "Limits: what is shown"), Object.entries(DETAILS).map(([key, [name, about, icon]]) => row(name, about, icon, details[key])), "panel"),
     group(t("Pogoda", "Weather"), [townRow, row(t("Nazwa miejscowości", "Place name"), t("Widoczna w okienku pogody", "Shown in the weather pop-up"), '<path d="M4 6V4.5h12V6M10 4.5v11M7.5 15.5h5"/>', naming)], "panel"),
     group(t("Muzyka", "Music"), [playerRow, row(t("Inne aplikacje", "Other apps"), t("Muzyka też z przeglądarek", "Music from browsers too"), PARTS.music.icon, others)], "panel"),
   );
@@ -381,7 +423,12 @@ for (const [key, node] of bits) {
 bits.get("assistant").append(orb());
 const ring = (part) => `<svg viewBox="0 0 20 20" style="--part:${part}"><circle cx="10" cy="10" r="8"/><circle cx="10" cy="10" r="8" pathLength="100"/></svg>`;
 bits.get("meters").innerHTML = [34, 62, 48].map(ring).join("");
-bits.get("limits").insertAdjacentHTML("afterbegin", SAND + [44, 26].map(ring).join("")); // ma już swoje brzegi do ciągnięcia
+for (const [kind, session, week] of [["codex", 26, 48], ["claude", 44, 62]]) { // brzegi do ciągnięcia już tam są
+  const both = rings(kind);
+  both.set("session", session);
+  both.set("week", week);
+  bits.get("limits").prepend(both.node);
+}
 $("cover").innerHTML = NOTE;
 $("hub").innerHTML = GITHUB;
 stage.querySelector(".start .squares").append(...Array.from({ length: 15 }, () => el("i")));
@@ -509,6 +556,7 @@ await listen("parts", ({ payload }) => {
   show();
 });
 await listen("update", ({ payload }) => release.tell(payload), ours);
+await listen("limits", ({ payload }) => limitState.tell(payload));
 await listen("close", rest, ours);
 await listen("center-section", ({ payload }) => visit(SECTIONS[payload] ?? shown), ours);
 await hear("landed", () => pad.ask()); // pasek i dok stoją już w nowym miejscu, więc siatka Launchpada liczy się od nowa
