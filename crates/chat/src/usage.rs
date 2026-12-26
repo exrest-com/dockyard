@@ -22,7 +22,8 @@ use std::{
 
 /// Najdłużej tyle czekamy na odpowiedź.
 pub const LIMIT: Duration = Duration::from_secs(20);
-/// Tyle ma program na spokojne zakończenie, zanim go zabijemy. Mógłby właśnie zapisywać swoje ustawienia.
+/// Tyle ma program na spokojne zakończenie, zanim go zabijemy, także ten, który nie odpowiada. Mógłby właśnie zapisywać
+/// odnowione logowanie.
 const FAREWELL: Duration = Duration::from_secs(2);
 const ID: &str = "limity";
 /// Więcej osobnych limitów i tak nie zmieści się w okienku.
@@ -115,14 +116,12 @@ pub fn read(claude: Option<&Path>, dir: &Path, limit: Duration) -> Result<Usage,
 struct Running {
     child: Child,
     job: Option<Job>,
-    /// Program, który nie odpowiada, nie dostaje czasu na pożegnanie.
-    stuck: bool,
 }
 
 impl Running {
     fn hold(mut child: Child) -> Result<Self, Trouble> {
         match Job::holding(&child, Children::Inside) {
-            Ok(job) => Ok(Self { child, job: Some(job), stuck: false }),
+            Ok(job) => Ok(Self { child, job: Some(job) }),
             Err(_) => {
                 let _ = child.kill();
                 let _ = child.wait();
@@ -161,10 +160,7 @@ impl Running {
                         return Ok(found);
                     }
                 }
-                Err(Timeout) => {
-                    self.stuck = true;
-                    return Err(Trouble::Silent);
-                }
+                Err(Timeout) => return Err(Trouble::Silent),
                 Err(Disconnected) => return Err(Trouble::Unclear), // skończył się bez odpowiedzi
             }
         }
@@ -175,7 +171,7 @@ impl Drop for Running {
     fn drop(&mut self) {
         drop(self.child.stdin.take());
         let since = Instant::now();
-        while !self.stuck && since.elapsed() < FAREWELL && matches!(self.child.try_wait(), Ok(None)) {
+        while since.elapsed() < FAREWELL && matches!(self.child.try_wait(), Ok(None)) {
             thread::sleep(Duration::from_millis(20));
         }
         drop(self.job.take()); // zabija to, co jeszcze działa, także programy uruchomione przez Claude Code
@@ -245,7 +241,7 @@ fn parse(answer: &Value) -> Result<Usage, Lack> {
         warning: 75.0,
         critical: 90.0,
     };
-    if [&usage.session, &usage.week].into_iter().flatten().all(|window| window.used.is_none()) {
+    if usage.models.is_empty() && [&usage.session, &usage.week].into_iter().flatten().all(|window| window.used.is_none()) {
         return Err(Lack::Known(Trouble::Unclear));
     }
     let level = |name: &str| limits["meter"][name].as_f64();

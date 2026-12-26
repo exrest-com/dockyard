@@ -14,4 +14,4 @@
 
 /* Klepsydra limitów Claude, na pasku i w okienku. */
 .sand { flex: none; transition: transform var(--spring); }
-:is(button, header):hover > :is(.sand, #sign > .sand) { transform: rotate(180deg); }
+:is(button:hover > .sand, header:hover > #sign > .sand) { transform: rotate(180deg); }

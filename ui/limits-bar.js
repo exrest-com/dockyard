@@ -24,7 +24,7 @@ export function createLimits(box, resized) {
     let moved = false;
     gauges.forEach(({ key, name, node, set, miss }, index) => {
       const [value, tag] = [values[index], node.lastElementChild];
-      set(value, "", usage && [usage.warning, usage.critical]);
+      set(value === null ? null : Math.round(value), "", usage && [usage.warning, usage.critical]);
       if (value === null) miss();
       // Przy wyczerpanym limicie ważniejsze od nazwy jest to, kiedy wróci.
       const resets = value !== null && value >= usage.critical && usage[key].resets;

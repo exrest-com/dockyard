@@ -13,6 +13,7 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use tauri::{AppHandle, Emitter, Manager};
+use windows::Networking::Connectivity::{NetworkConnectivityLevel, NetworkInformation};
 
 const EVERY: Duration = Duration::from_secs(5 * 60);
 /// Gdy paska nie widać (gra, blokada ekranu), nikt na te liczby nie patrzy.
@@ -24,6 +25,8 @@ const AFTER_RESET: Duration = Duration::from_secs(10);
 /// Pierwsza powtórka po kłopocie; każda następna czeka dwa razy dłużej, aż do `LONGEST`.
 const AGAIN: Duration = Duration::from_secs(60);
 const LONGEST: Duration = Duration::from_secs(60 * 60);
+/// Po udanej odpowiedzi „Sprawdź teraz” dopiero po takiej chwili uruchamia Claude Code jeszcze raz.
+const GAP: Duration = Duration::from_secs(10);
 
 pub struct Limits {
     board: Mutex<Board>,
@@ -78,11 +81,20 @@ impl Board {
         }
     }
 
+    /// Czy zapytać od razu, gdy otworzyło się okienko albo (`clicked`) ktoś kliknął.
+    fn is_due(&self, clicked: bool) -> bool {
+        let wait = if !clicked { FRESH } else if self.trouble.is_none() { GAP } else { Duration::ZERO };
+        self.tried.is_none_or(|(at, _)| at.elapsed() >= wait)
+    }
+
     /// Ile jeszcze poczekać z następnym pytaniem.
     fn wait(&self, watched: bool) -> Duration {
         let Some((at, clock)) = self.tried else { return Duration::ZERO };
         let reset = self.usage.as_ref().and_then(|usage| usage.next_reset(clock)).map(|reset| Duration::from_secs(reset - clock));
-        pause(watched, self.failures, reset).saturating_sub(at.elapsed())
+        let pause = pause(watched, self.failures, reset);
+        // Internet wraca sam, więc na niego nie czekamy dłużej niż zwykle.
+        let pause = if self.trouble == Some(Trouble::Offline) { pause.min(if watched { EVERY } else { RARELY }) } else { pause };
+        pause.saturating_sub(at.elapsed())
     }
 }
 
@@ -151,6 +163,8 @@ fn check(app: &AppHandle) {
     change(&|board| board.busy = true);
     // Pusty folder, żeby Claude Code nie czytał niczego obok naszego programu.
     let found = match app.path().app_local_data_dir() {
+        // Claude Code odpowiedziałby wtedy starymi liczbami i nie powiedziałby, że są stare.
+        _ if is_offline() => Err(Trouble::Offline),
         Ok(data) => usage::read(None, &data.join("limity"), usage::LIMIT),
         Err(_) => Err(Trouble::Silent),
     };
@@ -159,6 +173,14 @@ fn check(app: &AppHandle) {
         board.take(found.clone(), now);
         board.tried = Some((Instant::now(), now));
     });
+}
+
+/// Tylko gdy Windows mówi to wprost. Przy każdej wątpliwości lepiej zapytać.
+fn is_offline() -> bool {
+    match NetworkInformation::GetInternetConnectionProfile() {
+        Ok(profile) => profile.GetNetworkConnectivityLevel().is_ok_and(|level| level == NetworkConnectivityLevel::None),
+        Err(reason) => reason.code().is_ok(), // pusta odpowiedź: żadnego połączenia
+    }
 }
 
 /// Pasek się pokazał albo schował, a widget włączono lub wyłączono.
@@ -177,8 +199,8 @@ pub fn limits_state(app: AppHandle) -> View {
 #[tauri::command]
 pub fn limits_check(app: AppHandle, now: bool) {
     let limits = app.state::<Limits>();
-    let old = limits.board.lock().unwrap().tried.is_none_or(|(at, _)| at.elapsed() > FRESH);
-    let _ = limits.wake.send(if now || old { Ask::Now } else { Ask::Look });
+    let due = limits.board.lock().unwrap().is_due(now);
+    let _ = limits.wake.send(if due { Ask::Now } else { Ask::Look });
 }
 
 #[cfg(test)]
@@ -229,6 +251,21 @@ mod tests {
         assert!(board.usage.is_none() && board.seen.is_none() && board.failures == 2);
         board.take(Ok(usage(2000)), 970);
         assert!(board.trouble.is_none() && board.failures == 0 && board.seen == Some(970));
+    }
+
+    #[test]
+    fn a_click_does_not_start_it_twice_in_a_row_and_the_internet_is_not_awaited_for_an_hour() {
+        let mut board = Board::default();
+        assert!(board.is_due(true) && board.is_due(false));
+        board.take(Ok(usage(9000)), 900);
+        board.tried = Some((Instant::now(), 900));
+        assert!(!board.is_due(true) && !board.is_due(false));
+        board.take(Err(Trouble::Offline), 950);
+        assert!(board.is_due(true) && !board.is_due(false));
+        board.failures = 9;
+        assert!(board.wait(true) <= EVERY && board.wait(false) <= RARELY);
+        board.trouble = Some(Trouble::Missing);
+        assert!(board.wait(true) > EVERY);
     }
 
     /// Te słowa czyta ui/limits-words.js.
