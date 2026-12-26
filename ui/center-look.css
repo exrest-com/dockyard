@@ -2,20 +2,19 @@
 
 /* ---- układanie ---- */
 
-#stage.edit .bit { cursor: grab; touch-action: none; outline: none; }
-#stage.edit .bit:active { scale: none; }
-#stage.edit .bit:is(:hover, :focus-visible) { z-index: 2; background-color: var(--raised); box-shadow: 0 0 0 1.5px var(--accent); }
-#stage.edit .bit:hover { z-index: 3; } /* brzegi sąsiadów zachodzą na siebie; wygrywa element pod kursorem */
-#stage.edit .bit:focus-visible { box-shadow: 0 0 0 2.5px var(--accent); }
-#stage.edit[data-look="islands"] .bit.lone:not(.off) { background-color: var(--tint); }
-#stage.edit .shelf { pointer-events: none; }
-#stage.edit .shelf:not(.off) { box-shadow: none; }
+#stage .bit { cursor: grab; touch-action: none; outline: none; }
+#stage .bit:active { scale: none; }
+#stage .bit:is(:hover, :focus-visible) { z-index: 2; background-color: var(--raised); box-shadow: 0 0 0 1.5px var(--accent); }
+#stage .bit:hover { z-index: 3; } /* brzegi sąsiadów zachodzą na siebie; wygrywa element pod kursorem */
+#stage .bit:focus-visible { box-shadow: 0 0 0 2.5px var(--accent); }
+#stage[data-look="islands"] .bit.lone:not(.off) { background-color: var(--tint); }
 /* Cienki brzeg pulpitu trudno złapać, więc łapie się też miejsce obok. */
-#stage.edit .bit[data-piece="desktop"]::before { content: ""; position: absolute; inset: -12px -6px; }
-#stage.edit[data-edge="top"]:not(.no-bar) #caption { top: 45%; }
+#stage .bit[data-piece="desktop"]::before { content: ""; position: absolute; inset: -12px -6px; }
+#stage[data-edge="top"]:not(.no-bar) #caption { left: 50%; top: 45%; translate: -50% 0; }
+#stage:is(.moving, .sizing) .pop { opacity: 0; }
 
 /* Trzymany element idzie za kursorem bez opóźnienia, a obrys pokazuje, gdzie stanie. */
-#stage.edit .bit.held { z-index: 4; transition: scale .2s var(--ease), box-shadow .15s; }
+#stage .bit.held { z-index: 4; transition: scale .2s var(--ease), box-shadow .15s; }
 .moving, .moving .bit { cursor: grabbing !important; }
 .moving .bit.held { scale: 1.06; background: var(--solid); border-color: transparent; box-shadow: 0 0 0 1.5px var(--accent), 0 10px 24px rgb(0 0 0 / 38%); }
 #stage.moving .bit:not(.held) { box-shadow: none; }
@@ -29,7 +28,7 @@
 .brim:hover::before { height: min(26px, 86%); }
 .brim.before { left: -7px; }
 .brim.after { right: -7px; }
-#stage.edit .bit:is(:hover, :focus, .held) .brim { display: block; }
+#stage .bit:is(:hover, :focus, .held) .brim { display: block; }
 #stage.moving .brim { display: none !important; }
 .size { position: absolute; left: 0; top: calc(var(--top) - 34px); translate: calc(var(--x, 0px) - 50%) 4px; padding: 4px 10px; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; border-radius: 9px; opacity: 0; transition: opacity .15s; pointer-events: none; }
 #stage[data-edge="top"] .size { top: calc(var(--top) + var(--h) + 6px); }
@@ -37,8 +36,7 @@
 
 /* ---- style ---- */
 
-.heading { display: flex; align-items: center; gap: 8px; height: 38px; padding-top: 2px; }
-.heading h2 { padding: 0 6px; }
+.heading { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-height: 52px; padding: 2px 0; }
 .mend { flex: 1; min-width: 0; }
 .mend > * { display: flex; align-items: center; justify-content: flex-end; gap: 6px; }
 .mend small { min-width: 0; margin-right: 6px; overflow: hidden; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
@@ -53,7 +51,7 @@
 .style:has(.use:focus-visible)::after { box-shadow: inset 0 0 0 2px var(--focus); }
 .use { display: block; width: 100%; text-align: left; outline: none; transition: background .15s; }
 .use:hover { background: var(--raised); }
-.thumb { display: block; height: 82px; overflow: hidden; background: var(--wall, linear-gradient(var(--raised), var(--raised))) 50% 50% / cover; }
+.thumb { display: block; height: 104px; overflow: hidden; background: var(--wall, linear-gradient(var(--raised), var(--raised))) 50% 50% / cover; }
 .thumb svg { display: block; width: 100%; height: 100%; stroke: none; transition: transform .5s var(--ease); }
 .use:hover .thumb svg { transform: scale(1.04); }
 .thumb .pane { fill: var(--tint); }
@@ -100,10 +98,7 @@
 .knob [type="range"]:active::-webkit-slider-thumb { scale: 1.22; }
 .knob [type="range"]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px var(--focus); }
 
-/* Krótki panel mieści się pod pierwszym, obok wysokiego. */
-html:not(.big) .pair:has(> .under) { grid-template-rows: auto 1fr; }
-html:not(.big) .pair:has(> .under) > :nth-child(2) { grid-area: 1 / 2 / span 2; }
-html:not(.big) .pair > .under { grid-column: 1; }
+.group:has(.knob):not(:has(.knob:not([hidden]))) { display: none; } /* przy wyłączonej półce nie ma czego ustawiać */
 .signs { display: flex; align-items: center; gap: 2px; }
 .signs .quiet { margin-right: 4px; }
 .sign-pick { flex: none; display: grid; place-items: center; width: 32px; height: 32px; --sign: 20px; border-radius: 10px; outline: none; transition: background .15s, box-shadow .15s; }
