@@ -54,6 +54,8 @@ impl Default for Parts {
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
+    #[serde(deserialize_with = "language_from_file")]
+    pub language: words::Language,
     /// Własny pasek zadań zamiast windowsowego.
     pub replace_taskbar: bool,
     /// Półka nie chowa się, gdy zasłania okno.
@@ -110,9 +112,13 @@ pub fn lenient<'de, D: Deserializer<'de>, T: DeserializeOwned>(from: D) -> Resul
     Ok(serde_json::from_value(serde_json::Value::deserialize(from)?).ok())
 }
 
+fn language_from_file<'de, D: Deserializer<'de>>(from: D) -> Result<words::Language, D::Error> {
+    Ok(lenient(from)?.unwrap_or_default())
+}
+
 impl Default for Config {
     fn default() -> Self {
-        Self { replace_taskbar: true, always_visible: false, parts: Parts::default(), meters: true, github: true, github_seen: String::new(), github_more: Default::default(), github_frame: None, place: None, show_place: true, agent: Options::default(), voice: Default::default(), music: Default::default(), curve: Default::default(), fans: Default::default(), look: Default::default(), start_sign: Default::default(), launchpad: Vec::new(), launchpad_grid: Default::default(), files: Default::default(), files_frame: None, center_frame: None, items: Vec::new(), own_tiles: false }
+        Self { language: Default::default(), replace_taskbar: true, always_visible: false, parts: Parts::default(), meters: true, github: true, github_seen: String::new(), github_more: Default::default(), github_frame: None, place: None, show_place: true, agent: Options::default(), voice: Default::default(), music: Default::default(), curve: Default::default(), fans: Default::default(), look: Default::default(), start_sign: Default::default(), launchpad: Vec::new(), launchpad_grid: Default::default(), files: Default::default(), files_frame: None, center_frame: None, items: Vec::new(), own_tiles: false }
     }
 }
 

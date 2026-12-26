@@ -9,6 +9,7 @@ import { createHeat } from "./heat.js";
 import { HOURGLASS, SAND } from "./limits-words.js";
 import { NOTE, paintCover } from "./player.js";
 import { degrees, describe } from "./sky.js";
+import { t } from "./words.js";
 
 const $ = (id) => document.getElementById(id);
 const stage = $("stage");
@@ -56,7 +57,7 @@ const SECTIONS = [
   { name: "Widgety", stage: true, page: widgets, icon: '<rect x="3" y="3" width="6" height="8" rx="1.7"/><rect x="11" y="3" width="6" height="4.6" rx="1.7"/><rect x="3" y="13" width="6" height="4" rx="1.7"/><rect x="11" y="9.6" width="6" height="7.4" rx="1.7"/>' },
   { name: "Wentylatory", page: () => heat.nodes, start: heat.start, stop: heat.stop, icon: '<circle cx="10" cy="10" r="1.6"/><path d="M10 8.4c-1.6-1.7-1.7-5 .6-5.3 2.500-.3 2.800 3.300.9 5.600M11.400 10.800c2.300-.5 5.100 1.100 4.200 3.200-1 2.300-4.300.8-5.300-2M8.600 10.800c-.7 2.200-3.500 3.900-4.900 2.100-1.500-2 1.400-4.100 4.300-3.500"/>' },
   { name: "Asystent", page: assistant, load: meet, start: () => meet().then((mind) => mind.start()), stop: () => mind?.then((mind) => mind.stop()), leave: () => mind?.then((mind) => mind.leave()), icon: PARTS.assistant.icon },
-  { name: "Program", stage: true, page: program, icon: PARTS.autostart.icon },
+  { name: "Program", stage: true, page: program, start: () => heard(), icon: PARTS.autostart.icon },
 ];
 
 let hot = ""; // część, na którą wskazuje mysz
@@ -297,8 +298,18 @@ function widgets() {
   return [group("Na pasku", ["weather", "music", "github", "meters", "limits"].map(card)), pair];
 }
 
+/** Zmiana wczytuje wszystkie strony od nowa, także tę. */
+const tongue = el("select", "", { ariaLabel: t("Język", "Language") });
+tongue.append(...[[t("Jak w Windows", "Same as Windows"), "system"], ["Polski", "pl"], ["English", "en"]].map(([name, value]) => new Option(name, value)));
+tongue.addEventListener("change", () => invoke("language_set", { language: tongue.value }).catch((reason) => {
+  say(String(reason));
+  heard();
+}));
+const heard = () => ask("language_state").then((now) => now && (tongue.value = now.chosen));
+
 function program() {
-  return [group("Działanie", [card("autostart"), renewRow, leave])];
+  const language = row(t("Język", "Language"), t("Cały program, razem z asystentem", "The whole program, with the assistant"), '<circle cx="10" cy="10" r="7"/><path d="M3 10h14M10 3c2.400 2 3.200 4.400 3.200 7s-.8 5-3.200 7c-2.400-2-3.200-4.400-3.200-7s.8-5 3.200-7Z"/>', tongue);
+  return [group(t("Działanie", "Running"), [card("autostart"), language, renewRow, leave])];
 }
 
 /* ---- asystent ---- */

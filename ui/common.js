@@ -1,4 +1,5 @@
 import { onLook, onShift } from "./look.js";
+import "./words.js"; // tłumaczy napisy z HTML, zanim strona ruszy
 
 export { onLook, onShift };
 export const { invoke } = window.__TAURI__.core;

@@ -16,7 +16,7 @@ use windows::Win32::Foundation::{HWND, POINT, RECT};
 
 const ISLAND: &str = "island";
 const TOUCH: &str = "touch";
-const AURA: &str = "aura";
+pub const AURA: &str = "aura";
 /// Największa wyspa, jaką może pokazać strona.
 const SIZE: (f64, f64) = (340.0, 350.0);
 /// Poświata zajmuje tyle szerokości ekranu, ale nie więcej niż tyle pikseli.

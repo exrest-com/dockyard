@@ -37,7 +37,7 @@ pub static WINDOW: Own = Own::new(
     "files",
     "files.html",
     "dockyard:files",
-    "Pliki",
+    ("Pliki", "Files"),
     include_bytes!("../icons/files.png"),
     (1180.0, 760.0),
     (760.0, 480.0),

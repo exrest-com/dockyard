@@ -377,8 +377,8 @@ impl Tracker {
                 }
             };
             let group = groups.entry(app.target.clone()).or_insert_with(|| Group {
+                name: own::named(&app.target).map_or(app.name, |own| own.name().into()), // zapamiętana bywa w poprzednim języku
                 target: app.target,
-                name: app.name,
                 windows: Vec::new(),
                 active: false,
             });

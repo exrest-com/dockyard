@@ -9,6 +9,7 @@ use crate::{
     Reply,
 };
 use serde::{Deserialize, Serialize};
+use words::say;
 use std::{
     sync::{
         atomic::{AtomicIsize, Ordering::SeqCst},
@@ -60,7 +61,8 @@ pub struct Own {
     page: &'static str,
     /// Tak okno nazywa się na pasku i na półce.
     pub target: &'static str,
-    pub name: &'static str,
+    /// Nazwa po polsku i po angielsku.
+    names: (&'static str, &'static str),
     icon: &'static [u8],
     size: (f64, f64),
     least: (f64, f64),
@@ -110,13 +112,17 @@ impl Own {
         label: &'static str,
         page: &'static str,
         target: &'static str,
-        name: &'static str,
+        names: (&'static str, &'static str),
         icon: &'static [u8],
         size: (f64, f64),
         least: (f64, f64),
         frame: fn(&mut Config) -> &mut Option<Frame>,
     ) -> Self {
-        Self { label, page, target, name, icon, size, least, frame, window: AtomicIsize::new(0), turn: Mutex::new(()) }
+        Self { label, page, target, names, icon, size, least, frame, window: AtomicIsize::new(0), turn: Mutex::new(()) }
+    }
+
+    pub fn name(&self) -> &'static str {
+        words::pick(self.names.0, self.names.1)
     }
 
     pub fn exists(&self) -> bool {
@@ -144,7 +150,7 @@ impl Own {
 
     /// Jak okno przedstawia się na pasku.
     pub fn item(&self) -> Item {
-        Item { name: self.name.into(), target: self.target.into() }
+        Item { name: self.name().into(), target: self.target.into() }
     }
 
     pub fn icon(&self) -> Vec<u8> {
@@ -169,7 +175,7 @@ impl Own {
             win::activate(HWND(window.hwnd().map_err(|e| e.to_string())?.0));
             return Ok(());
         }
-        let window = self.build(app, screen, shape).map_err(|e| format!("Nie udało się otworzyć okna {}: {e}", self.name))?;
+        let window = self.build(app, screen, shape).map_err(|e| say!("Nie udało się otworzyć okna {}: {e}", "The {} window could not be opened: {e}", self.name()))?;
         made(&window);
         Ok(())
     }
@@ -185,7 +191,7 @@ impl Own {
         let back = if light { Color(244, 244, 245, 255) } else { Color(28, 28, 30, 255) };
         let frame = self.kept(app).or(screen.map(|screen| self.middle(&screen)));
         let mut builder = shape(page::window(app, self.label, self.page))
-            .title(self.name)
+            .title(self.name())
             .inner_size(self.size.0, self.size.1)
             .min_inner_size(self.least.0, self.least.1)
             .background_color(back)
@@ -196,7 +202,7 @@ impl Own {
             })
             .on_page_load(|window, page| {
                 if page.event() == PageLoadEvent::Finished {
-                    let _ = self.show(&window).inspect_err(|e| eprintln!("okno {}: {e}", self.name));
+                    let _ = self.show(&window).inspect_err(|e| eprintln!("okno {}: {e}", self.label));
                 }
             });
         if let Some(icon) = shell::window_icon(self.icon) {
@@ -268,7 +274,7 @@ impl Own {
         }
         let Some(frame) = win::frame(self.hwnd()) else { return };
         if self.kept(app) != Some(frame) {
-            let _ = app.state::<Store>().update(|config| *(self.frame)(config) = Some(frame)).inspect_err(|e| eprintln!("okno {}: {e}", self.name));
+            let _ = app.state::<Store>().update(|config| *(self.frame)(config) = Some(frame)).inspect_err(|e| eprintln!("okno {}: {e}", self.label));
         }
     }
 }
@@ -337,7 +343,7 @@ mod tests {
     #[test]
     fn every_window_has_an_icon_and_its_own_names() {
         for (index, own) in ALL.into_iter().enumerate() {
-            assert!(shell::window_icon(own.icon).is_some_and(|icon| icon.width() == 256), "{}", own.name);
+            assert!(shell::window_icon(own.icon).is_some_and(|icon| icon.width() == 256), "{}", own.label);
             assert!(ALL[..index].iter().all(|other| other.label != own.label && other.target != own.target));
             assert_eq!(named(own.target).map(|own| own.label), Some(own.label));
         }

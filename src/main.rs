@@ -17,6 +17,7 @@ mod github_window;
 mod glass;
 mod island;
 mod keys;
+mod language;
 mod launchpad;
 mod limits;
 mod live;
@@ -1129,6 +1130,8 @@ fn main() {
             panel_ready,
             center::center_state,
             center::center_set,
+            language::language_state,
+            language::language_set,
             center_window::center_window,
             own::own_spot,
             center_window::center_button,
@@ -1266,6 +1269,7 @@ fn main() {
         .on_window_event(on_window_event)
         .setup(|app| {
             app.manage(Store::open(app.path().app_config_dir()?));
+            language::start(app.handle());
             // Kopie do prób nie ruszają autostartu prawdziwego programu.
             if !cfg!(debug_assertions) {
                 center::carry_autostart(app.handle());

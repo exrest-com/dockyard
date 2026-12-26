@@ -505,6 +505,7 @@ dependencies = [
  "serde",
  "serde_json",
  "windows 0.61.3",
+ "words",
 ]
 
 [[package]]
@@ -514,6 +515,7 @@ dependencies = [
  "serde",
  "serde_json",
  "windows 0.61.3",
+ "words",
 ]
 
 [[package]]
@@ -550,6 +552,7 @@ dependencies = [
  "windows-collections 0.2.0",
  "windows-core 0.61.2",
  "windows-future 0.2.1",
+ "words",
 ]
 
 [[package]]
@@ -774,6 +777,7 @@ dependencies = [
  "agent-api",
  "serde_json",
  "windows 0.61.3",
+ "words",
 ]
 
 [[package]]
@@ -902,6 +906,7 @@ dependencies = [
  "windows-core 0.61.2",
  "windows-core 0.62.2",
  "windows-registry",
+ "words",
 ]
 
 [[package]]
@@ -1058,6 +1063,7 @@ dependencies = [
  "serde",
  "serde_json",
  "windows 0.61.3",
+ "words",
 ]
 
 [[package]]
@@ -1091,6 +1097,7 @@ dependencies = [
  "serde",
  "windows 0.61.3",
  "windows-core 0.61.2",
+ "words",
 ]
 
 [[package]]
@@ -1421,6 +1428,7 @@ dependencies = [
  "serde",
  "serde_json",
  "windows 0.61.3",
+ "words",
 ]
 
 [[package]]
@@ -2009,6 +2017,7 @@ dependencies = [
  "serde",
  "serde_json",
  "windows 0.61.3",
+ "words",
 ]
 
 [[package]]
@@ -4001,6 +4010,7 @@ dependencies = [
  "tar",
  "windows 0.61.3",
  "windows-future 0.2.1",
+ "words",
 ]
 
 [[package]]
@@ -4615,6 +4625,14 @@ name = "wit-bindgen"
 version = "0.57.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
+
+[[package]]
+name = "words"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "windows 0.61.3",
+]
 
 [[package]]
 name = "writeable"

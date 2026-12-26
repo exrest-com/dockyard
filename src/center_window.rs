@@ -12,7 +12,7 @@ pub static WINDOW: Own = Own::new(
     LABEL,
     "center.html",
     "dockyard:center",
-    "Dockyard",
+    ("Dockyard", "Dockyard"),
     include_bytes!("../icons/icon.png"),
     (1180.0, 800.0),
     (760.0, 520.0),

@@ -6,6 +6,7 @@ edition = "2021"
 license.workspace = true
 
 [dependencies]
+words = { path = "../words" }
 agent-api = { path = "../agent-api" }
 base64 = "0.22"
 pipe = { path = "../pipe" }
