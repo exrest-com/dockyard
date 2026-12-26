@@ -91,7 +91,7 @@ In Dockyard Center these should be **two separate switches**: graphics card (wit
 - **NVIDIA:** NVML, `C:\Windows\System32\nvml.dll`, loaded dynamically. Reading works without administrator rights, changing
   [needs them](https://github.com/HackTestes/NVML-GPU-Control). Functions: `nvmlDeviceGetNumFans`, `nvmlDeviceGetMinMaxFanSpeed`,
   `nvmlDeviceSetFanSpeed_v2` (switches the fan to manual), `nvmlDeviceSetDefaultFanSpeed_v2` (back to automatic).
-  [Documentation](https://docs.nvidia.com/deploy/nvml-api/group__nvmlDeviceCommands.html). There is also
+  [Documentation](https://docs.nvidia.com/deploy/nvml-api/latest/api/group__nvmlDeviceCommands.html). There is also
   [a report](https://forums.developer.nvidia.com/t/nvmldevicesetdefaultfanspeed-v2-does-not-resume-fan-speed-algorithm-please-fix/214430)
   that going back to automatic did not always work, so this has to be checked live.
 - **AMD:** [ADLX](https://gpuopen.com/manuals/adlx/adlx-_d_o_x__i_a_d_l_x_manual_fan_tuning/) (MIT licence), `amdadlx64.dll`. It has a curve
