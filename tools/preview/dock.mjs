@@ -235,8 +235,7 @@ async function shelfOf({ docked, items, trash = { shown: true, full: false }, sc
   const P = await look("bar.html", answers, "bar", width, 200, scheme);
   await P.send("Emulation.setDeviceMetricsOverride", { width, height: 200, deviceScaleFactor: 1, mobile: false, screenWidth: 1920, screenHeight: 1080 });
   await P.send("Page.addScriptToEvaluateOnNewDocument", { source: `{ const { core } = window.__TAURI__, plain = core.invoke; core.invoke = async (name, args) => { const answer = await plain(name, args); if (name === "trash_take" && window.refusal) throw window.refusal; return answer; }; }` });
-  await P.send("Page.reload");
-  await sleep(600);
+  await P.go(null, 600);
   await P.run(`${open}; window.row = () => [...document.querySelector("#items").children].filter((n) => n.offsetWidth).map((n) => n.dataset.target ?? (n.className === "slot open" ? "slot" : n.className.split(" ")[0]));
     window.said = () => { const l = document.getElementById("label"); return l.classList.contains("shown") ? l.textContent : ""; };
     window.files = (kind, x, y = 160, paths = ["C:\\\\a.txt"]) => fire("files-" + kind, { paths, x, y });`);
@@ -419,6 +418,11 @@ for (const docked of [true, false]) {
   check(!(await E.run(`return said()`)), `${name}: beside the bin, on the hint, it is a new icon`);
   await E.run(`files("drop", ${first[1] - 60})`); await wait(200);
   check(same(await last(E, "add_paths"), { paths: ["C:\\a.txt"], index: 0 }) && !(await calls(E, "trash_take")).length, `${name}: the hint still works`);
+
+  // Without animations, and all events at once again.
+  const Q = await shelfOf({ docked, items }); await Q.calm(); const [[from], [to]] = [await middle(Q, items[0].target), await middle(Q, BIN)];
+  await Q.run(`files("enter", ${from}); files("over", ${to}); files("drop", ${to})`); await wait(300);
+  check((await calls(Q, "trash_take")).length === 1 && !(await calls(Q, "add_paths")).length, `${name}: late events still find the bin with animations turned off`);
 
   // Many icons.
   const many = Array.from({ length: docked ? 36 : 40 }, (_, i) => ({ name: `Program ${i}`, target: `C:\\p${i}.exe`, also: [] }));

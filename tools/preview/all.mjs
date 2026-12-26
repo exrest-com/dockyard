@@ -46,10 +46,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const unknown = wanted.filter((name) => !known.some((one) => one.split(" ")[0] === name));
   if (unknown.length) { console.log(`There is no such preview: ${unknown.join(", ")}. There are: ${known.join(", ")}`); process.exit(1); }
   const chosen = (list) => list.filter((name) => !wanted.length || wanted.includes(name.split(" ")[0]));
-  let bad = 0;
+  const results = [];
   const queue = chosen(TOGETHER);
-  await Promise.all(Array.from({ length: Math.max(1, Math.trunc(Number(process.env.LANES)) || 3) }, async (_, lane) => { while (queue.length) bad += await run(queue.shift(), PORT + lane * 4); }));
-  for (const name of chosen(ALONE)) bad += await run(name, PORT);
+  await Promise.all(Array.from({ length: Math.max(1, Math.trunc(Number(process.env.LANES)) || 3) }, async (_, lane) => { while (queue.length) results.push(await run(queue.shift(), PORT + lane * 4)); }));
+  for (const name of chosen(ALONE)) results.push(await run(name, PORT));
+  const bad = results.filter(Boolean).length;
   console.log(bad ? `not fine: ${bad}` : "all previews are fine");
   process.exitCode = bad ? 1 : 0;
 }

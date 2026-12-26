@@ -32,8 +32,6 @@ body {
 #center { grid-column: 2; }
 #right { grid-column: 3; justify-content: flex-end; margin-left: 12px; }
 .area > * { flex: none; }
-/* Układ mierzy elementy zaraz po zmianie. theme.css tylko skraca przejścia, więc pomiar trafiałby na stary rozmiar. */
-@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; } }
 /* Brakło miejsca. Element zostaje do zmierzenia, a ruch w nim nie zaczyna się potem od nowa. */
 :is(#title, #weather, #meters).gone { position: absolute; visibility: hidden; }
 /* Wyspa, w której wszystko jest wyłączone. */

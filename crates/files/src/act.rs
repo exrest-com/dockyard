@@ -833,9 +833,11 @@ mod tests {
         let a = temp.file("a.txt", "a");
         let there = path::join(&deep, "a.txt");
         assert_eq!(shift(&acts, &[&a], &deep).unwrap().made, vec![there.clone()]);
-        assert_eq!(rename(&acts, &there, "b.txt").unwrap().made, vec![path::join(&deep, "b.txt")]);
-        acts.run(0, Act::Undo).unwrap();
-        acts.run(0, Act::Undo).unwrap();
+        // Długa nazwa pliku też nie może wrócić skrócona.
+        let name = format!("{}.txt", "ó".repeat(60));
+        assert_eq!(rename(&acts, &there, &name).unwrap().made, vec![path::join(&deep, &name)]);
+        assert_eq!(acts.run(0, Act::Undo).unwrap().made, vec![there]);
+        assert_eq!(acts.run(0, Act::Undo).unwrap().made, vec![a.clone()]);
         assert_eq!(read(&a), "a");
     }
 

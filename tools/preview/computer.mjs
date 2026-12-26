@@ -151,6 +151,6 @@ export async function centre(rig = fans(), { scheme = "dark", parts = all, more 
   const P = await look("center.html", { ...answers(parts), ...more }, "center", 1096, height, scheme);
   await P.send("Page.addScriptToEvaluateOnNewDocument", { source: `(${rigged})(${JSON.stringify(rig)}, ${JSON.stringify(usual)}, ${JSON.stringify(seen)}); (${styled})(${JSON.stringify({ ...chosen, parts: { ...parts }, grid: { icon: null, cols: null, rows: null } })})` });
   P.log.length = 0; // the first load had no fans
-  await P.send("Page.reload"); await sleep(700);
+  await P.go(null, 700);
   return P;
 }

@@ -98,8 +98,8 @@ struct Sink {
 }
 
 fn place(item: Ref<IShellItem>) -> Option<String> {
-    // Długą ścieżkę powłoka oddaje z przedrostkiem `\\\\?\\`.
-    path::normal(&com::shown(item.as_ref()?, SIGDN_FILESYSPATH)?)
+    // Długą ścieżkę powłoka oddaje z przedrostkiem `\\\\?\\`, a gdy dysk ma krótkie nazwy, skraca nimi foldery po drodze.
+    path::normal(&com::shown(item.as_ref()?, SIGDN_FILESYSPATH)?).map(|path| path::long(&path))
 }
 
 impl Sink {

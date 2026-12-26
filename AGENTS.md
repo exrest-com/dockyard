@@ -97,7 +97,7 @@ and do not click the power buttons. The look and the clicks are checked by a pre
 node tools\preview\all.mjs
 ```
 
-It runs all of these, three at once, in about five minutes, and `node tools\preview\all.mjs dock files` only the named ones. What each one printed is in `.preview/all`. GitHub runs the same command on every pull request.
+It runs all of these, three at once, in about five minutes, and `node tools\preview\all.mjs dock files` only the named ones. What each one printed is in `.preview/all`. GitHub runs the same command on every pull request, and when something is not fine, it keeps that folder and the screenshots for a week.
 
 ```powershell
 node tools\preview\center.mjs
@@ -133,7 +133,7 @@ Memory is weighed the same way: `node tools\preview\weigh.mjs macos panel-0,pane
 After changing the look of Dockyard Center, refresh the README images: `node tools\preview\readme.mjs` writes them to `docs/images`.
 
 Screenshots go to `.preview/`. To run several at once, give each a different `PREVIEW_PORT`, at least 2 apart. A line with `BAD` or a non-empty list
-of errors at the end means trouble. A preview stops after 58 seconds; `PREVIEW_LIMIT=90` gives it more on a busy computer. Add every new Rust command to the answers in the script, otherwise the page gets `null`.
+of errors at the end means trouble. A preview stops after 58 seconds; `PREVIEW_LIMIT=90` gives it more on a busy computer. `PREVIEW_SLOW=4` makes the pages four times slower, which shows what will fail on GitHub's machines. Add every new Rust command to the answers in the script, otherwise the page gets `null`.
 
 | Script | What for |
 |---|---|
@@ -147,6 +147,8 @@ of errors at the end means trouble. A preview stops after 58 seconds; `PREVIEW_L
 - A style reaches a page only after `tidy` in `src/style.rs`. Do not weaken it: files come from strangers. No free CSS, no addresses, no scripts.
 - A new layout moves in steps: the page leaves the screen, the window moves, the page comes back. The time to leave is written twice, as `LEAVE` in `src/look.rs` and in `ui/look.js`. Keep both the same.
 - A page whose `body` is made of glass and moves needs an empty background on `html` (`ui/popup.css`, `ui/panel.css`). Without it the browser paints the glass on the whole window and it stays still. The computed style of `body` does not show it, only a picture does.
+- For people with animations turned off, `ui/theme.css` takes transitions away and does not shorten them. A short `transition-duration` on `*` gives a transition to everything, and then every change of size works one frame late:
+  “Show in folder” scrolled one row too little. The space for a dragged file (`.slot` in `ui/bar.css`) needs that one frame, because the events of a drag from our own window come all at once.
 - A pop-up whose card is lower than its window needs `class="hug"` on `<html>`. Without it the card stays at the bottom of the window, and with the bar at the top it is cut off. It happened to the hidden icons.
 - The format of a style file is a promise to other people. Add fields, do not change the meaning of existing ones, and raise `FORMAT` only when an old program would show nonsense.
 - There may be several shelf windows (`bar`, `bar-1`…), so events for them need `emit_to` with the right label.
