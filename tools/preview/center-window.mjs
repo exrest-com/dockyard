@@ -21,8 +21,7 @@ async function open(base, scheme, section = 0) {
     window.unseen = false; Object.defineProperty(document, "hidden", { get: () => window.unseen });` });
   await size(P, 1180, 800);
   P.log.length = 0;
-  await P.send("Page.reload");
-  await sleep(800);
+  await P.go(null, 800);
   return P;
 }
 

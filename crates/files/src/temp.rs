@@ -10,7 +10,8 @@ impl Temp {
         static NEXT: AtomicU32 = AtomicU32::new(0);
         let here = std::env::temp_dir().join(format!("dockyard-pliki-{}-{}-{name}", std::process::id(), NEXT.fetch_add(1, Relaxed)));
         fs::create_dir_all(&here).unwrap();
-        Temp(path::normal(here.to_str().unwrap()).unwrap())
+        // Folder tymczasowy bywa podany krótką nazwą (`C:\Users\RUNNER~1`), a my oddajemy zawsze długie.
+        Temp(path::long(&path::normal(here.to_str().unwrap()).unwrap()))
     }
 
     pub fn at(&self, name: &str) -> String {

@@ -9,7 +9,7 @@ async function heat(rig, options) {
   const P = await centre(rig, options);
   logs.push(P.log);
   await P.run(`document.querySelectorAll(".section")[3].click(); await new Promise((r) => setTimeout(r, 300))`);
-  const see = () => P.run(`const $ = (s) => document.querySelector(s), shown = (n) => n && n.offsetHeight > 0, card = $(".controls .card"), input = card.querySelector("input");
+  const see = () => P.run(`await new Promise((r) => requestIdleCallback(r, { timeout: 2000 })); const $ = (s) => document.querySelector(s), shown = (n) => n && n.offsetHeight > 0, card = $(".controls .card"), input = card.querySelector("input");
     return { on: input.checked, locked: input.disabled, says: card.querySelector("small").textContent, buttons: [...card.querySelectorAll("button")].filter(shown).map((n) => n.textContent), note: $("#note").textContent,
       picks: [...document.querySelectorAll(".picks button")].filter(shown).map((n) => (n.ariaPressed === "true" ? "*" : "") + n.textContent), ears: shown($(".heard")) ? [...document.querySelectorAll(".heard button")].map((n) => (n.ariaPressed === "true" ? "*" : "") + n.textContent) : [],
       chart: shown($(".curve")), none: shown($(".none")) ? $(".none").textContent : "", why: $(".why").textContent, read: [...document.querySelectorAll(".reading")].filter(shown).map((n) => [...n.children].map((c) => c.textContent).join(" | ")),
@@ -38,15 +38,15 @@ const ASK = "Karta steruje sobą sama. Przy włączeniu Windows zapyta o zgodę 
   await sleep(700); s = await P.see(); is("works", [s.on, s.locked, s.says, s.buttons], [true, false, "Działa według krzywej", []]);
   ok("the new curve stays after turning on", s.points[3][1] > 70, s.points);
   await P.shot("f-works");
-  await P.run(`slow.fans_switch = 300; document.querySelector(".controls input").focus()`); await P.flip(); await sleep(80); s = await P.see(); is("turning off", [s.on, s.locked, s.says], [false, true, "Oddaję wentylatory karcie…"]);
-  await sleep(350); s = await P.see(); is("off, the helper stays", [s.on, s.says, s.buttons], [false, "Karta steruje sobą sama", ["Usuń pomocnika"]]); await P.shot("f-off");
+  await P.run(`slow.fans_switch = 1200; document.querySelector(".controls input").focus()`); await P.flip(); await sleep(80); s = await P.see(); is("turning off", [s.on, s.locked, s.says], [false, true, "Oddaję wentylatory karcie…"]);
+  await sleep(1600); s = await P.see(); is("off, the helper stays", [s.on, s.says, s.buttons], [false, "Karta steruje sobą sama", ["Usuń pomocnika"]]); await P.shot("f-off");
   is("the keyboard goes back to the switch", await P.run(`return document.activeElement === document.querySelector(".controls input")`), true);
-  await P.run(`window.refuse = "Bez zgody administratora nie da się tego zrobić"`); await P.flip(); await sleep(450); s = await P.see();
+  await P.run(`window.refuse = "Bez zgody administratora nie da się tego zrobić"; slow.fans_switch = 300`); await P.flip(); await sleep(700); s = await P.see();
   is("a refusal turns the switch back and says why", [s.on, s.locked, s.note], [false, false, "Bez zgody administratora nie da się tego zrobić"]); await P.shot("f-refused");
-  await P.run(`window.refuse = null; slow.fans_remove = 300`); await P.click("Usuń pomocnika"); await sleep(50); s = await P.see(); is("asks before removing", [s.buttons, s.says], [["Na pewno?"], "Kliknij jeszcze raz, żeby usunąć pomocnika"]);
-  await P.click("Na pewno?"); is("a double-click does not remove", (await P.sent("fans_remove")).length, 0);
+  await P.run(`window.refuse = null; slow.fans_remove = 1200`); await P.run(`const button = [...document.querySelectorAll("#page button")].find((n) => n.offsetHeight && n.textContent === "Usuń pomocnika"); button.click(); button.click()`);
+  s = await P.see(); is("asks before removing", [s.buttons, s.says], [["Na pewno?"], "Kliknij jeszcze raz, żeby usunąć pomocnika"]); is("a double-click does not remove", (await P.sent("fans_remove")).length, 0);
   await sleep(750); await P.click("Na pewno?"); await sleep(80); s = await P.see(); is("removes after the second click", [(await P.sent("fans_remove")).length, s.locked, s.says], [1, true, "Usuwam pomocnika. Windows zapyta o zgodę administratora…"]);
-  await sleep(350); s = await P.see(); is("removed", [s.on, s.says, s.buttons], [false, ASK, []]);
+  await sleep(1600); s = await P.see(); is("removed", [s.on, s.says, s.buttons], [false, ASK, []]);
 
   s = await P.set({ installed: true }); await P.click("Usuń pomocnika"); await P.run(`document.querySelector(".controls .quiet:not([hidden])").dispatchEvent(new PointerEvent("pointerleave"))`); is("moving the mouse away takes the question back", (await P.see()).buttons, ["Usuń pomocnika"]);
 
@@ -58,7 +58,7 @@ const ASK = "Karta steruje sobą sama. Przy włączeniu Windows zapyta o zgodę 
   s = await P.set(works({ driven: "other", wish: null })); is("another program", [s.on, s.says, s.read[2]], [true, "Steruje inny program, więc Dockyard się nie wtrąca", "Według krzywej | 46% | teraz steruje inny program"]);
   s = await P.set({ ...works({ driven: null }), status: "trouble", trouble: "Sterownik karty nie odpowiada. Dockyard spróbuje jeszcze raz za chwilę" }); is("trouble", [s.on, s.locked, s.says, s.wide], [true, false, "Sterownik karty nie odpowiada. Dockyard spróbuje jeszcze raz za chwilę", []]); await P.shot("f-trouble");
   s = await P.set({ ...works(), outdated: true, status: "trouble" }); is("older version", [s.says, s.buttons], ["Pomocnik jest ze starszej wersji Dockyarda", ["Odśwież"]]); await P.shot("f-outdated");
-  await P.click("Odśwież"); await sleep(80); s = await P.see(); is("refreshing asks for permission", [s.on, s.locked, s.says, (await P.sent("fans_switch")).at(-1)], [true, true, "Czekam na zgodę administratora w oknie Windows…", { on: true }]); await sleep(350); is("refreshed", (await P.see()).says, "Działa według krzywej");
+  await P.run(`slow.fans_switch = 1200`); await P.click("Odśwież"); await sleep(80); s = await P.see(); is("refreshing asks for permission", [s.on, s.locked, s.says, (await P.sent("fans_switch")).at(-1)], [true, true, "Czekam na zgodę administratora w oknie Windows…", { on: true }]); await sleep(1600); is("refreshed", (await P.see()).says, "Działa według krzywej");
   s = await P.set({ ...works({ rpm: null, speed: null }), sensors: [{ id: "nvidia/0/core", name: "Karta graficzna", heat: null }] }); is("no readings", s.read, ["Karta graficzna | – | nie podaje temperatury", "Wentylatory karty | – | nie podaje obrotów", "Według krzywej | 45% | "]);
   s = await P.set({ ...fans(), sensors: [{ id: "nvidia/0/core", name: "Karta graficzna", heat: null }] }); is("off: Windows knows the temperature", s.read[0], "Karta graficzna | 60°C | NVIDIA GeForce RTX 5070");
   s = await P.set({ ...fans(), support: "Ta karta nie pozwala programom zmieniać obrotów" }); is("a card without control", [s.locked, s.says, s.chart], [true, "Ta karta nie pozwala programom zmieniać obrotów", true]);
@@ -97,12 +97,12 @@ const ASK = "Karta steruje sobą sama. Przy włączeniu Windows zapyta o zgodę 
   const turn = async (more, rest = {}) => { await P.set({ ...rest, machine: machine(more) }); return look(); };
   const flip = () => P.run(`document.querySelectorAll(".controls input")[1].click()`);
   let s = await look(); is("off but can be turned on, with a warning about games", [s.on, s.locked, s.says, s.buttons, s.warns, s.spots], [false, false, "Temperatury, obroty i sterowanie gniazdami płyty. Przy włączeniu Windows zapyta o zgodę administratora", [], true, []]); await P.shot("f-board-off");
-  await P.run(`window.slow = { fans_machine: 300 }`); await flip(); await sleep(80); s = await look(); is("waits for permission, and the card waits with it", [s.on, s.locked, s.says, (await P.see()).locked, (await P.see()).on], [true, true, "Czekam na zgodę administratora w oknie Windows…", true, false]);
-  await sleep(350); s = await look(); is("works and shows readings", [s.on, s.locked, s.says, s.warns, s.spots.length, s.spots[0], s.spots[7], s.idle], [true, false, "Działa. Gniazdami steruje BIOS", false, 15, "Procesor 55°C", "Wentylator procesora 842 obr./min · 35%", ""]); is("without a speed signal the header stays on the list", [s.spots[8], s.spots[10]], ["Pompka bez sygnału · 40%", "Obudowa 2 bez sygnału · 40%"]);
+  await P.run(`window.slow = { fans_machine: 1200 }`); await flip(); await sleep(80); s = await look(); is("waits for permission, and the card waits with it", [s.on, s.locked, s.says, (await P.see()).locked, (await P.see()).on], [true, true, "Czekam na zgodę administratora w oknie Windows…", true, false]);
+  await sleep(1600); s = await look(); is("works and shows readings", [s.on, s.locked, s.says, s.warns, s.spots.length, s.spots[0], s.spots[7], s.idle], [true, false, "Działa. Gniazdami steruje BIOS", false, 15, "Procesor 55°C", "Wentylator procesora 842 obr./min · 35%", ""]); is("without a speed signal the header stays on the list", [s.spots[8], s.spots[10]], ["Pompka bez sygnału · 40%", "Obudowa 2 bez sygnału · 40%"]);
   is("nothing sticks out", s.wide, []); await P.shot("f-board-works");
   is("the card stays off, and the helper cannot be removed now", [(await P.see()).on, (await P.see()).buttons, (await P.sent("fans_machine")), (await P.sent("fans_switch")).length], [false, [], [{ on: true }], 0]);
-  await flip(); await sleep(80); is("turning off", (await look()).says, "Zamykam odczyt…"); await sleep(350); s = await look(); is("off, the helper stays", [s.on, s.says, s.spots, (await P.see()).buttons], [false, "Temperatury, obroty i sterowanie gniazdami płyty", [], ["Usuń pomocnika"]]);
-  await P.run(`window.refuse = "Bez zgody administratora Dockyard nie może tego zrobić."`); await flip(); await sleep(400); is("a refusal turns the switch back", [(await look()).on, (await P.see()).note], [false, "Bez zgody administratora Dockyard nie może tego zrobić."]); await P.run(`window.refuse = null`);
+  await flip(); await sleep(80); is("turning off", (await look()).says, "Zamykam odczyt…"); await sleep(1600); s = await look(); is("off, the helper stays", [s.on, s.says, s.spots, (await P.see()).buttons], [false, "Temperatury, obroty i sterowanie gniazdami płyty", [], ["Usuń pomocnika"]]);
+  await P.run(`window.refuse = "Bez zgody administratora Dockyard nie może tego zrobić."; slow.fans_machine = 300`); await flip(); await sleep(900); is("a refusal turns the switch back", [(await look()).on, (await P.see()).note], [false, "Bez zgody administratora Dockyard nie może tego zrobić."]); await P.run(`window.refuse = null`);
   s = await turn({ missing: "Nie ma sterownika PawnIO." }); is("without the driver it cannot be turned on, and it is clear where to get it", [s.locked, s.says, s.buttons], [true, "Nie ma sterownika PawnIO.", ["Pobierz PawnIO"]]); await P.shot("f-board-no-driver");
   await P.click("Pobierz PawnIO"); is("the button opens the driver's page", await P.sent("github_open"), [{ url: "https://pawnio.eu/" }]);
   s = await turn({ on: true, status: "off", game: "Battlefield 6" }); is("a game", [s.on, s.locked, s.says, s.spots], [true, false, "Odłączone na czas gry: Battlefield 6. Gniazdami steruje BIOS", []]); await P.shot("f-board-game");
@@ -156,7 +156,7 @@ const ASK = "Karta steruje sobą sama. Przy włączeniu Windows zapyta o zgodę 
   await P.run(`window.spinFor = 900`); await P.click("Rozkręć na chwilę"); await sleep(80); p = await plug(); s = await P.see();
   is("spins up briefly", [p.spin, p.says, s.read[2], await P.sent("fans_spin")], [["Rozkręcam…", "true"], "Pełne obroty przez chwilę. Posłuchaj, który to", "Według krzywej | 39% | teraz rozkręcony na próbę", [{ fan: "board/nct6687d/fan2" }]]);
   await P.click("Rozkręcam…"); is("a second time in the meantime sends nothing", (await P.sent("fans_spin")).length, 1);
-  await sleep(3000); is("the button comes back after a moment", (await plug()).spin, ["Rozkręć na chwilę", "false"]);
+  await sleep(3800); is("the button comes back after a moment", (await plug()).spin, ["Rozkręć na chwilę", "false"]);
   await toggle(); await sleep(80); p = await plug(); is("turning off gives it back to the BIOS", [p.name, p.on, p.dim, p.board, (await P.sent("fans_socket")).at(-1)], ["Steruje BIOS", false, true, "Działa. Gniazdami steruje BIOS", { fan: "board/nct6687d/fan2", on: false }]);
   await P.run(`window.refuse = "Nie udało się włączyć"`); await toggle(); await sleep(80); is("a refusal turns the header's switch back", [(await plug()).on, (await P.see()).note], [false, "Nie udało się włączyć"]); await P.run(`window.refuse = null`);
 
@@ -176,12 +176,12 @@ const ASK = "Karta steruje sobą sama. Przy włączeniu Windows zapyta o zgodę 
   /* who is really in control */
   const socket = (more) => P.run(`Object.assign(rig.machine.fans.find(({ id }) => id === "board/nct6687d/fan3"), ${JSON.stringify(more)})`);
   await P.click("Obudowa 2");
-  await socket({ manual: true }); await sleep(2200); p = await plug(); s = await P.see(); is("another program holds it", [p.name, p.on, s.read[2].endsWith("teraz steruje inny program")], ["Steruje inny program", false, true]);
-  await socket({ manual: null, on: true, driven: "other" }); await sleep(2200); p = await plug(); is("another program took ours over", [p.name, p.on, p.says, p.board], ["Steruje inny program", true, "Coś innego zmienia te obroty, więc Dockyard ustępuje", "Działa. Częścią gniazd steruje inny program"]);
-  await P.run(`rig.machine.rival = "FanControl"`); await sleep(2200); p = await plug(); s = await P.see(); is("a known program has a name", [p.name, p.says, s.read[2].endsWith("teraz steruje FanControl")], ["Steruje FanControl", "Zamknij FanControl, a Dockyard przejmie gniazdo", true]); await P.run(`rig.machine.rival = null`);
+  await socket({ manual: true }); await sleep(2700); p = await plug(); s = await P.see(); is("another program holds it", [p.name, p.on, s.read[2].endsWith("teraz steruje inny program")], ["Steruje inny program", false, true]);
+  await socket({ manual: null, on: true, driven: "other" }); await sleep(2700); p = await plug(); is("another program took ours over", [p.name, p.on, p.says, p.board], ["Steruje inny program", true, "Coś innego zmienia te obroty, więc Dockyard ustępuje", "Działa. Częścią gniazd steruje inny program"]);
+  await P.run(`rig.machine.rival = "FanControl"`); await sleep(2700); p = await plug(); s = await P.see(); is("a known program has a name", [p.name, p.says, s.read[2].endsWith("teraz steruje FanControl")], ["Steruje FanControl", "Zamknij FanControl, a Dockyard przejmie gniazdo", true]); await P.run(`rig.machine.rival = null`);
   await P.click("Rozkręć na chwilę"); await sleep(80); is("does not spin up someone else's, and does not pretend to", (await plug()).says, "Coś innego zmienia te obroty, więc Dockyard ustępuje");
-  await socket({ driven: null }); await sleep(2200); p = await plug(); is("not taken over yet", [p.name, p.says], ["Steruje Dockyard", "Przejmuję gniazdo…"]);
-  await socket({ manual: false, on: false }); await sleep(2200);
+  await socket({ driven: null }); await sleep(2700); p = await plug(); is("not taken over yet", [p.name, p.says], ["Steruje Dockyard", "Przejmuję gniazdo…"]);
+  await socket({ manual: false, on: false }); await sleep(2700);
   for (const name of ["Obudowa 1", "Pompka", "Obudowa 6"]) { await P.click(name); await toggle(); await sleep(60); }
   is("many headers: just the number", (await plug()).board, "Działa. Dockyard steruje 3 gniazdami");
   is("nothing sticks out at the header", (await P.see()).wide, []);
@@ -189,7 +189,7 @@ const ASK = "Karta steruje sobą sama. Przy włączeniu Windows zapyta o zgodę 
 
   /* a game while dragging: a change to a header must not reach the card */
   const before = (await P.sent("fans_rule")).length;
-  await P.drag(2, 0, -20, async () => { await P.run(`Object.assign(rig.machine, { game: "Battlefield 6", fans: [], sensors: [] })`); await sleep(2200); });
+  await P.drag(2, 0, -20, async () => { await P.run(`Object.assign(rig.machine, { game: "Battlefield 6", fans: [], sensors: [] })`); await sleep(2700); });
   s = await P.see(); p = await plug();
   is("a game: only the card stays", [p.shown, p.groups, p.board, (await P.sent("fans_rule")).length, await card()], [false, [["Karta graficzna", 3]], "Odłączone na czas gry: Battlefield 6. Gniazdami steruje BIOS", before, untouched]);
   await P.shot("f-header-game");

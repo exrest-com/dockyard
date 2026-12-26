@@ -264,7 +264,10 @@ function openSlot({ paths, x }) {
   slot.append(iconFor({ target: paths[0], name: paths[0].split("\\").at(-1) }));
   moveSlot({ x });
   void slot.offsetWidth;
-  slot.classList.add("open");
+  // Luka otwiera się dopiero w następnej klatce. Po przeciąganiu z naszego okna zdarzenia przychodzą wszystkie naraz,
+  // a człowiek celował w Kosz tam, gdzie stał przed jej otwarciem.
+  const fresh = slot;
+  requestAnimationFrame(() => slot === fresh && fresh.classList.add("open"));
 }
 
 function closeSlot() {

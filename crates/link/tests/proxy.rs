@@ -14,10 +14,10 @@ use std::{
 const LONG: Duration = Duration::from_secs(10);
 
 fn example(name: &str) -> PathBuf {
+    // Różne wersje Cargo trzymają testy w różnych folderach, ale przykłady zawsze leżą gdzieś wyżej.
     let tests = env::current_exe().unwrap();
-    let file = tests.ancestors().nth(2).unwrap().join("examples").join(format!("{name}.exe"));
-    assert!(file.exists(), "najpierw `cargo build -p link --examples`");
-    file
+    let found = tests.ancestors().map(|up| up.join("examples").join(format!("{name}.exe"))).find(|file| file.exists());
+    found.expect("najpierw `cargo build -p link --examples`")
 }
 
 /// Uruchomiony przykład. Ginie razem z testem.

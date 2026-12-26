@@ -22,10 +22,10 @@ const still = `{ const Real = Date, now = Real.UTC(2026, 11, 25, 12, 34, 20); wi
 async function open(width, height, more = {}, scheme = "dark", from = null) {
   const page = await look("theme.css", answers(more), "panel-0", width, height, scheme);
   await page.send("Page.addScriptToEvaluateOnNewDocument", { source: still });
-  await page.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: scheme }, { name: "prefers-reduced-motion", value: "reduce" }] });
+  await page.calm();
   // The glass lines up with the wallpaper by the screen, so the screen must be as wide as the bar.
   await page.send("Emulation.setDeviceMetricsOverride", { width, height, screenWidth: width, screenHeight: 1440, deviceScaleFactor: 1, mobile: false });
-  await page.send("Page.navigate", { url: `${from ?? HERE}/panel.html` }); await sleep(900);
+  await page.go(`${from ?? HERE}/panel.html`, 900);
   return page;
 }
 const HERE = `http://127.0.0.1:${process.env.PREVIEW_PORT ?? 9555}`;
