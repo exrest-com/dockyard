@@ -2,6 +2,7 @@ import { caption, choices, isList, placeOf, row, start, tabOf, TABS, view as pag
 import { ago, count, day, face, GITHUB, sentence, SIGNS, TESTS, what } from "./changes.js";
 import { el, invoke, label, listen, onOpen } from "./common.js";
 import { closeAccounts, drawAccount, showSigning, signIn } from "./github-account.js";
+import { makeOrder } from "./github-order.js";
 import { makeOwners } from "./github-owners.js";
 
 const $ = (id) => document.getElementById(id);
@@ -10,7 +11,7 @@ const ours = { target: { kind: "AnyLabel", label } }; // zdarzenia tylko dla teg
 const ALL = ""; // wszystkie konta naraz
 const clock = new Intl.DateTimeFormat("pl", { hour: "2-digit", minute: "2-digit" });
 
-let view = { now: null, trouble: null, unread: [], added: [] };
+let view = { now: null, trouble: null, unread: [], added: [], order: [], folded: [], pins: null };
 let owner = ALL;
 let tab = "changes";
 // Droga od listy do tego, na co patrzymy; pusta to lista główna. Miejsce: { look, data, trouble, part, at, nodes, pictures }.
@@ -32,8 +33,8 @@ const here = () => trail.at(-1) ?? null;
 const own = (login) => view.now?.owners.some((each) => each.login === login);
 const isAdded = (login) => login !== ALL && !own(login);
 const extra = () => (view.added ?? []).filter(({ login }) => !own(login));
-/** Odpowiedź w tle dotyczy listy głównej, więc wnętrza repozytorium nie rusza. */
-const more = makeOwners(() => view.now && !here() && redraw());
+/** Odpowiedź w tle dotyczy listy głównej i tego, co po lewej, więc wnętrza repozytorium nie rusza. */
+const more = makeOwners(() => view.now && (here() ? drawOwners() : redraw()));
 
 /* ---- kłopoty ---- */
 
@@ -148,38 +149,121 @@ function pullRow(pull) {
 
 /* ---- widoki ---- */
 
+const SIDE_FRESH = 10 * 60_000; // przypięte zmieniają się rzadko, a pytanie to kolejne pół sekundy pracy GitHuba
+const SHOWN = 6; // tyle przypiętych stoi pod organizacją; reszta jest w zakładce
+
+/** Organizacje w kolejności ustawionej przez człowieka, a nieustawione na końcu. */
+function everyone() {
+  const place = ({ login }) => ((at) => (at < 0 ? Infinity : at))((view.order ?? []).indexOf(login));
+  const all = [...view.now.owners, ...extra()];
+  return all.map((account, at) => [place(account), at, account]).sort((a, b) => (a[0] === b[0] ? a[1] - b[1] : a[0] - b[0])).map(([, , account]) => account);
+}
+
+const order = makeOrder($("owners"), [".nail", ".owner"], (node, siblings) => {
+  if (!node) return drawOwners(); // odłożone na miejsce, a w trakcie mogło przyjść coś nowego
+  if (node.matches(".owner")) return arrange(siblings.map(({ dataset }) => dataset.login));
+  more.arrange(node.closest(".owner").dataset.login, siblings.map(({ dataset }) => dataset.repo)).catch(showTrouble);
+});
+
+async function arrange(owners) {
+  const before = view.order;
+  view.order = owners;
+  drawOwners();
+  try {
+    await invoke("github_arrange", { owners });
+  } catch (trouble) {
+    view.order = before;
+    showTrouble(trouble);
+  }
+}
+
+async function fold(login, on) {
+  const before = view.folded ?? [];
+  view.folded = on ? [...before, login] : before.filter((each) => each !== login);
+  drawOwners();
+  try {
+    await invoke("github_fold", { login, on });
+  } catch (trouble) {
+    view.folded = before;
+    showTrouble(trouble);
+  }
+}
+
+/** Drugi, mały przycisk w wierszu organizacji. */
+function small(className, icon, title, name, action) {
+  const button = el("button", `round ${className}`, { innerHTML: icon, title, ariaLabel: `${title}: ${name}` });
+  button.dataset.key = `${className} ${name}`;
+  button.addEventListener("click", action);
+  return button;
+}
+
 function drawOwners() {
-  const { owners, changes } = view.now;
-  const fresh = (login) => changes.filter((change) => marks.has(change.id) && (login === ALL || ownerOf(change.repo) === login)).length;
-  const button = (login, name, picture) => {
-    const node = el("button", "", { title: login || name });
-    node.ariaCurrent = String(login === owner);
-    node.append(picture, el("span", "name", { textContent: name }));
-    if (fresh(login)) node.append(el("span", "count", { textContent: fresh(login) }));
+  if (order.busy()) return; // to, co człowiek trzyma, nie może mu zniknąć spod ręki
+  const { changes } = view.now;
+  const fresh = (fits) => changes.filter((change) => marks.has(change.id) && fits(change.repo)).length;
+  const badge = (number) => (number ? [el("span", "count", { textContent: number, title: count(number, "nowa zmiana", "nowe zmiany", "nowych zmian") })] : []);
+  const inside = here()?.look.repo;
+  more.pins.get("", SIDE_FRESH);
+  const pinned = new Map(everyone().map(({ login }) => [login, more.pinned(login)]));
+  const nailed = inside && [...pinned].some(([login, list]) => !view.folded?.includes(login) && list.slice(0, SHOWN).some(({ name }) => name === inside));
+
+  const button = (login, name, picture, number) => {
+    const node = el("button", "", { title: login ? `${login}\nPrzeciągnij, żeby przestawić` : name });
+    node.dataset.key = `owner ${login}`;
+    node.ariaCurrent = String(login === owner && !nailed);
+    node.append(picture, el("span", "name", { textContent: name }), ...badge(number));
     node.addEventListener("click", () => choose(login));
     return node;
   };
-  const everything = el("span", "face", { innerHTML: GITHUB });
-  $("owners").replaceChildren(
-    button(ALL, "Wszystko", everything),
-    ...owners.map(({ login, name, avatar }) => {
-      if (!faces.has(login)) faces.set(login, face(login, avatar));
-      return button(login, name, faces.get(login));
-    }),
-    ...extra().map((account) => {
-      const line = el("div", "line");
-      const drop = el("button", "round drop", { innerHTML: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="m6.5 6.5 7 7m0-7-7 7"/></svg>', title: "Usuń z listy", ariaLabel: `Usuń z listy: ${account.name}` });
-      drop.addEventListener("click", () => remove(account.login));
-      if (!faces.has(account.login)) faces.set(account.login, face(account.login, account.avatar));
-      line.append(button(account.login, account.name, faces.get(account.login)), drop);
-      return line;
-    }),
-    add,
-  );
+  const nail = (login, repo) => {
+    const node = el("button", "nail", { title: [repo.name, TESTS[repo.ci]].filter(Boolean).join("\n") });
+    Object.assign(node.dataset, { repo: repo.name, key: `nail ${login} ${repo.name}` });
+    node.ariaCurrent = String(repo.name === inside);
+    node.append(el("span", `tests ${repo.ci ?? ""}`), el("span", "name", { textContent: shortName(repo.name) }), ...badge(fresh((name) => name === repo.name)));
+    node.addEventListener("click", () => jump(repo.name));
+    return node;
+  };
+  const group = ({ login, name, avatar }) => {
+    if (!faces.has(login)) faces.set(login, face(login, avatar));
+    const list = pinned.get(login);
+    const folded = view.folded?.includes(login);
+    const line = el("div", "line");
+    line.append(button(login, name, faces.get(login), fresh((repo) => ownerOf(repo) === login)));
+    if (list.length) {
+      const arrow = small("fold", FOLD, folded ? "Pokaż przypięte" : "Zwiń przypięte", name, () => fold(login, !folded));
+      arrow.ariaExpanded = String(!folded);
+      line.append(arrow);
+    }
+    if (isAdded(login)) line.append(small("drop", CROSS, "Usuń z listy", name, () => remove(login)));
+    const node = el("div", "owner");
+    node.dataset.login = login;
+    node.append(line);
+    if (list.length && !folded) {
+      const nails = el("div", "nails");
+      nails.append(...list.slice(0, SHOWN).map((repo) => nail(login, repo)));
+      if (list.length > SHOWN) {
+        const rest = el("button", "rest", { textContent: `Jeszcze ${list.length - SHOWN}` });
+        rest.dataset.key = `rest ${login}`;
+        rest.addEventListener("click", () => ((tab = "pinned"), choose(login)));
+        nails.append(rest);
+      }
+      node.append(nails);
+    }
+    return node;
+  };
+
+  const [at, held] = [$("owners").scrollTop, $("owners").contains(document.activeElement) && document.activeElement.dataset.key];
+  $("owners").replaceChildren(button(ALL, "Wszystko", el("span", "face", { innerHTML: GITHUB }), fresh(() => true)), ...everyone().map(group), add);
+  $("owners").scrollTop = at;
+  if (held) [...$("owners").querySelectorAll("button")].find(({ dataset }) => dataset.key === held)?.focus({ preventScroll: true });
 }
+
+const FOLD = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="m6.5 8.5 3.5 3.5 3.5-3.5"/></svg>';
+const CROSS = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="m6.5 6.5 7 7m0-7-7 7"/></svg>';
 
 const add = el("button", "add", { title: "Dodaj organizację albo osobę z GitHuba" });
 add.append(el("span", "face", { innerHTML: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4.5v11M4.5 10h11"/></svg>' }), el("span", "name", { textContent: "Dodaj organizację" }));
+add.dataset.key = "add";
 add.addEventListener("click", () => ($("adding").hidden ? startAdding() : stopAdding()));
 
 function choose(login) {
@@ -508,6 +592,15 @@ function go(next, instead = false) {
   look(place);
 }
 
+/** Przypięte po lewej otwiera się od razu, a „wstecz” wraca na listę, nie do poprzedniego repozytorium. */
+function jump(name) {
+  const back = here() ? homeAt : null;
+  if (trail.length === 1 && here().look.repo === name) return;
+  trail = [];
+  go(start("changes", name));
+  homeAt = back ?? homeAt;
+}
+
 function leave(home = false) {
   trail = home === true ? [] : trail.slice(0, -1);
   const place = here();
@@ -543,12 +636,12 @@ function refresh() {
   waiting = setTimeout(() => document.body.classList.remove("busy"), 35_000); // gdyby odpowiedź nie przyszła
   invoke("github_refresh");
   if (here()) return look(here(), true);
-  if (tab !== "changes") more.pins.again();
+  more.pins.again();
   if (isAdded(owner)) more.visits.again(owner);
 }
 
 function show(next) {
-  const text = JSON.stringify([next.now, next.trouble, next.added]);
+  const text = JSON.stringify([next.now, next.trouble, next.added, next.order, next.folded]);
   const before = view.now?.me.login;
   const fresh = next.unread.filter((id) => !marks.has(id));
   for (const id of fresh) marks.add(id);
@@ -557,6 +650,8 @@ function show(next) {
   view = next;
   if (before && before !== next.now?.me.login) otherAccount();
   else if (came && more.pins.know()) more.pins.again();
+  // Przypięte znane sprzed otwarcia widać od razu, a o świeższe pytamy, gdy są stare.
+  if (next.pins && !more.pins.know() && !more.pins.asks()) more.pins.set("", new Map(next.pins.lists), Date.now() - next.pins.age * 1000);
   if (next.now && owner !== ALL && ![...next.now.owners, ...extra()].some(({ login }) => login === owner)) choose(ALL);
   seen();
   if (text === drawn && !fresh.length) return; // przerysowanie tego samego gubiłoby zaznaczenie
@@ -625,6 +720,13 @@ draw();
 await listen("github", ({ payload }) => {
   document.body.classList.remove("busy");
   show(payload);
+}, ours);
+/** Zmiana przypiętych w drugim oknie albo świeższa odpowiedź po naszej. */
+await listen("github-pins", ({ payload }) => {
+  const late = more.pins.asks(); // przepadające pytanie mogło dotyczyć kogoś, kogo tu jeszcze nie ma
+  more.pins.set("", new Map(payload));
+  if (late) more.pins.again();
+  if (view.now) here() ? drawOwners() : redraw();
 }, ours);
 await listen("github-signing", ({ payload }) => showSigning(payload), ours);
 /** Zamknięte okienko niczego nie trzyma w pamięci. Sprzątamy, gdy już znikło. */

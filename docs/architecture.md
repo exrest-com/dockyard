@@ -16,7 +16,7 @@ The interface and the code comments are in Polish. The names of the interface pa
   the volume without opening anything, and over the music widget it turns down only the player.
 - **Widgets**: weather, music, changes from GitHub, system load and temperatures, and how much of the Claude limits is used (off by default).
 - **GitHub in a pop-up**: code, pull requests with file diffs, issues, checks with logs and releases, without a browser. A button in the corner opens the same place in a large window.
-  On the left there is every organization of the account, others can be added, and each has its pinned repositories. The account at the bottom can be changed, and a new one signs in with a code.
+  On the left there is every organization of the account, others can be added, and each has its pinned repositories under it. The order of both is changed by dragging or with Alt and the arrow keys (`ui/github-order.js`), and an organization can be folded. The account at the bottom can be changed, and a new one signs in with a code.
 - **Styles**: the bar at the bottom with a shelf, or a thin bar at the top with a dock, as in macOS. Order, widths and colours can be changed on the preview,
   and a style is one file that can be shared. See [styles.md](styles.md). The picture on the Start button is chosen separately: one of ours or any picture from the disk.
 - **Dockyard Center** (Centrum Dockyard): in Overlays (Nakładki) and Widgets (Widgety) you can turn each of these parts on and off on a live preview of the desktop.

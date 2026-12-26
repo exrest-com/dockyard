@@ -40,6 +40,7 @@ struct Board {
     checked: Option<Instant>,
     /// Które to z kolei konto. Odpowiedź zaczęta na poprzednim nic już nie znaczy.
     turn: u64,
+    pins: owners::Shelf,
 }
 
 /// Wiadomość dla paska.
@@ -71,6 +72,11 @@ pub struct View {
     unread: Vec<String>,
     /// Organizacje i osoby dodane ręcznie.
     added: Vec<Account>,
+    /// Kolejność po lewej i czyje przypięte są zwinięte.
+    order: Vec<String>,
+    folded: Vec<String>,
+    /// Ostatnio znane przypięte; `None`, zanim ktokolwiek o nie zapytał.
+    pins: Option<owners::Known>,
 }
 
 impl Board {
@@ -94,8 +100,11 @@ impl Board {
     }
 
     fn view(&self, app: &AppHandle) -> View {
-        let added = app.state::<Store>().peek(|config| config.github_more.added.clone());
-        View { now: self.now.clone(), trouble: self.trouble.clone(), unread: self.unread.clone(), added }
+        let (added, order, folded) = app.state::<Store>().peek(|config| {
+            let more = &config.github_more;
+            (more.added.clone(), more.order.clone(), more.folded.clone())
+        });
+        View { now: self.now.clone(), trouble: self.trouble.clone(), unread: self.unread.clone(), added, order, folded, pins: self.pins.known() }
     }
 
     /// Inne konto: nic, co wiemy, go nie dotyczy.
