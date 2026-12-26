@@ -149,6 +149,8 @@ of errors at the end means trouble. A preview stops after 58 seconds; `PREVIEW_L
 - A page whose `body` is made of glass and moves needs an empty background on `html` (`ui/popup.css`, `ui/panel.css`). Without it the browser paints the glass on the whole window and it stays still. The computed style of `body` does not show it, only a picture does.
 - For people with animations turned off, `ui/theme.css` takes transitions away and does not shorten them. A short `transition-duration` on `*` gives a transition to everything, and then every change of size works one frame late:
   “Show in folder” scrolled one row too little. The space for a dragged file opens in the next frame on purpose (`openSlot` in `ui/bar.js`), because the events of a drag from our own window come all at once.
+- A page does not know that its window moves. `follow` in `src/own.rs` tells it, and `ui/behind.js` moves the wallpaper behind the glass. It sets the background of `body` directly: through `--at-x` the browser
+  would work out the style of everything in the window again, about 1 ms on every frame. `node tools\preview\real.mjs` times the message.
 - A pop-up whose card is lower than its window needs `class="hug"` on `<html>`. Without it the card stays at the bottom of the window, and with the bar at the top it is cut off. It happened to the hidden icons.
 - The format of a style file is a promise to other people. Add fields, do not change the meaning of existing ones, and raise `FORMAT` only when an old program would show nonsense.
 - There may be several shelf windows (`bar`, `bar-1`…), so events for them need `emit_to` with the right label.

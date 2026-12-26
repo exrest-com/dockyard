@@ -1125,6 +1125,7 @@ fn main() {
             center::center_state,
             center::center_set,
             center_window::center_window,
+            own::own_spot,
             center_window::center_button,
             center_window::center_maximized,
             fans::fans_state,

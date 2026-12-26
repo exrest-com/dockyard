@@ -45,6 +45,11 @@ try {
   let landed = false; for (let i = 0; i < 40 && !landed; i++) { landed = fs.existsSync(path.join(disk, "z zewnątrz.txt")); await sleep(100); }
   check("a file dropped from outside moves here, as in Windows on one drive", landed && !fs.existsSync(path.join(room, "z zewnątrz.txt")));
   await F.shot(`real-files-after-${style}`);
+  // The wallpaper behind the glass has to follow while the window moves, not after it. The screen is far away, so only the message is timed here.
+  const trip = await F.run(`const heard = []; const stop = await window.__TAURI__.event.listen("own-spot", ({ payload }) => heard.push([payload.x, performance.timeOrigin + performance.now()]));
+    const scale = devicePixelRatio, start = (await invoke("own_spot")).x, went = new Map(await invoke("trial_slide", { steps: 120 })); await new Promise((r) => setTimeout(r, 300)); stop();
+    const late = heard.map(([x, at]) => at - went.get(Math.round((x - start) * scale))).filter((ms) => !Number.isNaN(ms)).sort((a, b) => a - b); return { heard: late.length, middle: Math.round(late[late.length >> 1] * 10) / 10, last: Math.round(late.at(-1) * 10) / 10 }`);
+  check("a moving window tells its page where it is, at once", trip.heard > 80 && trip.middle < 8, trip); console.log("     ", JSON.stringify(trip));
   check("the page has no errors", !F.log.filter((line) => !line.includes("favicon")).length, F.log);
 
   const L = await attach("launchpad.html");

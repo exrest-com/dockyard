@@ -1,4 +1,5 @@
 /** Okno „Pliki”: jedna strona, dwa wyglądy. Tu jest rama okna, panel boczny, ścieżka i klawiatura; resztę robią pliki files-*.js. */
+import { followWallpaper, settle } from "./behind.js";
 import { el, invoke, label, listen, onLook } from "./common.js";
 import { plain } from "./match.js";
 import { checkCut, copy, copyPath, newFolder, open, paste, properties, say, share, startNaming, toggleHidden, trash, undo } from "./files-acts.js";
@@ -270,22 +271,6 @@ onTell((what) => {
   if (what === "choice" && isPeeking()) peek();
 });
 
-/** Tapeta za szkłem zgrywa się z pulpitem. Okno można przesunąć, a o tym strona nie wie, więc sprawdza przy okazji. */
-let stands = "";
-function settle() {
-  const [w, h] = [Math.max(screen.width, innerWidth), Math.max(screen.height, innerHeight)];
-  // Okno na styku monitorów wystaje poza tapetę jednego z nich, więc obraz trzyma się wtedy brzegu okna.
-  const at = (offset, room, size) => Math.min(0, Math.max(size - room, offset));
-  const now = [at((screen.availLeft ?? 0) - screenX, w, innerWidth), at((screen.availTop ?? 0) - screenY, h, innerHeight), w, h].map((n) => `${n}px`);
-  if (now.join() === stands) return;
-  stands = now.join();
-  const { style } = document.body;
-  style.setProperty("--at-x", now[0]);
-  style.setProperty("--at-y", now[1]);
-  style.setProperty("--wall-size", `${now[2]} ${now[3]}`);
-}
-root.addEventListener("pointerenter", settle);
-
 /* ---- przyciski ---- */
 
 for (const node of document.querySelectorAll("#frame button")) node.addEventListener("click", () => invoke("files_button", { button: node.dataset.button }));
@@ -459,7 +444,6 @@ onLook(({ explorer }) => {
 
 /** Okno było pod innymi, a pendrive'ów program nie pilnuje. */
 addEventListener("focus", () => {
-  settle();
   if (!state.path) return;
   refresh();
   readPlaces();
@@ -477,7 +461,7 @@ await listen("files-go", ({ payload }) => {
 }, ours);
 await listenDrops();
 frame();
-settle();
+followWallpaper();
 try {
   const start = await invoke("files_start");
   Object.assign(state.options, start.options);

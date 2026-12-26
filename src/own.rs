@@ -8,19 +8,43 @@ use crate::{
     win::{self, Frame, Screen},
     Reply,
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::{
     sync::{
         atomic::{AtomicIsize, Ordering::SeqCst},
         Mutex,
     },
     thread,
+    time::{Duration, Instant},
 };
 use tauri::{
     webview::{Color, PageLoadEvent},
-    AppHandle, Manager, Theme, WebviewWindow, WebviewWindowBuilder, WindowEvent, Wry,
+    AppHandle, Emitter, Manager, Theme, WebviewWindow, WebviewWindowBuilder, WindowEvent, Wry,
 };
-use windows::Win32::Foundation::HWND;
+use windows::Win32::Foundation::{HWND, POINT};
+
+/// Przy przesuwaniu Windows podaje nowe miejsce nawet tysiąc razy na sekundę, a ekran i tak nie pokaże więcej.
+const STEP: Duration = Duration::from_millis(4);
+
+/// Gdzie okno stoi na swoim monitorze i jak duży jest ten monitor, w pikselach CSS. Pod to strona dopasowuje tapetę za szkłem.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Spot {
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+}
+
+impl Spot {
+    fn of(hwnd: HWND) -> Option<Self> {
+        Some(Self::on(&win::screen_of(hwnd)?, win::corner(hwnd)?))
+    }
+
+    fn on(screen: &Screen, corner: POINT) -> Self {
+        let (monitor, css) = (screen.monitor, |v: i32| f64::from(v) / screen.scale);
+        Self { x: css(corner.x - monitor.left), y: css(corner.y - monitor.top), width: css(monitor.right - monitor.left), height: css(monitor.bottom - monitor.top) }
+    }
+}
 
 pub struct Own {
     /// Etykieta okna; jego strona to `page`.
@@ -171,6 +195,7 @@ impl Own {
             win::set_frame(hwnd, &frame);
         }
         self.window.store(hwnd.0 as isize, SeqCst);
+        self.follow(&window);
         let app = app.clone();
         window.on_window_event(move |event| match event {
             WindowEvent::CloseRequested { .. } => self.remember(&app),
@@ -178,6 +203,23 @@ impl Own {
             _ => {}
         });
         Ok(window)
+    }
+
+    /// Mówi stronie, dokąd okno jedzie. Sama się tego nie dowie, a tapeta za szkłem ma zostać na miejscu.
+    pub fn follow(&'static self, window: &WebviewWindow) {
+        let (app, told) = (window.app_handle().clone(), Mutex::new(None::<Instant>));
+        window.on_window_event(move |event| {
+            if !matches!(event, WindowEvent::Moved(_)) {
+                return;
+            }
+            let mut told = told.lock().unwrap();
+            if told.is_none_or(|at| at.elapsed() >= STEP) {
+                if let Some(spot) = Spot::of(self.hwnd()) {
+                    *told = Some(Instant::now());
+                    let _ = app.emit_to(self.label, "own-spot", spot);
+                }
+            }
+        });
     }
 
     fn kept(&self, app: &AppHandle) -> Option<Frame> {
@@ -218,6 +260,12 @@ impl Own {
     }
 }
 
+/// Gdzie stoi okno, które pyta.
+#[tauri::command]
+pub fn own_spot(window: WebviewWindow) -> Option<Spot> {
+    Spot::of(HWND(window.hwnd().ok()?.0))
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Button {
@@ -253,6 +301,14 @@ mod tests {
         let frame = github_window::WINDOW.middle(&screen(1366, 768, 1.25));
         assert_eq!((frame.right - frame.left, frame.bottom - frame.top), (1284, 676));
         assert!(frame.left > 0 && frame.top > 0);
+    }
+
+    #[test]
+    fn spot_is_counted_from_the_corner_of_its_monitor() {
+        let side = |left, right, scale| Screen { monitor: RECT { left, top: -200, right, bottom: 1240 }, work: RECT::default(), scale };
+        let spot = Spot::on(&side(-2560, 0, 1.0), POINT { x: -2000, y: 100 });
+        assert_eq!(spot, Spot { x: 560.0, y: 300.0, width: 2560.0, height: 1440.0 });
+        assert_eq!(Spot::on(&side(0, 2560, 1.25), POINT { x: 250, y: -200 }), Spot { x: 200.0, y: 0.0, width: 2048.0, height: 1152.0 });
     }
 
     #[test]

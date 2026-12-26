@@ -9,7 +9,7 @@ use windows::{
         Graphics::{
             Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS},
             Gdi::{
-                CombineRgn, CreateRectRgn, DeleteObject, GetMonitorInfoW, MonitorFromPoint, MonitorFromWindow, HMONITOR, MONITORINFO,
+                ClientToScreen, CombineRgn, CreateRectRgn, DeleteObject, GetMonitorInfoW, MonitorFromPoint, MonitorFromWindow, HMONITOR, MONITORINFO,
                 MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTOPRIMARY, RGN_OR, SetWindowRgn,
             },
         },
@@ -49,6 +49,12 @@ pub fn screen_of(hwnd: HWND) -> Option<Screen> {
 
 pub fn screen_at(point: POINT) -> Option<Screen> {
     screen(unsafe { MonitorFromPoint(point, MONITOR_DEFAULTTONEAREST) })
+}
+
+/// Lewy górny róg wnętrza okna na ekranie. Zewnętrzna krawędź to nie to samo: Windows dolicza do niej niewidoczną ramkę.
+pub fn corner(hwnd: HWND) -> Option<POINT> {
+    let mut corner = POINT::default();
+    unsafe { !IsIconic(hwnd).as_bool() && ClientToScreen(hwnd, &mut corner).as_bool() }.then_some(corner)
 }
 
 fn screen(handle: HMONITOR) -> Option<Screen> {

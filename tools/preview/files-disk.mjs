@@ -93,7 +93,7 @@ function disk({ now, maximized, start }) {
   window.images = { asked: 0, now: 0, most: 0 };
   const answers = {
     files_start: () => ({ place: start.place ?? null, select: start.select ?? null, options: { tiles: "grid", columns: "columns", sort: "name", down: false, hidden: false, side: true, ...start.options }, places: places() }),
-    files_places: places, files_options: () => null, files_maximized: () => maximized, files_watch: () => null,
+    files_places: places, files_options: () => null, files_maximized: () => maximized, own_spot: () => ({ x: 300, y: 200, width: 2560, height: 1440 }), files_watch: () => null,
     async files_list({ path }) { const ms = slowly[path]; let got, bad; try { got = list(path); } catch (e) { bad = e; } if (ms) await wait(ms); if (bad) throw bad; return structuredClone(got); },
     files_info: ({ path }) => info(path), files_text: ({ path }) => { const text = find(path)?.text; return text === undefined ? null : { text, cut: false }; },
     async files_image({ path, size, kind }) {
