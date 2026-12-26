@@ -305,7 +305,7 @@ const start = ["Mapy", "Czat", "Notatki", "Poczta", "Muzyka", "Wideo", "Zdjęcia
   ok("an empty list does not touch the layout", same(await E.slots(), saved) && !(await E.sent()).length && (await E.run("return document.querySelector('#note').textContent")) === "Wczytuję programy…");
 
   const C = await open(1280, 800, [], { closed: true, more: { backdrop: { image: null } } });
-  const hidden = await C.run("return getComputedStyle(document.body).opacity"); await C.run(`fire("open", "launchpad"); await new Promise((r) => setTimeout(r, 300))`);
+  const hidden = await C.run("return getComputedStyle(document.body).opacity"); await C.run(`fire("open", "launchpad"); await new Promise((r) => setTimeout(r, 300))`); await C.settled();
   ok("invisible until opened, also without a wallpaper", hidden === "0" && (await C.run("return getComputedStyle(document.body).opacity")) === "1"); await C.shot("launchpad-plain");
 }
 console.log(logs.flat().filter((l) => !l.includes("favicon")));
