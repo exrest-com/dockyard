@@ -1,6 +1,6 @@
 //! Pliki i foldery dla okna „Pliki”. Wszystko, co zmienia dysk, robi za nas Windows (`IFileOperation`), więc pytania
-//! o zamianę pliku, postęp i brak uprawnień wyglądają tak, jak człowiek je zna. Nic nie znika na stałe: usunięcie to
-//! zawsze Kosz, a gdy dysk go nie ma, odmawiamy.
+//! o zamianę pliku, postęp i brak uprawnień wyglądają tak, jak człowiek je zna. Usunięcie to zawsze
+//! Kosz, a gdy dysk go nie ma, odmawiamy. Na stałe znika tylko to, co już leży w Koszu, i tylko przez `Acts::erase`.
 //!
 //! Skrzynka nic nie wie o oknach programu. Uchwyt okna (HWND) przychodzi jako `isize` i służy tylko do tego, żeby
 //! okienka Windows stanęły nad właściwym oknem.
@@ -22,7 +22,7 @@ mod shell;
 mod temp;
 mod watch;
 
-pub use act::{check_name, Act, Acts, Done};
+pub use act::{check_name, Act, Acts, Done, Erased};
 pub use clip::{clipboard, copy, Clip};
 pub use drag::{drag, Effect};
 pub use find::find;

@@ -14,7 +14,7 @@ input::placeholder { color: var(--muted); }
 header { grid-area: head; display: flex; align-items: center; min-width: 0; }
 .round { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 10px; outline: none; transition: background .14s, color .14s, opacity .14s; }
 .round:hover { background: var(--raised); }
-:is(.round, .place, .crumb, .main, .tools button, .heads button, #toast button):focus-visible { box-shadow: 0 0 0 2px var(--focus); }
+:is(.round, .place, .crumb, .main, .plain, .tools button, .heads button, #toast button):focus-visible { box-shadow: 0 0 0 2px var(--focus); }
 .round:disabled { background: none; opacity: .4; }
 :is(.round, .place):active .i { scale: .88; }
 .i { transition: scale .18s var(--ease); }
@@ -75,6 +75,14 @@ button:is(:hover, :focus-visible):not(:disabled) > .i {
 #search { flex: 1; }
 #notice { flex: none; padding: 6px 14px; color: var(--muted); }
 
+/* ---- pasek nad Koszem ---- */
+#binned { flex: none; display: flex; align-items: center; gap: 8px; padding: 6px 8px 8px 14px; color: var(--muted); }
+#binned .words { flex: 1; }
+#binned .some { display: flex; gap: 8px; }
+button.plain { flex: none; height: 32px; padding: 0 14px; font-weight: 600; white-space: nowrap; color: var(--text); background: var(--raised); border-radius: 10px; outline: none; transition: background .14s; }
+button.plain:hover { background: color-mix(in srgb, var(--raised), var(--text) 10%); }
+button.plain:active { scale: .98; }
+
 /* ---- panel boczny ---- */
 #places { grid-area: side; display: flex; flex-direction: column; min-height: 0; overflow: hidden auto; }
 #places h2 { flex: none; color: var(--muted); }
@@ -126,6 +134,8 @@ footer { grid-area: foot; }
   .place[aria-current="true"]::before { scale: 1; }
   #notice { padding: 6px 14px 8px; }
 }
+[data-explorer="columns"] #binned { padding: 8px 12px 8px 16px; border-bottom: 1px solid var(--line); }
+[data-explorer="columns"] #binned .plain { height: 28px; border-radius: 14px; }
 .meter { display: block; height: 5px; border-radius: 3px; background: var(--raised); overflow: hidden; }
 .meter i { display: block; height: 100%; border-radius: 3px; background: var(--accent); }
 

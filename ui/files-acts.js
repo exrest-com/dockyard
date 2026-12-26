@@ -2,6 +2,7 @@
 import { el, invoke } from "./common.js";
 import { t } from "./words.js";
 import { choose, chosen, entriesOf, go, isDrives, listing, moves, readPlaces, refresh, seek, setOptions, state, tell } from "./files-state.js";
+import { sure } from "./files-sure.js";
 import { reveal } from "./files-view.js";
 import { above, BIN, isSpecial, quoted, said, same, things, under } from "./files-words.js";
 
@@ -49,8 +50,9 @@ async function change(act, since = moves()) {
   } catch (reason) {
     wrong(reason);
   }
-  if (done && state.find) mend(act, done);
+  if (done && state.find && state.path !== BIN) mend(act, done);
   await refresh();
+  seekBin();
   if (!done) return null;
   const made = new Set(done.made.map((path) => path.toLowerCase()));
   const paths = entriesOf().filter((entry) => made.has(entry.path.toLowerCase())).map((entry) => entry.path);
@@ -64,6 +66,9 @@ async function change(act, since = moves()) {
   readPlaces(); // zmieniło się wolne miejsce
   return done;
 }
+
+/** Szukanie w Koszu przegląda gotową listę, więc idzie dopiero po jej odświeżeniu. */
+const seekBin = () => state.find && state.path === BIN && seek(state.find.query, true);
 
 /** Wyników szukania nikt nie pilnuje, więc poprawiamy je sami, a gdy nie wiadomo jak, szukamy jeszcze raz. */
 function mend({ what, paths, path, name }, { made: [made], stopped }) {
@@ -91,7 +96,7 @@ export async function put(paths, to, how, since = moves()) {
 }
 
 export function trash(entries = chosen()) {
-  if (state.path === BIN) return say(t("To już jest w Koszu.", "It is already in the Recycle Bin."));
+  if (state.path === BIN) return erase(entries);
   if (!isDrives()) trashPaths(entries.map((entry) => entry.path));
 }
 
@@ -122,8 +127,47 @@ async function toBin(paths) {
   }
 }
 
-export function restore(entries = chosen()) {
-  if (entries.length) change({ what: "restore", paths: entries.map((entry) => entry.path) });
+export async function restore(entries = chosen()) {
+  if (!entries.length || binning) return; // drugi klik nie znalazłby już tego w Koszu i zakrył „Cofnij” błędem
+  binning = true;
+  try {
+    await change({ what: "restore", paths: entries.map((entry) => entry.path) });
+  } finally {
+    binning = false;
+  }
+}
+
+/* ---- na zawsze ---- */
+
+/** Usuwa z Kosza na stałe. Tego nie da się cofnąć, więc zawsze najpierw pytamy, a ścieżki są z chwili pytania. */
+export async function erase(entries = chosen()) {
+  if (!entries.length || binning) return;
+  const [{ name }] = entries;
+  const what = entries.length === 1 ? quoted(name) : things(entries.length);
+  const yes = await sure(t(`Usunąć na zawsze: ${what}?`, `Delete ${what} permanently?`), t("Tego nie da się cofnąć.", "This can't be undone."), t("Usuń na zawsze", "Delete permanently"));
+  if (!yes) return;
+  await clear(async () => {
+    const { gone, stopped } = await invoke("files_erase", { paths: entries.map((entry) => entry.path) });
+    say([t(`Usunięto na zawsze: ${gone}`, `Permanently deleted: ${gone}`), stopped && t("Reszta została w Koszu.", "The rest stayed in the Recycle Bin.")].filter(Boolean).join(". "));
+  });
+}
+
+/** Cały Kosz, ze wszystkich dysków. Pyta o to Windows. */
+export const empty = () => clear(() => invoke("files_empty"));
+
+async function clear(work) {
+  if (binning) return say(t("Poprzednie usuwanie jeszcze trwa.", "The previous delete is still running."));
+  binning = true;
+  try {
+    await work();
+  } catch (reason) {
+    wrong(reason);
+  } finally {
+    binning = false;
+  }
+  await refresh();
+  seekBin();
+  readPlaces();
 }
 
 /* ---- nazwy ---- */

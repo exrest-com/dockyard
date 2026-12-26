@@ -1,7 +1,7 @@
 /** Menu pod prawym przyciskiem i pod przyciskiem kolejności. */
 import { el, invoke } from "./common.js";
 import { t } from "./words.js";
-import { canPut, clipboard, copy, copyPath, newFolder, open, openWith, paste, pin, properties, restore, revealOutside, share, showPlace, startNaming, toggleHidden, trash, undo } from "./files-acts.js";
+import { canPut, clipboard, copy, copyPath, empty, erase, newFolder, open, openWith, paste, pin, properties, restore, revealOutside, share, showPlace, startNaming, toggleHidden, trash, undo } from "./files-acts.js";
 import { icon } from "./files-art.js";
 import { choose, chosen, entriesOf, go, isDrives, listing, orderOf, refresh, setOptions, setOrder, state } from "./files-state.js";
 import { BIN, isSpecial } from "./files-words.js";
@@ -163,7 +163,7 @@ function forEntries(entries) {
   const [first] = entries;
   const alone = entries.length === 1;
   const paths = entries.map((entry) => entry.path);
-  if (state.path === BIN) return [{ text: t("Przywróć", "Restore"), run: () => restore(entries) }, null, { text: t("Właściwości", "Properties"), hint: "Alt+Enter", run: () => properties(paths) }];
+  if (state.path === BIN) return [{ text: t("Przywróć", "Restore"), run: () => restore(entries) }, { text: t("Usuń na zawsze…", "Delete permanently…"), hint: "Delete", run: () => erase(entries) }, null, { text: t("Właściwości", "Properties"), hint: "Alt+Enter", run: () => properties(paths) }];
   if (isDrives()) {
     return [{ text: t("Otwórz", "Open"), hint: "Enter", run: () => open(entries) }, null, { text: t("Kopiuj ścieżkę", "Copy path"), run: () => copyPath(paths) }, alone && pinItem(first), { text: t("Pokaż w Eksploratorze Windows", "Show in File Explorer"), run: () => revealOutside(first.path) }, null, { text: t("Właściwości", "Properties"), hint: "Alt+Enter", run: () => properties(paths) }].filter((item) => item !== false);
   }
@@ -191,6 +191,8 @@ function forPlace() {
   const place = listing();
   const real = place && !isSpecial(state.path);
   return [
+    state.path === BIN && { text: t("Opróżnij Kosz…", "Empty Recycle Bin…"), off: !place?.entries.length, run: empty },
+    state.path === BIN && null,
     canPut() && { text: t("Nowy folder", "New folder"), hint: "Ctrl+Shift+N", run: newFolder },
     canPut() && pasteItem(state.path),
     { text: t("Cofnij", "Undo"), hint: "Ctrl+Z", run: undo },

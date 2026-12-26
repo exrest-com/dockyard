@@ -118,6 +118,14 @@ function disk({ now, maximized, start }) {
       const [made, text] = ACTS[act.what](some !== undefined && act.paths ? { ...act, paths: act.paths.slice(0, some) } : act);
       return act.what === "undo" && some !== undefined ? { made: [], undo: null, stopped: true } : { made, undo: text, stopped: some !== undefined };
     },
+    // `keeps`: how many of the chosen things stay in the bin. `refused`: the answer to the question of Windows is no.
+    async files_erase({ paths }) {
+      if (window.acting) await wait(window.acting);
+      const ids = paths.map((path) => bin.find(({ id }) => path.includes("\\" + id + "."))?.id).filter(Boolean); if (!ids.length) throw "Tego już nie ma w Koszu.";
+      const gone = ids.slice(0, ids.length - (window.keeps ?? 0)); for (const id of gone) bin.splice(bin.findIndex((each) => each.id === id), 1);
+      return { gone: gone.length, stopped: gone.length < ids.length };
+    },
+    files_empty: () => { if (!window.refused) bin.length = 0; return null; },
     files_copy({ paths, cut }) { clip = { paths, cut }; return null; }, files_clipboard: () => clip,
     files_drag: () => new Promise((done) => (drag = done)),
     files_run({ path }) { const node = find(path); return node?.children ? path : null; },

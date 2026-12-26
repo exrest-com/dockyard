@@ -3,12 +3,13 @@ import { followWallpaper, settle } from "./behind.js";
 import { el, invoke, label, listen, onLook } from "./common.js";
 import { t } from "./words.js";
 import { plain } from "./match.js";
-import { checkCut, copy, copyPath, newFolder, open, paste, properties, say, share, startNaming, toggleHidden, trash, undo } from "./files-acts.js";
+import { checkCut, copy, copyPath, empty, erase, newFolder, open, paste, properties, restore, say, share, startNaming, toggleHidden, trash, undo } from "./files-acts.js";
 import { icon } from "./files-art.js";
 import { listenDrops } from "./files-drag.js";
 import { closePeek, createInfo, isPeeking, peek, togglePeek } from "./files-info.js";
 import { closeMenu, forShortcut, isMenu, menuAt, showMenu, sortItems, viewsOf } from "./files-menu.js";
 import { back, canBack, canNext, choose, chosen, entriesOf, found, go, listing, mode, next, onTell, readPlaces, refresh, seek, seekFirst, setOptions, state, tell, trouble, up, upper } from "./files-state.js";
+import { giveUp, isAsking } from "./files-sure.js";
 import { active, draw, meter, press, reveal } from "./files-view.js";
 import "./lights.js";
 import { BIN, bytes, COMPUTER, isSpecial, nameOf, quoted, RECENT, said, same, steps, things, under } from "./files-words.js";
@@ -219,9 +220,32 @@ function drawFind() {
   $("notice").textContent = words.join(": ");
 }
 
+/** Pasek nad Koszem: co jest zaznaczone i co da się z tym zrobić. */
+const binned = (() => {
+  const [words, some] = [el("span", "words"), el("span", "some")];
+  const button = (text, action) => {
+    const node = el("button", "plain", { textContent: text });
+    node.addEventListener("click", () => action());
+    return node;
+  };
+  some.append(button(t("Przywróć", "Restore"), restore), button(t("Usuń na zawsze", "Delete permanently"), erase));
+  $("binned").append(words, some, button(t("Opróżnij Kosz", "Empty Recycle Bin"), empty));
+  return { words, some };
+})();
+
+function drawBin(place, chosen) {
+  const none = state.path !== BIN || !place?.entries.length || Boolean(trouble());
+  $("binned").hidden = none;
+  if (none) return;
+  const all = place.entries.length; // cały Kosz, także przy szukaniu i z ukrytymi, bo tyle zabierze opróżnienie
+  binned.words.textContent = chosen.length ? t(`Zaznaczono ${chosen.length} z ${all}`, `${chosen.length} of ${all} selected`) : things(all);
+  binned.some.hidden = !chosen.length;
+}
+
 function drawStatus() {
   const place = listing();
   const some = chosen();
+  drawBin(place, some);
   $("share").disabled = !some.some((entry) => !entry.folder) || state.path === BIN;
   if (wide.matches && state.look === "tiles" && state.options.side) side.show(some);
   if (!place || trouble()) return void ($("status").textContent = "");
@@ -389,7 +413,7 @@ addEventListener("keydown", (event) => {
   if (find || low === "f5" || (ctrl && low === "r")) {
     event.preventDefault();
     event.stopPropagation();
-    if (event.repeat || isMenu()) return;
+    if (event.repeat || isMenu() || isAsking()) return;
     if (!find) return void refresh();
     closePeek();
     $("search").focus();
@@ -402,7 +426,7 @@ addEventListener("keydown", (event) => {
   const low = key.toLowerCase();
   // Prawy Alt to dla Windows Ctrl i Alt naraz, a po polsku pisze się nim litery.
   const [ctrl, alt] = [event.ctrlKey && !event.altKey, event.altKey && !event.ctrlKey];
-  if (isMenu()) return;
+  if (isMenu() || isAsking()) return;
   // Przytrzymany klawisz robi swoje raz. Inaczej Delete usuwałby plik za plikiem.
   if (event.repeat && !(REPEAT.has(key) && !alt) && !(key.length === 1 && key !== " " && !ctrl && !alt)) return event.preventDefault();
   if (isPeeking()) {
@@ -428,6 +452,7 @@ addEventListener("keydown", (event) => {
 addEventListener("mouseup", (event) => {
   if (event.button !== 3 && event.button !== 4) return;
   event.preventDefault();
+  if (isAsking()) return;
   if (event.button === 3) goBack();
   else next();
 });
@@ -458,6 +483,7 @@ await listen("files-changed", ({ payload }) => {
 await listen("files-found", ({ payload }) => found(payload), ours);
 await listen("files-go", ({ payload }) => {
   closePeek();
+  giveUp();
   go(payload.path, { select: payload.select ? [payload.select] : null });
 }, ours);
 await listenDrops();

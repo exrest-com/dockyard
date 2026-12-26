@@ -1233,6 +1233,8 @@ fn main() {
             files::files_find,
             files::files_watch,
             files::files_act,
+            files::files_erase,
+            files::files_empty,
             files::files_copy,
             files::files_clipboard,
             files::files_drag,

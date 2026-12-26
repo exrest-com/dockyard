@@ -27,7 +27,7 @@ If there is a `CLAUDE.local.md` next to this file, read it too. It holds private
   measurements or colour values. The macOS style follows only the general character, and everything is drawn by us. Keep it that way.
 - **Dockyard Center menu:** Wygląd, Nakładki, Widgety, Wentylatory, Asystent and Program, flat, with a bar next to the current section. It looks the same in the pop-up and in the large window. The assistant's settings are there, not in the assistant's own window.
 - **Files and Launchpad:** the file window has two looks that change with the style, Dockyard (tiles) and macOS (columns). It is called “Pliki”, so that it is not confused with the
-  “Eksplorator plików” of Windows. Deleting always goes to the Recycle Bin. Windows Explorer stays; Win+E opens our window only after a switch is turned on. Launchpad exists only in the macOS style.
+  “Eksplorator plików” of Windows. Deleting always goes to the Recycle Bin. Only from inside the bin can things be deleted for good, after a question that starts on Cancel; emptying all of it is asked about by Windows. Windows Explorer stays; Win+E opens our window only after a switch is turned on. Launchpad exists only in the macOS style.
   The Windows key opens our menu in every style. Tabs, network drives and coloured labels were left for later.
 - **The Recycle Bin** stands at the right end of the shelf and the dock, after its own line, and can be hidden.
 - **The README** is short and visual: a header with containers standing on the bar, six tiles and Dockyard Center. Technical details go to docs/architecture.md.
@@ -138,6 +138,7 @@ node tools\preview\files-clicks.mjs
 node tools\preview\files-moves.mjs
 node tools\preview\files-late.mjs
 node tools\preview\files-found.mjs
+node tools\preview\files-bin.mjs
 ```
 
 These use a made-up program and a made-up disk, so they do not see a mismatch between a page and Rust. For Files and Launchpad there is also a trial in real
@@ -177,7 +178,7 @@ of errors at the end means trouble. A preview stops after 58 seconds; `PREVIEW_L
 - There may be several shelf windows (`bar`, `bar-1`…), so events for them need `emit_to` with the right label.
 - `Taskbar::raised` says whether the bar really stands at the top. The style alone is not enough: with our bar turned off, pop-ups open above the Windows taskbar.
 - Do not call `SHAppBarMessage` in the program. It writes to the first `Shell_TrayWnd` window, which is ours (`src/tray.rs`), and then gives the position as an address in our own memory. Explorer answers “yes” and reserves nothing. `send` in `src/edge.rs` writes straight to the Windows taskbar. A trial from another process does not show this problem.
-- Nothing in `crates/files` may delete a person's files for good, also when undoing. Windows cannot be trusted with it: for a file larger than the Recycle Bin it reports the flag for recycling and still erases it, even with
+- Nothing in `crates/files` may delete a person's files for good, also when undoing. The one exception is `Acts::erase`: it takes only what `bin::find` sees in the Recycle Bin, and the Files window calls it after the person's answer. It is not an `Act` on purpose, so the assistant cannot reach it. Windows cannot be trusted with it: for a file larger than the Recycle Bin it reports the flag for recycling and still erases it, even with
   `FOF_WANTNUKEWARNING` (tried on 25 December). So `bin::refuses` counts first (kind of drive, size and limits of the bin, length of paths), and the progress sink is only the second line. Do not replace `IFileOperation` with `std::fs`.
 - Do not count on a window being there. Pop-ups, the assistant's island, its glow and the window previews are made on demand and closed when unused (`src/spare.rs`), so `get_webview_window` may give nothing and `emit_to` may reach nobody. A page asks for its state when it loads.
 - `PopupTurn` is taken before any other lock and never on the main thread: creating a window waits for that thread. Commands without `async` run on it.
@@ -191,7 +192,7 @@ of errors at the end means trouble. A preview stops after 58 seconds; `PREVIEW_L
 - `page::window` turns the browser's own shortcuts off (F5, Ctrl+F, Ctrl+P). A page that wants one has to handle it.
 - Dockyard does not close or update itself while it copies files (`files::finished`), but `tools\swap.ps1` stops it at once. Make sure nothing is being copied before a swap.
 - Watching a folder stops Windows from renaming the folders above it. `Acts` lets go of the watched folders for the time of an operation (`watch::step_away`).
-- `crates/files` has one more `#[ignore]` test, which puts files of its own through the real Recycle Bin and cleans up after itself.
+- `crates/files` has two more `#[ignore]` tests, which put files of their own through the real Recycle Bin and clean up after themselves.
 - The hook in `src/keys.rs` has to answer at once: Windows drops a hook that keeps it waiting, without telling anyone. Do no work in it, only send an order to the other thread.
 - `SHEmptyRecycleBinW` in `src/trash.rs` must never get `SHERB_NOCONFIRMATION`: Windows asks, and only a person answers. In test builds it does nothing. The bin answers a drag with LINK, never MOVE, because after MOVE the other program would delete the file itself.
 - The window that catches dragged files reaches up to 200 px above the shelf, over other programs. Being over the bin (`overBin` in `ui/bar.js`) has to check the height too: without it a file dropped in a window above the dock went to the bin.
@@ -227,7 +228,7 @@ of errors at the end means trouble. A preview stops after 58 seconds; `PREVIEW_L
 - The movement when the layout changes: the bar and the dock leaving and coming back, and Dockyard Center stepping aside. Checked only in the windowless browser, and the windows themselves only by tests.
 - Arranging widgets in the Wygląd section with a real mouse. In the windowless browser it works.
 - The Dockyard Center menu (Wygląd, Nakładki, Widgety, Wentylatory, Asystent, Program), and in Asystent: signing in to another account from start to end, downloading speech recognition and choosing a voice.
-- The Recycle Bin: the question before emptying, its right-click menu, dropping files from the desktop, from Files and from Explorer, what Windows writes next to the cursor, and an Explorer restart. Separators: dragging them and the menus.
+- The Recycle Bin: deleting for good from the Files window, the question before emptying, its right-click menu, dropping files from the desktop, from Files and from Explorer, what Windows writes next to the cursor, and an Explorer restart. Separators: dragging them and the menus.
 - Dockyard Center as a large window: dragging, double-click, resizing, snapping to the edges, its icon on the shelf, both Centers open at once, and whether a minimised one really rests.
 - The new control center with real devices: joining a network, Bluetooth, choosing speakers and microphones, brightness.
 - The grid of Launchpad on two monitors of different sizes and with touch.

@@ -26,7 +26,7 @@ const menu = (T) => T.run(`return $$(".menu .words").map((n) => n.textContent)`)
   check("the keyboard stays in place", same(await picked(T), ["zachód słońca.jpg"]), await picked(T)); await T.shot("fc-toast");
   await undoBar(T); check("Undo brings it back and selects it", (await names(T, at("Pobrane"))).includes("umowa najmu.pdf") && same(await picked(T), ["umowa najmu.pdf"]), await picked(T));
   await T.key("Delete", SHIFT); await sleep(100); check("Shift+Delete also only goes to the bin", (await T.run(`return disk.bin.length`)) === 1 && (await T.run(`return acts().at(-1).what`)) === "delete");
-  await T.go("bin:"); await T.on("umowa najmu.pdf", { button: "right" }); check("in the bin the menu only restores", same(await menu(T), ["Przywróć", "Właściwości"]), await menu(T)); await T.shot("fc-bin");
+  await T.go("bin:"); await T.on("umowa najmu.pdf", { button: "right" }); check("the menu in the bin", same(await menu(T), ["Przywróć", "Usuń na zawsze…", "Właściwości"]), await menu(T)); await T.shot("fc-bin");
   await choose(T, "Przywróć"); check("restoring empties the bin", (await T.run(`return disk.bin.length`)) === 0 && (await names(T, at("Pobrane"))).includes("umowa najmu.pdf"));
 
   // ---- copying and names ----

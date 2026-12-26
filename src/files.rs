@@ -7,7 +7,7 @@ use crate::{
     own::{self, Button, Own},
     pins, shell, win, Reply,
 };
-use ::files::{Act, Acts, Clip, Done, Effect, Entry, Info, Listing, Places, Text, Watch};
+use ::files::{Act, Acts, Clip, Done, Effect, Entry, Erased, Info, Listing, Places, Text, Watch};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{json, Value};
 use std::{
@@ -364,7 +364,24 @@ pub async fn files_watch(app: AppHandle, paths: Vec<String>) {
 
 #[tauri::command]
 pub async fn files_act(window: WebviewWindow, act: Act) -> Reply<Done> {
-    let work = start(window.app_handle(), owner(&window), act);
+    finish(start(window.app_handle(), owner(&window), act)).await
+}
+
+/// Usuwa na stałe rzeczy z Kosza. Strona woła to dopiero po odpowiedzi człowieka na jej pytanie.
+#[tauri::command]
+pub async fn files_erase(window: WebviewWindow, paths: Vec<String>) -> Reply<Erased> {
+    let (app, owner) = (window.app_handle().clone(), owner(&window));
+    finish(working(move || app.state::<Files>().acts.erase(owner, &paths))).await
+}
+
+/// Opróżnia cały Kosz. Pyta o to Windows, tak samo jak przy Koszu na półce.
+#[tauri::command]
+pub async fn files_empty(window: WebviewWindow) -> Reply<()> {
+    let (app, owner) = (window.app_handle().clone(), owner(&window));
+    finish(working(move || crate::trash::ask_and_empty(&app, Some(owner)))).await
+}
+
+async fn finish<T: Send + 'static>(work: mpsc::Receiver<Reply<T>>) -> Reply<T> {
     away(move || work.recv()).await?.map_err(|_| words::pick("Nie udało się wykonać tej zmiany.", "This change could not be made.").to_owned())?
 }
 
