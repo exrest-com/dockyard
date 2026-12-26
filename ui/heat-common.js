@@ -100,7 +100,8 @@ export function holder(fan, now) {
   if (fan.kind === "socket") {
     // Dopóki usługa go nie wzięła, na próbę też się nie kręci.
     if (fan.spinning && fan.driven && fan.driven !== "other") return is("trial", "na próbę");
-    if (fan.driven === "other" || (!fan.runs && !fan.driven && fan.manual === true)) return is("other", stranger(now));
+    // Sam tryb ręczny nikogo nie zdradza: niektóre płyty mają w nim gniazda od startu.
+    if (fan.driven === "other" || (!fan.runs && !fan.driven && fan.manual === true && now.machine.rival)) return is("other", stranger(now));
     if (!fan.runs) return is("own", "BIOS");
   } else if (!fan.runs) {
     // Tryb ręczny karty zaraz po wyłączeniu to jeszcze ślad po nas.
