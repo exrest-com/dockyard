@@ -102,6 +102,18 @@ const again = async (P, more = {}) => open({ section: null, assistant: await P.r
   ok("cancelling says nothing", same(stopped, [1, "", true]), stopped);
 }
 
+{ // ---- two Centers at once, and answers that come late ----
+  const P = await open();
+  const phrase = await P.run(`input("Hasło").focus(); helperRig.voice.options.phrase = "Hej domku"; fire("assistant", { kind: "voice-set" }); await rest(); const seen = input("Hasło").value; input("Hasło").blur(); await rest(); return [seen, sent("voice_set").length, helperRig.voice.options.phrase]`);
+  ok("standing in the field does not bring back an old phrase", same(phrase, ["Hej domku", 0, "Hej domku"]), phrase);
+  await P.send("Page.addScriptToEvaluateOnNewDocument", { source: `{ const { core } = __TAURI__, invoke = core.invoke; window.lag = {}; core.invoke = async (name, args) => { const answer = await invoke(name, args); if (lag[name]) await new Promise((r) => setTimeout(r, lag[name])); return answer; }; }` });
+  await P.go(null, 700);
+  await P.run(`document.querySelectorAll(".section")[4].click(); await rest(400)`);
+  const late = await P.run(`lag = { agent_state: 300, voice_state: 300 }; fire("close"); fire("open", "center"); await rest(100); input("Zawsze").click(); const wake = !input("Reaguj").checked; input("Reaguj").click(); await rest(500);
+    return [input("Zawsze").checked, helperRig.options.trust_basic, input("Reaguj").checked === wake, helperRig.voice.options.wake === wake, sent("agent_state").length > 1]`);
+  ok("an answer from before a click does not undo it", same(late, [true, false, true, true, true]), late);
+}
+
 { // ---- the download of speech recognition ----
   const P = await open({ assistant: helper({ voice: { installed: false, options: { wake: false } } }) });
   await P.shot("ca-download");

@@ -1038,8 +1038,9 @@ pub async fn agent_add_account(app: AppHandle, window: WebviewWindow, console: b
 
 /// O trwające logowanie pyta każda strona, która się otwiera: zaczęło się może w tamtym oknie.
 #[tauri::command]
-pub fn agent_login(app: AppHandle) -> Value {
-    agent(&app).login()
+pub async fn agent_login(app: AppHandle) -> Reply<Value> {
+    // Blokada czeka, aż ruszy Claude Code, a wątek okien nie może stać.
+    spawn_blocking(move || agent(&app).login()).await.map_err(|e| e.to_string())
 }
 
 #[tauri::command]

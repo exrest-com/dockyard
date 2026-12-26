@@ -91,12 +91,27 @@ export async function createAssistant({ row, group, say, ours, on }) {
 
   /** Odpowiedź na starsze pytanie nie zasłania nowszej. */
   function latest(ask, show) {
-    let turn = 0;
-    return async () => {
+    let [turn, waiting, saving] = [0, false, 0];
+    const again = async () => {
       const mine = (turn += 1);
+      waiting = true;
       const data = await ask();
-      if (mine === turn) show(data);
+      if (mine !== turn || saving) return;
+      waiting = false;
+      show(data);
     };
+    /** Zapis tego, o co pytamy. Odpowiedź sprzed zapisu cofnęłaby kliknięcie, a następny zapis utrwaliłby to cofnięcie. */
+    again.save = async (work) => {
+      saving += 1;
+      turn += 1;
+      try {
+        return await work();
+      } finally {
+        saving -= 1;
+        if (waiting && !saving) again();
+      }
+    };
+    return again;
   }
 
   /* ---- konto ---- */
@@ -215,7 +230,7 @@ export async function createAssistant({ row, group, say, ours, on }) {
       allow_others: others.checked,
     };
     try {
-      await invoke("agent_set", { options });
+      await askOptions.save(() => invoke("agent_set", { options }));
       complain("");
     } catch (reason) {
       showOptions(before); // przełącznik ma pokazywać to, co naprawdę obowiązuje
@@ -351,7 +366,7 @@ export async function createAssistant({ row, group, say, ours, on }) {
     showLive();
     wake.checked = options.wake;
     read.checked = options.read;
-    if (focused !== phrase) phrase.value = options.phrase;
+    showPhrase();
     fill(speaker, voices.map(({ name, language }) => [`${name.replace(/^Microsoft /, "")}, ${languages.of(language.split("-")[0])}`, name]), options.voice);
     showFailure();
     showProgress();
@@ -379,7 +394,7 @@ export async function createAssistant({ row, group, say, ours, on }) {
     speech.options = { ...before, ...patch };
     fail("");
     try {
-      await invoke("voice_set", { options: speech.options });
+      await askVoice.save(() => invoke("voice_set", { options: speech.options }));
     } catch (reason) {
       speech.options = before;
       showVoice();
@@ -393,12 +408,20 @@ export async function createAssistant({ row, group, say, ours, on }) {
     if (reason) fail(reason);
   }
 
+  let typed = false; // samo stanie w polu to jeszcze nie zmiana: hasło mogło się w tym czasie zmienić w drugim Centrum
+
+  function showPhrase() {
+    if (!typed && phrase.value !== speech.options.phrase) phrase.value = speech.options.phrase;
+  }
+
   async function savePhrase() {
+    if (!speech || !typed) return;
+    typed = false;
     const words = phrase.value.trim();
-    if (!speech || words === speech.options.phrase) return;
+    if (words === speech.options.phrase) return showPhrase();
     const reason = await saveVoice({ phrase: words });
     phraseProblem.textContent = reason ?? "";
-    if (phrase.value.trim() === words) phrase.value = speech.options.phrase;
+    showPhrase();
   }
 
   async function removeFiles() {
@@ -431,10 +454,16 @@ export async function createAssistant({ row, group, say, ours, on }) {
   liveVoice.addEventListener("change", () => switchVoice({ live_voice: liveVoice.value }));
   speaker.addEventListener("change", () => switchVoice({ voice: speaker.value }));
   phrase.addEventListener("blur", savePhrase);
-  phrase.addEventListener("input", () => (phraseProblem.textContent = ""));
+  phrase.addEventListener("input", () => {
+    typed = true;
+    phraseProblem.textContent = "";
+  });
   phrase.addEventListener("keydown", ({ key }) => {
     if (key === "Enter") savePhrase();
-    if (key === "Escape" && speech) phrase.value = speech.options.phrase; // zamyka okienko bez zapisu
+    if (key === "Escape" && speech) {
+      typed = false; // zamyka okienko bez zapisu
+      showPhrase();
+    }
   });
 
   /* ---- całość ---- */
