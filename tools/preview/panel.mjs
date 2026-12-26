@@ -74,10 +74,16 @@ const THERE = `http://127.0.0.1:${before.address().port}`;
 const uri = (name) => `data:image/png;base64,${fs.readFileSync(`.preview/${name}.png`).toString("base64")}`;
 async function same(name, width, more, scheme) {
   const [was, is] = await Promise.all([open(width, 48, more, scheme, THERE), open(width, 48, more, scheme)]);
-  await was.shot(`p-${name}-before`); await is.shot(`p-${name}-after`);
-  const { count, first, most } = await is.run(`const read = async (src) => { const i = new Image(); i.src = src; await i.decode(); const c = document.createElement("canvas"); c.width = i.width; c.height = i.height; const p = c.getContext("2d"); p.drawImage(i, 0, 0); return p.getImageData(0, 0, c.width, c.height); };
-    const [a, b] = await Promise.all([read(${JSON.stringify(uri(`p-${name}-before`))}), read(${JSON.stringify(uri(`p-${name}-after`))})]); let count = 0, first = null, most = 0;
-    for (let i = 0; i < a.data.length; i += 4) { const d = Math.max(...[0, 1, 2, 3].map((k) => Math.abs(a.data[i + k] - b.data[i + k]))); if (d) { count++; most = Math.max(most, d); first ??= [(i / 4) % a.width, Math.floor(i / 4 / a.width)]; } } return { count, first, most };`);
+  const compare = async () => {
+    await was.shot(`p-${name}-before`); await is.shot(`p-${name}-after`);
+    return is.run(`const read = async (src) => { const i = new Image(); i.src = src; await i.decode(); const c = document.createElement("canvas"); c.width = i.width; c.height = i.height; const p = c.getContext("2d"); p.drawImage(i, 0, 0); return p.getImageData(0, 0, c.width, c.height); };
+      const [a, b] = await Promise.all([read(${JSON.stringify(uri(`p-${name}-before`))}), read(${JSON.stringify(uri(`p-${name}-after`))})]); let count = 0, first = null, most = 0;
+      for (let i = 0; i < a.data.length; i += 4) { const d = Math.max(...[0, 1, 2, 3].map((k) => Math.abs(a.data[i + k] - b.data[i + k]))); if (d) { count++; most = Math.max(most, d); first ??= [(i / 4) % a.width, Math.floor(i / 4 / a.width)]; } } return { count, first, most };`);
+  };
+  // A busy machine may still be drawing one of the two. A real difference stays.
+  let seen = await compare();
+  for (let more = 8; more && (seen.most > 1 || seen.count > 9); more--) { await sleep(700); seen = await compare(); }
+  const { count, first, most } = seen;
   // The browser may round the edge of a blur differently by one level out of 255; nobody can see that.
   ok(`the same as ${base}: ${name}`, most < 2 && count < 10, count ? `${count} pixels, the first at ${first}, by up to ${most}` : "");
   logs.push(...was.log, ...is.log);

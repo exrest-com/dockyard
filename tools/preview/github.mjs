@@ -42,7 +42,8 @@ ok("no window buttons in the pop-up", await a.run(`return !document.getElementBy
   const is = (what, got, want) => ok(what, got === want, got === want ? "" : got);
   const pin = (at) => click(`document.querySelectorAll("#content .pin")[${at}]`);
 
-  ok("pins are not asked about before they are needed", (await called("github_pinned")) === "[]");
+  const nails = () => p.run(`return [...document.querySelectorAll("#owners .owner")].map((n) => n.dataset.login + ":" + [...n.querySelectorAll(".nail")].map((b) => b.dataset.repo)).join(" ")`);
+  is("the side shows what is pinned, asked about once", (await nails()) + (await called("github_pinned")), "someone: acme:acme/panel[{}]".replace("{}", "null"));
   await tab("pinned");
   is("pinned repositories of everyone", await names(), "acme/panel");
   await tab("repos");
@@ -58,7 +59,7 @@ ok("no window buttons in the pop-up", await a.run(`return !document.getElementBy
   await p.run(`window.refuse = { github_pin: { kind: "other", message: "No room" } }`); await pin(0);
   is("a refused change comes back", (await names()) + "|" + await p.run(`window.refuse = {}; return document.getElementById("trouble-text").textContent`), "acme/shop|No room");
   is("the trouble goes away with the next answer", await p.run(`fire("github", ${JSON.stringify(base.github_state)}); return String(document.getElementById("trouble").hidden)`), "true");
-  await click(`document.querySelector('#owners [title="someone"]')`);
+  await click(`document.querySelector('#owners [data-login="someone"] button')`);
   ok("nothing pinned says how to pin", (await p.run(`return document.getElementById("note").textContent`)).includes("Pinezkę"));
 
   const add = async (text) => { await click(`document.querySelector("#owners .add")`); await p.run(`document.getElementById("added-name").value = ${JSON.stringify(text)}; document.getElementById("adding").requestSubmit(); await new Promise((r) => setTimeout(r, 60))`); };
@@ -81,6 +82,7 @@ ok("no window buttons in the pop-up", await a.run(`return !document.getElementBy
     fire("github", ${JSON.stringify({ ...base.github_state, added: [more] })}); const same = asked() - was; fire("github", { ...${JSON.stringify(base.github_state)}, added: [${JSON.stringify(more)}, third] }); return same + "," + (asked() - was)`), "0,1");
   await p.run(`fire("github", { ...(${JSON.stringify(base.github_state)}), added: [${JSON.stringify(more)}] })`);
   is("it stays after a refresh", await names(), "kit,docs");
+  ok("the cross of an added organisation is seen without pointing at it", await p.run(`return Number(getComputedStyle(document.querySelector("#owners .drop")).opacity) > .5 && document.querySelectorAll("#owners .drop").length === 1`));
   await click(`document.querySelector("#owners .drop")`);
   is("removing goes back to everything", (await called("github_remove_owner")) + await p.run(`return document.getElementById("title").textContent + document.querySelectorAll("#owners .drop").length`), '[{"login":"other"}]Wszystko0');
 
@@ -117,6 +119,71 @@ ok("no window buttons in the pop-up", await a.run(`return !document.getElementBy
   ok("signed out leads to the same code", await q.run(`return !document.getElementById("signing").hidden && calls.some(([n]) => n === "github_sign_in")`));
   const r = await look("github.html", { ...base, ...own, current_popup: "github" }, "github", 1016, 720);
   await r.run(`document.querySelector('[data-tab="repos"]').click(); await new Promise((r) => setTimeout(r, 300))`); await r.shot("g-popup-repos");
-  a.log.push(...p.log, ...q.log, ...r.log);
+  // The left side: opening a pinned repository at once, folding, and the order.
+  const pinned = [["someone", []], ["acme", repos.map((repo) => saved(repo))], ["other", theirs.map((repo) => saved(repo))]];
+  const side = { ...base.github_state, added: [more], order: ["acme", "gone"], folded: [], pins: { lists: pinned, age: 5 } };
+  const s = await look("github.html", { ...base, ...own, github_state: side, github_pinned: pinned, github_place: null, github_maximized: false }, "github-window", 1280, 700);
+  const list = () => s.run(`return [...document.querySelectorAll("#owners .owner")].map((n) => n.dataset.login + ":" + [...n.querySelectorAll(".nail")].map((b) => b.dataset.repo.split("/")[1])).join(" ")`);
+  const last = (name) => s.run(`return JSON.stringify(calls.filter(([n]) => n === "${name}").at(-1)?.[1] ?? null)`);
+  const start = "acme:panel,shop,site someone: other:kit,docs";
+  is("the saved order, and what is known from before", (await list()) + (await s.run(`return calls.filter(([n]) => n === "github_pinned").length`)), start + "0");
+  await s.shot("g-side", { x: 0, y: 0, width: 640, height: 440, scale: 1.6 });
+  const tap = (what) => s.run(`(${what}).click(); await new Promise((r) => setTimeout(r, 60))`);
+  const title = () => s.run(`return document.getElementById("title").textContent + "|" + [...document.querySelectorAll('#owners [aria-current="true"]')].map((n) => n.dataset.key).join()`);
+  await tap(`document.querySelector('.nail[data-repo="acme/shop"]')`);
+  is("a click opens the repository", await title(), "shop|nail acme acme/shop");
+  await tap(`document.querySelector('.nail[data-repo="other/kit"]')`);
+  is("and another one from inside it", await title(), "kit|nail other other/kit");
+  await tap(`document.getElementById("back")`);
+  is("back leads to the list", await title(), "Wszystko|owner ");
+
+  const spot = (what) => s.run(`const r = document.querySelector('${what}').getBoundingClientRect(); return [r.x + 60, r.y + r.height / 2]`);
+  const mouse = (type, [x, y]) => s.send("Input.dispatchMouseEvent", { type, x, y, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1 });
+  const drag = async (from, to, by, drop = true) => {
+    const [a, b] = [await spot(from), await spot(to)];
+    await mouse("mousePressed", a);
+    for (let step = 1; step <= 6; step++) await mouse("mouseMoved", [a[0], a[1] + ((b[1] + by - a[1]) * step) / 6]);
+    if (drop) await mouse("mouseReleased", [a[0], b[1] + by]);
+  };
+  await drag('.nail[data-repo="acme/site"]', '.nail[data-repo="acme/panel"]', -4);
+  is("a pinned repository dragged to the top", (await list()) + (await last("github_arrange_pins")) + (await title()), "acme:site,panel,shop someone: other:kit,docs" + JSON.stringify({ owner: "acme", names: ["acme/site", "acme/panel", "acme/shop"] }) + "Wszystko|owner ");
+  await drag('.nail[data-repo="acme/site"]', '.nail[data-repo="other/docs"]', 0);
+  is("it does not leave its organisation", await list(), "acme:panel,shop,site someone: other:kit,docs");
+  await drag('[data-login="other"] button', '[data-login="acme"] button', -6, false);
+  await s.shot("g-side-drag", { x: 0, y: 0, width: 640, height: 440, scale: 1.6 });
+  await s.run(`fire("github", ${JSON.stringify({ ...side, unread: ["x:0"] })})`);
+  is("news does not take it out of the hand", await s.run(`return String(document.querySelectorAll("#owners .held").length)`), "1");
+  await mouse("mouseReleased", await spot('[data-login="other"] button'));
+  is("an organisation dragged to the top takes its pins along", (await list()) + (await last("github_arrange")), "other:kit,docs acme:panel,shop,site someone:" + JSON.stringify({ owners: ["other", "acme", "someone"] }));
+  await drag('[data-login="other"] button', '[data-login="someone"] button', 10, false);
+  await s.run(`dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }))`);
+  is("Escape puts it back", (await list()) + (await s.run(`return calls.filter(([n]) => n === "github_arrange").length + "," + document.querySelectorAll(".held, .ordering").length`)), "other:kit,docs acme:panel,shop,site someone:1,0");
+  await mouse("mouseReleased", [100, 400]);
+  { // pressed on the list, let go beside it
+    const at = await spot('.nail[data-repo="acme/shop"]'), order = await list();
+    await mouse("mousePressed", at); await mouse("mouseMoved", [700, at[1] + 1]); await mouse("mouseReleased", [700, at[1] + 1]);
+    for (const by of [2, 20, 60]) await s.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: at[0], y: at[1] + by, button: "none", buttons: 0 });
+    is("a button released beside the list lets go", (await s.run(`return document.querySelectorAll(".held, .ordering").length`)) + (await list()), "0" + order);
+  }
+  const alt = (what, key) => s.run(`const node = document.querySelector('${what}'); node.focus(); node.dispatchEvent(new KeyboardEvent("keydown", { key: "${key}", altKey: true, bubbles: true, cancelable: true })); await new Promise((r) => setTimeout(r, 60)); return document.activeElement.dataset.key`);
+  is("the keyboard moves an organisation and stays on it", (await alt('[data-login="other"] button', "ArrowDown")) + "|" + (await list()), "owner other|acme:panel,shop,site other:kit,docs someone:");
+  is("a new order asks again when an answer was on its way", await s.run(`const asked = () => calls.filter(([n]) => n === "github_pinned").length, was = asked(); document.getElementById("refresh").click(); document.querySelector('.nail[data-repo="acme/panel"]').dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", altKey: true, bubbles: true })); await new Promise((r) => setTimeout(r, 200)); return String(asked() - was)`), "2");
+  await s.run(`fire("github-pins", ${JSON.stringify(pinned)}); fire("github", ${JSON.stringify(side)}); await new Promise((r) => setTimeout(r, 60))`);
+  await alt('[data-login="other"] button', "ArrowUp"); await alt('[data-login="other"] button', "ArrowDown");
+  is("and a pinned repository", (await alt('.nail[data-repo="acme/panel"]', "ArrowDown")) + "|" + (await list()), "nail acme acme/panel|acme:shop,panel,site other:kit,docs someone:");
+  await s.run(`window.refuse = { github_arrange: { kind: "other", message: "Disk full" } }`);
+  await alt('[data-login="other"] button', "ArrowUp");
+  is("a refused order goes back and says why", (await list()) + (await s.run(`window.refuse = {}; return document.getElementById("trouble-text").textContent`)), "acme:shop,panel,site other:kit,docs someone:Disk full");
+  await tap(`document.querySelector('[data-login="acme"] .fold')`);
+  is("folding", (await list()) + (await last("github_fold")), "acme: other:kit,docs someone:" + JSON.stringify({ login: "acme", on: true }));
+  await tap(`document.querySelector('[data-login="acme"] .fold')`);
+  is("unfolding", (await list()) + (await last("github_fold")), "acme:shop,panel,site other:kit,docs someone:" + JSON.stringify({ login: "acme", on: false }));
+  const many = Array.from({ length: 9 }, (_, i) => saved({ ...repos[0], name: "acme/part-" + i }));
+  await s.run(`fire("github-pins", ${JSON.stringify([["acme", many]])})`);
+  is("pins changed in the other window; a long list stays short", await s.run(`return document.querySelectorAll(".nail").length + document.querySelector(".rest").textContent`), "6Jeszcze 3");
+  await tap(`document.querySelector(".rest")`);
+  is("the rest is in the tab", await s.run(`return document.querySelectorAll("#content .row").length + document.getElementById("title").textContent`), "9Acme");
+  ok("nothing sticks out on the left", await s.run(`const n = document.getElementById("owners"); return n.scrollWidth <= n.clientWidth`));
+  a.log.push(...p.log, ...q.log, ...r.log, ...s.log);
 }
 console.log([...a.log, ...b.log, ...c.log].filter((l) => !l.includes("favicon"))); end();
