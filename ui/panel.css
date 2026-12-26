@@ -33,7 +33,7 @@ body {
 #right { grid-column: 3; justify-content: flex-end; margin-left: 12px; }
 .area > * { flex: none; }
 /* Brakło miejsca. Element zostaje do zmierzenia, a ruch w nim nie zaczyna się potem od nowa. */
-:is(#title, #weather, #meters).gone { position: absolute; visibility: hidden; }
+:is(#title, #weather, #limits, #meters).gone { position: absolute; visibility: hidden; }
 /* Wyspa, w której wszystko jest wyłączone. */
 .group:not(:has(> :not([hidden], .divider))) { display: none; }
 #apps { flex: none; display: flex; min-width: 0; overflow: clip; overflow-clip-margin: 4px; }
@@ -48,14 +48,14 @@ body.glass { border: 0; box-shadow: none; --at-x: 0; --at-y: 100%; }
 [data-look="strip"] .island { background: none; border-color: transparent; box-shadow: none; }
 [data-look="strip"] .group { gap: 2px; padding: 0; border: 0; }
 [data-look="strip"] .divider { display: none !important; }
-[data-look="strip"] :is(#title, #weather, #music, #github, #meters) { height: min(42px, calc(var(--bar) - 6px)); border-radius: var(--radius-small); }
-[data-look="strip"] #weather { transition: background .12s; }
+[data-look="strip"] :is(#title, #weather, #music, #github, #limits, #meters) { height: min(42px, calc(var(--bar) - 6px)); border-radius: var(--radius-small); }
+[data-look="strip"] :is(#weather, #limits) { transition: background .12s; }
 [data-look="strip"] :is(#music, #github) { transition: width .42s var(--ease), background .12s; }
-[data-look="strip"] :is(#weather:hover, #music:hover, #github:hover, #github.loud) { background: var(--raised); border-color: transparent; }
+[data-look="strip"] :is(#weather:hover, #music:hover, #github:hover, #limits:hover, #github.loud) { background: var(--raised); border-color: transparent; }
 [data-look="strip"] #github { overflow: visible; }
 [data-look="strip"] #github-news { overflow: hidden; }
 /* Mysz dosunięta do samej krawędzi ekranu też trafia. */
-[data-look="strip"] :is(.tile, .status, .clock, #weather, #music-open, #github)::before { content: ""; position: absolute; inset: -7px 0; }
+[data-look="strip"] :is(.tile, .status, .clock, #weather, #music-open, #github, #limits)::before { content: ""; position: absolute; inset: -7px 0; }
 
 /* ---- zmiana układu ---- */
 
@@ -90,21 +90,28 @@ body.glass { border: 0; box-shadow: none; --at-x: 0; --at-y: 100%; }
 #weather-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
 #weather b:empty { display: none; }
 
-/* ---- zegary ---- */
+/* ---- zegary i limity ---- */
 
-#meters { gap: 10px; padding: 0 12px 0 6px; }
-#meters[hidden] { display: none; }
-#meters .meter { --ring: var(--picture); display: flex; align-items: center; gap: 6px; height: var(--cell, 34px); white-space: nowrap; border-radius: 17px; }
-#meters .meter > span { color: var(--muted); font-size: 12px; }
-#meters .ring > svg { width: 100%; height: 100%; stroke-width: 5; }
+:is(#meters, #limits) { gap: 10px; padding: 0 12px 0 6px; }
+:is(#meters, #limits)[hidden] { display: none; }
+:is(#meters, #limits) .meter { --ring: var(--picture); display: flex; align-items: center; gap: 6px; height: var(--cell, 34px); white-space: nowrap; border-radius: 17px; }
+:is(#meters, #limits) .meter > span { color: var(--muted); font-size: 12px; }
+:is(#meters, #limits) .ring > svg { width: 100%; height: 100%; stroke-width: 5; }
 /* Bez ruchu: na dwóch monitorach płynny łuk podwajał zużycie procesora przez cały program. */
-#meters .ring .arc { transition: none; }
-#meters .ring b { font-size: 11.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
+:is(#meters, #limits) .ring .arc { transition: none; }
+:is(#meters, #limits) .ring b { font-size: 11.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
 /* Jednostka nie zmieściłaby się w tak małym kółku; mówią o niej podpis i dymek. */
-#meters small { display: none; }
+:is(#meters, #limits) small { display: none; }
 /* Gdy brakuje miejsca, najpierw znikają podpisy, potem temperatury. */
-#meters.bare { gap: 5px; padding: 0 5px; }
-#meters.bare .meter > span, #meters.few .heat { display: none; }
+:is(#meters, #limits).bare { gap: 5px; padding: 0 5px; }
+:is(#meters, #limits).bare .meter > span, #meters.few .heat, #limits.few :is(.sand, .rest) { display: none; }
+/* Limity to jeden przycisk z dwoma zegarami. Szerokość ze stylu może być większa niż one. */
+#limits { position: relative; justify-content: center; }
+#limits.few { padding: 0 4px; }
+#limits:hover { border-color: var(--shine); }
+#limits:hover .ring { transform: scale(1.07); }
+#limits .meter { pointer-events: none; }
+#limits.stale .meter { opacity: .5; }
 
 /* ---- muzyka ---- */
 
@@ -346,9 +353,11 @@ svg { width: var(--sign); height: var(--sign); fill: none; stroke: currentColor;
 .low #github.small #github-count { top: 0; right: 0; min-width: 14px; padding: 0 3px; font-size: 9.5px; line-height: 13px; }
 
 /* Liczba nie zmieści się czytelnie w tak małym kółku, więc staje obok. */
-.low #meters { gap: 8px; padding: 0 8px; }
-.low #meters .meter { --ring: min(16px, calc(var(--cell) - 4px)); gap: 0; }
-.low #meters .ring { display: flex; align-items: center; gap: 5px; width: auto; }
-.low #meters .ring > svg { position: static; flex: none; width: var(--ring); height: var(--ring); stroke-width: 8; }
-.low #meters .ring b { width: 22px; font-size: 12px; text-align: left; }
-.low #meters.bare { gap: 4px; }
+.low :is(#meters, #limits) { gap: 8px; padding: 0 8px; }
+.low :is(#meters, #limits) .meter { --ring: min(16px, calc(var(--cell) - 4px)); gap: 0; }
+.low :is(#meters, #limits) .ring { display: flex; align-items: center; gap: 5px; width: auto; }
+.low :is(#meters, #limits) .ring > svg { position: static; flex: none; width: var(--ring); height: var(--ring); stroke-width: 8; }
+.low :is(#meters, #limits) .ring b { width: 22px; font-size: 12px; text-align: left; }
+.low :is(#meters, #limits).bare { gap: 4px; }
+.low #limits .meter { gap: 3px; } /* „100” dotykałoby terminu */
+.low #limits .sand { width: 14px; height: 14px; }

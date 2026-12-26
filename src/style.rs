@@ -65,6 +65,7 @@ pub enum Piece {
     Music,
     Github,
     Meters,
+    Limits,
     Tray,
     Status,
     Clock,
@@ -108,6 +109,7 @@ pub struct Widths {
     pub weather: Option<f64>,
     pub music: Option<f64>,
     pub github: Option<f64>,
+    pub limits: Option<f64>,
 }
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
@@ -249,7 +251,7 @@ impl Style {
         use Piece::*;
         // Brakujące stają tam, gdzie w Dockyard.
         for (area, usual) in [
-            (&mut bar.left, &[Weather, Music, Github][..]),
+            (&mut bar.left, &[Weather, Music, Github, Limits][..]),
             (&mut bar.center, &[Start, Search, Assistant, Apps]),
             (&mut bar.right, &[Meters, Tray, Status, Clock]),
         ] {
@@ -261,6 +263,8 @@ impl Style {
         self.widths.weather = self.widths.weather.map(|width| within(width, 64.0, 360.0));
         self.widths.music = self.widths.music.map(wide);
         self.widths.github = self.widths.github.map(wide);
+        // Limity mają jedno kółko albo tyle miejsca, żeby zmieściły się dwa.
+        self.widths.limits = self.widths.limits.map(|width| if width < 86.0 { 42.0 } else { within(width, 130.0, 360.0) });
 
         self.dock.apps &= self.bar.edge == Edge::Top;
         self.dock.icon = within(self.dock.icon, 24.0, 64.0);
@@ -515,20 +519,41 @@ mod tests {
         assert_eq!(style.bar.left[0], Piece::Clock);
         assert_eq!(style.bar.center[0], Piece::Title);
         let mut all = pieces(&style);
-        assert_eq!(all.len(), 12); // jedenaście stałych i `title`
+        assert_eq!(all.len(), 13); // dwanaście stałych i `title`
         all.dedup();
         assert_eq!(all.iter().filter(|p| **p == Piece::Clock).count(), 1);
+    }
+
+    /// Styl sprzed widgetu z limitami ma go tam, gdzie wbudowany, więc nie pokaże się jako zmieniony.
+    #[test]
+    fn style_from_before_the_limits_is_still_the_same_style() {
+        for (id, style) in BUILT_IN.iter() {
+            let older = json_without_limits(style);
+            assert!(!older.contains("limits"));
+            assert!(parse(&older).unwrap().looks_like(style), "{id}");
+        }
+        for (width, tidy) in [(1.0, 42.0), (85.0, 42.0), (90.0, 130.0), (200.4, 200.0), (999.0, 360.0)] {
+            let style = Style { widths: Widths { limits: Some(width), ..Widths::default() }, ..Style::default() }.tidy();
+            assert_eq!(style.widths.limits, Some(tidy));
+        }
+    }
+
+    fn json_without_limits(style: &Style) -> String {
+        let mut file = serde_json::to_value(style).unwrap();
+        file["bar"]["left"].as_array_mut().unwrap().retain(|piece| piece != "limits");
+        file["widths"].as_object_mut().unwrap().remove("limits");
+        file.to_string()
     }
 
     #[test]
     fn wild_values_come_back_within_limits() {
         let style = parse(
-            r##"{ "bar": { "height": 900 }, "widths": { "weather": 1, "music": 60, "github": 9000 }, "dock": { "apps": true, "icon": 1, "zoom": 99 },
+            r##"{ "bar": { "height": 900 }, "widths": { "weather": 1, "music": 60, "github": 9000, "limits": 90 }, "dock": { "apps": true, "icon": 1, "zoom": 99 },
                 "glass": -5, "corners": 1e9, "name": "a\nb", "colors": { "dark": { "accent": "#ABC", "tint": "red; } body { display: none" }, "light": { "accent": "url(http://x)" } } }"##,
         )
         .unwrap();
         assert_eq!((style.bar.height, style.corners, style.glass), (48.0, 20.0, Some(0.0)));
-        assert_eq!(style.widths, Widths { weather: Some(64.0), music: Some(42.0), github: Some(480.0) });
+        assert_eq!(style.widths, Widths { weather: Some(64.0), music: Some(42.0), github: Some(480.0), limits: Some(130.0) });
         assert_eq!(style.dock, Dock { apps: false, icon: 24.0, zoom: 2.0 }); // z paskiem na dole programy są na nim
         assert_eq!(style.colors.dark, Theme { accent: Some("#aabbcc".into()), tint: None });
         assert_eq!((style.colors.light.accent, style.name.as_str()), (None, "a b"));

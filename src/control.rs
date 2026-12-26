@@ -114,7 +114,7 @@ impl Tools {
                         return Ok("Shown.".into());
                     }
                     _ => serde_json::from_value::<Popup>(json!(what))
-                        .map_err(|_| "Use start, search, weather, calendar, github, center or assistant.")?,
+                        .map_err(|_| "Use start, search, weather, calendar, github, limits, center or assistant.")?,
                 };
                 show_popup(&self.app, popup, None, None).map_err(|e| e.to_string())?;
                 Ok("Shown.".into())
@@ -257,12 +257,12 @@ impl Toolbox for Tools {
                             on/off: switch a part in `what`: bar (the whole custom taskbar; off brings the Windows one back), \
                             shelf, always (keep the shelf over windows), trash (the Recycle Bin at the right end of the shelf; only shows or hides it, never empties it), start, search, quick (Centrum sterowania: sound, microphone, Wi-Fi, \
                             brightness), calendar (off: the Windows version opens instead), launchpad (full-screen grid of apps in the macOS style), \
-                            winkey (the Windows key opens our menu), files (folders open in our own Pliki window), fileskey (Win+E opens it too), preview (window thumbnails), weather, music, github, meters \
+                            winkey (the Windows key opens our menu), files (folders open in our own Pliki window), fileskey (Win+E opens it too), preview (window thumbnails), weather, music, github, meters, limits (how much of the Claude plan is used) \
                             (widgets on the bar), autostart"
                     },
                     "what": {
                         "type": "string",
-                        "description": "App name or full path; popup: start, search, launchpad, weather, calendar, github, center (all switches), assistant; a music command; a town; or a part to switch"
+                        "description": "App name or full path; popup: start, search, launchpad, weather, calendar, github, limits, center (all switches), assistant; a music command; a town; or a part to switch"
                     },
                     "query": {
                         "type": "string",

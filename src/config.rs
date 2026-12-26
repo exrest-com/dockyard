@@ -41,11 +41,13 @@ pub struct Parts {
     pub files: bool,
     /// Win+E też.
     pub fileskey: bool,
+    /// Limity Claude na pasku. Wyłączone, bo pytanie o nie uruchamia Claude Code.
+    pub limits: bool,
 }
 
 impl Default for Parts {
     fn default() -> Self {
-        Self { shelf: true, trash: true, start: true, search: true, quick: true, calendar: true, preview: true, weather: true, music: true, assistant: true, launchpad: true, winkey: true, files: true, fileskey: false }
+        Self { shelf: true, trash: true, start: true, search: true, quick: true, calendar: true, preview: true, weather: true, music: true, assistant: true, launchpad: true, winkey: true, files: true, fileskey: false, limits: false }
     }
 }
 
@@ -293,7 +295,7 @@ mod tests {
         let config = Store::open(dir).get();
         assert!(config.always_visible && config.replace_taskbar && !config.music.others);
         assert!(config.parts.shelf && config.parts.trash && config.parts.start && config.parts.assistant); // nic samo nie zniknęło
-        assert!(config.parts.winkey && config.parts.files && !config.parts.fileskey);
+        assert!(config.parts.winkey && config.parts.files && !config.parts.fileskey && !config.parts.limits);
         assert_eq!((config.items.len(), config.music.last), (1, None));
     }
 

@@ -6,6 +6,7 @@ import { createPad } from "./center-launchpad.js";
 import { createStyles } from "./center-look.js";
 import { el, invoke, label, listen, onOpen, warms } from "./common.js";
 import { createHeat } from "./heat.js";
+import { HOURGLASS, SAND } from "./limits-words.js";
 import { NOTE, paintCover } from "./player.js";
 import { degrees, describe } from "./sky.js";
 
@@ -35,6 +36,7 @@ const PARTS = {
   music: { name: "Muzyka", on: "Utwór i sterowanie", off: "Schowana", needs: "bar", icon: '<path d="M7.6 14.4V5.6l7-1.6v8.6"/><circle cx="5.7" cy="14.4" r="1.9"/><circle cx="12.7" cy="12.6" r="1.9"/>' },
   github: { name: "GitHub", on: "Zmiany w repozytoriach", off: "Schowany", needs: "bar", icon: '<circle cx="6" cy="5" r="1.9"/><circle cx="6" cy="15" r="1.9"/><circle cx="14" cy="7" r="1.9"/><path d="M6 6.9v6.2M14 8.9c0 2.6-3.6 2.4-7.4 4"/>' },
   meters: { name: "Obciążenie", on: "Procesor, pamięć, dysk", off: "W ukrytych ikonach", needs: "bar", icon: '<path d="M4.6 15a7 7 0 1 1 10.8 0"/><path d="m10 11 3-3.4"/>' },
+  limits: { name: "Limity Claude", on: "Okno 5 godzin i tydzień", off: "Schowane", needs: "bar", icon: HOURGLASS },
   assistant: { name: "Asystent", on: "Rozmowa i sterowanie", off: "Nie słucha i nie działa", icon: '<path d="M10 3c.6 4.2 2.8 6.4 7 7-4.2.6-6.4 2.8-7 7-.6-4.2-2.8-6.4-7-7 4.2-.6 6.4-2.8 7-7Z"/>' },
   autostart: { name: "Autostart", on: "Rusza razem z Windows", off: "Uruchamiasz ręcznie", icon: '<path d="M10 3v6.5"/><path d="M6 5.4a6 6 0 1 0 8 0"/>' },
 };
@@ -276,7 +278,7 @@ function widgets() {
     group("Pogoda", [townRow, row("Nazwa miejscowości", "Widoczna w okienku pogody", '<path d="M4 6V4.5h12V6M10 4.5v11M7.5 15.5h5"/>', naming)], "panel"),
     group("Muzyka", [playerRow, row("Inne aplikacje", "Muzyka też z przeglądarek", PARTS.music.icon, others)], "panel"),
   );
-  return [group("Na pasku", ["weather", "music", "github", "meters"].map(card)), pair];
+  return [group("Na pasku", ["weather", "music", "github", "meters", "limits"].map(card)), pair];
 }
 
 function program() {
@@ -330,7 +332,9 @@ for (const [key, node] of bits) {
   watch(node, key);
 }
 bits.get("assistant").append(orb());
-bits.get("meters").innerHTML = [34, 62, 48].map((part) => `<svg viewBox="0 0 20 20" style="--part:${part}"><circle cx="10" cy="10" r="8"/><circle cx="10" cy="10" r="8" pathLength="100"/></svg>`).join("");
+const ring = (part) => `<svg viewBox="0 0 20 20" style="--part:${part}"><circle cx="10" cy="10" r="8"/><circle cx="10" cy="10" r="8" pathLength="100"/></svg>`;
+bits.get("meters").innerHTML = [34, 62, 48].map(ring).join("");
+bits.get("limits").insertAdjacentHTML("afterbegin", SAND + [44, 26].map(ring).join("")); // ma już swoje brzegi do ciągnięcia
 $("cover").innerHTML = NOTE;
 $("hub").innerHTML = GITHUB;
 stage.querySelector(".start .squares").append(...Array.from({ length: 15 }, () => el("i")));

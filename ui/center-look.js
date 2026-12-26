@@ -5,11 +5,11 @@ import { el, iconFor, invoke, onLook, stands } from "./common.js";
 import { trashIcon } from "./trash.js";
 
 const AREAS = ["left", "center", "right"];
-const EDGES = { weather: [64, 360], music: [150, 480], github: [150, 480] }; // tyle pozwala src/style.rs
-const PICTURE = 42; // muzyka i GitHub zwinięte do samego obrazka
+const EDGES = { weather: [64, 360], music: [150, 480], github: [150, 480], limits: [130, 360] }; // tyle pozwala src/style.rs
+const PICTURE = 42; // muzyka, GitHub i limity zwinięte do samego obrazka
 const NAMES = {
   start: "Start", search: "Szukajka", assistant: "Asystent", apps: "Otwarte programy", weather: "Pogoda", music: "Muzyka", github: "GitHub",
-  meters: "Obciążenie", tray: "Ukryte ikony", status: "Dźwięk i sieć", clock: "Zegar", title: "Nazwa programu", desktop: "Pokaż pulpit",
+  meters: "Obciążenie", limits: "Limity Claude", tray: "Ukryte ikony", status: "Dźwięk i sieć", clock: "Zegar", title: "Nazwa programu", desktop: "Pokaż pulpit",
 };
 /** Czego styl nie podaje. To samo jest w theme.css i look.js. */
 const PLAIN = { dark: { accent: "#4fb0fe", tint: "#141417", glass: 76 }, light: { accent: "#0f6fd0", tint: "#fafafb", glass: 80 } };
@@ -29,6 +29,7 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 /** Rodziny z panel.js: obok siebie dzielą wyspę. Pozostałe elementy mają własne. */
 const KIN = { start: "nav", search: "nav", assistant: "nav", apps: "nav", tray: "aside", status: "aside", clock: "aside", desktop: "aside" };
 const WIDTH = { start: 30, search: 30, assistant: 30, apps: 78, meters: 92, tray: 24, status: 52, clock: 48, title: 88, desktop: 12 };
+const AUTO = { weather: 150, music: 232, github: 300, limits: 216 }; // szerokość, gdy styl jej nie podaje
 const [SQUARE, GAP, RIM, APART] = [36, 6, 3, 10]; // obrazek, odstęp, brzeg wyspy, odstęp między częściami paska
 const MOST = 0.34; // największa skala szerokości widgetów
 const [ROOM, TALL] = [844, 206]; // podgląd w okienku
@@ -96,7 +97,7 @@ const sized = (style, name, width) => ({ ...style, widths: { ...style.widths, [n
 /** Szerokość, którą program przyjmie: między samym obrazkiem a najwęższym napisem nie ma nic. */
 function fitting(name, width) {
   const [low, high] = EDGES[name];
-  return name !== "weather" && width < 96 ? PICTURE : clamp(Math.round(width), low, high);
+  return name !== "weather" && width < (PICTURE + low) / 2 ? PICTURE : clamp(Math.round(width), low, high);
 }
 
 /* ---- wygląd ---- */
@@ -117,7 +118,7 @@ function sketch(style) {
   const docked = dock.apps && bar.edge === "top";
   const [high, tall] = [250, bar.height * 1.1];
   const y = bar.edge === "top" ? (islands ? 14 : 0) : high - tall - (islands ? 14 : 0);
-  const { at, runs } = plan(style, { gone: docked ? ["apps"] : [], auto: { weather: 150, music: 232, github: 300 } });
+  const { at, runs } = plan(style, { gone: docked ? ["apps"] : [], auto: AUTO });
   const box = (x, top, w, h, round, look) => `<rect class="${look}" x="${x.toFixed(1)}" y="${top.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="${Math.min(round, h / 2).toFixed(1)}"/>`;
   const glass = [...runs, ...[...at].filter(([name]) => islands && !KIN[name]).map(([, place]) => place)];
   const marks = [...at].map(([name, { x, w }]) => {
@@ -145,7 +146,7 @@ export function createStyles({ stage, on, say, grows = false }) {
   const landing = bar.querySelector(".landing");
   const size = stage.querySelector(".size");
   const pieces = new Map([...bar.querySelectorAll("[data-piece]")].map((node) => [node.dataset.piece, node]));
-  const auto = { weather: 150, music: 232, github: 300 }; // pogodę dopasowuje `fill`
+  const auto = { ...AUTO }; // pogodę dopasowuje `fill`
   for (const name of Object.keys(EDGES)) pieces.get(name).append(el("i", "brim before"), el("i", "brim after"));
   for (const [name, node] of pieces) {
     node.ariaLabel = NAMES[name];

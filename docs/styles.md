@@ -37,11 +37,11 @@ Do not name the file `dockyard.json` or `macos.json`, because those names belong
     "edge": "top",
     "look": "strip",
     "height": 32,
-    "left": ["start", "title", "weather", "music", "github"],
+    "left": ["start", "title", "weather", "music", "github", "limits"],
     "center": ["apps"],
     "right": ["meters", "tray", "search", "assistant", "status", "clock"]
   },
-  "widths": { "weather": null, "music": 220, "github": 260 },
+  "widths": { "weather": null, "music": 220, "github": 260, "limits": null },
   "dock": { "apps": true, "icon": 44, "zoom": 1.5 },
   "launcher": "launchpad",
   "files": "columns",
@@ -65,6 +65,7 @@ Do not name the file `dockyard.json` or `macos.json`, because those names belong
 | `bar.left`, `bar.center`, `bar.right` | lists of pieces | what stands where, from left to right |
 | `widths.weather` | 64 to 360, or `null` | width of the weather widget; `null` means automatic |
 | `widths.music`, `widths.github` | 42, 150 to 480, or `null` | the same; 42 leaves only the picture |
+| `widths.limits` | 42, 130 to 360, or `null` | the same; 42 leaves one ring, the limit that is closer to its end |
 | `dock.apps` | `true`, `false` | whether running programs stand in the dock. Works only with the bar at the top |
 | `dock.icon` | 24 to 64 | size of the icons on the shelf or in the dock |
 | `dock.zoom` | 1 to 2 | how much an icon grows under the mouse |
@@ -86,6 +87,7 @@ Do not name the file `dockyard.json` or `macos.json`, because those names belong
 | `apps` | running programs. With `dock.apps` they move to the dock and this place stays empty |
 | `weather`, `music`, `github` | widgets |
 | `meters` | system load |
+| `limits` | how much of the Claude limits is used. Each person switches it on, and an older Dockyard skips it |
 | `tray` | hidden icons |
 | `status` | network, sound and battery |
 | `clock` | time and date |

@@ -14,7 +14,7 @@ The interface and the code comments are in Polish. The names of the interface pa
   and deleting always means the Recycle Bin. Windows Explorer stays, and other programs still open it.
 - **Control center** (Centrum sterowania): network, Bluetooth, volume, microphone, brightness, volume of each program and music, in two looks that change with the style. The mouse wheel over the network and sound icons changes
   the volume without opening anything, and over the music widget it turns down only the player.
-- **Widgets**: weather, music, changes from GitHub, system load and temperatures.
+- **Widgets**: weather, music, changes from GitHub, system load and temperatures, and how much of the Claude limits is used (off by default).
 - **GitHub in a pop-up**: code, pull requests with file diffs, issues, checks with logs and releases, without a browser. A button in the corner opens the same place in a large window.
   On the left there is every organization of the account, others can be added, and each has its pinned repositories. The account at the bottom can be changed, and a new one signs in with a code.
 - **Styles**: the bar at the bottom with a shelf, or a thin bar at the top with a dock, as in macOS. Order, widths and colours can be changed on the preview,
@@ -78,7 +78,7 @@ from GitHub, tries to run it and swaps it in. The program restarts, and if anyth
 | `styles` | built-in styles, in the same format as [people's own](styles.md) |
 | `crates/desktop` | reading the screen and controlling windows for the assistant, risk assessment and permissions |
 | `crates/link` | the MCP server (`Dockyard.exe --mcp`) through which other applications can take control |
-| `crates/chat`, `crates/codex` | conversation through Claude Code and through Codex |
+| `crates/chat`, `crates/codex` | conversation through Claude Code and through Codex; `crates/chat/src/usage.rs` reads the limits of Claude |
 | `crates/voice` | listening and speaking on the computer, without the internet |
 | `crates/controls` | volume, brightness, Wi-Fi, Bluetooth, music, system load |
 | `crates/files` | files and folders for the Files window: lists, search, copying, moving and undo through Windows, clipboard, dragging |
@@ -140,6 +140,18 @@ With the bar at the top (`Taskbar::raised`):
 - Windows gives nobody the Windows key through ordinary shortcuts, so `src/keys.rs` listens to the keyboard with a low-level hook. The hook exists only while one of its switches is on, looks at the Windows key
   and at what is pressed together with it, and stores nothing. Shortcuts such as Win+D pass through untouched, and so does the key itself in a full-screen game or over a window running as administrator.
 - The icons of Files and Launchpad are put on the shelf once (`own_tiles` in the settings). Removed, they do not come back, but the list of applications has them.
+
+## Limits of Claude
+
+The widget shows how much of the five-hour window and of the week is used. The numbers come from the Claude Code installed on the computer, for the account it is signed in to.
+
+- `crates/chat/src/usage.rs` starts `claude` without a prompt, sends one control request (`get_usage`) and ends the process right after the answer, or after 20 seconds without one. Nothing goes to a model, and no limit is used up. Dockyard sees no token, opens no file of Claude Code and does not talk to Anthropic's servers itself.
+  A job object holds the process, so it also ends when Dockyard is closed or crashes.
+- **The request is not documented and may change with any version of Claude Code.** It was checked with 2.1.346 in December 2026. Every part of the answer is optional, a kind of limit we do not know is skipped, and an answer we do not understand becomes a sentence in the pop-up.
+  A value that is missing is unknown, never 0. The same goes for a number from before a renewal: Claude Code may answer from its own memory, also without a network.
+- `src/limits.rs` decides when to ask: every 5 minutes while the bar is seen, every 30 when it is not, 10 seconds after a limit renews, and when the pop-up opens with numbers older than a minute. After a failure it waits 1, 2, 4… up to 60 minutes. One thread asks, so there are never two processes.
+  With the widget off nothing is started. One question takes about a second.
+- Claude Code gives the levels for the colours (`warning`, `critical`). `ui/limits-words.js` has the texts shared by the bar and the pop-up. The hourglass is our own drawing; there is no Claude logo.
 
 ## Dockyard Center in two places
 

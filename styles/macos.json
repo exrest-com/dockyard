@@ -7,11 +7,11 @@
     "edge": "top",
     "look": "strip",
     "height": 32,
-    "left": ["start", "title", "weather", "music", "github"],
+    "left": ["start", "title", "weather", "music", "github", "limits"],
     "center": ["apps"],
     "right": ["meters", "tray", "search", "assistant", "status", "clock"]
   },
-  "widths": { "weather": null, "music": 220, "github": 260 },
+  "widths": { "weather": null, "music": 220, "github": 260, "limits": null },
   "dock": { "apps": true, "icon": 44, "zoom": 1.5 },
   "launcher": "launchpad",
   "files": "columns",
