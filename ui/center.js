@@ -8,6 +8,7 @@ import { el, invoke, label, listen, onOpen, warms } from "./common.js";
 import { createHeat } from "./heat.js";
 import { rings, logo } from "./limits-ring.js";
 import { MAKERS, owner, SIGN, why } from "./limits-words.js";
+import { SIGN as BOT } from "./openbot-words.js";
 import { NOTE, paintCover } from "./player.js";
 import { degrees, describe } from "./sky.js";
 import { locale, t } from "./words.js";
@@ -39,6 +40,7 @@ const PARTS = {
   github: { name: t("GitHub", "GitHub"), on: t("Zmiany w repozytoriach", "Changes in repositories"), off: t("Schowany", "Hidden"), needs: "bar", icon: '<circle cx="6" cy="5" r="1.9"/><circle cx="6" cy="15" r="1.9"/><circle cx="14" cy="7" r="1.9"/><path d="M6 6.9v6.2M14 8.9c0 2.6-3.6 2.4-7.4 4"/>' },
   meters: { name: t("Obciążenie", "Load"), on: t("Procesor, pamięć, dysk", "Processor, memory, disk"), off: t("W ukrytych ikonach", "In hidden icons"), needs: "bar", icon: '<path d="M4.6 15a7 7 0 1 1 10.8 0"/><path d="m10 11 3-3.4"/>' },
   limits: { name: t("Limity", "Limits"), on: t("Claude, Codex i Gemini", "Claude, Codex and Gemini"), off: t("Schowane", "Hidden"), needs: "bar", icon: SIGN },
+  openbot: { name: t("OpenBot", "OpenBot"), on: t("Agenci i ich zadania", "Agents and their routines"), off: t("Schowany", "Hidden"), needs: "bar", icon: BOT },
   assistant: { name: t("Asystent", "Assistant"), on: t("Rozmowa i sterowanie", "Talk and control"), off: t("Nie słucha i nie działa", "Not listening or working"), icon: '<path d="M10 3c.6 4.2 2.8 6.4 7 7-4.2.6-6.4 2.8-7 7-.6-4.2-2.8-6.4-7-7 4.2-.6 6.4-2.8 7-7Z"/>' },
   autostart: { name: t("Autostart", "Start with Windows"), on: t("Rusza razem z Windows", "Starts with Windows"), off: t("Uruchamiasz ręcznie", "You start it yourself"), icon: '<path d="M10 3v6.5"/><path d="M6 5.4a6 6 0 1 0 8 0"/>' },
 };
@@ -337,7 +339,7 @@ function widgets() {
     group(t("Pogoda", "Weather"), [townRow, row(t("Nazwa miejscowości", "Place name"), t("Widoczna w okienku pogody", "Shown in the weather pop-up"), '<path d="M4 6V4.5h12V6M10 4.5v11M7.5 15.5h5"/>', naming)], "panel"),
     group(t("Muzyka", "Music"), [playerRow, row(t("Inne aplikacje", "Other apps"), t("Muzyka też z przeglądarek", "Music from browsers too"), PARTS.music.icon, others)], "panel"),
   );
-  return [group(t("Na pasku", "On the bar"), ["weather", "music", "github", "meters", "limits"].map(card)), pair];
+  return [group(t("Na pasku", "On the bar"), ["weather", "music", "github", "meters", "limits", "openbot"].map(card)), pair];
 }
 
 /** Zmiana wczytuje wszystkie strony od nowa, także tę. */
@@ -429,6 +431,7 @@ for (const [kind, session, week] of [["codex", 26, 48], ["claude", 44, 62]]) { /
   both.set("week", week);
   bits.get("limits").prepend(both.node);
 }
+bits.get("openbot").insertAdjacentHTML("afterbegin", draw(BOT));
 $("cover").innerHTML = NOTE;
 $("hub").innerHTML = GITHUB;
 stage.querySelector(".start .squares").append(...Array.from({ length: 15 }, () => el("i")));

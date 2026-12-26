@@ -71,5 +71,13 @@ console.log("clicks", JSON.stringify(await P.run(`const nap = (ms) => new Promis
  const sent = await L.run(`return calls.filter(([n]) => n === "limits_show" || n === "limits_option").map(([, a]) => a)`); ok("a switch says which account and what", JSON.stringify(sent) === '[{"id":"claude-1","on":true},{"option":"brand","on":true}]', sent);
  kept.sources[1].on = true; kept.sources[1].who = "nowy@example.com"; kept.options.reset = true; await L.run(`fire("limits", ${JSON.stringify(kept)})`); seen = await read(); ok("a change made elsewhere shows here", seen.people[1][0] === "nowy@example.com" && seen.people[1][1] && seen.what[1], seen);
  await L.run(`${panel("konta")}.scrollIntoView({ block: "center" })`); await L.shot("cc-limits"); console.log(L.log.filter((l) => !l.includes("favicon"))); if (bad) process.exitCode = 1; }
+{ // the OpenBot widget: off at first, one switch, the same piece on the preview
+ let bad = 0; const ok = (what, right, seen) => { if (!right) bad++; console.log(right ? "ok  " : "BAD ", what, right ? "" : JSON.stringify(seen)); };
+ const B = await centre(), read = () => B.run(`const card = [...document.querySelectorAll("#page .card")].find((c) => c.querySelector("b")?.textContent === "OpenBot"), bit = document.querySelector('.bit[data-part="openbot"]'); return { text: card.querySelector("small").textContent, on: card.querySelector("input").checked, bit: !bit.classList.contains("off"), sent: calls.filter(([n]) => n === "center_set").map(([, a]) => a) }`);
+ await B.run(`document.querySelectorAll(".section")[2].click(); await new Promise((r) => setTimeout(r, 350))`);
+ let seen = await read(); ok("OpenBot is off at first", !seen.on && !seen.bit && seen.text === "Schowany", seen);
+ await B.run(`[...document.querySelectorAll("#page .card")].find((c) => c.querySelector("b")?.textContent === "OpenBot").querySelector("input").click(); await new Promise((r) => setTimeout(r, 400))`);
+ seen = await read(); ok("its switch turns it on", seen.on && seen.text === "Agenci i ich zadania" && seen.bit && JSON.stringify(seen.sent) === '[{"part":"openbot","on":true}]', seen);
+ await B.shot("cc-openbot"); console.log(B.log.filter((l) => !l.includes("favicon"))); if (bad) process.exitCode = 1; }
 console.log(P.log.filter((l) => !l.includes("favicon")));
 end();

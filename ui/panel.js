@@ -3,6 +3,7 @@ import { ago, count, face, GITHUB, sentence, SIGNS } from "./changes.js";
 import { el, iconFor, invoke, label, listen, onLook, onShift, reconcile, warms, warmsMenu } from "./common.js";
 import { createLimits, shapeOf } from "./limits-bar.js";
 import { createMeters } from "./meters.js";
+import { createOpenbot } from "./openbot-bar.js";
 import { pace, rest } from "./pace.js";
 import { follow, NEXT, NOTE, paintCover, position, press, PREVIOUS, TOGGLE } from "./player.js";
 import { degrees, describe, slowly } from "./sky.js";
@@ -101,10 +102,11 @@ const LOUD = 420; // tyle zajmuje nowość z GitHuba, o ile jest miejsce
 const KIN = { start: "nav", search: "nav", assistant: "nav", apps: "nav", tray: "aside", status: "aside", clock: "aside", desktop: "aside" };
 const KIN_NAMES = { nav: t("Aplikacje", "Apps"), aside: "System" };
 /** Kto pierwszy dostaje miejsce. Gdy brakuje go nawet na najmniejsze widgety, znikają od końca. */
-const ORDER = ["title", "weather", "music", "github", "limits", "meters"];
+const ORDER = ["title", "weather", "music", "github", "limits", "openbot", "meters"];
 /** Coraz węższe zegary i limity. */
 const SHAPES = { meters: [[], ["bare"], ["bare", "few"]], limits: [[], ["short"], ["bare"], ["bare", "few"]] };
-const LONE = 86; // węższe limity to jedno konto
+const LONE = 86; // węższe limity to jedno konto, a węższy OpenBot sam znak
+const BRIEF = 110; // na krótszy napis obok znaku OpenBota szkoda miejsca
 
 const areas = { left: $("left"), center: $("center"), right: $("right") };
 const pieces = Object.fromEntries([...document.querySelectorAll("[data-piece]")].map((node) => [node.dataset.piece, node]));
@@ -204,6 +206,12 @@ function widget(node) {
   node.style.width = "";
   node.classList.remove("small");
   const natural = widthOf(node);
+  if (name === "openbot") {
+    const small = cell + 8;
+    const want = widths.openbot === null ? natural : widths.openbot < LONE ? small : widths.openbot;
+    const least = Math.min(natural, BRIEF);
+    return { name, node, natural, want, min: small, fit: (room) => (Math.min(want, room) < least ? small : Math.min(want, room)) };
+  }
   const want = name === "weather" ? (widths.weather ?? natural) : Math.min(natural, 240);
   const min = Math.min(want, 64);
   // Gdy na opis pogody zostałoby tylko parę liter, widget od razu zwija się do obrazka i stopni.
@@ -322,6 +330,7 @@ function place(one, free) {
     // Bez podanej szerokości tekst mieści się co do ułamka piksela.
     if (width !== natural) node.style.width = `${width}px`;
     const text = $("weather-text");
+    if (name === "openbot") node.classList.toggle("small", width === cell + 8);
     if (name === "weather") node.classList.toggle("small", text.clientWidth < Math.min(SCRAP, text.scrollWidth));
   }
 }
@@ -712,6 +721,11 @@ invoke("github_news").then((news) => {
 const limits = createLimits($("limits"), () => lay());
 setInterval(() => visible && parts.limits && limits.draw(), 30_000);
 
+/* ---- OpenBot ---- */
+
+const openbot = createOpenbot($("openbot"), () => lay());
+setInterval(() => visible && parts.openbot && openbot.draw(), 30_000);
+
 /* ---- zegary ---- */
 
 const meters = createMeters(["CPU", "RAM", t("Dysk", "Disk"), "CPU °C", "GPU °C"], {
@@ -771,6 +785,7 @@ await listen("shown", ({ payload }) => {
   moveMusic();
   runMeters();
   if (visible) limits.draw();
+  if (visible) openbot.draw();
   if (visible && queue.length && !showing) nextNews();
 }, { target: { kind: "AnyLabel", label } });
 follow(showMusic).then(() => {
@@ -794,6 +809,7 @@ function showParts(next) {
   $("weather").hidden = !parts.weather;
   $("music").hidden = !parts.music;
   $("limits").hidden = !parts.limits;
+  $("openbot").hidden = !parts.openbot;
   showAssistant();
   showMeters(parts.meters);
   showGroups();

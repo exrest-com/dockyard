@@ -5,7 +5,7 @@ use crate::{
     browsers,
     config::{Item, Store},
     edge::{self, Strip},
-    glass, limits, music, native, own, page,
+    glass, limits, music, native, openbot, own, page,
     shell::{self, Com},
     style::Edge,
     win::{self, Cover, Screen},
@@ -173,6 +173,7 @@ impl Panel {
         if std::mem::replace(&mut self.shown, on) != on {
             let _ = app.emit_to(&self.label, "shown", on);
             limits::look(app);
+            openbot::look(app);
         }
     }
 

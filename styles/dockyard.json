@@ -7,11 +7,11 @@
     "edge": "bottom",
     "look": "islands",
     "height": 48,
-    "left": ["weather", "music", "github", "limits"],
+    "left": ["weather", "music", "github", "limits", "openbot"],
     "center": ["start", "search", "assistant", "apps"],
     "right": ["meters", "tray", "status", "clock", "desktop"]
   },
-  "widths": { "weather": null, "music": null, "github": null, "limits": null },
+  "widths": { "weather": null, "music": null, "github": null, "limits": null, "openbot": null },
   "dock": { "apps": false, "icon": 32, "zoom": 1.2 },
   "launcher": "menu",
   "files": "tiles",

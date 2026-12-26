@@ -1,0 +1,43 @@
+/* Okno ma stałą wysokość, a karta tylko taką, jakiej potrzebuje, i stoi przy pasku (`hug` w popup.css). */
+html { display: flex; flex-direction: column; justify-content: flex-end; }
+body { flex: none; height: auto; max-height: 100%; }
+
+svg { flex: none; width: 27px; height: 27px; fill: none; stroke: currentColor; stroke-width: 1.35; stroke-linecap: round; stroke-linejoin: round; }
+button { outline: none; }
+button:focus-visible { box-shadow: 0 0 0 2px var(--focus); }
+
+header { flex: none; display: flex; align-items: center; gap: 12px; padding: 16px 16px 10px; }
+header > span:nth-child(2) { flex: 1; min-width: 0; }
+header :is(b, small) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+header b { font-size: 15px; font-weight: 600; }
+header small { font-size: 12px; color: var(--muted); }
+#face { position: relative; flex: none; display: grid; place-items: center; width: 42px; height: 42px; background: var(--raised); border-radius: 13px; }
+#face svg { opacity: .5; transition: opacity .2s; }
+.running #face svg { opacity: 1; }
+/* Ta sama kropka co na pasku. */
+.running #face::after { content: ""; position: absolute; right: -2px; bottom: -2px; width: 11px; height: 11px; background: var(--accent); border-radius: 50%; box-shadow: 0 0 0 2.5px var(--solid); }
+header:hover .eyes { animation: blink .7s .1s; transform-box: fill-box; transform-origin: center; }
+header:hover .mast { animation: nod .6s var(--ease); }
+@keyframes blink { 20%, 60% { transform: scaleY(.1); } 40% { transform: none; } }
+@keyframes nod { 40% { transform: translateY(-1.3px); } }
+#version { flex: none; align-self: flex-start; margin-top: 1px; padding: 0 9px; font-size: 12px; line-height: 21px; font-variant-numeric: tabular-nums; color: var(--muted); background: var(--raised); border-radius: 11px; }
+
+#list { min-height: 0; padding: 0 12px 4px; overflow: hidden auto; }
+.agent { padding: 10px 12px; margin: 0 0 8px; background: var(--shade); border-radius: 16px; }
+.agent > b { display: block; margin-bottom: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 600; }
+.agent div { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 3px 0; }
+.agent span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agent time { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
+.agent .first time { color: var(--accent); }
+.agent small { display: block; padding-top: 2px; font-size: 12px; color: var(--muted); }
+
+#some { flex: none; padding: 2px 18px 4px; margin: 0; font-size: 12px; line-height: 1.4; text-wrap: pretty; color: var(--muted); }
+#why { padding: 2px 18px 6px; }
+#why b { font-weight: 600; }
+#why p { margin: 4px 0 0; line-height: 1.45; text-wrap: pretty; color: var(--muted); }
+#why #risk { margin: 11px -6px 4px; padding: 10px 12px; color: var(--text); background: var(--shade); border-radius: 14px; }
+#risk:empty, #why b:empty, #why p:empty { display: none; }
+
+footer { padding: 8px 12px 12px; border: 0; }
+#main { width: 100%; padding: 9px 16px; font-size: 13px; font-weight: 600; color: var(--on-primary); background: var(--primary); border-radius: 18px; transition: opacity .14s; }
+#main:hover { opacity: .88; }

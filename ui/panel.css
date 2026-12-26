@@ -33,7 +33,7 @@ body {
 #right { grid-column: 3; justify-content: flex-end; margin-left: 12px; }
 .area > * { flex: none; }
 /* Brakło miejsca. Element zostaje do zmierzenia, a ruch w nim nie zaczyna się potem od nowa. */
-:is(#title, #weather, #limits, #meters).gone { position: absolute; visibility: hidden; }
+:is(#title, #weather, #limits, #openbot, #meters).gone { position: absolute; visibility: hidden; }
 /* Wyspa, w której wszystko jest wyłączone. */
 .group:not(:has(> :not([hidden], .divider))) { display: none; }
 #apps { flex: none; display: flex; min-width: 0; overflow: clip; overflow-clip-margin: 4px; }
@@ -48,14 +48,14 @@ body.glass { border: 0; box-shadow: none; --at-x: 0; --at-y: 100%; }
 [data-look="strip"] .island { background: none; border-color: transparent; box-shadow: none; }
 [data-look="strip"] .group { gap: 2px; padding: 0; border: 0; }
 [data-look="strip"] .divider { display: none !important; }
-[data-look="strip"] :is(#title, #weather, #music, #github, #limits, #meters) { height: min(42px, calc(var(--bar) - 6px)); border-radius: var(--radius-small); }
-[data-look="strip"] :is(#weather, #limits) { transition: background .12s; }
+[data-look="strip"] :is(#title, #weather, #music, #github, #limits, #openbot, #meters) { height: min(42px, calc(var(--bar) - 6px)); border-radius: var(--radius-small); }
+[data-look="strip"] :is(#weather, #limits, #openbot) { transition: background .12s; }
 [data-look="strip"] :is(#music, #github) { transition: width .42s var(--ease), background .12s; }
-[data-look="strip"] :is(#weather:hover, #music:hover, #github:hover, #limits:hover, #github.loud) { background: var(--raised); border-color: transparent; }
+[data-look="strip"] :is(#weather:hover, #music:hover, #github:hover, #limits:hover, #openbot:hover, #github.loud) { background: var(--raised); border-color: transparent; }
 [data-look="strip"] #github { overflow: visible; }
 [data-look="strip"] #github-news { overflow: hidden; }
 /* Mysz dosunięta do samej krawędzi ekranu też trafia. */
-[data-look="strip"] :is(.tile, .status, .clock, #weather, #music-open, #github, #limits)::before { content: ""; position: absolute; inset: -7px 0; }
+[data-look="strip"] :is(.tile, .status, .clock, #weather, #music-open, #github, #limits, #openbot)::before { content: ""; position: absolute; inset: -7px 0; }
 
 /* ---- zmiana układu ---- */
 
@@ -129,6 +129,30 @@ body.glass { border: 0; box-shadow: none; --at-x: 0; --at-y: 100%; }
 #limits:hover { border-color: var(--shine); }
 #limits:hover .rings-two { transform: scale(1.07); }
 #limits .stale { opacity: .5; }
+
+/* ---- OpenBot ---- */
+
+/* Szerokość podaje panel.js. W najwęższym zostaje sam znak. */
+#openbot { position: relative; gap: 9px; padding: 0 13px 0 4px; text-align: left; white-space: nowrap; }
+#openbot[hidden] { display: none; }
+#openbot:hover { border-color: var(--shine); }
+#openbot .bot { position: relative; flex: none; display: grid; place-items: center; width: var(--picture); height: var(--picture); transition: transform var(--spring); }
+#openbot .bot svg { width: calc(var(--sign) + 2px); height: calc(var(--sign) + 2px); opacity: .5; transition: opacity .2s; }
+#openbot.running .bot svg { opacity: 1; }
+/* Działa. Kropka ma obwódkę z koloru szkła, żeby nie zlewała się z rysunkiem. */
+#openbot.running .bot::after { content: ""; position: absolute; right: 2px; bottom: 3px; width: 8px; height: 8px; background: var(--accent); border-radius: 50%; box-shadow: 0 0 0 2px var(--solid); }
+#openbot .names { flex: 1; min-width: 0; line-height: 15px; }
+#openbot .names > * { display: block; overflow: hidden; text-overflow: ellipsis; }
+#openbot b { margin-bottom: -1px; font-weight: 600; line-height: 18px; }
+#openbot small { font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+#openbot small:empty { display: none; }
+#openbot.small { justify-content: center; padding: 0; }
+#openbot.small .names { display: none; }
+#openbot:hover .bot { transform: scale(1.08); }
+#openbot:hover .eyes { animation: blink .7s .1s; transform-box: fill-box; transform-origin: center; }
+#openbot:hover .mast { animation: nod .6s var(--ease); }
+@keyframes blink { 20%, 60% { transform: scaleY(.1); } 40% { transform: none; } }
+@keyframes nod { 40% { transform: translateY(-1.3px); } }
 
 /* ---- muzyka ---- */
 
@@ -383,3 +407,10 @@ svg { width: var(--sign); height: var(--sign); fill: none; stroke: currentColor;
 .low #limits .line { display: flex; gap: 4px; }
 .low #limits .line b { min-width: 0; text-align: left; }
 .low #limits.bare { padding: 0 4px; }
+.low #openbot { gap: 6px; padding: 0 9px 0 4px; }
+.low #openbot.small { padding: 0; }
+.low #openbot .names { display: flex; align-items: baseline; gap: 6px; line-height: 18px; }
+.low #openbot.small .names { display: none; }
+.low #openbot b { flex: none; margin-bottom: 0; }
+.low #openbot small { min-width: 0; font-size: 12px; }
+.low #openbot.running .bot::after { right: 0; bottom: 1px; width: 6px; height: 6px; box-shadow: 0 0 0 1.5px var(--solid); }

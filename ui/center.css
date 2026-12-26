@@ -45,7 +45,7 @@ h1 { margin: 0; font: 600 19px/1.3 "Segoe UI Variable Display", "Segoe UI", sans
 #stage[data-look="strip"][data-edge="top"] .run { border-radius: 16px 16px 0 0; }
 .bit { --tall: calc(var(--h, 36px) - 8px); top: calc((var(--h, 36px) - var(--tall)) / 2); display: flex; align-items: center; justify-content: center; gap: 6px; height: var(--tall); padding: 0 5px; border-radius: calc(var(--round, 10px) * .7); transition: translate .32s var(--ease), width .32s var(--ease), opacity .25s, box-shadow .15s, background .15s, scale .3s var(--ease); }
 #stage[data-look="islands"] .bit.lone { --tall: var(--h, 36px); padding: 0 8px; border-radius: var(--round, 10px); }
-.bit:is([data-piece="weather"], [data-piece="music"], [data-piece="github"]) { justify-content: flex-start; }
+.bit:is([data-piece="weather"], [data-piece="music"], [data-piece="github"], [data-piece="openbot"]) { justify-content: flex-start; }
 .bit[data-piece="music"] { padding-left: 5px !important; }
 .bit > .words { flex: 1; min-width: 0; }
 .bit.narrow { justify-content: center !important; padding: 0 !important; gap: 2px; }

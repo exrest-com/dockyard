@@ -35,6 +35,8 @@ If there is a `CLAUDE.local.md` next to this file, read it too. It holds private
 - **Window previews** appear only when a program has at least two windows.
 - **GitHub** shows everything in our own window. The GitHub website opens only from a button.
 - **Limits:** a widget on the bar, off by default, for every Claude account, Codex and Gemini. The numbers come from the installed programs (Claude Code, Codex, Antigravity CLI), for the accounts they are signed in to. Dockyard never touches a token, the files of those programs or anyone's servers. Both windows are two joined rings with the logo in the middle, without an hourglass. The rings have the colour of the style; the colour of the logo is a switch.
+- **OpenBot:** a widget on the bar, off by default, that only shows: whether it is running, its agents and their next routines. Only its official command is run, and only `list` and `routine list`. Dockyard never opens `%APPDATA%\OpenBot\automation`, where its token is, never turns on Local scripts and starts OpenBot only after a click.
+  Nothing is copied from it, neither code nor texts nor the logo (PolyForm Noncommercial).
 - **Assistant:** does ordinary things on its own and asks about serious ones (such as those needing an administrator). The voice is from OpenAI, through Codex.
 - **Fans** are off by default. Nobody's agent makes the first speed change on a motherboard: a person does.
 - **Other people's designs** may inspire, but nothing is copied from them, above all from paid sets. We write our own.
@@ -118,6 +120,7 @@ node tools\preview\fans.mjs
 node tools\preview\update.mjs
 node tools\preview\weather.mjs
 node tools\preview\limits.mjs
+node tools\preview\openbot.mjs
 node tools\preview\github.mjs
 node tools\preview\panel.mjs
 node tools\preview\dock.mjs
@@ -211,6 +214,7 @@ of errors at the end means trouble. A preview stops after 58 seconds; `PREVIEW_L
 - The macOS style: full screen, previews over the dock and an Explorer restart.
 - The Windows key: whether our menu opens and the Windows one stays closed, Win+E, and a game on the full screen. The rules of the hook are covered by tests, but real keys were never pressed.
 - The limits: the widget and the pop-up in the running program, a used up limit, an account with an API key, and Gemini at all: nobody has tried `agy usage --json` with a real account.
+- OpenBot: the widget and the pop-up next to a running OpenBot, the list of agents from its real command (only a made-up one was tried), and whether the button brings its window to the front.
 - Files: dragging out to other programs, dropping from outside, the questions Windows asks about conflicts, sharing, and drives other than the system one.
 - Launchpad on the real screen: the dock above it, two monitors, opening with the Windows key and with the icon.
 - The movement when the layout changes: the bar and the dock leaving and coming back, and Dockyard Center stepping aside. Checked only in the windowless browser, and the windows themselves only by tests.

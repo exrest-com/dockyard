@@ -66,6 +66,7 @@ pub enum Piece {
     Github,
     Meters,
     Limits,
+    Openbot,
     Tray,
     Status,
     Clock,
@@ -110,6 +111,7 @@ pub struct Widths {
     pub music: Option<f64>,
     pub github: Option<f64>,
     pub limits: Option<f64>,
+    pub openbot: Option<f64>,
 }
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
@@ -260,7 +262,7 @@ impl Style {
         use Piece::*;
         // Brakujące stają tam, gdzie w Dockyard.
         for (area, usual) in [
-            (&mut bar.left, &[Weather, Music, Github, Limits][..]),
+            (&mut bar.left, &[Weather, Music, Github, Limits, Openbot][..]),
             (&mut bar.center, &[Start, Search, Assistant, Apps]),
             (&mut bar.right, &[Meters, Tray, Status, Clock]),
         ] {
@@ -272,8 +274,10 @@ impl Style {
         self.widths.weather = self.widths.weather.map(|width| within(width, 64.0, 360.0));
         self.widths.music = self.widths.music.map(wide);
         self.widths.github = self.widths.github.map(wide);
-        // Limity mają jedno kółko albo tyle miejsca, żeby zmieściły się dwa.
-        self.widths.limits = self.widths.limits.map(|width| if width < 86.0 { 42.0 } else { within(width, 130.0, 360.0) });
+        // Limity mają jedno kółko albo tyle miejsca, żeby zmieściły się dwa, a OpenBot sam znak albo znak z napisem.
+        let some = |width: f64| if width < 86.0 { 42.0 } else { within(width, 130.0, 360.0) };
+        self.widths.limits = self.widths.limits.map(some);
+        self.widths.openbot = self.widths.openbot.map(some);
 
         self.dock.apps &= self.bar.edge == Edge::Top;
         self.dock.icon = within(self.dock.icon, 24.0, 64.0);
@@ -528,29 +532,33 @@ mod tests {
         assert_eq!(style.bar.left[0], Piece::Clock);
         assert_eq!(style.bar.center[0], Piece::Title);
         let mut all = pieces(&style);
-        assert_eq!(all.len(), 13); // dwanaście stałych i `title`
+        assert_eq!(all.len(), 14); // trzynaście stałych i `title`
         all.dedup();
         assert_eq!(all.iter().filter(|p| **p == Piece::Clock).count(), 1);
     }
 
-    /// Styl sprzed widgetu z limitami ma go tam, gdzie wbudowany, więc nie pokaże się jako zmieniony.
+    /// Styl sprzed widgetów z limitami i z OpenBotem ma je tam, gdzie wbudowany, więc nie pokaże się jako zmieniony.
     #[test]
-    fn style_from_before_the_limits_is_still_the_same_style() {
+    fn style_from_before_a_widget_is_still_the_same_style() {
         for (id, style) in BUILT_IN.iter() {
-            let older = json_without_limits(style);
-            assert!(!older.contains("limits"));
-            assert!(parse(&older).unwrap().looks_like(style), "{id}");
+            for new in [&["openbot"][..], &["limits", "openbot"]] {
+                let older = json_without(style, new);
+                assert!(!new.iter().any(|piece| older.contains(piece)));
+                assert!(parse(&older).unwrap().looks_like(style), "{id} {new:?}");
+            }
         }
         for (width, tidy) in [(1.0, 42.0), (85.0, 42.0), (90.0, 130.0), (200.4, 200.0), (999.0, 360.0)] {
-            let style = Style { widths: Widths { limits: Some(width), ..Widths::default() }, ..Style::default() }.tidy();
-            assert_eq!(style.widths.limits, Some(tidy));
+            let style = Style { widths: Widths { limits: Some(width), openbot: Some(width), ..Widths::default() }, ..Style::default() }.tidy();
+            assert_eq!((style.widths.limits, style.widths.openbot), (Some(tidy), Some(tidy)));
         }
     }
 
-    fn json_without_limits(style: &Style) -> String {
+    fn json_without(style: &Style, pieces: &[&str]) -> String {
         let mut file = serde_json::to_value(style).unwrap();
-        file["bar"]["left"].as_array_mut().unwrap().retain(|piece| piece != "limits");
-        file["widths"].as_object_mut().unwrap().remove("limits");
+        for name in pieces {
+            file["bar"]["left"].as_array_mut().unwrap().retain(|piece| piece != name);
+            file["widths"].as_object_mut().unwrap().remove(*name);
+        }
         file.to_string()
     }
 
@@ -562,7 +570,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!((style.bar.height, style.corners, style.glass), (48.0, 20.0, Some(0.0)));
-        assert_eq!(style.widths, Widths { weather: Some(64.0), music: Some(42.0), github: Some(480.0), limits: Some(130.0) });
+        assert_eq!(style.widths, Widths { weather: Some(64.0), music: Some(42.0), github: Some(480.0), limits: Some(130.0), openbot: None });
         assert_eq!(style.dock, Dock { apps: false, icon: 24.0, zoom: 2.0 }); // z paskiem na dole programy są na nim
         assert_eq!(style.colors.dark, Theme { accent: Some("#aabbcc".into()), tint: None });
         assert_eq!((style.colors.light.accent, style.name.as_str()), (None, "a b"));

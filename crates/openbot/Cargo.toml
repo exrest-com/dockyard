@@ -1,0 +1,25 @@
+[package]
+name = "openbot"
+version = "0.1.0"
+description = "OpenBot: czy jest, jaka wersja i co robią agenci, według jego własnego polecenia"
+edition = "2021"
+license.workspace = true
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dependencies.windows]
+version = "0.61"
+features = [
+  "Win32_Foundation",
+  "Win32_Security",
+  "Win32_Storage_FileSystem",
+  "Win32_System_JobObjects",
+  "Win32_System_Registry",
+  "Win32_System_Threading",
+]
+
+[[test]]
+name = "agents"
+harness = false # ten sam plik udaje też program `node`, więc musi sam czytać argumenty
