@@ -1,7 +1,7 @@
 // Runs the previews, several at once, and says which ones are not fine: node tools/preview/all.mjs [names]
 // LANES says how many at once. What a preview printed is kept in .preview/all, also when it was fine.
 import fs from "node:fs"; import path from "node:path"; import { spawn } from "node:child_process"; import { pathToFileURL } from "node:url";
-const TOGETHER = ["fans", "files-moves", "launchpad", "limits", "openbot", "files-clicks", "styles", "panel", "quick tiles", "quick mac", "files", "center-window", "center-assistant", "center", "popups", "files-found", "files-late", "github", "start-icon", "update", "weather"];
+const TOGETHER = ["fans", "files-moves", "launchpad", "limits", "openbot", "files-clicks", "styles", "panel", "quick tiles", "quick mac", "files", "center-window", "center-assistant", "center", "popups", "files-found", "files-bin", "files-late", "github", "start-icon", "update", "weather"];
 const ALONE = ["dock", "shift", "center-clicks"]; // they measure movement, so nothing else may slow them down
 const LIMIT = 170, OUT = path.resolve(".preview/all"), PORT = Number(process.env.PREVIEW_PORT ?? 9600);
 const HARMLESS = /favicon|Autofocus processing was blocked/;

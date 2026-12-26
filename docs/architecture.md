@@ -11,7 +11,7 @@ The interface is in English and Polish, and the code comments are in Polish.
 - **Launchpad**: every program on the whole screen, in pages and folders. It belongs to styles like macOS; the dock stays above it. The size of the icons and the number of columns
   and rows are set in Launchpad itself (the button next to the search field, or a right click on an empty place) and in Dockyard Center.
 - **Files** (Pliki): our own file window, with tiles in the Dockyard style and columns in the macOS style. Windows itself copies, moves and asks about conflicts,
-  and deleting always means the Recycle Bin. Windows Explorer stays, and other programs still open it.
+  and deleting always means the Recycle Bin, which can be emptied there. Windows Explorer stays, and other programs still open it.
 - **Control center** (Centrum sterowania): network, Bluetooth, volume, microphone, brightness, volume of each program and music, in two looks that change with the style. The mouse wheel over the network and sound icons changes
   the volume without opening anything, and over the music widget it turns down only the player.
 - **Widgets**: weather, music, changes from GitHub, system load and temperatures, and how much of the limits of Claude, Codex and Gemini is used, and what the agents of OpenBot do next (both off by default).
@@ -151,6 +151,7 @@ With the bar at the top (`Taskbar::raised`):
 - `src/files.rs` joins `ui/files.html` with `crates/files`. The crate knows the disk and nothing about windows. A folder opened from the shelf, Start or search goes through `files::take`;
   with the switch off it opens in Windows Explorer.
 - Everything that changes the disk goes through `IFileOperation`, so questions, progress and the administrator prompt are those of Windows. Deleting is refused when a file would not fit in the Recycle Bin or the drive has none, because Windows would erase it for good.
+  In the Recycle Bin itself the window deletes the chosen things for good (`Acts::erase`) after its own question, and empties the whole bin after the one of Windows. The assistant has neither.
 - A page may not know where a dropped file lies. It sends the dropped files back with `postMessageWithAdditionalObjects`, and `catch_drops` in `src/files.rs` reads their paths. The message has to be a string: for anything else the window library reports an error, and the browser stops asking the other listeners.
 - Dragging files out blocks the window thread until the mouse button is released. Events for pages wait that long and then arrive in order.
 - Launchpad is one of the pop-ups (`Popup::Launchpad`), only as large as the screen. `src/dock.rs` keeps the dock above it. Its page is loaded in advance only when the style has it.

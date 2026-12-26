@@ -24,6 +24,16 @@ body:has(.as-gallery) #toast { bottom: 200px !important; }
 
 #hint { position: absolute; left: 0; top: 0; z-index: 15; max-width: 320px; padding: 5px 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none; font-size: 12px; font-weight: 600; color: var(--on-accent); background: var(--accent); border-radius: 10px; box-shadow: 0 4px 14px rgb(0 0 0 / 30%); }
 
+/* ---- pytanie przed usunięciem na zawsze ---- */
+#sure { --at-x: 50%; --at-y: 50%; position: fixed; inset: 0; width: min(400px, calc(100% - 40px)); height: fit-content; margin: auto; padding: 22px; color: var(--text); border: 0; border-radius: var(--radius-large); outline: none; background-color: var(--solid); box-shadow: inset 0 1px 0 var(--shine), 0 12px 34px rgb(0 0 0 / 34%); app-region: no-drag; }
+#sure[open] { animation: open .2s var(--ease); }
+#sure::backdrop { background: rgb(0 0 0 / 38%); }
+#sure h3 { font-size: 16px; white-space: normal; overflow-wrap: anywhere; }
+#sure p { margin-top: 6px; color: var(--muted); }
+#sure .tools { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
+#sure .tools button { height: 36px; padding: 0 16px; border-radius: 11px; transition: opacity .2s, background .14s; }
+#sure .main:disabled { opacity: .45; }
+
 /* ---- podgląd pod spacją ---- */
 #peek { position: absolute; inset: 0; z-index: 10; display: grid; place-items: center; padding: 34px 40px; background: rgb(0 0 0 / 38%); animation: come .16s both; }
 #peek .leaf { display: flex; flex-direction: column; width: min(1080px, 100%); height: 100%; min-height: 0; padding: 0; overflow: hidden; border-radius: var(--radius-large); outline: none; background-color: var(--solid); animation: open .24s var(--ease); }

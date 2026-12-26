@@ -140,25 +140,33 @@ pub fn hide(app: &AppHandle) {
     });
 }
 
-/// Zawsze pyta o to Windows, nad półką, na której otwarto menu. Nie wolno dodawać tu `SHERB_NOCONFIRMATION`, bo opróżnienia
-/// nie da się cofnąć, a próby nie mają prawa tego wołać.
+/// Z menu Kosza: pytanie staje nad półką, na której je otwarto.
 pub fn empty(app: &AppHandle, label: &str) {
-    if cfg!(test) {
-        return;
-    }
     let owner = app.get_webview_window(label).and_then(|window| window.hwnd().ok()).map(|hwnd| hwnd.0 as isize);
     let app = app.clone();
     thread::spawn(move || {
-        let _com = Com::new();
-        win::claim_foreground(); // pytanie ma stanąć na wierzchu
-        let done = unsafe { SHEmptyRecycleBinW(owner.map(|hwnd| HWND(hwnd as _)), PCWSTR::null(), 0) };
-        look(&app);
-        // „Nie” w pytaniu i pusty Kosz to nie kłopoty. O zajętych plikach mówi sam Windows.
-        let quiet = [ERROR_CANCELLED.to_hresult(), E_UNEXPECTED, E_ABORT];
-        if let Some(e) = done.err().filter(|e| !quiet.contains(&e.code())) {
-            report(&app, words::say!("Nie udało się opróżnić Kosza: {}", "The Recycle Bin could not be emptied: {}", e.message()));
+        if let Err(message) = ask_and_empty(&app, owner) {
+            report(&app, message);
         }
     });
+}
+
+/// Zawsze pyta o to Windows. Wraca po wszystkim, więc nie na wątku okien. Nie wolno dodawać tu `SHERB_NOCONFIRMATION`, bo opróżnienia
+/// nie da się cofnąć, a próby nie mają prawa tego wołać.
+pub fn ask_and_empty(app: &AppHandle, owner: Option<isize>) -> Reply<()> {
+    if cfg!(test) {
+        return Ok(());
+    }
+    let _com = Com::new();
+    win::claim_foreground(); // pytanie ma stanąć na wierzchu
+    let done = unsafe { SHEmptyRecycleBinW(owner.map(|hwnd| HWND(hwnd as _)), PCWSTR::null(), 0) };
+    look(app);
+    // „Nie” w pytaniu i pusty Kosz to nie kłopoty. O zajętych plikach mówi sam Windows.
+    let quiet = [ERROR_CANCELLED.to_hresult(), E_UNEXPECTED, E_ABORT];
+    match done {
+        Err(e) if !quiet.contains(&e.code()) => Err(words::say!("Nie udało się opróżnić Kosza: {}", "The Recycle Bin could not be emptied: {}", e.message())),
+        _ => Ok(()),
+    }
 }
 
 /* ---- słuchanie ---- */

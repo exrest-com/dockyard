@@ -22,7 +22,7 @@ use windows::{
     core::{HSTRING, PCWSTR},
     Win32::{
         Storage::FileSystem::FILE_ATTRIBUTE_DIRECTORY,
-        UI::Shell::{FILEOPERATION_FLAGS, FOFX_RECYCLEONDELETE, FOF_ALLOWUNDO, FOF_RENAMEONCOLLISION, FOF_WANTNUKEWARNING},
+        UI::Shell::{FILEOPERATION_FLAGS, FOFX_RECYCLEONDELETE, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_RENAMEONCOLLISION, FOF_WANTNUKEWARNING},
     },
 };
 use words::{pick, say};
@@ -62,6 +62,14 @@ pub struct Done {
     /// Praca stanęła w środku folderu albo pliku, więc część zawartości mogła się już zmienić.
     #[serde(skip)]
     pub halfway: bool,
+}
+
+/// Co wyszło z usuwania na stałe.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub struct Erased {
+    pub gone: usize,
+    /// Coś zostało w Koszu.
+    pub stopped: bool,
 }
 
 /// Pamięta zmiany, żeby dało się je cofnąć. Jedna na cały program.
@@ -119,6 +127,7 @@ enum Lost {
     Halfway,
     TooMany,
     NotInBin,
+    Erased,
 }
 
 impl Lost {
@@ -127,6 +136,7 @@ impl Lost {
             Lost::Replaced => pick("Tej zmiany nie da się cofnąć, bo zastąpiła inne pliki.", "This change can't be undone, because it replaced other files."),
             Lost::Halfway => pick("Tej zmiany nie da się cofnąć, bo zatrzymała się w połowie.", "This change can't be undone, because it stopped halfway."),
             Lost::TooMany => pick("Tej zmiany nie da się cofnąć, bo objęła za dużo plików, żeby sprawdzić, co się w nich później zmieniło.", "This change can't be undone, because it covered too many files to check what changed in them later."),
+            Lost::Erased => pick("Tego nie da się cofnąć, bo zostało usunięte na zawsze.", "This can't be undone, because it was deleted permanently."),
             Lost::NotInBin => pick("Tego nie da się cofnąć, bo Windows usunął to na stałe.", "This can't be undone, because Windows deleted it permanently."),
         }
     }
@@ -149,6 +159,34 @@ impl Acts {
             Act::Restore { paths } => self.restore(&ops, &paths),
             Act::Undo => self.undo(&ops),
         }
+    }
+
+    /// Usuwa na stałe, ale tylko to, co już leży w Koszu. Celowo nie jest to `Act`: asystent i „Cofnij” tego nie znają,
+    /// a okno Pliki woła to dopiero po odpowiedzi człowieka. Windows o nic już nie pyta.
+    pub fn erase(&self, owner: isize, paths: &[String]) -> Reply<Erased> {
+        let paths = unique(paths.iter().filter_map(|path| path::normal(path)));
+        if paths.is_empty() || !paths.iter().all(|path| path::in_bin(path)) {
+            return Err(pick("Na zawsze usuwamy tylko to, co leży w Koszu. Nic nie zostało usunięte.", "Only things in the Recycle Bin can be deleted permanently. Nothing was deleted.").into());
+        }
+        let _com = Com::new();
+        let binned = bin::find(&paths)?; // to, co naprawdę widać w Koszu, a nie ścieżki ze strony
+        if binned.is_empty() {
+            return Err(pick("Tego już nie ma w Koszu.", "This is no longer in the Recycle Bin.").into());
+        }
+        let own: Vec<String> = binned.iter().map(|binned| binned.path.clone()).collect();
+        let outcome = Ops { owner, quiet: self.quiet }.perform(FOF_NOCONFIRMATION, &own, |operation| {
+            for binned in &binned {
+                unsafe { operation.DeleteItem(&bin::shell_item(binned)?, None)? };
+            }
+            Ok(())
+        })?;
+        own.iter().for_each(|path| bin::forget(path));
+        let gone = own.iter().filter(|path| !path::exists(path)).count();
+        if gone > 0 || outcome.halfway {
+            self.remember(Change { steps: Vec::new(), lost: Some(Lost::Erased) }); // „Cofnij” nie ruszy zamiast tego czegoś starszego
+        }
+        outcome.check()?;
+        Ok(Erased { gone, stopped: gone < own.len() })
     }
 
     /// Tylko do prób na własnych plikach! Windows o nic wtedy nie pyta, a na każde pytanie, także o zastąpienie pliku,
@@ -527,7 +565,7 @@ fn reverse(ops: &Ops, steps: &[&Step]) -> Reply<Outcome> {
     })
 }
 
-/// Jedyne miejsce w programie, które usuwa pliki. Najpierw sami liczymy, czy Kosz je przyjmie.
+/// Tędy idzie każde usunięcie poza Koszem. Najpierw sami liczymy, czy Kosz je przyjmie.
 fn to_bin(ops: &Ops, paths: &[String]) -> Reply<Outcome> {
     if let Some(why) = bin::refuses(paths) {
         return Err(why);
@@ -1137,6 +1175,49 @@ mod tests {
         std::thread::spawn(move || tell.send(tops(paths)));
         let left = told.recv_timeout(std::time::Duration::from_secs(30)).expect("za wolno");
         assert_eq!(left.len(), 60_000 - 600 + 2);
+    }
+
+    #[test]
+    fn nothing_outside_the_bin_is_erased() {
+        let (temp, acts) = (Temp::new("na-zawsze"), acts());
+        let a = temp.file("a.txt", "ważne");
+        for paths in [vec![a.clone()], vec![r"C:\$Recycle.Bin\S-1\$RABC.txt".into(), a.clone()], vec![]] {
+            assert!(acts.erase(0, &paths).unwrap_err().contains("Nic nie zostało usunięte"));
+        }
+        assert_eq!(read(&a), "ważne");
+    }
+
+    /// Prawdziwy Kosz: własny plik i własny folder znikają na stałe, a trzeci własny plik zostaje. Tylko na żądanie.
+    #[test]
+    #[ignore]
+    fn only_the_chosen_things_leave_the_bin_for_good() {
+        let (temp, acts) = (Temp::new("na-zawsze"), acts());
+        let name = |what: &str| format!("dockyard próba {} {what}", std::process::id());
+        let (a, b, c) = (temp.file(&name("a.txt"), "a"), temp.folder(&name("b")), temp.file(&name("c.txt"), "c"));
+        temp.file(&format!(r"{}\w środku.txt", name("b")), "b");
+        let far = temp.file(r"obok\daleki.txt", "daleki");
+        let link = format!("{b}\\łącze");
+        assert!(std::process::Command::new("cmd").args(["/c", "mklink", "/J", &link, &temp.at("obok")]).output().unwrap().status.success());
+        acts.run(0, Act::Delete { paths: vec![a, b] }).unwrap();
+        acts.run(0, Act::Delete { paths: vec![c.clone()] }).unwrap();
+        let (_com, before) = (Com::new(), list(BIN).unwrap().entries);
+        let find = |what: &str| before.iter().find(|entry| entry.name == name(what)).expect("rzecz w Koszu").path.clone();
+        let (paths, stays) = (vec![find("a.txt"), find("b")], find("c.txt"));
+        assert_eq!(acts.erase(0, &paths).unwrap(), Erased { gone: 2, stopped: false });
+        for path in &paths {
+            let (folder, file) = path.rsplit_once('\\').unwrap();
+            assert!(!path::exists(path) && !path::exists(&format!("{folder}\\{}", file.replacen("$R", "$I", 1))), "ślad w Koszu");
+        }
+        assert!(path::exists(&stays));
+        assert_eq!(read(&far), "daleki", "za łączem nic nie znika");
+        // Cudze rzeczy leżą, jak leżały. Pliki innych prób mogą w tym czasie przychodzić i odchodzić.
+        let after: HashSet<String> = list(BIN).unwrap().entries.into_iter().map(|entry| entry.path).collect();
+        assert!(before.iter().filter(|entry| !entry.name.starts_with("dockyard próba")).all(|entry| after.contains(&entry.path)));
+        assert!(acts.erase(0, &paths).unwrap_err().contains("już nie ma"));
+        assert!(acts.run(0, Act::Undo).unwrap_err().contains("na zawsze"));
+        assert_eq!(acts.run(0, Act::Undo).unwrap().made, [c.clone()]);
+        assert_eq!(read(&c), "c");
+        assert!(acts.run(0, Act::Undo).unwrap_err().contains("nie ma już")); // tego nie da się już cofnąć
     }
 
     /// Prawdziwy Kosz: jeden własny plik tam i z powrotem. Tylko na żądanie.
