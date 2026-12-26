@@ -4,6 +4,7 @@ use crate::{
     data::{self, login, plain, Account, Repo},
     gh::{Ask, Trouble},
 };
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 const FIELDS: &str = "fragment R on Repository {
@@ -12,8 +13,28 @@ const FIELDS: &str = "fragment R on Repository {
   open: pullRequests(states: OPEN) { totalCount }
 }";
 
-/// Właściciel, o którego przypięte repozytoria pytamy. Bez własnej listy bierzemy tę z jego profilu na GitHubie.
-pub type Pins = (String, Option<Vec<String>>);
+/// Co człowiek zmienił u jednego właściciela względem tego, co jest przypięte na jego profilu na GitHubie.
+/// Trzymamy same zmiany, a nie całą listę: konto mogło nie widzieć wszystkiego i kopia zgubiłaby resztę.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(default)]
+pub struct Pins {
+    pub added: Vec<String>,
+    pub removed: Vec<String>,
+}
+
+/// Przypięte repozytorium.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Pinned {
+    #[serde(flatten)]
+    pub repo: Repo,
+    /// Pod jaką nazwą je zapisano. Na GitHubie mogło się już nazywać inaczej, a odpowiedź ma nową nazwę.
+    pub saved: String,
+}
+
+/// Wielkość liter w nazwie nie ma na GitHubie znaczenia.
+pub fn same(one: &str, other: &str) -> bool {
+    one.eq_ignore_ascii_case(other)
+}
 
 /// Nazwa z tego, co człowiek wpisał albo wkleił: `firma`, `@firma`, `firma/panel` albo adres strony.
 pub fn owner_in(text: &str) -> Option<&str> {
@@ -45,32 +66,39 @@ pub fn visit(source: &dyn Ask, name: &str) -> Result<(Account, Vec<Repo>), Troub
     Ok((data::account(found), data::nodes(&found["repositories"]).map(data::repo).collect()))
 }
 
-/// Przypięte repozytoria każdego z podanych, jednym pytaniem i w ich kolejności. Usunięte i niedostępne odpadają.
-pub fn pinned(source: &dyn Ask, wanted: &[Pins]) -> Result<Vec<(String, Vec<Repo>)>, Trouble> {
-    let mut asked = Vec::new();
-    for (owner, names) in wanted.iter().filter(|(owner, _)| login(owner)) {
-        match names {
-            None => asked.push((owner, format!("repositoryOwner(login: \"{owner}\") {{ ... on ProfileOwner {{ pinnedItems(first: 6, types: REPOSITORY) {{ nodes {{ ...R }} }} }} }}"))),
-            Some(names) => {
-                let names = names.iter().filter(|name| plain(name)).filter_map(|name| name.split_once('/'));
-                asked.extend(names.map(|(whose, name)| (owner, format!("repository(owner: \"{whose}\", name: \"{name}\") {{ ...R }}"))));
-            }
-        }
+/// Przypięte repozytoria każdego z podanych, jednym pytaniem: najpierw te z profilu, potem dodane przez człowieka.
+/// Usunięte i niedostępne odpadają.
+pub fn pinned(source: &dyn Ask, wanted: &[(String, Pins)]) -> Result<Vec<(String, Vec<Pinned>)>, Trouble> {
+    let mut asked = Vec::new(); // czyje to, pod jaką nazwą zapisane (z profilu: żadną) i pytanie
+    for (at, (owner, pins)) in wanted.iter().enumerate().filter(|(_, (owner, _))| login(owner)) {
+        asked.push((at, None, format!("repositoryOwner(login: \"{owner}\") {{ ... on ProfileOwner {{ pinnedItems(first: 6, types: REPOSITORY) {{ nodes {{ ...R }} }} }} }}")));
+        let added = pins.added.iter().filter(|name| plain(name));
+        asked.extend(added.filter_map(|saved| saved.split_once('/').map(|(whose, name)| (at, Some(saved), format!("repository(owner: \"{whose}\", name: \"{name}\") {{ ...R }}")))));
     }
-    let mut found: Vec<(String, Vec<Repo>)> = wanted.iter().map(|(owner, _)| (owner.clone(), Vec::new())).collect();
+    let mut found: Vec<(String, Vec<Pinned>)> = wanted.iter().map(|(owner, _)| (owner.clone(), Vec::new())).collect();
     if asked.is_empty() {
         return Ok(found);
     }
-    let parts: Vec<String> = asked.iter().enumerate().map(|(at, (_, one))| format!("p{at}: {one}")).collect();
+    let parts: Vec<String> = asked.iter().enumerate().map(|(at, (_, _, one))| format!("p{at}: {one}")).collect();
     let answer = match source.ask(&format!("query {{ {} }}\n{FIELDS}", parts.join("\n")), json!({})) {
         Err(trouble) if trouble == Trouble::gone() => return Ok(found),
         answer => answer?,
     };
-    for (at, (owner, _)) in asked.iter().enumerate() {
-        let one = &answer[format!("p{at}")];
-        let repos = data::nodes(&one["pinnedItems"]).chain(Some(one).filter(|one| one["nameWithOwner"].is_string()));
-        if let Some((_, list)) = found.iter_mut().find(|(login, _)| login == *owner) {
-            list.extend(repos.map(data::repo));
+    for (part, (at, saved, _)) in asked.iter().enumerate() {
+        let one = &answer[format!("p{part}")];
+        let ((_, pins), (_, list)) = (&wanted[*at], &mut found[*at]);
+        let Some(saved) = saved else {
+            let shown = data::nodes(&one["pinnedItems"]).map(data::repo).filter(|repo| !pins.removed.iter().any(|name| same(name, &repo.name)));
+            list.extend(shown.map(|repo| Pinned { saved: repo.name.clone(), repo }));
+            continue;
+        };
+        if !one["nameWithOwner"].is_string() {
+            continue;
+        }
+        let repo = data::repo(one);
+        match list.iter_mut().find(|known| known.repo.name == repo.name) {
+            Some(known) => known.saved.clone_from(saved), // jest też na profilu
+            None => list.push(Pinned { repo, saved: (*saved).clone() }),
         }
     }
     Ok(found)
@@ -131,15 +159,24 @@ mod tests {
         assert!(visit(&bad, "a\"b").is_err() && bad.1.lock().unwrap().is_empty());
     }
 
+    fn pins(added: &[&str], removed: &[&str]) -> Pins {
+        let own = |names: &[&str]| names.iter().map(|name| (*name).to_owned()).collect();
+        Pins { added: own(added), removed: own(removed) }
+    }
+
     #[test]
-    fn own_pins_replace_those_from_the_profile() {
-        let source = Fake::new(Ok(json!({ "p0": { "pinnedItems": { "nodes": [repo("ada/b"), repo("ada/a")] } }, "p1": repo("firma/x"), "p2": null })));
-        let wanted = [("ada".into(), None), ("firma".into(), Some(vec!["firma/x".into(), "firma/nie-ma".into(), "zła nazwa".into()])), ("pusta".into(), Some(vec![]))];
+    fn pins_come_from_the_profile_with_own_changes() {
+        let source = Fake::new(Ok(json!({
+            "p0": { "pinnedItems": { "nodes": [repo("ada/b"), null, repo("ada/a"), repo("ada/c")] } }, "p1": repo("ada/c"), "p2": repo("ada/nowe"),
+            "p3": null, "p4": repo("firma/x"), "p5": null
+        })));
+        let wanted = [("ada".into(), pins(&["ada/c", "ada/stare"], &["ADA/b"])), ("firma".into(), pins(&["firma/x", "firma/nie-ma", "zła nazwa"], &[])), ("zły\"".into(), pins(&["a/b"], &[]))];
         let found = pinned(&source, &wanted).unwrap();
-        let names: Vec<(&str, Vec<&str>)> = found.iter().map(|(owner, repos)| (owner.as_str(), repos.iter().map(|repo| repo.name.as_str()).collect())).collect();
-        assert_eq!(names, [("ada", vec!["ada/b", "ada/a"]), ("firma", vec!["firma/x"]), ("pusta", vec![])]);
+        let names: Vec<Vec<(&str, &str)>> = found.iter().map(|(_, all)| all.iter().map(|one| (one.repo.name.as_str(), one.saved.as_str())).collect()).collect();
+        // „stare” nazywa się na GitHubie już inaczej, a profil firmy jest dla tego konta zamknięty.
+        assert_eq!(names, [vec![("ada/a", "ada/a"), ("ada/c", "ada/c"), ("ada/nowe", "ada/stare")], vec![("firma/x", "firma/x")], vec![]]);
         let asked = source.1.lock().unwrap()[0].clone();
-        assert!(asked.contains("p2: repository(owner: \"firma\", name: \"nie-ma\")") && !asked.contains("p3") && !asked.contains("zła"));
+        assert!(asked.contains("p5: repository(owner: \"firma\", name: \"nie-ma\")") && !asked.contains("p6") && !asked.contains("zł"));
     }
 
     /// Pyta prawdziwego GitHuba, tylko o publiczne rzeczy: `cargo test -p github -- --ignored --nocapture real_owner`
@@ -149,9 +186,11 @@ mod tests {
         let gh = crate::Gh::find().unwrap();
         let (account, repos) = visit(&gh, "cli").unwrap();
         assert!(account.login == "cli" && !account.avatar.is_empty() && repos.iter().any(|repo| repo.name == "cli/cli"));
-        let found = pinned(&gh, &[("github".into(), None), ("cli".into(), Some(vec!["cli/cli".into(), "cli/nie-ma-takiego".into()]))]).unwrap();
+        let found = pinned(&gh, &[("github".into(), Pins::default()), ("cli".into(), pins(&["cli/cli", "cli/nie-ma-takiego", "atom/atom-shell"], &[]))]).unwrap();
         println!("{found:?}");
-        assert!(!found[0].1.is_empty() && found[1].1.len() == 1 && found[1].1[0].open > 0);
+        let own = |name: &str| found[1].1.iter().find(|one| one.saved == name).map(|one| one.repo.name.as_str());
+        assert!(!found[0].1.is_empty() && own("cli/cli") == Some("cli/cli") && own("cli/nie-ma-takiego").is_none());
+        assert_eq!(own("atom/atom-shell"), Some("electron/electron"), "nowa nazwa repozytorium");
         assert_eq!(visit(&gh, "nie-ma-takiego-konta-xyz-123").unwrap_err(), Trouble::Other("Nie ma takiej organizacji ani konta na GitHubie.".into()));
         assert!(!gh.logins().unwrap().is_empty());
     }
@@ -160,9 +199,9 @@ mod tests {
     fn no_pins_is_not_a_trouble() {
         let source = Fake::new(Err(Trouble::gone()));
         let nothing = Ok(vec![("firma".to_owned(), vec![])]);
-        assert_eq!(pinned(&source, &[("firma".into(), Some(vec![]))]), nothing);
+        assert_eq!(pinned(&source, &[]), Ok(vec![]));
         assert!(source.1.lock().unwrap().is_empty());
-        assert_eq!(pinned(&source, &[("firma".into(), Some(vec!["firma/dawne".into()]))]), nothing);
-        assert_eq!(pinned(&Fake::new(Err(Trouble::Offline)), &[("firma".into(), None)]), Err(Trouble::Offline));
+        assert_eq!(pinned(&source, &[("firma".into(), pins(&["firma/dawne"], &[]))]), nothing);
+        assert_eq!(pinned(&Fake::new(Err(Trouble::Offline)), &[("firma".into(), Pins::default())]), Err(Trouble::Offline));
     }
 }

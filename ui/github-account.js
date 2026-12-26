@@ -79,6 +79,7 @@ async function open() {
 /* ---- logowanie ---- */
 
 let code = null;
+let heard = 0;
 
 export function signIn() {
   close();
@@ -87,8 +88,10 @@ export function signIn() {
   invoke("github_sign_in").then((step) => step?.code && showSigning(step), (trouble) => showSigning({ on: false, code: null, trouble }));
 }
 
-/** `step` to { on, code, trouble }; bez logowania i bez kłopotu karta znika. */
+/** `step` to { on, code, trouble, turn }; bez logowania i bez kłopotu karta znika. Starsze wieści mogą dojść po nowszych. */
 export function showSigning(step) {
+  if (step?.turn < heard) return;
+  heard = step?.turn ?? heard;
   const { on, trouble } = step ?? {};
   code = on ? step.code : null;
   $("signing").hidden = !on && !trouble;

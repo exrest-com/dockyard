@@ -31,7 +31,8 @@ ok("no window buttons in the pop-up", await a.run(`return !document.getElementBy
 // Accounts, organisations and pins.
 {
   const more = { name: "Other", login: "other", avatar: "" }, theirs = ["kit", "docs"].map((name) => ({ ...repos[0], name: "other/" + name, owner: "other", private: false, open: 0 }));
-  const own = { github_pinned: [["someone", []], ["acme", [repos[0]]]], github_signing: { on: false, code: null, trouble: null }, github_sign_in: { on: true, code: null, trouble: null }, github_accounts: [{ login: "someone", active: true, fine: true }, { login: "work", active: false, fine: true }, { login: "old", active: false, fine: false }], github_add_owner: { account: more, repos: theirs }, github_visit: { account: more, repos: theirs } };
+  const saved = (repo, name = repo.name) => ({ ...repo, saved: name });
+  const own = { github_pinned: [["someone", []], ["acme", [saved(repos[0], "acme/old-panel")]]], github_signing: { on: false, code: null, trouble: null }, github_sign_in: { on: true, code: null, trouble: null }, github_accounts: [{ login: "someone", active: true, fine: true }, { login: "work", active: false, fine: true }, { login: "old", active: false, fine: false }], github_add_owner: { account: more, repos: theirs }, github_visit: { account: more, repos: theirs } };
   const p = await look("github.html", { ...base, ...own, github_place: null, github_maximized: false }, "github-window", 1280, 700);
   await p.send("Network.enable"); await p.send("Network.setBlockedURLs", { urls: ["*githubusercontent*"] }); // the names are made up, but someone may have them
   const click = (what) => p.run(`(${what}).click(); await new Promise((r) => setTimeout(r, 60))`);
@@ -48,13 +49,15 @@ ok("no window buttons in the pop-up", await a.run(`return !document.getElementBy
   is("a list shows what is pinned", await p.run(`return [...document.querySelectorAll("#content .pin")].map((n) => n.ariaPressed).join()`), "true,false,false");
   await p.shot("g-repos");
   await pin(1);
-  is("pinning changes one entry and says what was there", await called("github_pin"), JSON.stringify([{ owner: "acme", name: "acme/shop", on: true, shown: ["acme/panel"] }]));
+  is("pinning changes one entry", await called("github_pin"), JSON.stringify([{ owner: "acme", name: "acme/shop", saved: "acme/shop", on: true }]));
   is("the keyboard stays on the pin", await p.run(`const pins = [...document.querySelectorAll("#content .pin")]; pins[2].focus(); pins[2].click(); await new Promise((r) => setTimeout(r, 60)); const on = document.activeElement; on.click(); await new Promise((r) => setTimeout(r, 60)); return on.ariaLabel + "|" + document.activeElement.ariaLabel`), "Odepnij: acme/site|Przypnij: acme/site");
   is("the row stays closed", await p.run(`return String(document.body.classList.contains("inside"))`), "false");
   await tab("pinned"); await pin(0);
   is("unpinning", await names(), "acme/shop");
+  is("a repository renamed on GitHub is found under its old name", await p.run(`return JSON.stringify(calls.filter(([n]) => n === "github_pin").at(-1)[1])`), JSON.stringify({ owner: "acme", name: "acme/panel", saved: "acme/old-panel", on: false }));
   await p.run(`window.refuse = { github_pin: { kind: "other", message: "No room" } }`); await pin(0);
   is("a refused change comes back", (await names()) + "|" + await p.run(`window.refuse = {}; return document.getElementById("trouble-text").textContent`), "acme/shop|No room");
+  is("the trouble goes away with the next answer", await p.run(`fire("github", ${JSON.stringify(base.github_state)}); return String(document.getElementById("trouble").hidden)`), "true");
   await click(`document.querySelector('#owners [title="someone"]')`);
   ok("nothing pinned says how to pin", (await p.run(`return document.getElementById("note").textContent`)).includes("Pinezkę"));
 
@@ -70,11 +73,12 @@ ok("no window buttons in the pop-up", await a.run(`return !document.getElementBy
   is("an added organisation opens with its repositories", await names(), "kit,docs");
   is("it has no list of changes", await p.run(`return String(!document.querySelector('[data-tab="changes"]').offsetWidth) + document.getElementById("title").textContent`), "trueOther");
   await p.shot("g-added");
-  // Its list of pins has not come yet. Pinning now would replace the ones from its profile.
+  // Its list of pins has not come yet, so nobody knows which of them are pinned already.
   is("no pinning before its pins are known", await p.run(`const pins = [...document.querySelectorAll("#content .pin")]; pins[1].click(); return pins.map((n) => n.disabled).join() + calls.filter(([n, a]) => n === "github_pin" && a.owner === "other").length`), "true,true0");
-  await p.run(`(await __TAURI__.core.invoke("github_pinned")).push(["other", ${JSON.stringify([theirs[0]])}]); document.getElementById("refresh").click(); await new Promise((r) => setTimeout(r, 60)); fire("github", ${JSON.stringify({ ...base.github_state, added: [more] })})`);
-  await pin(1);
-  is("then those from its profile stay", await p.run(`return JSON.stringify(calls.filter(([n, a]) => n === "github_pin" && a.owner === "other").map(([, a]) => a)) + [...document.querySelectorAll("#content .pin")].map((n) => n.ariaPressed).join()`), JSON.stringify([{ owner: "other", name: "other/docs", on: true, shown: ["other/kit"] }]) + "true,true");
+  await p.run(`(await __TAURI__.core.invoke("github_pinned")).push(["other", ${JSON.stringify([saved(theirs[0])])}]); document.getElementById("refresh").click(); await new Promise((r) => setTimeout(r, 60)); fire("github", ${JSON.stringify({ ...base.github_state, added: [more] })})`);
+  is("then those from its profile are marked", await p.run(`return [...document.querySelectorAll("#content .pin")].map((n) => n.ariaPressed + n.disabled).join()`), "truefalse,falsefalse");
+  is("an organisation added in the other window brings its pins", await p.run(`const asked = () => calls.filter(([n]) => n === "github_pinned").length, was = asked(), third = { login: "third", name: "Third", avatar: "" };
+    fire("github", ${JSON.stringify({ ...base.github_state, added: [more] })}); const same = asked() - was; fire("github", { ...${JSON.stringify(base.github_state)}, added: [${JSON.stringify(more)}, third] }); return same + "," + (asked() - was)`), "0,1");
   await p.run(`fire("github", { ...(${JSON.stringify(base.github_state)}), added: [${JSON.stringify(more)}] })`);
   is("it stays after a refresh", await names(), "kit,docs");
   await click(`document.querySelector("#owners .drop")`);
@@ -94,6 +98,7 @@ ok("no window buttons in the pop-up", await a.run(`return !document.getElementBy
   ok("signing in waits for the code", await p.run(`return !document.getElementById("signing").hidden && document.getElementById("signing-go").disabled && !document.getElementById("content").offsetHeight`));
   await p.run(`fire("github-signing", { on: true, code: "AB12-CD34", trouble: null })`); await p.shot("g-code");
   await p.run(`(await __TAURI__.core.invoke("github_sign_in")).code = "AB12-CD34"`);
+  is("older news does not take the place of newer", await p.run(`const at = (turn, code) => fire("github-signing", { on: Boolean(code), code, trouble: null, turn }); at(7, "AB12-CD34"); at(6, null); const one = !document.getElementById("signing").hidden; at(8, null); at(7, "AB12-CD34"); return one + "," + document.getElementById("signing").hidden`), "true,true");
   await click(`document.getElementById("account")`); await click(`document.querySelector("#accounts-list .add")`);
   is("asking again shows the code that is already there", await p.run(`return document.getElementById("code").textContent + document.getElementById("signing-go").disabled`), "AB12-CD34false");
   await p.run(`Object.defineProperty(navigator, "clipboard", { value: { writeText: async (t) => calls.push(["copied", t]) } })`);

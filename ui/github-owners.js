@@ -57,7 +57,7 @@ export function makeOwners(changed) {
       const all = owner ? lists().get(owner) ?? [] : [...lists().values()].flat();
       return all.filter((repo, at) => all.findIndex(({ name }) => name === repo.name) === at);
     },
-    /** Bez listy właściciela nie wiadomo, co już ma przypięte na profilu, więc przypinanie czeka. */
+    /** Bez listy właściciela nie wiadomo, czy to repozytorium nie jest już u niego przypięte. */
     canPin: (repo, owner) => lists().has(owner || ownerOf(repo.name)),
     /** Przypina albo odpina. Bez wybranego właściciela liczy się ten, do którego repozytorium należy. */
     async pin(repo, on, owner) {
@@ -70,10 +70,11 @@ export function makeOwners(changed) {
           const before = lists().get(key);
           if (!before || has(before, name) === on) continue;
           const at = before.findIndex((each) => each.name === name);
-          put(key, (list) => (on ? [...list, repo] : without(list)));
-          await invoke("github_pin", { owner: key, name, on, shown: before.map((each) => each.name) }).catch((reason) => {
+          const entry = before[at] ?? { ...repo, saved: name }; // zapisane mogło być jeszcze pod dawną nazwą
+          put(key, (list) => (on ? [...list, entry] : without(list)));
+          await invoke("github_pin", { owner: key, name, saved: entry.saved, on }).catch((reason) => {
             // W międzyczasie mogło się zmienić konto, a wtedy nie ma czego cofać.
-            if (lists().has(key)) put(key, (list) => (on ? without(list) : list.toSpliced(at, 0, repo)));
+            if (lists().has(key)) put(key, (list) => (on ? without(list) : list.toSpliced(at, 0, entry)));
             throw reason;
           });
         }

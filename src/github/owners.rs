@@ -2,7 +2,7 @@
 
 use super::{tell_view, Github};
 use crate::config::{lenient, Store};
-use github::{Account, Gh, Pins, Repo, Trouble};
+use github::{same, Account, Gh, Pinned, Pins, Repo, Trouble};
 use serde::{Deserialize, Deserializer, Serialize};
 use std::collections::BTreeMap;
 use tauri::{async_runtime::spawn_blocking, AppHandle, Manager};
@@ -15,8 +15,8 @@ const MOST: usize = 50;
 pub struct Options {
     /// Dodane ręcznie: konto nie musi do nich należeć.
     pub added: Vec<Account>,
-    /// Własne przypięte. Kogo tu nie ma, ten ma przypięte ze swojego profilu na GitHubie.
-    pub pins: BTreeMap<String, Vec<String>>,
+    /// Co zmienić w przypiętych z profilu na GitHubie, u każdego właściciela osobno.
+    pub pins: BTreeMap<String, Pins>,
 }
 
 /// Zepsuty wpis wraca do domyślnego i nie zabiera ze sobą innych ustawień.
@@ -41,32 +41,28 @@ impl Options {
         self.pins.remove(login);
     }
 
-    /// Zmienia jeden wpis, a reszta listy zostaje: mogą na niej być repozytoria, których to konto nie widzi.
-    /// `shown` to przypięte z profilu na GitHubie; liczy się tylko, dopóki człowiek nie ma własnej listy.
-    fn pin(&mut self, owner: String, name: String, on: bool, shown: Vec<String>) -> Result<(), Trouble> {
-        let mut names = self.pins.get(&owner).cloned().unwrap_or(shown);
-        names.retain(|known| !same(known, &name));
-        if on {
-            if names.len() >= MOST {
-                return Err(Trouble::Other(format!("Można przypiąć najwyżej {MOST} repozytoriów.")));
-            }
-            names.push(name);
+    /// Przypina albo odpina. Na GitHubie repozytorium może się już nazywać inaczej (`name`) niż wtedy, gdy je zapisano (`saved`).
+    fn pin(&mut self, owner: String, name: String, saved: String, on: bool) -> Result<(), Trouble> {
+        let pins = self.pins.entry(owner).or_default();
+        let other = |known: &String| !same(known, &name) && !same(known, &saved);
+        if on && pins.added.iter().filter(|known| other(known)).count() >= MOST {
+            return Err(Trouble::Other(format!("Można przypiąć najwyżej {MOST} repozytoriów.")));
         }
-        self.pins.insert(owner, names);
+        pins.added.retain(other);
+        pins.removed.retain(other);
+        let list = if on { &mut pins.added } else { &mut pins.removed };
+        list.push(name);
+        // Na profilu mieści się sześć, więc dawno odpięte nie mają już czego zasłaniać.
+        pins.removed.drain(..pins.removed.len().saturating_sub(MOST));
         Ok(())
     }
 
     /// Każdy raz: dodana organizacja mogła się później znaleźć wśród własnych.
-    fn wanted(&self, owners: Vec<String>) -> Vec<Pins> {
+    fn wanted(&self, owners: Vec<String>) -> Vec<(String, Pins)> {
         let added = self.added.iter().map(|account| account.login.clone()).filter(|login| !owners.iter().any(|own| same(own, login)));
         let all: Vec<String> = owners.iter().cloned().chain(added).collect();
-        all.into_iter().map(|owner| (owner.clone(), self.pins.get(&owner).cloned())).collect()
+        all.into_iter().map(|owner| (owner.clone(), self.pins.get(&owner).cloned().unwrap_or_default())).collect()
     }
-}
-
-/// Wielkość liter w nazwie nie ma na GitHubie znaczenia.
-fn same(one: &str, other: &str) -> bool {
-    one.eq_ignore_ascii_case(other)
 }
 
 fn change(app: &AppHandle, change: impl FnOnce(&mut Options) -> Result<(), Trouble>) -> Result<(), Trouble> {
@@ -123,7 +119,7 @@ pub async fn github_remove_owner(app: AppHandle, login: String) -> Result<(), Tr
 
 /// Przypięte u wszystkich naraz: jedno pytanie do GitHuba.
 #[tauri::command]
-pub async fn github_pinned(app: AppHandle) -> Result<Vec<(String, Vec<Repo>)>, Trouble> {
+pub async fn github_pinned(app: AppHandle) -> Result<Vec<(String, Vec<Pinned>)>, Trouble> {
     let owners = {
         let state = app.state::<Github>();
         let board = state.board.lock().unwrap();
@@ -133,10 +129,10 @@ pub async fn github_pinned(app: AppHandle) -> Result<Vec<(String, Vec<Repo>)>, T
     aside(move || github::pinned(&Gh::find()?, &wanted)).await
 }
 
-/// Przypina albo odpina jedno repozytorium u jednego właściciela. `shown` to to, co strona ma u niego przypięte.
+/// Przypina albo odpina jedno repozytorium u jednego właściciela.
 #[tauri::command]
-pub async fn github_pin(app: AppHandle, owner: String, name: String, on: bool, shown: Vec<String>) -> Result<(), Trouble> {
-    change(&app, |options| options.pin(owner, name, on, shown))
+pub async fn github_pin(app: AppHandle, owner: String, name: String, saved: String, on: bool) -> Result<(), Trouble> {
+    change(&app, |options| options.pin(owner, name, saved, on))
 }
 
 #[cfg(test)]
@@ -152,32 +148,35 @@ mod tests {
     fn added_owner_comes_once_and_leaves_with_its_pins() {
         let mut options = Options::default();
         assert!(options.add(account("Firma")).is_ok() && options.add(account("firma")).is_ok() && options.added.len() == 1);
-        options.pin("Firma".into(), "Firma/panel".into(), true, vec![]).unwrap();
-        options.pin("ada".into(), "ada/a".into(), false, vec!["ada/a".into()]).unwrap();
-        let wanted = options.wanted(vec!["ada".into(), "ewa".into()]);
-        assert_eq!(wanted, [("ada".into(), Some(vec![])), ("ewa".into(), None), ("Firma".into(), Some(vec!["Firma/panel".into()]))]);
+        options.pin("Firma".into(), "Firma/panel".into(), "Firma/panel".into(), true).unwrap();
+        let wanted = options.wanted(vec!["ada".into()]);
+        assert_eq!(wanted, [("ada".into(), Pins::default()), ("Firma".into(), Pins { added: vec!["Firma/panel".into()], removed: vec![] })]);
         assert_eq!(options.wanted(vec!["firma".into()]).len(), 1, "dodana stała się własna");
         options.remove("Firma");
-        assert!(options.added.is_empty() && options.pins.keys().eq(["ada"]));
+        assert!(options.added.is_empty() && options.pins.is_empty());
     }
 
     #[test]
-    fn one_pin_leaves_the_rest_alone() {
+    fn only_what_the_person_changed_is_kept() {
         let mut options = Options::default();
-        let names = |names: &[&str]| names.iter().map(|name| format!("firma/{name}")).collect::<Vec<_>>();
-        let mut pin = |name: &str, on, shown: &[&str]| {
-            let done = options.pin("firma".into(), format!("firma/{name}"), on, names(shown));
-            (done.is_ok(), options.pins["firma"].clone())
+        let mut pin = |name: &str, saved: &str, on| {
+            let done = options.pin("firma".into(), name.into(), saved.into(), on);
+            let Pins { added, removed } = options.pins["firma"].clone();
+            (done.is_ok(), added.join(","), removed.join(","))
         };
-        assert_eq!(pin("nowe", true, &["a", "tajne"]), (true, names(&["a", "tajne", "nowe"])), "zaczyna się od tych z profilu");
-        assert_eq!(pin("b", true, &["a", "nowe"]), (true, names(&["a", "tajne", "nowe", "b"])), "tajnego to konto nie widzi, ale ono zostaje");
-        assert_eq!(pin("a", false, &["a"]), (true, names(&["tajne", "nowe", "b"])));
-        assert_eq!(pin("NOWE", true, &[]).1.len(), 3);
-        for at in 3..MOST {
-            assert!(pin(&at.to_string(), true, &[]).0);
+        let kept = |added: &str, removed: &str| (true, added.to_owned(), removed.to_owned());
+        assert_eq!(pin("a", "a", true), kept("a", ""));
+        assert_eq!(pin("z-profilu", "z-profilu", false), kept("a", "z-profilu"));
+        assert_eq!(pin("Z-Profilu", "Z-Profilu", true), kept("a,Z-Profilu", ""));
+        assert_eq!(pin("nowa-nazwa", "a", false), kept("Z-Profilu", "nowa-nazwa"), "zapisane pod dawną nazwą");
+        for at in 0..MOST - 1 {
+            assert!(pin(&at.to_string(), &at.to_string(), true).0);
         }
-        let (fine, full) = pin("za-duzo", true, &[]);
-        assert!(!fine && full.len() == MOST);
+        assert!(!pin("za-duzo", "za-duzo", true).0 && pin("7", "7", true).0, "pełna lista przyjmuje to, co już na niej jest");
+        for at in 0..MOST + 5 {
+            pin(&format!("x{at}"), &format!("x{at}"), false);
+        }
+        assert!(options.pins["firma"].removed.len() == MOST && options.pins["firma"].added.len() == MOST);
     }
 
     #[test]
@@ -186,7 +185,7 @@ mod tests {
         struct File(#[serde(deserialize_with = "options_from_file")] Options);
         let read = |value| serde_json::from_value::<File>(value).unwrap().0;
         assert!(read(json!({ "added": "zepsute" })).added.is_empty());
-        let kept = serde_json::to_value(Options { added: vec![account("firma")], pins: [("firma".into(), vec!["firma/a".into()])].into() }).unwrap();
-        assert_eq!((read(kept.clone()).added.len(), read(kept).pins["firma"].len()), (1, 1));
+        let kept = serde_json::to_value(Options { added: vec![account("firma")], pins: [("firma".into(), Pins { added: vec!["firma/a".into()], removed: vec![] })].into() }).unwrap();
+        assert_eq!((read(kept.clone()).added.len(), read(kept).pins["firma"].added.len()), (1, 1));
     }
 }

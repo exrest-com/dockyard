@@ -26,6 +26,8 @@ pub struct Step {
     /// Kod do przepisania na stronie GitHuba; `None`, dopóki `gh` go nie poda.
     code: Option<String>,
     trouble: Option<Trouble>,
+    /// Które to z kolei wieści. Wychodzą z kilku wątków, więc starsze mogą dojść po nowszych.
+    turn: u64,
 }
 
 /// Logowanie jest najwyżej jedno. Po „Anuluj” następne może się zacząć, zanim poprzednie zdąży się skończyć,
@@ -35,11 +37,14 @@ pub struct Desk {
     now: Option<Signing>,
     /// Dlaczego się nie udało, gdy żadne okno nie było otwarte. Czeka na pierwsze, które zapyta.
     untold: Option<Trouble>,
+    turn: u64,
 }
 
 impl Desk {
-    fn step(&self) -> Step {
-        self.now.as_ref().map_or_else(Step::default, |now| Step { on: true, code: now.code.clone(), trouble: None })
+    fn step(&mut self) -> Step {
+        self.turn += 1;
+        let code = self.now.as_ref().and_then(|now| now.code.clone());
+        Step { on: self.now.is_some(), code, trouble: self.untold.clone(), turn: self.turn }
     }
 
     /// `None`, gdy logowanie już trwa.
@@ -59,16 +64,17 @@ impl Desk {
     }
 
     fn stop(&mut self) {
+        self.untold = None;
         if let Some(signing) = self.now.take() {
             signing.stop.store(true, Relaxed);
         }
     }
 
     /// `false`, gdy to logowanie ktoś już przerwał i jego koniec nikogo nie obchodzi.
-    fn end(&mut self, signing: &Signing) -> bool {
+    fn end(&mut self, signing: &Signing, trouble: Option<Trouble>) -> bool {
         let last = self.is(signing);
         if last {
-            self.now = None;
+            (self.now, self.untold) = (None, trouble);
         }
         last
     }
@@ -96,12 +102,16 @@ pub fn github_signing(app: AppHandle) -> Step {
     let state = app.state::<Github>();
     let mut desk = state.signing.lock().unwrap();
     let step = desk.step();
-    if step.on { step } else { Step { trouble: desk.untold.take(), ..step } }
+    desk.untold = None;
+    step
 }
 
 fn tell_step(app: &AppHandle) {
-    let step = app.state::<Github>().signing.lock().unwrap().step();
-    tell(app, "github-signing", &step);
+    let state = app.state::<Github>();
+    let step = state.signing.lock().unwrap().step();
+    if tell(app, "github-signing", &step) && step.trouble.is_some() {
+        state.signing.lock().unwrap().untold = None;
+    }
 }
 
 /// Zaczyna logowanie i mówi, jak stoi; gdy już trwa, razem z kodem. O kodzie i o końcu strona dowiaduje się ze zdarzenia,
@@ -122,15 +132,12 @@ pub async fn github_sign_in(app: AppHandle) -> Result<Step, Trouble> {
             state.signing.lock().unwrap().coded(&signing, code);
             tell_step(&app);
         });
-        let last = state.signing.lock().unwrap().end(&signing);
+        let last = state.signing.lock().unwrap().end(&signing, done.clone().err());
         if done == Ok(true) {
             forget(&app);
         }
         if last {
-            let trouble = done.err();
-            if !tell(&app, "github-signing", &Step { trouble: trouble.clone(), ..Step::default() }) {
-                state.signing.lock().unwrap().untold = trouble;
-            }
+            tell_step(&app);
         }
     });
     Ok(step)
@@ -146,27 +153,37 @@ pub fn github_sign_in_stop(app: AppHandle) {
 mod tests {
     use super::*;
 
+    fn told(desk: &mut Desk) -> (bool, Option<String>, Option<Trouble>) {
+        let Step { on, code, trouble, .. } = desk.step();
+        (on, code, trouble)
+    }
+
     #[test]
     fn next_sign_in_does_not_hear_the_one_given_up() {
         let mut desk = Desk::default();
         let first = desk.begin().unwrap();
         desk.coded(&first, "AB12-CD34".into());
         assert!(desk.begin().is_none(), "trwa jedno");
-        let code = |code: Option<&str>| Step { on: true, code: code.map(str::to_owned), trouble: None };
-        assert_eq!(desk.step(), code(Some("AB12-CD34")));
+        assert_eq!(told(&mut desk), (true, Some("AB12-CD34".into()), None));
         desk.stop();
-        assert!(first.stop.load(Relaxed) && desk.step() == Step::default());
+        assert!(first.stop.load(Relaxed) && told(&mut desk) == (false, None, None));
 
         let second = desk.begin().unwrap();
         desk.coded(&first, "AB12-CD34".into());
-        assert!(!desk.end(&first) && !second.stop.load(Relaxed));
-        assert_eq!(desk.step(), code(None));
-        assert!(desk.end(&second) && desk.step() == Step::default());
+        assert!(!desk.end(&first, Some(Trouble::Offline)) && !second.stop.load(Relaxed));
+        assert_eq!(told(&mut desk), (true, None, None));
+        assert!(desk.end(&second, None) && told(&mut desk) == (false, None, None));
+        let (older, newer) = (desk.step(), desk.step());
+        assert!(newer.turn > older.turn);
     }
 
     #[test]
-    fn old_trouble_is_forgotten_when_signing_in_again() {
-        let mut desk = Desk { untold: Some(Trouble::Offline), ..Desk::default() };
-        assert!(desk.begin().is_some() && desk.untold.is_none());
+    fn trouble_waits_for_someone_and_goes_away_with_the_next_try() {
+        let mut desk = Desk::default();
+        let signing = desk.begin().unwrap();
+        assert!(desk.end(&signing, Some(Trouble::Offline)));
+        assert_eq!(told(&mut desk), (false, None, Some(Trouble::Offline)));
+        assert!(desk.begin().is_some());
+        assert_eq!(told(&mut desk), (true, None, None));
     }
 }

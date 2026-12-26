@@ -14,7 +14,7 @@ pub use account::Login;
 pub use browse::{look, Found, Look, State};
 pub use data::{Account, Change, Ci, Kind, Pull, Repo, RepoView};
 pub use gh::{Ask, Bounds, Gh, Trouble};
-pub use owner::{owner_in, pinned, visit, Pins};
+pub use owner::{owner_in, pinned, same, visit, Pinned, Pins};
 pub use release::{latest, File, Release};
 pub use time::now;
 pub use watch::{view, Snapshot, Watch};

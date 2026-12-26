@@ -46,6 +46,7 @@ const about = (trouble) => TROUBLES[trouble.kind] ?? [trouble.message, "Spróbuj
 
 function showTrouble(trouble) {
   view.trouble = trouble;
+  drawn = ""; // po odświeżeniu ma zniknąć, choćby dane były te same
   draw();
 }
 
@@ -551,8 +552,11 @@ function show(next) {
   const before = view.now?.me.login;
   const fresh = next.unread.filter((id) => !marks.has(id));
   for (const id of fresh) marks.add(id);
+  // Dodane w drugim oknie: o jego przypięte jeszcze nie pytaliśmy.
+  const came = next.added?.some(({ login }) => !view.added?.some((each) => each.login === login));
   view = next;
   if (before && before !== next.now?.me.login) otherAccount();
+  else if (came && more.pins.know()) more.pins.again();
   if (next.now && owner !== ALL && ![...next.now.owners, ...extra()].some(({ login }) => login === owner)) choose(ALL);
   seen();
   if (text === drawn && !fresh.length) return; // przerysowanie tego samego gubiłoby zaznaczenie
