@@ -17,12 +17,13 @@ If there is a `CLAUDE.local.md` next to this file, read it too. It holds private
 - **Weather and weekdays** move on their own, not on hover. The widget on the bar has no Open-Meteo label. Their licence requires a link next to the displayed weather, so the weather pop-up has a small grey one at the bottom.
 - **The desktop preview in Dockyard Center** stays.
 - **Styles:** two templates, Dockyard (the default) and macOS, plus styles people make and share as files. Widgets are moved on the preview with a ghost and made wider or narrower there.
+  Wygląd keeps styles, colours and glass, and layout in three separate parts. The preview is one and the same in every section: a click switches, a drag moves.
   The format is in [docs/styles.md](docs/styles.md). There is no Apple logo; anyone can put their own picture on the Start button.
 - **Coloured window buttons** (red, yellow, green, on the left) are only in our own windows in the macOS style. Everywhere else the rule about no red, yellow or orange stays.
   Other programs keep their buttons on the right: Windows has no setting for it, and many programs draw their own.
 - **Apple's design kits** may be used only for mock-ups of software for Apple systems, and their licence forbids putting any of it into a program. Nothing from them is in the project: no files, icons,
   measurements or colour values. The macOS style follows only the general character, and everything is drawn by us. Keep it that way.
-- **Dockyard Center menu:** Wygląd, Nakładki, Widgety, Wentylatory and Program, flat, with a bar next to the current section.
+- **Dockyard Center menu:** Wygląd, Nakładki, Widgety, Wentylatory, Asystent and Program, flat, with a bar next to the current section. It looks the same in the pop-up and in the large window. The assistant's settings are there, not in the assistant's own window.
 - **Files and Launchpad:** the file window has two looks that change with the style, Dockyard (tiles) and macOS (columns). It is called “Pliki”, so that it is not confused with the
   “Eksplorator plików” of Windows. Deleting always goes to the Recycle Bin. Windows Explorer stays; Win+E opens our window only after a switch is turned on. Launchpad exists only in the macOS style.
   The Windows key opens our menu in every style. Tabs, network drives and coloured labels were left for later.
@@ -105,6 +106,7 @@ It runs all of these, three at once, in about five minutes, and `node tools\prev
 node tools\preview\center.mjs
 node tools\preview\center-clicks.mjs
 node tools\preview\center-window.mjs
+node tools\preview\center-assistant.mjs
 node tools\preview\start-icon.mjs
 node tools\preview\quick.mjs tiles
 node tools\preview\quick.mjs mac
@@ -204,7 +206,7 @@ of errors at the end means trouble. A preview stops after 58 seconds; `PREVIEW_L
 - Launchpad on the real screen: the dock above it, two monitors, opening with the Windows key and with the icon.
 - The movement when the layout changes: the bar and the dock leaving and coming back, and Dockyard Center stepping aside. Checked only in the windowless browser, and the windows themselves only by tests.
 - Arranging widgets in the Wygląd section with a real mouse. In the windowless browser it works.
-- The Dockyard Center menu (Wygląd, Nakładki, Widgety, Wentylatory, Program).
+- The Dockyard Center menu (Wygląd, Nakładki, Widgety, Wentylatory, Asystent, Program), and in Asystent: signing in to another account from start to end, downloading speech recognition and choosing a voice.
 - The Recycle Bin: the question before emptying, its right-click menu, dropping files from the desktop, from Files and from Explorer, what Windows writes next to the cursor, and an Explorer restart. Separators: dragging them and the menus.
 - Dockyard Center as a large window: dragging, double-click, resizing, snapping to the edges, its icon on the shelf, both Centers open at once, and whether a minimised one really rests.
 - The new control center with real devices: joining a network, Bluetooth, choosing speakers and microphones, brightness.

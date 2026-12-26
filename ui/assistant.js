@@ -1,6 +1,6 @@
 /** Rozmowa z asystentem. Stan trzyma program; to okno można w każdej chwili zamknąć i otworzyć. */
 import { aurora, loud, orb, roll, seconds } from "./agent.js";
-import { el, invoke, label as windowName, listen, onOpen } from "./common.js";
+import { el, invoke, label as windowName, listen, onOpen, warms } from "./common.js";
 import { createRun } from "./run.js";
 import { moodOf, sphere } from "./sphere.js";
 
@@ -13,7 +13,6 @@ let active = false; // i właśnie wykonuje polecenie
 let ready = false;
 let stopped = false;
 let quiet = 0;
-let options = null;
 let voice = null; // { phase, phrase, problem, engine }
 
 /* ---- tekst modelu ---- */
@@ -211,7 +210,6 @@ function showAsk(question) {
   asked = question;
   $("ask").hidden = !asked;
   if (!asked) return;
-  openSettings(false);
   $("question").textContent = asked.question;
   shownAt = performance.now();
   $("no").focus();
@@ -312,15 +310,18 @@ function pulse(level) {
   ball.level(level);
 }
 
-/** Gdy nie ma czym słuchać, prowadzimy do ustawień. Rozmowa z OpenAI obywa się bez pobranego modelu, dyktowanie nie. */
+/** Ustawienia są w Centrum Dockyard. */
+function openSettings(at = {}) {
+  if (recording()) dictate(false); // Centrum może zasłonić pole
+  invoke("assistant_settings", at).catch((reason) => setProblem(String(reason)));
+}
+
+/** Gdy nie ma czym słuchać, prowadzimy do ustawień. Rozmowa z OpenAI obywa się bez pobranego modelu, dyktowanie nie.
+ *  Pytamy za każdym razem, bo w Centrum mogło się to właśnie zmienić. */
 async function hearable(talk) {
-  const able = () => speech && (talk && speech.options.engine === "openai" ? speech.live?.ready !== false : speech.installed);
-  if (able()) return true;
-  await loadVoice();
-  if (able()) return true;
-  openSettings(true);
-  $("voice").focus({ preventScroll: true });
-  $("voice").scrollIntoView();
+  const speech = await invoke("voice_state").catch(() => null);
+  if (speech && (talk && speech.options.engine === "openai" ? speech.live?.ready !== false : speech.installed)) return true;
+  openSettings({ voice: true });
 }
 
 $("ball").addEventListener("click", async () => {
@@ -402,7 +403,6 @@ addEventListener("keydown", (event) => {
   if (event.key !== "Escape") return;
   if (busy || outside || talking()) stop();
   else if (recording()) dictate(false);
-  else if (!$("settings").hidden) openSettings(false);
   else if (!text.value) invoke("close_popup"); // zaczętego polecenia nie wyrzucamy
 });
 
@@ -419,336 +419,17 @@ $("retry").addEventListener("click", () => {
   invoke("agent_reset");
   text.focus();
 });
-$("tune").addEventListener("click", () => openSettings(true));
-$("switch").addEventListener("click", () => openSettings(true));
-$("back").addEventListener("click", () => openSettings(false));
+for (const button of [$("tune"), $("switch")]) {
+  button.addEventListener("click", () => openSettings());
+  warms(button, "center");
+}
 
 /* ---- zamknięte okno ---- */
 
 const away = () => document.documentElement.classList.contains("asleep");
 
-/** Długo zamknięte okno znika z pamięci, a zaczęte polecenie i to, co się nie udało, mają na człowieka poczekać. */
-function remember() {
-  const settings = !$("settings").hidden;
-  const seen = settings ? { failure, trouble: $("trouble").textContent } : { failure: "", trouble: "" };
-  invoke("leave_note", { note: { text: text.value, settings, ...seen } });
-}
-
-/* ---- ustawienia ---- */
-
-function openSettings(open) {
-  if (open === !$("settings").hidden) return;
-  $("settings").hidden = !open;
-  $("talk").hidden = open;
-  $("back").hidden = !open;
-  $("fresh").hidden = $("tune").hidden = open;
-  $("title").textContent = open ? "Ustawienia asystenta" : "Asystent";
-  if (open) {
-    if (recording()) dictate(false); // pola już nie widać
-    failure = "";
-    loadVoice();
-    $("back").focus();
-    complain("");
-    $("settings").scrollTop = 0;
-    showAccounts().then(showLinks); // przy Claude Code pokazujemy też jego konto
-  } else {
-    follow();
-    text.focus();
-  }
-}
-
-const complain = (reason) => ($("trouble").textContent = String(reason));
-
-function showOptions() {
-  for (const radio of document.getElementsByName("model")) radio.checked = radio.value === options.model;
-  const consent = !options.ask_first ? "never" : options.trust_basic ? "serious" : "all";
-  for (const radio of document.getElementsByName("consent")) radio.checked = radio.value === consent;
-  $("allow-others").checked = options.allow_others;
-}
-
-/* ---- konta ---- */
-
-const plans = { free: "Free", pro: "Pro", max: "Max", team: "Team", enterprise: "Enterprise" };
-let shared = null; // adres konta, którego używa Claude Code
-
-async function showAccounts() {
-  try {
-    const accounts = await invoke("agent_accounts");
-    shared = accounts[0]?.email;
-    $("accounts").replaceChildren(...accounts.map(account));
-  } catch (reason) {
-    complain(reason);
-  }
-}
-
-function account({ name, email, organization, plan, logged_in, current }) {
-  const row = el("label", "");
-  const radio = el("input", "", { type: "radio", name: "account", checked: current, disabled: !logged_in });
-  const about = logged_in
-    ? [plan ? plans[plan] ?? plan : "Console, płatne za użycie", organization, name ? "" : "to samo co w Claude Code"]
-    : [name ? "Wylogowane" : "Claude Code nie jest zalogowane"];
-  const text = el("span", "", { textContent: email ?? (name ? `Konto ${name}` : "Konto z Claude Code") });
-  text.append(el("small", "", { textContent: about.filter(Boolean).join(" · ") }));
-  row.append(radio, text);
-  radio.addEventListener("change", (event) => {
-    event.stopPropagation(); // to nie jest zwykłe ustawienie
-    change(() => invoke("agent_use_account", { name }));
-  });
-  if (name) {
-    const remove = el("button", "", { type: "button", textContent: "Usuń", title: "Wyloguj i usuń z Dockyard" });
-    remove.addEventListener("click", (event) => {
-      event.preventDefault();
-      change(() => invoke("agent_forget_account", { name }));
-    });
-    row.append(remove);
-  }
-  return row;
-}
-
-async function change(action) {
-  complain("");
-  try {
-    await action();
-  } catch (reason) {
-    complain(reason);
-  }
-  await showAccounts();
-  if (away()) remember();
-}
-
-let loginLink = "";
-for (const button of $("add").children) {
-  button.addEventListener("click", async () => {
-    loginLink = "";
-    $("copy-link").disabled = true;
-    $("copy-link").textContent = "Kopiuj link";
-    [$("login").hidden, $("add").hidden] = [false, true];
-    await change(() => invoke("agent_add_account", { console: button.dataset.console === "true" }));
-    [$("login").hidden, $("add").hidden] = [true, false];
-  });
-}
-$("cancel-login").addEventListener("click", () => invoke("agent_cancel_login"));
-$("copy-link").addEventListener("click", async () => {
-  await navigator.clipboard.writeText(loginLink);
-  $("copy-link").textContent = "Skopiowano";
-});
-listen("login-link", ({ payload }) => {
-  loginLink = payload;
-  $("copy-link").disabled = false;
-});
-
-$("settings").addEventListener("change", async () => {
-  const before = options;
-  const consent = document.querySelector("[name=consent]:checked")?.value;
-  options = {
-    model: document.querySelector("[name=model]:checked")?.value ?? before.model,
-    ask_first: consent ? consent !== "never" : before.ask_first,
-    trust_basic: consent ? consent === "serious" : before.trust_basic,
-    allow_others: $("allow-others").checked,
-  };
-  try {
-    await invoke("agent_set", { options });
-    complain("");
-  } catch (reason) {
-    options = before; // przełącznik ma pokazywać to, co naprawdę obowiązuje
-    showOptions();
-    complain(reason);
-  }
-});
-
-async function showLinks() {
-  try {
-    const links = await invoke("agent_connections");
-    $("links").replaceChildren(...links.map(link));
-  } catch (reason) {
-    complain(reason);
-  }
-}
-
-function link({ app, name, installed, connected, detail }) {
-  const row = el("div", "link");
-  const label = el("span", "", { textContent: app === "code" && shared ? `${name} (${shared})` : name });
-  const state = !installed ? "Nie ma na tym komputerze" : connected ? "Połączono" : "Nie połączono";
-  label.append(el("small", "", { textContent: detail || state }));
-  row.append(label);
-  if (!installed) return row;
-  const button = el("button", "", { textContent: connected ? "Rozłącz" : "Połącz" });
-  button.setAttribute("aria-label", `${button.textContent} ${name}`);
-  button.addEventListener("click", async () => {
-    button.disabled = true;
-    complain("");
-    try {
-      await invoke("agent_connect", { app, on: !connected });
-      ({ options } = await invoke("agent_state")); // podłączenie włącza też zgodę na sterowanie
-      showOptions();
-    } catch (reason) {
-      complain(reason);
-    }
-    showLinks();
-  });
-  row.append(button);
-  return row;
-}
-
-/* ---- ustawienia głosu ---- */
-
-let speech = null; // odpowiedź `voice_state`
-let fetching = false; // pobieranie zaczęte w tym oknie samo powie, że się skończyło
-let failure = "";
-let watch = 0;
-
-const stages = { downloading: "Pobieram", verifying: "Sprawdzam pliki", unpacking: "Rozpakowuję" };
-const languages = new Intl.DisplayNames("pl", { type: "language" });
-const megabytes = (bytes) => `${Math.round(bytes / 1_000_000)} MB`;
-
-async function loadVoice() {
-  try {
-    const fresh = await invoke("voice_state");
-    if (fetching) fresh.loading ??= speech.loading;
-    speech = fresh;
-    showVoice();
-  } catch (reason) {
-    failure = String(reason);
-    showFailure();
-  }
-}
-
-const showFailure = () => ($("voice-problem").textContent = failure || speech?.problem || "");
-const LIVE = $("live-state").textContent;
-
-/** Czy Codex pozwala rozmawiać; dopóki tego nie wiemy, `live` jest puste. */
-function showLive() {
-  const { options, live } = speech;
-  $("live-state").textContent = live?.ready === false ? live.problem : LIVE;
-  $("live-state").classList.toggle("wrong", live?.ready === false);
-  const voices = (live?.voices ?? []).map((voice) => new Option(name(voice), voice));
-  if (!voices.some(({ value }) => value === options.live_voice)) voices.unshift(new Option("Domyślny", options.live_voice ?? ""));
-  $("live-voice").replaceChildren(...voices);
-  $("live-voice").value = options.live_voice ?? "";
-}
-
-function showVoice() {
-  const { options, installed, package: files, voices, loading } = speech;
-  const focused = document.activeElement;
-  $("package").hidden = installed;
-  $("about").textContent = `Do hasła i dyktowania potrzebne jest rozpoznawanie mowy, które działa w całości na tym komputerze. Pliki pochodzą z ${files.source}: do pobrania jest ${megabytes(files.download)}, a na czas instalacji potrzeba ${megabytes(files.disk)} wolnego miejsca.`;
-  $("download").hidden = Boolean(loading);
-  $("progress").hidden = $("cancel-download").hidden = !loading;
-  if (!loading) $("cancel-download").disabled = false;
-  $("speech").hidden = false;
-  for (const node of document.querySelectorAll(".installed")) node.hidden = !installed;
-
-  $("voice").classList.toggle("live", options.engine === "openai");
-  for (const radio of document.getElementsByName("engine")) radio.checked = radio.value === options.engine;
-  showLive();
-  $("wake").checked = options.wake;
-  $("read").checked = options.read;
-  if (focused !== $("phrase")) $("phrase").value = options.phrase;
-  const names = voices.map(({ name, language }) =>
-    new Option(`${name.replace(/^Microsoft /, "")}, ${languages.of(language.split("-")[0])}`, name));
-  if (!voices.some(({ name }) => name === options.voice)) names.unshift(new Option("Domyślny", options.voice ?? ""));
-  $("speaker").replaceChildren(...names);
-  $("speaker").value = options.voice ?? "";
-
-  showFailure();
-  showProgress();
-  // Przycisk, który właśnie zniknął, oddaje fokus następnemu.
-  if ($("voice").contains(focused) && !focused.checkVisibility()) {
-    [...$("voice").querySelectorAll("button, input")].find((node) => node.checkVisibility())?.focus();
-  }
-}
-
-function showProgress() {
-  clearTimeout(watch);
-  if (!speech.loading) return;
-  const { stage, done, total } = speech.loading;
-  const share = total ? Math.min(done / total, 1) : 0;
-  const percent = Math.floor(share * 100);
-  if ($("stage").textContent !== stages[stage]) $("stage").textContent = stages[stage];
-  $("percent").textContent = `${percent}%`;
-  $("meter").ariaValueNow = percent;
-  $("meter").firstElementChild.style.transform = `scaleX(${share})`;
-  if (!fetching) watch = setTimeout(loadVoice, 2000);
-}
-
-/** Zapisuje zmianę; zwraca powód odmowy, a wtedy wracają obowiązujące ustawienia. */
-async function saveVoice(patch) {
-  const before = speech.options;
-  speech.options = { ...before, ...patch };
-  failure = "";
-  showFailure();
-  try {
-    await invoke("voice_set", { options: speech.options });
-  } catch (reason) {
-    speech.options = before;
-    await loadVoice();
-    return String(reason);
-  }
-}
-
-async function switchVoice(patch) {
-  failure = (await saveVoice(patch)) ?? "";
-  showFailure();
-}
-
-async function savePhrase() {
-  const phrase = $("phrase").value.trim();
-  if (phrase === speech.options.phrase) return;
-  const reason = await saveVoice({ phrase });
-  $("phrase-problem").textContent = reason ?? "";
-  if ($("phrase").value.trim() === phrase) $("phrase").value = speech.options.phrase;
-}
-
-$("voice").addEventListener("change", (event) => event.stopPropagation()); // `#settings` zapisuje ustawienia asystenta
-$("wake").addEventListener("change", () => switchVoice({ wake: $("wake").checked }));
-$("read").addEventListener("change", () => switchVoice({ read: $("read").checked }));
-$("engines").addEventListener("change", async ({ target }) => {
-  await switchVoice({ engine: target.value });
-  showVoice();
-});
-$("live-voice").addEventListener("change", () => switchVoice({ live_voice: $("live-voice").value }));
-$("speaker").addEventListener("change", () => switchVoice({ voice: $("speaker").value }));
-$("phrase").addEventListener("blur", savePhrase);
-$("phrase").addEventListener("input", () => ($("phrase-problem").textContent = ""));
-$("phrase").addEventListener("keydown", ({ key }) => {
-  if (key === "Enter") savePhrase();
-  if (key === "Escape") $("phrase").value = speech.options.phrase; // zamyka ustawienia bez zapisu
-});
-
-$("download").addEventListener("click", async () => {
-  fetching = true;
-  failure = "";
-  speech.loading = { stage: "downloading", done: 0, total: 0 };
-  showVoice();
-  try {
-    await invoke("voice_download");
-  } catch (reason) {
-    failure = String(reason);
-  }
-  fetching = false;
-  speech.loading = null;
-  if (away()) remember();
-  await loadVoice();
-  if (speech.installed && !speech.options.wake) {
-    await switchVoice({ wake: true });
-    showVoice();
-  }
-});
-$("cancel-download").addEventListener("click", () => {
-  $("cancel-download").disabled = true;
-  invoke("voice_cancel");
-});
-$("remove").addEventListener("click", async () => {
-  $("remove").disabled = true;
-  failure = "";
-  try {
-    await invoke("voice_remove");
-  } catch (reason) {
-    failure = String(reason);
-  }
-  $("remove").disabled = false;
-  loadVoice();
-});
+/** Długo zamknięte okno znika z pamięci, a zaczęte polecenie ma na człowieka poczekać. */
+const remember = () => invoke("leave_note", { note: { text: text.value } });
 
 /* ---- zdarzenia ---- */
 
@@ -813,12 +494,7 @@ const on = {
     else add("error", message);
     setBusy(false);
   },
-  voice(next) {
-    setVoice(next);
-    if (!speech) return;
-    speech.problem = next.problem;
-    showFailure();
-  },
+  voice: setVoice,
   level: ({ level }) => (talking() || recording()) && pulse(level),
   heard({ text: words, done }) {
     hear(words, done);
@@ -826,16 +502,6 @@ const on = {
   },
   /** Słowa człowieka, zanim skończy zdanie; gotowe przychodzi jako `user`. */
   caption: ({ who, text: words }) => who === "user" && voice?.phase === "listening" && caption(words),
-  "voice-live"({ ready, problem, login, voices }) {
-    if (!speech) return;
-    speech.live = { ready, problem, login, voices };
-    showLive();
-  },
-  "voice-load"({ stage, done, total }) {
-    if (!speech?.loading) return; // spóźnione, już po wszystkim
-    speech.loading = { stage, done, total };
-    showProgress();
-  },
   window({ shown }) {
     if (!shown && recording()) dictate(false); // schowane okno nie może dalej nagrywać
   },
@@ -866,12 +532,11 @@ async function load() {
     else add(who, content);
   }
   if (!state.busy) finish();
-  ({ ready, options } = state);
+  ({ ready } = state);
   joined = state.busy;
   setProblem(state.problem);
   setBusy(state.busy);
   setVoice(state.voice);
-  showOptions();
   if (state.ask?.id !== asked?.id) showAsk(state.ask);
 }
 
@@ -883,22 +548,14 @@ await listen("agent", ({ payload }) => {
   if (!loading) on[payload.kind]?.(payload);
 });
 await load();
-loadVoice();
-await listen("settings", () => openSettings(true));
+invoke("voice_state").catch(() => {}); // program sprawdza przy tym w tle, czy Codex jest zalogowany, i pierwsze kliknięcie kuli już to wie
 await listen("close", remember, { target: { kind: "AnyLabel", label: windowName } });
 const left = await invoke("left_note");
 if (left?.text) {
   text.value = left.text;
   text.dispatchEvent(new Event("input"));
 }
-if (left?.settings) {
-  openSettings(true);
-  failure = left.failure ?? "";
-  showFailure();
-  complain(left.trouble ?? "");
-}
 onOpen(() => {
   ball.wake();
-  if (!$("settings").hidden) loadVoice();
-  else if (!asked) text.focus();
+  if (!asked) text.focus();
 });

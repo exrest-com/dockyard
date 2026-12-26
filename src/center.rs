@@ -1,12 +1,13 @@
 //! Centrum Dockyard: jedno miejsce, w którym włącza się i wyłącza każdą część programu.
 //! Tych samych przełączników używają okno centrum, menu paska i asystent.
 
-use crate::{agent, config::{Config, Store}, github, keys, limits, look, spare, trash, Reply};
+use crate::{agent, center_window, config::{Config, Store}, github, keys, limits, look, spare, trash, win, Dock, Popup, Reply};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use std::{path::Path, sync::Mutex};
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 use tauri_plugin_autostart::ManagerExt;
+use windows::Win32::Foundation::HWND;
 use windows_registry::CURRENT_USER;
 
 /// To, co da się włączyć i wyłączyć. Nazwy zna też ui/center.js.
@@ -138,6 +139,51 @@ pub fn set(app: &AppHandle, part: Part, on: bool) -> Reply<()> {
     app.emit("parts", state(app)).map_err(|e| e.to_string())
 }
 
+/// Okienko i duże okno Centrum.
+pub const WINDOWS: [&str; 2] = ["center", center_window::LABEL];
+/// Które z kolei w menu jest „Asystent”. Kolejność ustala `SECTIONS` w ui/center.js.
+pub const ASSISTANT: usize = 4;
+
+/// Otwiera Centrum w tym dziale: w dużym oknie, jeśli stoi na ekranie, a inaczej w okienku na tym monitorze.
+/// `at` to miejsce w dziale, do którego strona ma się przewinąć.
+/// Wołane poza wątkiem okien, bo na niego czeka.
+pub fn open_at(app: &AppHandle, section: usize, at: Option<&str>, screen: Option<win::Screen>) -> Reply<()> {
+    if center_window::WINDOW.is_seen() {
+        spare::note(app, center_window::LABEL, json!({ "at": at }));
+        return center_window::open(app, Some(section));
+    }
+    let (popup, label) = (Popup::Center, WINDOWS[0]);
+    spare::note(app, label, json!({ "section": section, "at": at })); // dla strony, która dopiero się wczyta
+    let _ = app.emit_to(label, "center-section", section);
+    let open = *app.state::<Dock>().popup.lock().unwrap() == Some(popup);
+    match app.get_webview_window(label).filter(|_| open) {
+        Some(window) => win::activate(HWND(window.hwnd().map_err(|e| e.to_string())?.0)), // drugi raz by je zamknęło
+        None => crate::show_popup(app, popup, screen, None).map_err(|e| e.to_string())?,
+    }
+    Ok(())
+}
+
+/// Wieści o asystencie dla jego ustawień. Osobno od `agent`, bo tam lecą też słowa i głośność, po kilkanaście razy na sekundę.
+pub fn tell(app: &AppHandle, event: Value) {
+    for label in WINDOWS {
+        let _ = app.emit_to(label, "assistant", &event);
+    }
+}
+
+/// Zmiana z jednego Centrum dla tego drugiego. Samo okno wie już o niej z odpowiedzi.
+pub fn tell_other(window: &WebviewWindow, kind: &str) {
+    for label in WINDOWS.into_iter().filter(|label| *label != window.label()) {
+        let _ = window.app_handle().emit_to(label, "assistant", json!({ "kind": kind }));
+    }
+}
+
+/// Co się nie udało w tym oknie. Logowanie i pobieranie trwają długo, więc stronę, która je zaczęła, mogła już zastąpić nowa:
+/// powód czeka w notatce, a otwarta strona dowiaduje się, żeby po niego sięgnąć.
+pub fn failed(window: &WebviewWindow, note: Value) {
+    spare::note(window.app_handle(), window.label(), note);
+    let _ = window.app_handle().emit_to(window.label(), "assistant", json!({ "kind": "trouble" }));
+}
+
 #[tauri::command]
 pub async fn center_state(app: AppHandle) -> Map<String, Value> {
     state(&app)
@@ -213,6 +259,16 @@ mod tests {
             });
             assert_eq!(changed.collect::<Vec<_>>(), [part]);
         }
+    }
+
+    /// Numer działu zna strona i program, a rozjechałyby się po cichu.
+    #[test]
+    fn the_assistant_has_its_place_in_the_menu() {
+        let page = include_str!("../ui/center.js");
+        let menu = page.split_once("const SECTIONS = [").unwrap().1.split_once("\n];").unwrap().0;
+        let names: Vec<_> = menu.lines().filter_map(|line| line.trim().strip_prefix("{ name: \"")?.split('"').next()).collect();
+        assert_eq!(names, ["Wygląd", "Nakładki", "Widgety", "Wentylatory", "Asystent", "Program"]);
+        assert_eq!(names[ASSISTANT], "Asystent");
     }
 
     #[test]

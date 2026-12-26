@@ -123,6 +123,11 @@ impl Own {
         self.window.load(SeqCst) != 0
     }
 
+    /// Czy stoi na ekranie, choćby pod innymi oknami.
+    pub fn is_seen(&self) -> bool {
+        self.exists() && win::is_visible(self.hwnd()) && win::corner(self.hwnd()).is_some()
+    }
+
     /// Próba buduje okno sama, poza ekranem (`src/trial.rs`).
     #[cfg(test)]
     pub fn adopt(&self, hwnd: HWND) {

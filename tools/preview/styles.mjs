@@ -68,7 +68,10 @@ check("nothing is sent on opening", !(await P.sent()).length);
   check("Escape gives the piece back and sends nothing", !(await P.sent()).length && Math.abs(back.x - x) < 1, back);
   check("Escape did not close the window", await P.run(`return !calls.some(([n]) => n === "close_popup")`));
   await P.mouse("mousePressed", x, y); await P.drop(x, y); await P.grab({ x, y }, x + 9); await P.drop(x + 9, y);
-  check("a click and a drag to the same place send nothing", !(await P.sent()).length);
+  check("a click and a drag to the same place change nothing in the style", !(await P.sent()).length);
+  const flips = () => P.run(`return calls.filter(([n]) => n === "center_set").map(([, a]) => a.part + a.on).join()`);
+  check("a click switches the part, a drag does not", (await flips()) === "githubfalse", await flips());
+  await P.mouse("mousePressed", x, y); await P.drop(x, y); check("and the next click switches it back", (await flips()) === "githubfalse,githubtrue", await flips());
 }
 await P.run(`document.querySelector('.use[data-id="dockyard"]').click()`); await nap(500);
 check("back to Dockyard", same((await P.sent()).map(([n, a]) => [n, a.id]), [["styles_use", "dockyard"]]) && same((await P.rig()).style, dock));
@@ -132,10 +135,24 @@ await P.run(`document.querySelector('.use[data-id="dockyard"]').click()`); await
   check("a late answer does not undo a newer choice", seen.every((v) => v === 80) && (await P.rig()).style.glass === 80, seen); await P.sent();
   await P.run(`window.slow = {}; window.refuseStyles = "Nie udało się zapisać ustawień"`); await slide([10], 0); await nap(200);
   check("after an error the real state comes back", (await P.text("#note")) === "Nie udało się zapisać ustawień" && (await P.run(`return document.querySelector('input[aria-label="Szkło"]').valueAsNumber`)) === 80); await P.run(`window.refuseStyles = null`); await P.sent();
+  const parts = () => P.run(`return [...document.querySelectorAll(".heading .chips button")].map((n) => n.textContent + (n.ariaPressed === "true" ? "*" : "")).join() + "|" + [...document.querySelectorAll("#page :is(.use, .swatch, .knob b)")].filter((n) => n.offsetParent && !n.matches(".swatch:not(:first-child)")).map((n) => n.className.split(" ")[0] || n.textContent).join()`);
+  check("styles stand alone", (await parts()) === "Style*,Kolory i szkło,Układ|use,use", await parts());
+  await P.run(`press("Kolory i szkło")`); await nap(150); check("colours and glass have their own part", (await parts()) === "Style,Kolory i szkło*,Układ|Akcent,swatch,Szkło,Zaokrąglenia", await parts()); await P.shot("s-colours");
+  check("a change can be saved from there", await P.run(`return [...document.querySelectorAll(".mend button")].some((n) => n.offsetParent && n.textContent === "Zapisz jako własny")`));
+  await P.run(`press("Układ")`); await nap(150); await P.shot("s-layout");
   await P.run(`document.querySelector('.swatch[title="Zieleń"]').click(); press("U góry"); press("Jeden pas"); press("Na półce")`); await nap(300);
   const last = (await P.sent()).at(-1)[1].style; check("accent, edge, look and the dock", last.colors.dark.accent === "#7dcf9f" && last.colors.light.accent === "#1c7f49" && last.bar.edge === "top" && last.bar.look === "strip" && last.dock.apps, last);
   await P.run(`document.querySelector('input[aria-label="Powiększenie"]').value = 1.8; document.querySelector('input[aria-label="Powiększenie"]').dispatchEvent(new Event("input"))`); await nap(700); await P.shot("s-mixed");
   await P.run(`press("Na dole")`); await nap(300); check("with the bar at the bottom the programs are back on it", (await P.sent()).at(-1)[1].style.dock.apps === false && await P.run(`return piece("apps").parentNode.className === "bar" && !piece("apps").hidden`));
+}
+
+{ // one preview: the same size and the same mouse in every section
+  const sizes = []; for (const n of [0, 1, 2]) sizes.push(await P.run(`document.querySelectorAll(".section")[${n}].click(); await new Promise((r) => setTimeout(r, 450)); const b = document.querySelector(".bar").getBoundingClientRect(), s = document.querySelector(".shelf").getBoundingClientRect(); return [b.y, b.height, s.y, s.height].map(Math.round).join()`));
+  check("the bar and the shelf look the same in every section", new Set(sizes).size === 1, sizes);
+  const before = (await P.rig()).style, [weather, music] = [await P.at("weather"), await P.at("music")]; await P.sent(); await P.grab(weather, music.right - 6); await P.drop(music.right - 6, weather.y);
+  const list = await P.sent(); check("widgets are moved from the Widgety section too", list.length === 1 && !same(bar(list[0][1].style), bar(before)), list.map(([, a]) => bar(a.style)));
+  await P.run(`piece("search").focus()`); await P.key("ArrowRight"); await nap(200); check("but the arrow keys only in Wygląd", !(await P.sent()).length);
+  await P.run(`document.querySelectorAll(".section")[0].click(); press("Style")`); await nap(200);
 }
 
 { // a file dropped into the folder, a broken one, the folder button
@@ -154,7 +171,7 @@ await P.run(`document.querySelector('.use[data-id="dockyard"]').click()`); await
   const list = await P.sent(); check("the empty centre takes a piece", list.length === 1 && same([...list[0][1].style.bar.center].sort(), ["apps", "clock"]) && list[0][1].style.bar.right.at(-1) === "status", list.map(([, a]) => bar(a.style))); await nap(300);
   await P.run(`document.querySelectorAll(".section")[1].click()`); await nap(300); const switched = (key) => P.run(`return calls.filter(([n]) => n === "center_set").length`);
   for (const key of ["preview", "start"]) { await P.run(`document.querySelector('.bit[data-part="${key}"]').dispatchEvent(new PointerEvent("pointerenter"))`); await nap(350); await P.shot(`s-macos-${key}`); }
-  await P.run(`piece("music").click()`); check("in the other sections a click switches a part", (await switched()) === 1 && !(await P.sent()).length);
+  const already = await switched(); await P.run(`piece("music").click()`); check("in the other sections a click switches a part", (await switched()) === already + 1 && !(await P.sent()).length);
 }
 
 { // the style changed by someone else (the assistant) in the middle of a drag; the question about removing; the bar switched off

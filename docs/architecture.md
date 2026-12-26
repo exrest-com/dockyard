@@ -20,10 +20,12 @@ The interface and the code comments are in Polish. The names of the interface pa
 - **Styles**: the bar at the bottom with a shelf, or a thin bar at the top with a dock, as in macOS. Order, widths and colours can be changed on the preview,
   and a style is one file that can be shared. See [styles.md](styles.md). The picture on the Start button is chosen separately: one of ours or any picture from the disk.
 - **Dockyard Center** (Centrum Dockyard): in Overlays (Nakładki) and Widgets (Widgety) you can turn each of these parts on and off on a live preview of the desktop.
-  Fans (Wentylatory) shows graphics card readings and can drive its fans along your own curves (NVIDIA only for now, off by default).
+  Fans (Wentylatory) opens on temperatures and one tile per fan: its revolutions and who steers it. A tile opens that fan alone, with its curve as a chart and as exact numbers.
+  Dockyard can drive the fans of the graphics card along these curves (NVIDIA only for now, off by default).
   A second switch reads temperatures and speeds from the motherboard and processor, and lets you take selected fan and pump headers
   over from the BIOS (Nuvoton chips). It needs the [PawnIO](https://pawnio.eu) driver.
-  Program holds the rest: the assistant, autostart and updates. Weather and music settings live in Widgets. A new section is one entry in `SECTIONS`
+  Assistant (Asystent) has all of the assistant's settings: the account, the model, the voice, when to ask for permission and other Claude apps.
+  Program holds the rest: autostart and updates. Weather and music settings live in Widgets. A new section is one entry in `SECTIONS`
   in `ui/center.js`. A button next to its name opens the same page in an ordinary large window, which can stay open.
 - **Assistant**: talk to the computer and control it by voice or text. It asks for permission before serious steps.
 
@@ -64,6 +66,8 @@ the tests, builds the program and publishes a release with `Dockyard.exe`.
 
 The release notes come from `docs/releases/<version>.md`, which has to exist first. `node tools\notes.mjs collect <version>` makes it out of the notes that came with each change ([changelog.d](../changelog.d/README.md)). The English part goes on top, and the Polish part
 under `## Po polsku`. GitHub shows both, and Dockyard Center shows only the Polish one.
+
+Dockyard Center shows them under “Co nowego”. `build.rs` puts all of `docs/releases` and `changelog.d` into the program, so the list works offline and a build made between releases tells what is new in it too. For a version that waits, the notes come from GitHub, together with those of the versions skipped on the way. After an update the Center opens on this list by itself (`welcome` in `src/update.rs`), unless something covers the whole screen.
 
 A running Dockyard checks for releases shortly after it starts, every 12 hours and when you open Dockyard Center. When there is a newer version,
 a dot appears in the menu and an update button (“Zaktualizuj”) in the Program section. Only a click downloads the file. Dockyard then compares it with the checksum
@@ -157,6 +161,11 @@ The widget shows how much of the five-hour window and of the week is used. The n
 
 `ui/center.html` is one page for the pop-up and for the large window (label `center-window`, class `big` on `<html>`). What is different in the window is in `ui/center-window.css` and `ui/center-window.js`.
 Both can be open at once, so a change made in one has to be sent as an event that reaches the other: use `emit`, or `emit_to` for both labels. A minimised window is put to sleep, otherwise the page would keep asking about the fans.
+The menu on the left is the same in both, and `center-window.mjs` compares it down to every computed style. A section that is large and rarely visited can load its code on the first visit (`load` in `SECTIONS`), as the assistant's does (`ui/center-assistant.js`).
+
+`center::open_at` in `src/center.rs` opens Dockyard Center on a chosen section: in the large window when it can be seen, otherwise in the pop-up. The number of the section is written twice, in `SECTIONS` and in `src/center.rs`, and a test compares them.
+News for the assistant's section goes out as the event `assistant`, only to these two windows and only when they exist. The event `agent` belongs to the assistant's own windows: it carries the loudness of the microphone and every word, so Dockyard Center does not listen to it.
+A sign-in and a download run in the program, not in the page, so they go on after the pop-up closes, and the page asks about them when it is shown again. What failed in the meantime waits in the note of the window that asked (`trouble`, `failure`).
 
 ## Keeping it light
 

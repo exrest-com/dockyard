@@ -1,10 +1,11 @@
 //! Aktualizacje: nowa wersja czeka w wydaniach na GitHubie, a po kliknięciu program pobiera ją, sprawdza,
 //! podmienia własny plik i uruchamia się od nowa. Bez kliknięcia nigdy nic nie instaluje.
 
+mod notes;
 mod nurse;
 mod swap;
 
-use crate::{center_window, Reply};
+use crate::{center, dock::Dock, open_soon, spare, win::{self, Cover}, Popup, Reply};
 use github::{Bounds, Gh, Release, Trouble};
 use serde::Serialize;
 use std::{
@@ -17,6 +18,7 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
+use notes::Note;
 pub use nurse::alive;
 use swap::{explain, Place};
 use tauri::{async_runtime::spawn_blocking, AppHandle, Emitter, Manager};
@@ -25,8 +27,6 @@ const REPO: &str = "exrest-com/dockyard";
 /// Pod taką nazwą wydaje go tools/release.ps1.
 const FILE: &str = "Dockyard.exe";
 const VERSION: &str = env!("CARGO_PKG_VERSION");
-/// Okienko i duże okno Centrum.
-const LABELS: [&str; 2] = ["center", center_window::LABEL];
 
 /// Pytanie do nowego pliku: czy to ta wersja. Odpowiada kodem wyjścia, bez okien.
 const ASK: &str = "--wersja";
@@ -86,6 +86,8 @@ struct News {
     version: String,
     notes: String,
     when: String,
+    /// Wydania pominięte po drodze, od najnowszego.
+    older: Vec<Note>,
 }
 
 /// Bajty. Gdy `done` dojdzie do `total`, zostaje sprawdzenie pliku i podmiana.
@@ -149,7 +151,33 @@ impl Board {
     }
 }
 
+/// Po aktualizacji samo otwiera się Centrum z listą zmian. W trakcie gry na pełnym ekranie niczego nie zasłania:
+/// lista czeka wtedy na następne otwarcie. Liczy się ekran, na którym Centrum by stanęło, a nie to, czy pasek widać gdziekolwiek.
+fn welcome(app: &AppHandle) {
+    /// Pierwsza strona pokazuje się zwykle po sekundzie.
+    const PATIENCE: Duration = Duration::from_secs(20);
+    spare::note(app, center::WINDOWS[0], serde_json::json!({ "news": true }));
+    let app = app.clone();
+    thread::spawn(move || {
+        let since = Instant::now();
+        while since.elapsed() < PATIENCE {
+            thread::sleep(Duration::from_millis(500));
+            let free = || win::primary_screen().is_some_and(|screen| win::cover(&screen.work, &screen.monitor) != Cover::Fullscreen);
+            if nurse::is_alive() && free() {
+                // Otwartego już okienka nie zamykamy.
+                if app.state::<Dock>().popup.lock().unwrap().is_none() {
+                    open_soon(&app, Popup::Center);
+                }
+                return;
+            }
+        }
+    });
+}
+
 pub fn start(app: &AppHandle) {
+    if nurse::updated() {
+        welcome(app);
+    }
     let (wake, woken) = channel();
     let board = Board { fallen: nurse::fallen(), ..Board::default() };
     app.manage(Update { board: Mutex::new(board), wake, files: Mutex::default(), leaving: AtomicBool::new(false) });
@@ -183,13 +211,19 @@ fn change<T>(app: &AppHandle, how: impl FnOnce(&mut Board) -> T) -> T {
 
 /// Dostaje stan spod blokady, więc wiadomości idą w kolejności zmian.
 fn tell(app: &AppHandle, board: &Board) {
-    for label in LABELS {
+    for label in center::WINDOWS {
         let _ = app.emit_to(label, "update", board.view());
     }
 }
 
 fn look() -> Reply<Option<Found>> {
-    Gh::find().and_then(|gh| github::latest(&gh, REPO, FILE)).map_err(say).and_then(newer)
+    let gh = Gh::find().map_err(say)?;
+    let mut found = github::latest(&gh, REPO, FILE).map_err(say).and_then(newer)?;
+    if let Some(Found { news, .. }) = &mut found {
+        // Bez opisów pominiętych wersji też da się zaktualizować.
+        news.older = github::releases(&gh, REPO).map(|all| notes::between(&all, VERSION, &news.version)).unwrap_or_default();
+    }
+    Ok(found)
 }
 
 fn check(app: &AppHandle, asked: bool) -> bool {
@@ -208,7 +242,7 @@ fn newer(release: Option<Release>) -> Reply<Option<Found>> {
     let Some(file) = release.file else {
         return Err(format!("Wersja {version} nie ma jeszcze pliku programu. Spróbuj później."));
     };
-    Ok(Some(Found { news: News { version, notes, when: release.when }, file }))
+    Ok(Some(Found { news: News { version, notes, when: release.when, older: Vec::new() }, file }))
 }
 
 /// Polska część opisu wydania. Na GitHubie stoi pod angielską, a gdy jej nie ma, zostaje cały opis.
@@ -244,6 +278,12 @@ pub async fn update_state(app: AppHandle) -> View {
         let _ = state.wake.send(());
     }
     board.view()
+}
+
+/// Co jest w tej wersji i we wcześniejszych. Bez sieci.
+#[tauri::command]
+pub async fn update_history() -> Vec<Note> {
+    notes::kept(VERSION)
 }
 
 #[tauri::command]
