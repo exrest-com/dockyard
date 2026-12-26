@@ -5,6 +5,7 @@
 //! rozmowy i zadania, które Codex wykonuje narzędziami Dockyard.
 
 mod account;
+pub mod limits;
 mod live;
 mod process;
 mod prompts;

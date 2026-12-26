@@ -41,7 +41,7 @@ pub struct Parts {
     pub files: bool,
     /// Win+E też.
     pub fileskey: bool,
-    /// Limity Claude na pasku. Wyłączone, bo pytanie o nie uruchamia Claude Code.
+    /// Limity na pasku. Wyłączone, bo pytanie o nie uruchamia Claude Code, Codexa i Antigravity CLI.
     pub limits: bool,
 }
 
@@ -70,6 +70,9 @@ pub struct Config {
     /// Dodane organizacje i przypięte repozytoria.
     #[serde(deserialize_with = "crate::github::owners::options_from_file")]
     pub github_more: crate::github::owners::Options,
+    /// Czyje limity są na pasku i co przy nich widać.
+    #[serde(deserialize_with = "crate::limits::options_from_file")]
+    pub limits: crate::limits::Options,
     /// Gdzie ostatnio stało duże okno GitHuba.
     pub github_frame: Option<crate::win::Frame>,
     /// Miejscowość dla pogody.
@@ -118,7 +121,7 @@ fn language_from_file<'de, D: Deserializer<'de>>(from: D) -> Result<words::Langu
 
 impl Default for Config {
     fn default() -> Self {
-        Self { language: Default::default(), replace_taskbar: true, always_visible: false, parts: Parts::default(), meters: true, github: true, github_seen: String::new(), github_more: Default::default(), github_frame: None, place: None, show_place: true, agent: Options::default(), voice: Default::default(), music: Default::default(), curve: Default::default(), fans: Default::default(), look: Default::default(), start_sign: Default::default(), launchpad: Vec::new(), launchpad_grid: Default::default(), files: Default::default(), files_frame: None, center_frame: None, items: Vec::new(), own_tiles: false }
+        Self { language: Default::default(), replace_taskbar: true, always_visible: false, parts: Parts::default(), meters: true, github: true, github_seen: String::new(), github_more: Default::default(), limits: Default::default(), github_frame: None, place: None, show_place: true, agent: Options::default(), voice: Default::default(), music: Default::default(), curve: Default::default(), fans: Default::default(), look: Default::default(), start_sign: Default::default(), launchpad: Vec::new(), launchpad_grid: Default::default(), files: Default::default(), files_frame: None, center_frame: None, items: Vec::new(), own_tiles: false }
     }
 }
 

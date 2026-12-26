@@ -5,7 +5,7 @@ use crate::{
     control::Tools,
     bar_line, place_popup,
     voice::{tagged, Status, Voice, Work},
-    island, spare, win, Popup, PopupTurn, Reply, Side, Store,
+    island, limits, spare, win, Popup, PopupTurn, Reply, Side, Store,
 };
 use agent_api::{Host, Output};
 use chat::{account::{self, Account}, Chat, Event, Setup};
@@ -115,6 +115,17 @@ pub struct Agent {
     hwnd: AtomicIsize,
     /// Trwające logowanie nowego konta; wyjęte stąd przerywa się.
     login: Mutex<Option<SignIn>>,
+    /// Konta, których katalog właśnie powstaje albo znika, więc nikt inny nie może na nich nic uruchomić.
+    unsettled: Mutex<Vec<u32>>,
+}
+
+/// Trzyma konto na liście `unsettled`.
+struct Unsettled<'a>(&'a Agent, u32);
+
+impl Drop for Unsettled<'_> {
+    fn drop(&mut self) {
+        self.0.unsettled.lock().unwrap().retain(|one| *one != self.1);
+    }
 }
 
 struct SignIn {
@@ -136,6 +147,7 @@ pub fn start(app: &AppHandle) {
         shown: AtomicBool::new(false),
         hwnd: AtomicIsize::new(0),
         login: Default::default(),
+        unsettled: Default::default(),
     });
     app.manage(agent.clone());
     thread::spawn(move || {
@@ -240,6 +252,11 @@ impl Agent {
         Ok(names)
     }
 
+    fn unsettle(&self, number: u32) -> Unsettled<'_> {
+        self.unsettled.lock().unwrap().push(number);
+        Unsettled(self, number)
+    }
+
     /// Nowe konto dostaje nowy proces i pustą rozmowę: poprzednia należała do innego konta.
     fn use_account(self: &Arc<Self>, name: &str) -> Result<(), String> {
         self.account_dir(name)?;
@@ -251,13 +268,15 @@ impl Agent {
 
     /// Loguje w przeglądarce i od razu wybiera to konto. Wraca dopiero po zakończeniu.
     fn add_account(self: &Arc<Self>, console: bool) -> Result<(), String> {
-        let name = (self.account_names()?.last().unwrap_or(&0) + 1).to_string();
+        let number = self.account_names()?.last().unwrap_or(&0) + 1;
+        let name = number.to_string();
         let dir = self.accounts()?.join(&name);
-        let wait = {
+        let (wait, unsettled) = {
             let mut current = self.login.lock().unwrap();
             if current.is_some() {
                 return Err(words::pick("Logowanie już trwa. Dokończ je w przeglądarce albo anuluj.", "Sign-in is already under way. Finish it in the browser or cancel it.").into());
             }
+            let unsettled = self.unsettle(number);
             let agent = self.clone();
             let on_link = move |link: &str| {
                 if let Some(current) = agent.login.lock().unwrap().as_mut() {
@@ -267,10 +286,12 @@ impl Agent {
             };
             let (login, wait) = account::login(&dir, console, on_link)?;
             *current = Some(SignIn { _login: login, link: None });
-            wait
+            (wait, unsettled)
         };
         self.tell_login();
         let done = self.signed_in(&name, &dir, wait());
+        drop(unsettled);
+        limits::recheck(&self.app);
         self.tell_login();
         done
     }
@@ -304,7 +325,13 @@ impl Agent {
         if self.options().account == name {
             self.use_account("")?;
         }
-        account::forget(&dir)
+        let number = name.parse().map_err(|_| words::pick("Nie ma takiego konta.", "There is no such account."))?;
+        let unsettled = self.unsettle(number);
+        limits::let_go(&self.app, number);
+        let done = account::forget(&dir);
+        drop(unsettled);
+        limits::look(&self.app);
+        done
     }
 
     /// Start Claude trwa około sekundy, więc zaczynamy, zanim człowiek skończy pisać.
@@ -869,6 +896,14 @@ fn orphan(own: bool, name: &str, talking: bool) -> bool {
 
 fn exe() -> Reply<PathBuf> {
     std::env::current_exe().map_err(|e| e.to_string())
+}
+
+/// Konta dodane w Dockyard i ich katalogi, bez tych, które właśnie powstają albo znikają.
+pub fn added_accounts(app: &AppHandle) -> Vec<(u32, PathBuf)> {
+    let Some(agent) = app.try_state::<Arc<Agent>>() else { return Vec::new() };
+    let (Ok(names), Ok(dir)) = (agent.account_names(), agent.accounts()) else { return Vec::new() };
+    let unsettled = agent.unsettled.lock().unwrap();
+    names.into_iter().filter(|name| !unsettled.contains(name)).map(|name| (name, dir.join(name.to_string()))).collect()
 }
 
 fn agent(app: &AppHandle) -> Arc<Agent> {

@@ -78,7 +78,7 @@ check("back to Dockyard", same((await P.sent()).map(([n, a]) => [n, a.id]), [["s
 
 { // widths
   const width = async (name, side, by) => {
-    const k = await P.k(), { x, y } = await P.brim(name, side), start = { music: 232, github: 300, limits: 216 }[name];
+    const k = await P.k(), { x, y } = await P.brim(name, side), start = { music: 232, github: 300, limits: 190 }[name];
     await P.grab({ x, y }, x + by); const label = await P.text(".size"); if (by > 0) await P.shot("s-width");
     await P.drop(x + by, y); const sent = await P.sent(); await nap(350);
     return { sent, label, want: start === undefined ? null : Math.round(start + ((side === "after" ? 1 : -1) * by) / k) };
@@ -87,7 +87,7 @@ check("back to Dockyard", same((await P.sent()).map(([n, a]) => [n, a.id]), [["s
   const wider = await width("music", "after", 30); check("music gets wider by its right edge", only(wider, "music") === wider.want && wider.label === `${wider.want} px` && wider.want > 300, wider);
   const narrower = await width("github", "before", 25); check("GitHub gets narrower by its left edge", only(narrower, "github") === narrower.want && narrower.want < 240, narrower);
   const picture = await width("github", "after", -70); check("pulled in all the way it is only the picture", only(picture, "github") === 42 && picture.label.startsWith("42 px"), picture);
-  const more = await width("limits", "after", 20); check("the limits of Claude get wider", only(more, "limits") === more.want && more.want > 240, more);
+  const more = await width("limits", "after", 20); check("the limits get wider", only(more, "limits") === more.want && more.want > 215, more);
   const ring = await width("limits", "after", -90); check("and pulled in they are one ring", only(ring, "limits") === 42 && ring.label.startsWith("42 px"), ring);
   const weather = await width("weather", "after", 400); check("weather stops at 360", only(weather, "weather") === 360, weather);
   await P.shot("s-wide");

@@ -1,13 +1,15 @@
-// The pop-up with the limits of Claude: numbers, what it says without them, checking again, both edges of the screen and both themes.
+// The pop-up with the limits of every account: numbers, what it says without them, checking again, both edges of the screen and both themes.
 import { look, end, style, sleep } from "./preview.mjs";
+import { limitsOf, usageOf } from "./computer.mjs";
 let bad = 0;
 const ok = (what, right, seen) => { if (!right) bad++; console.log(right ? "ok  " : "BAD ", what, JSON.stringify(seen)); };
 const top = { look: { style: style("macos"), docked: true, explorer: "columns" } };
 const NOW = Math.floor(new Date(2026, 11, 23, 9, 15) / 1000), at = (day, hour, minute = 0) => new Date(2026, 11, day, hour, minute) / 1000;
 /** Every page thinks it is Wednesday, 23 December 2026, a quarter past nine. The page can move it with `ahead`, in seconds. */
 const still = `{ const Real = Date; window.ahead = 0; const now = () => (${NOW} + ahead) * 1000; window.Date = class extends Real { constructor(...a) { super(...(a.length ? a : [now()])); } static now() { return now(); } }; }`;
-const usage = (session, week, more = {}) => ({ plan: "Max", session: { used: session, resets: at(23, 11, 20) }, week: { used: week, resets: at(26, 4) }, models: [], warning: 75, critical: 90, ...more });
-const view = (more = {}) => ({ usage: null, trouble: null, seen: null, busy: false, ...more });
+const usage = (session, week, more = {}) => usageOf({ used: session, resets: at(23, 11, 20) }, { used: week, resets: at(26, 4) }, { plan: "Max", ...more });
+/** One Claude account with these fields and two programs that are not here. */
+const view = (more = {}, others = [{ id: "codex", trouble: "missing" }, { id: "gemini", trouble: "missing" }]) => limitsOf([{ id: "claude", who: "ania@example.com", ...more }, ...others]);
 const pages = [];
 
 async function open(state, extra = {}, scheme = "dark") {
@@ -22,8 +24,8 @@ async function until(page, what) {
   ok(`waiting for ${what}`, false, null); return false;
 }
 const read = (page) => page.run(`const seen = (n) => n && n.offsetWidth > 0 ? n.innerText.replaceAll("\\n", " ").trim() : null, $ = (s) => document.querySelector(s), b = document.body.getBoundingClientRect(), all = [...document.querySelectorAll(".limit")];
-  const cut = [...document.querySelectorAll("header b, .limit :is(b, span), #empty :is(b, p, button), #trouble, #seen, #check")].filter((n) => n.offsetWidth && n.scrollWidth > n.clientWidth + 1).map((n) => n.innerText);
-  return { rows: all.map((n) => ["b", "strong", "small"].map((s) => n.querySelector(s).innerText).concat(n.classList.contains("hot") ? "hot" : n.classList.contains("warm") ? "warm" : "").join(" | ")), plan: seen($("#plan")), empty: seen($("#empty b")), text: seen($("#empty p")), get: seen($("#get")), trouble: seen($("#trouble")), when: seen($("#seen")), check: $("#check").disabled ? "off" : seen($("#check")),
+  const cut = [...document.querySelectorAll("header b, .limit :is(b, span), #empty :is(b, p, button), .source > p, #seen, #check")].filter((n) => n.offsetWidth && n.scrollWidth > n.clientWidth + 1).map((n) => n.innerText);
+  return { rows: all.map((n) => ["b", "strong", "small"].map((s) => n.querySelector(s).innerText).concat(n.classList.contains("hot") ? "hot" : n.classList.contains("warm") ? "warm" : "").join(" | ")), plan: seen($(".plan")), who: [...document.querySelectorAll(".source")].map((n) => ["b", "small"].map((s) => n.querySelector("header " + s).innerText).join(" ")).join("; "), empty: seen($("#empty b")), text: seen($("#empty p")), get: seen($("#get")), trouble: seen($(".source > p")), when: seen($("#seen")), check: $("#check").disabled ? "off" : seen($("#check")),
     top: Math.round(b.top), below: Math.round(innerHeight - b.bottom), height: Math.round(b.height), fit: calls.filter(([n, a]) => n === "quick_fit" && a.height).at(-1)?.[1].height, cut, asked: calls.filter(([n]) => n === "limits_check").map(([, a]) => a.now) }`);
 
 /* ---- numbers ---- */
@@ -46,22 +48,37 @@ for (const [resets, used, text] of [
   ok(text, row.startsWith(`5 godzin | ${percent} | ${text} | `), row);
 }
 await W.run(`fire("limits", ${JSON.stringify(view({ usage: usage(1, 9, { session: null, plan: null }), seen: at(23, 9, 2) }))})`);
-const missing = await read(W); ok("a limit that did not come is not a zero", missing.rows[0] === "5 godzin | – | Claude Code nie podaje tego limitu | " && missing.plan === null && missing.when === "Sprawdzono o 9:02", missing);
+const missing = await read(W); ok("a limit that did not come is not a zero", missing.rows[0] === "5 godzin | – | Program nie podaje tego limitu | " && missing.plan === null && missing.when === "Sprawdzono o 9:02", missing);
 await W.shot("limits-part");
 
+/* ---- several accounts ---- */
+const several = limitsOf([
+  { id: "claude", who: "ania@example.com", usage: usage(41, 78), seen: NOW - 20 }, { id: "claude-1", who: "praca@example.com", usage: usage(12, 9, { plan: "Team" }), seen: NOW - 900 },
+  { id: "codex", who: "ania@example.com", usage: usage(2, 0, { plan: "Free", session: null, days: 30, week: { used: 6, resets: at(26, 4) }, models: [{ name: "Mini", used: 3, resets: at(26, 4) }] }), seen: NOW }, { id: "gemini", trouble: "signedOut" }]);
+for (const [name, extra, scheme] of [["dark", {}, "dark"], ["mac-light", top, "light"]]) {
+  const page = await open(several, extra, scheme), seen = await read(page);
+  ok(`several accounts, ${name}`, seen.who === "Claude ania@example.com; Claude praca@example.com; Codex ania@example.com; Gemini Antigravity CLI" && seen.rows.length === 6 && seen.rows[4].startsWith("30 dni | 6%") && seen.rows[5].startsWith("Mini | 3%") && seen.when === "Sprawdzono o 9:00" && seen.fit === seen.height && seen.below >= 10 && !seen.cut.length, seen);
+  await sleep(600); await page.shot(`limits-many-${name}`); await page.run(`document.querySelector("#list").scrollTop = 9999`); await page.shot(`limits-many-${name}-end`);
+  if (scheme === "dark") { await page.run(`document.querySelector("#setup").click()`); ok("the button leads to the settings", await page.run(`return calls.some(([n]) => n === "limits_settings")`)); }
+}
+
 /* ---- without numbers ---- */
-for (const [trouble, title, get] of [["missing", "Nie ma Claude Code", "Pobierz Claude Code"], ["signedOut", "Claude Code czeka na logowanie"], ["noLimits", "To konto nie ma limitów"], ["offline", "Brak połączenia"], ["silent", "Claude Code nie odpowiada"], ["unclear", "Nie da się odczytać limitów"]]) {
+for (const [trouble, title] of [["signedOut", "Claude Code czeka na logowanie"], ["noLimits", "To konto nie ma limitów"], ["offline", "Brak połączenia"], ["silent", "Claude Code nie odpowiada"], ["unclear", "Nie da się odczytać limitów"]]) {
   const page = await open(view({ trouble }), ["signedOut", "unclear"].includes(trouble) ? top : {}, trouble === "noLimits" ? "light" : "dark"), seen = await read(page);
-  ok(`without numbers: ${trouble}`, seen.empty === title && seen.text.length > 20 && !seen.rows.length && seen.get === (get ?? null) && seen.check === "Sprawdź teraz" && !seen.cut.length && seen.height < 260 && seen.fit === seen.height, seen);
+  ok(`without numbers: ${trouble}`, seen.trouble?.startsWith(`${title}. `) && seen.empty === null && !seen.rows.length && seen.check === "Sprawdź teraz" && !seen.cut.length && seen.height < 260 && seen.fit === seen.height, seen);
   await page.shot(`limits-${trouble}`);
-  if (get) { await page.run(`document.querySelector("#get").click()`); const sent = await page.run(`return calls.filter(([n]) => n === "open_from_popup").at(-1)?.[1].target`); ok("the button leads to Claude Code", sent?.startsWith("https://claude.com/"), sent); }
+}
+{
+  const page = await open(view({ trouble: "missing", who: null })), seen = await read(page);
+  ok("no program at all", seen.empty === "Brak programu Claude Code" && seen.text.length > 20 && seen.get === "Pobierz Claude Code" && !seen.who && seen.fit === seen.height, seen); await page.shot("limits-missing");
+  await page.run(`document.querySelector("#get").click()`); const sent = await page.run(`return calls.filter(([n]) => n === "open_from_popup").at(-1)?.[1].target`); ok("the button leads to Claude Code", sent?.startsWith("https://claude.com/"), sent);
 }
 
 /* ---- checking ---- */
 const C = await open(view({ busy: true })); const first = await read(C);
-ok("the first check says that it is going on", first.empty === "Sprawdzam limity…" && first.check === "off" && first.when === "Sprawdzam…", first); await C.shot("limits-first");
+ok("the first check says that it is going on", first.trouble === "Sprawdzam limity…" && first.check === "off" && first.when === "Sprawdzam…", first); await C.shot("limits-first");
 await C.run(`fire("limits", ${JSON.stringify(view({ usage: usage(41, 9), seen: NOW }))})`); await until(C, `calls.filter(([n, a]) => n === "quick_fit" && a.height).at(-1)[1].height === document.body.offsetHeight && document.querySelector(".limit")`);
-const after = await read(C); ok("numbers replace it", after.rows.length === 2 && after.empty === null && after.check === "Sprawdź teraz" && after.fit === after.height, after);
+const after = await read(C); ok("numbers replace it", after.rows.length === 2 && after.trouble === null && after.check === "Sprawdź teraz" && after.fit === after.height, after);
 await C.run(`document.querySelector("#check").click()`); ok("the button asks for a check now", (await read(C)).asked.join() === "false,true", (await read(C)).asked);
 await C.run(`fire("limits", ${JSON.stringify(view({ usage: usage(41, 9), seen: NOW - 900, trouble: "offline" }))})`);
 const old = await read(C); ok("without a connection the last numbers stay, with a note", old.rows.length === 2 && old.trouble.startsWith("Brak połączenia.") && old.when === "Sprawdzono o 9:00" && !old.cut.length, old); await C.shot("limits-old");

@@ -1,7 +1,7 @@
 import { orb } from "./agent.js";
 import { ago, count, face, GITHUB, sentence, SIGNS } from "./changes.js";
 import { el, iconFor, invoke, label, listen, onLook, onShift, reconcile, warms, warmsMenu } from "./common.js";
-import { createLimits } from "./limits-bar.js";
+import { createLimits, shapeOf } from "./limits-bar.js";
 import { createMeters } from "./meters.js";
 import { pace, rest } from "./pace.js";
 import { follow, NEXT, NOTE, paintCover, position, press, PREVIOUS, TOGGLE } from "./player.js";
@@ -102,8 +102,9 @@ const KIN = { start: "nav", search: "nav", assistant: "nav", apps: "nav", tray: 
 const KIN_NAMES = { nav: t("Aplikacje", "Apps"), aside: "System" };
 /** Kto pierwszy dostaje miejsce. Gdy brakuje go nawet na najmniejsze widgety, znikają od końca. */
 const ORDER = ["title", "weather", "music", "github", "limits", "meters"];
-const METERS = [[], ["bare"], ["bare", "few"]]; // coraz węższe zegary, także limitów
-const LONE = 86; // węższe limity to jeden zegar
+/** Coraz węższe zegary i limity. */
+const SHAPES = { meters: [[], ["bare"], ["bare", "few"]], limits: [[], ["short"], ["bare"], ["bare", "few"]] };
+const LONE = 86; // węższe limity to jedno konto
 
 const areas = { left: $("left"), center: $("center"), right: $("right") };
 const pieces = Object.fromEntries([...document.querySelectorAll("[data-piece]")].map((node) => [node.dataset.piece, node]));
@@ -163,13 +164,13 @@ const sizes = { meters: { key: "" }, limits: { key: "" } };
 /** Szerokości zegarów w każdym wyglądzie. Liczby w nich niczego nie przesuwają, więc wystarczy zmierzyć raz na zestaw podpisów. */
 function meterSizes(box) {
   const known = sizes[box.id];
-  const names = [...box.querySelectorAll(".meter:not([hidden]) > span")].map((node) => node.textContent);
+  const names = box.id === "limits" ? [shapeOf(box)] : [...box.querySelectorAll(".meter:not([hidden]) > span")].map((node) => node.textContent);
   const key = [cell, look.style.bar.height < LOW, look.style.bar.look, ...names].join();
   if (known.key !== key) {
     const before = box.className;
     box.style.width = "";
-    known.list = METERS.map((shape) => {
-      box.classList.remove("bare", "few");
+    known.list = SHAPES[box.id].map((shape) => {
+      box.classList.remove("short", "bare", "few");
       box.classList.add(...shape);
       return box.offsetWidth;
     });
@@ -188,10 +189,10 @@ function widget(node) {
     return { name, node, want: list[0], min: list.at(-1), fit: (room) => list.find((width) => width <= room) };
   }
   if (name === "limits") {
-    const [whole, bare, few] = meterSizes(node);
+    const [whole, short, bare, few] = meterSizes(node);
     const want = widths.limits === null ? whole : widths.limits < LONE ? few : Math.max(widths.limits, bare);
     // Bez podanej szerokości widget jest tak szeroki jak to, co w nim widać.
-    const fit = (room) => (widths.limits !== null && want > few && room >= bare ? Math.min(want, room) : [whole, bare, few].find((width) => width <= Math.min(want, room)));
+    const fit = (room) => (widths.limits !== null && want > few && room >= bare ? Math.min(want, room) : [whole, short, bare, few].find((width) => width <= Math.min(want, room)));
     return { name, node, want, min: few, fair: want > few ? bare : few, fit };
   }
   if (name === "music" || name === "github") {
@@ -305,8 +306,8 @@ function place(one, free) {
   node.classList.toggle("gone", !width);
   if (!width) return;
   if (name === "meters" || name === "limits") {
-    const shape = METERS[sizes[name].list.findIndex((least) => least <= width)];
-    for (const look of ["bare", "few"]) node.classList.toggle(look, shape.includes(look));
+    const shape = SHAPES[name][sizes[name].list.findIndex((least) => least <= width)];
+    for (const look of ["short", "bare", "few"]) node.classList.toggle(look, shape.includes(look));
     if (name === "limits") node.style.width = `${width}px`;
   } else if (name === "music" || name === "github") {
     const small = width < TIGHT;
@@ -706,7 +707,7 @@ invoke("github_news").then((news) => {
   $("github").classList.remove("still");
 });
 
-/* ---- limity Claude ---- */
+/* ---- limity ---- */
 
 const limits = createLimits($("limits"), () => lay());
 setInterval(() => visible && parts.limits && limits.draw(), 30_000);

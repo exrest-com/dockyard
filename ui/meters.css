@@ -11,7 +11,3 @@
 .ring .arc { stroke: var(--tone); stroke-dasharray: 100 100; stroke-dashoffset: calc(100 - var(--part, 0)); transition: stroke-dashoffset 1.1s linear(0, .32 7%, .93 18%, 1.09 27%, 1.11 32%, 1.04 44%, .985 56%, .99 66%, 1.005 80%, 1), stroke .4s; }
 .ring .arc.none { opacity: 0; }
 .still .ring .arc { transition: none; }
-
-/* Klepsydra limitów Claude, na pasku i w okienku. */
-.sand { flex: none; transition: transform var(--spring); }
-:is(button:hover > .sand, header:hover > #sign > .sand) { transform: rotate(180deg); }

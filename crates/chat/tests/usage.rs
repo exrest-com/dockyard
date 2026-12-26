@@ -1,7 +1,7 @@
 //! Pytanie o limity: czy program kończy się po odpowiedzi, po ciszy i razem ze swoimi programami. Ten sam plik uruchomiony
 //! z argumentami Claude Code udaje Claude, a sposób zachowania podaje zmienna.
 
-use chat::usage::{read, Trouble, Usage};
+use chat::usage::{read, Answer, Trouble, Usage};
 use serde_json::{json, Value};
 use std::{
     env, fs,
@@ -61,6 +61,7 @@ fn fake(role: &str) {
             ("signed out" | "key", "get_usage") => reply(id, json!({ "subscription_type": null, "rate_limits_available": false, "rate_limits": null })),
             ("signed out", _) => reply(id, json!({ "account": { "tokenSource": "none", "apiKeySource": "none" } })),
             ("key", _) => reply(id, json!({ "account": { "tokenSource": "none", "apiKeySource": "ANTHROPIC_API_KEY" } })),
+            (_, "initialize") => reply(id, json!({ "account": { "email": "ania@example.com", "subscriptionType": "Claude Max" } })),
             _ => {
                 assert_eq!(asked, "get_usage");
                 let window = json!({ "utilization": 41, "resets_at": "2026-12-26T10:20:00+00:00" });
@@ -77,6 +78,7 @@ fn fake(role: &str) {
 
 struct Tried {
     found: Result<Usage, Trouble>,
+    who: Option<String>,
     took: Duration,
     /// Programy, które przeżyły.
     left: Vec<String>,
@@ -89,13 +91,13 @@ fn attempt(role: &str, limit: Duration) -> Tried {
     env::set_var(ROLE, role);
     env::set_var(PIDS, &pids);
     let since = Instant::now();
-    let found = read(Some(&env::current_exe().unwrap()), &dir.join("pusty"), limit);
+    let Answer { usage: found, who } = read(Some(&env::current_exe().unwrap()), None, &dir.join("pusty"), limit);
     let took = since.elapsed();
     sleep(Duration::from_millis(200));
     let started = fs::read_to_string(&pids).unwrap();
     let left = started.split(' ').filter(|pid| works(pid)).map(str::to_owned).collect();
     let _ = fs::remove_dir_all(&dir);
-    Tried { found, took, left }
+    Tried { found, who, took, left }
 }
 
 fn works(pid: &str) -> bool {
@@ -107,19 +109,20 @@ const LONG: Duration = Duration::from_secs(20);
 
 fn answers_and_ends() {
     assert!(works(&std::process::id().to_string())); // samo sprawdzanie też działa
-    let Tried { found, left, .. } = attempt("whole", LONG);
+    let Tried { found, who, left, .. } = attempt("whole", LONG);
+    assert_eq!(who.as_deref(), Some("ania@example.com"));
     let usage = found.unwrap();
-    assert_eq!((usage.plan, usage.session.unwrap().used, usage.week), (Some("Max"), Some(41.0), None));
+    assert_eq!((usage.plan.as_deref(), usage.session.unwrap().used, usage.week), (Some("Max"), Some(41.0), None));
     assert!(left.is_empty(), "{left:?}");
 }
 
 fn ends_a_program_that_stays() {
-    let Tried { found, took, left } = attempt("staying", LONG);
+    let Tried { found, took, left, .. } = attempt("staying", LONG);
     assert!(found.is_ok() && left.is_empty() && took < Duration::from_secs(10), "{took:?} {left:?}");
 }
 
 fn ends_a_silent_program_with_its_children() {
-    let Tried { found, took, left } = attempt("silent", Duration::from_secs(3));
+    let Tried { found, took, left, .. } = attempt("silent", Duration::from_secs(3));
     assert_eq!(found, Err(Trouble::Silent));
     assert!(left.is_empty() && took < Duration::from_secs(8), "{took:?} {left:?}");
 }
@@ -138,6 +141,6 @@ fn a_refusal_is_not_understood() {
 }
 
 fn a_missing_program_is_named() {
-    let found = read(Some(&env::temp_dir().join("nie-ma-takiego-claude.exe")), &env::temp_dir().join("dockyard-usage-brak"), LONG);
-    assert_eq!(found, Err(Trouble::Missing));
+    let found = read(Some(&env::temp_dir().join("nie-ma-takiego-claude.exe")), None, &env::temp_dir().join("dockyard-usage-brak"), LONG);
+    assert_eq!(found, Trouble::Missing.into());
 }
