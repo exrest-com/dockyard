@@ -1151,6 +1151,7 @@ fn main() {
             tray_icons,
             load::load_state,
             update::update_state,
+            update::update_history,
             update::update_check,
             update::update_install,
             github::github_news,

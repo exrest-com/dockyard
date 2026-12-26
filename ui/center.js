@@ -210,7 +210,7 @@ player.addEventListener("change", () => musicState.change("music_place", { place
 const renew = el("button", "act");
 const about = el("button", "act", { textContent: "Co nowego" });
 const fault = el("small", "fault");
-const notes = el("small", "notes");
+const notes = el("div", "notes");
 const renewRow = row("Aktualizacja", "", '<path d="M10 3.5v8.7M6.4 8.8l3.6 3.6 3.6-3.6M4 16h12"/>', renew);
 renew.before(about);
 renewRow.append(fault, notes);
@@ -220,6 +220,7 @@ renewRow.hidden = notes.hidden = true;
 let edition = null; // stan z src/update.rs
 let waiting = false; // kliknięte, a odpowiedzi jeszcze nie ma
 let since = 0; // od kiedy przycisk znaczy to, co teraz
+let told = ""; // o której wersji jest rozwinięty opis
 const release = follow("update_state", (now) => {
   edition = now;
   renewal();
@@ -241,15 +242,11 @@ function renewal() {
   renew.classList.toggle("main", Boolean(news));
   renew.disabled = waiting;
   renew.hidden = Boolean(busy);
-  about.hidden = !news || Boolean(busy);
+  about.hidden = Boolean(busy);
   fault.textContent = trouble ?? "";
   fault.hidden = !trouble || waiting || Boolean(busy);
-  if (!news) notes.hidden = true;
   about.ariaExpanded = String(!notes.hidden);
-  if (news) {
-    const day = news.when && new Date(news.when).toLocaleDateString("pl", { day: "numeric", month: "long", year: "numeric" });
-    notes.textContent = [day && `Wersja ${news.version}, ${day}`, news.notes.trim() || "Bez opisu zmian."].filter(Boolean).join("\n\n");
-  }
+  if (!notes.hidden && told !== `${version} ${news?.version}`) story();
   const { tab } = [...pages].find(([section]) => section.page === program)[1];
   tab.classList.toggle("news", Boolean(news));
   tab.title = news ? "Czeka nowa wersja" : "";
@@ -268,6 +265,21 @@ about.addEventListener("click", () => {
   notes.hidden = !notes.hidden;
   renewal();
 });
+
+/** Opisy wczytują się dopiero, gdy ktoś chce je zobaczyć. */
+async function story() {
+  const { version, available } = edition;
+  told = `${version} ${available?.version}`;
+  const { tell } = await import("./center-news.js");
+  await tell(notes, available, version);
+}
+
+/** Pierwsze otwarcie po aktualizacji: od razu widać, co weszło. */
+function welcome() {
+  visit(SECTIONS.find(({ page }) => page === program));
+  notes.hidden = false;
+  if (edition) renewal();
+}
 
 /** Przełączniki widgetów, a pod nimi ustawienia tych, które je mają. */
 function widgets() {
@@ -427,6 +439,8 @@ const running = (groups) => styles.fill({ groups: (groups ?? []).map(({ target, 
 /** Od teraz ktoś na to patrzy: okienko się otworzyło albo duże okno wróciło na ekran. */
 function wake() {
   open = true;
+  // Strona powstaje też na zapas, więc dopiero teraz ktoś widzi listę zmian.
+  if (left?.news) invoke("leave_note", { note: { news: false } });
   shown.start?.();
   refresh(); // autostart można zmienić też w Menedżerze zadań
   dress();
@@ -463,7 +477,9 @@ async function refresh() {
   state = await invoke("center_state");
   show();
 }
-visit(SECTIONS[(await invoke("left_note"))?.section] ?? SECTIONS[0]);
+const left = await invoke("left_note");
+if (left?.news) welcome();
+else visit(SECTIONS[left?.section] ?? SECTIONS[0]);
 await refresh();
 if (big) await settle();
 else onOpen(() => {
