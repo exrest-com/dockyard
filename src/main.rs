@@ -4,6 +4,7 @@ mod aeri;
 mod agent;
 mod browsers;
 mod center;
+mod center_window;
 mod config;
 mod control;
 mod dock;
@@ -31,8 +32,10 @@ mod quick;
 mod search;
 mod shell;
 mod spare;
+mod start_icon;
 mod style;
 mod taskbar;
+mod trash;
 mod tray;
 #[cfg(test)]
 mod trial;
@@ -366,7 +369,9 @@ async fn launch_on(app: &AppHandle, target: String, screen: Option<Screen>) -> R
         music::TARGET => music::open_chosen(&app),
         launchpad::TARGET => show_popup(&app, Popup::Launchpad, screen, None).map_err(|e| e.to_string()),
         "dockyard:github" => github_window::open(&app, None),
+        "dockyard:center" => center_window::open(&app, None),
         "dockyard:files" => files::open(&app, None, None),
+        _ if pins::is_gap(&target) => Ok(()),
         _ if files::take(&app, &target)? => Ok(()),
         _ => shell::launch(&target).map_err(|e| e.message()),
     };
@@ -383,7 +388,7 @@ struct App {
 
 #[tauri::command]
 async fn list_apps(window: WebviewWindow) -> Reply<Vec<App>> {
-    let mut own = vec![files::WINDOW.item()];
+    let mut own = vec![files::WINDOW.item(), center_window::WINDOW.item()];
     if window.label() == "picker" && launchpad::is_on(window.app_handle()) {
         own.push(launchpad::item()); // z samego Launchpada i ze Startu nie ma po co go otwierać
     }
@@ -441,6 +446,14 @@ async fn add_paths(
         publish(&app, added.config);
     }
     Ok(present)
+}
+
+/// Nowy separator za pozycją `after`, a bez niej między ostatnimi ikonami.
+#[tauri::command]
+fn add_gap(app: AppHandle, after: Option<String>) -> Reply<()> {
+    let config = app.state::<Store>().update(|c| pins::add_gap(c, after.as_deref()))?;
+    publish(&app, config);
+    Ok(())
 }
 
 #[tauri::command]
@@ -852,7 +865,9 @@ async fn app_menu(window: WebviewWindow, target: Option<String>, item: Option<St
         let open = if target == music::TARGET || own::named(target).is_some() { "Pokaż okno" } else { "Nowe okno" };
         let mut menu = MenuBuilder::new(app).text(format!("open:{target}"), open);
         match &pinned {
-            Some(item) if dock::is_shelf(window.label()) => menu = menu.text(format!("remove:{}", item.target), "Usuń z półki"),
+            Some(item) if dock::is_shelf(window.label()) => {
+                menu = menu.text(format!("remove:{}", item.target), "Usuń z półki").text(format!("gap:{}", item.target), GAP_AFTER);
+            }
             Some(_) => {}
             None => menu = menu.text(format!("pin:{target}"), "Dodaj do półki"),
         }
@@ -869,7 +884,7 @@ async fn app_menu(window: WebviewWindow, target: Option<String>, item: Option<St
 async fn show_menu(window: WebviewWindow, target: Option<String>) -> Reply<()> {
     // Stąd otwiera się centrum. Zwykle powstało już przy naciśnięciu przycisku myszy, a otwarte menu wstrzymałoby je.
     let _ = spare::warm(window.app_handle(), Popup::Center.shape().0);
-    let menu = main_menu(window.app_handle(), target);
+    let menu = main_menu(window.app_handle(), target, dock::is_shelf(window.label()));
     popup(&window, menu).map_err(|e| e.to_string())
 }
 
@@ -899,17 +914,29 @@ fn escape(text: &str) -> String {
     text.replace('&', "&&")
 }
 
-fn main_menu(app: &AppHandle, target: Option<String>) -> tauri::Result<Menu<Wry>> {
+const GAP_AFTER: &str = "Dodaj separator za tą ikoną";
+
+/// `shelf`: menu otwarto na półce, a nie na pasku.
+fn main_menu(app: &AppHandle, target: Option<String>, shelf: bool) -> tauri::Result<Menu<Wry>> {
     let config = app.state::<Store>().get();
     let mut menu = MenuBuilder::new(app);
-    if let Some(item) = config.items.iter().find(|i| Some(&i.target) == target.as_ref()) {
-        let label = format!("Usuń „{}” z półki", escape(&item.name));
+    let item = config.items.iter().find(|i| Some(&i.target) == target.as_ref());
+    if let Some(item) = item {
+        let gap = pins::is_gap(&item.target);
+        let label = if gap { "Usuń separator".into() } else { format!("Usuń „{}” z półki", escape(&item.name)) };
         let remove = MenuItemBuilder::with_id(format!("remove:{}", item.target), label);
-        menu = menu.item(&remove.build(app)?).separator();
+        menu = menu.item(&remove.build(app)?);
+        if !gap {
+            menu = menu.text(format!("gap:{}", item.target), GAP_AFTER);
+        }
+        menu = menu.separator();
     }
     menu = menu.text("center", "Centrum Dockyard…").separator();
     if config.parts.shelf {
         menu = menu.text("add", "Dodaj aplikację do półki…");
+    }
+    if shelf && item.is_none() {
+        menu = menu.text("gap:", "Dodaj separator");
     }
     let bar = CheckMenuItemBuilder::with_id("bar", "Własny pasek zamiast windowsowego").checked(config.replace_taskbar).build(app)?;
     menu.text("open:taskmgr.exe", "Menedżer zadań")
@@ -948,6 +975,10 @@ fn on_menu(app: &AppHandle, event: MenuEvent) {
             });
             Ok(())
         }
+        "trash-hide" => {
+            trash::hide(app);
+            Ok(())
+        }
         "quit" => quit(app.clone()),
         id => match id.split_once(':') {
             Some((action, target)) => on_app_menu(app, action, target),
@@ -965,6 +996,8 @@ fn on_app_menu(app: &AppHandle, action: &str, target: &str) -> Reply<()> {
     let group = app.state::<Taskbar>().group(target);
     match (action, group) {
         ("remove", _) => drop_item(app, target)?,
+        ("gap", _) => add_gap(app.clone(), Some(target.to_owned()))?,
+        ("trash-empty", _) => trash::empty(app, target),
         ("open", _) => {
             let (app, target) = (app.clone(), target.to_owned());
             tauri::async_runtime::spawn(async move {
@@ -1051,6 +1084,9 @@ fn main() {
             look::styles_save,
             look::styles_remove,
             look::styles_folder,
+            start_icon::start_sign,
+            start_icon::start_own,
+            start_icon::start_picture,
             set_layout,
             dock_ready,
             icon,
@@ -1060,7 +1096,11 @@ fn main() {
             user::user,
             toggle_app,
             reorder,
+            add_gap,
             add_paths,
+            trash::trash_state,
+            trash::trash_take,
+            trash::trash_menu,
             open_popup,
             popup_corner,
             open_from_popup,
@@ -1084,6 +1124,9 @@ fn main() {
             panel_ready,
             center::center_state,
             center::center_set,
+            center_window::center_window,
+            center_window::center_button,
+            center_window::center_maximized,
             fans::fans_state,
             fans::fans_switch,
             fans::fans_machine,
@@ -1123,6 +1166,8 @@ fn main() {
             github_window::github_maximized,
             launchpad::launchpad_state,
             launchpad::launchpad_save,
+            launchpad::launchpad_grid,
+            launchpad::launchpad_grid_kept,
             files::files_start,
             files::files_options,
             files::files_places,
@@ -1217,9 +1262,11 @@ fn main() {
             app.manage(Finder::default());
             app.manage(github_window::Place::default());
             app.manage(files::Files::default());
+            app.manage(trash::Trash::default());
             own::put_on_shelf(app.handle());
             dock::start(app.handle())?;
             drop::start(app.handle().clone());
+            trash::settle(app.handle());
             taskbar::start(app.handle().clone());
             preview::start(app.handle().clone());
             tray::start(app.handle().clone());

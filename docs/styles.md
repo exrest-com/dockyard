@@ -69,7 +69,7 @@ Do not name the file `dockyard.json` or `macos.json`, because those names belong
 | `dock.icon` | 24 to 64 | size of the icons on the shelf or in the dock |
 | `dock.zoom` | 1 to 2 | how much an icon grows under the mouse |
 | `launcher` | `menu`, `launchpad` | what the Windows key opens: the Start menu, or Launchpad with every program on the whole screen. Left out, it is `launchpad` when `dock.apps` is on |
-| `files` | `tiles`, `columns` | how the Pliki (files) window looks: islands with tiles, or a sidebar with columns. Left out, it is `columns` when `dock.apps` is on |
+| `files` | `tiles`, `columns` | how our own windows look. `tiles` is the Dockyard look: files as islands with tiles. `columns` is the macOS look: files with a sidebar and columns, coloured window buttons on the left, and the control center and Dockyard Center in the same manner. Left out, it is `columns` when `dock.apps` is on |
 | `glass` | 0 to 100, or `null` | how strongly the glass covers the wallpaper; `null` means the usual strength |
 | `corners` | 0 to 20 | how round the corners are |
 | `colors.dark`, `colors.light` | see below | colours for the dark and the light Windows theme |
@@ -93,7 +93,7 @@ Do not name the file `dockyard.json` or `macos.json`, because those names belong
 | `desktop` | a thin edge that shows the desktop |
 
 Everything except `title` and `desktop` always has a place: a piece you leave out is added at the end of its usual area. Those two appear only when you list them.
-Whether a piece is visible is not part of a style. Each person turns pieces on and off in Dockyard Center.
+Whether a piece is visible is not part of a style. Each person turns pieces on and off in Dockyard Center. The same goes for the picture on the Start button and the grid of Launchpad.
 
 After editing a file by hand, click its card in Dockyard Center to load it again.
 

@@ -1,0 +1,132 @@
+// Dockyard Center as an ordinary large window: both looks, three sizes, the buttons in its title bar and what differs from the pop-up.
+import { end, sleep } from "./preview.mjs";
+import { centre, fans, machine, seen, styles } from "./computer.mjs";
+
+const NAMES = ["look", "overlays", "widgets", "fans", "program"];
+const SIZES = [[760, 520], [1180, 800], [1920, 1040]];
+const ok = (what, fine, seen = "") => {
+  console.log(fine ? "ok " : "BAD", what, typeof seen === "string" ? seen : JSON.stringify(seen));
+  if (!fine) process.exitCode = 1;
+};
+const size = (P, width, height) => P.send("Emulation.setDeviceMetricsOverride", { width, height, screenWidth: 2560, screenHeight: 1440, deviceScaleFactor: 1, mobile: false });
+const said = (P, name) => P.run(`return calls.filter(([one]) => one === "${name}").map(([, args]) => args)`);
+const mouse = (P, type, x, y) => P.send("Input.dispatchMouseEvent", { type, x, y, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1 });
+
+/** The same page and the same fake as in the pop-up; only the label of the window differs. */
+async function open(base, scheme, section = 0) {
+  const rig = fans({ machine: machine({ on: true, status: "works", ...seen }) });
+  const P = await centre(rig, { scheme, look: styles({ base }), more: { center_maximized: false, left_note: { section } } });
+  await P.send("Page.addScriptToEvaluateOnNewDocument", { source: `__TAURI_INTERNALS__.metadata.currentWindow.label = "center-window";
+    window.full = false; { const { core } = __TAURI__, rest = core.invoke; core.invoke = async (name, args) => { const was = await rest(name, args); return name === "center_maximized" ? window.full : was; }; }
+    window.unseen = false; Object.defineProperty(document, "hidden", { get: () => window.unseen });` });
+  await size(P, 1180, 800);
+  P.log.length = 0;
+  await P.send("Page.reload");
+  await sleep(800);
+  return P;
+}
+
+/** What sticks out of the window or of the page, what is cut off, and what lies on something else. */
+const wrong = `
+  const shown = (node) => node.checkVisibility({ visibilityProperty: true, opacityProperty: true });
+  const box = (node) => node.getBoundingClientRect(), name = (node) => node.id || node.className?.baseVal || node.className || node.tagName;
+  const out = [], page = document.getElementById("page"), { left, right } = box(document.querySelector(".page"));
+  if (document.documentElement.scrollWidth > innerWidth || document.documentElement.scrollHeight > innerHeight) out.push("the window scrolls");
+  if (page.scrollWidth > page.clientWidth) out.push("the page scrolls sideways");
+  for (const node of page.querySelectorAll(".page *")) if (shown(node) && !node.closest(".thumb, svg, .monitor") && (box(node).left < left - 1 || box(node).right > right + 1)) out.push("sticks out: " + name(node));
+  for (const node of document.querySelectorAll(".card b, .card small, h2, .section, nav h1, #caption, .page button, .reading small, .reading span")) if (shown(node) && node.scrollWidth > node.clientWidth + 1 && node.clientWidth && getComputedStyle(node).display !== "inline") out.push("cut off: " + node.textContent.trim());
+  const cross = (a, b) => { const [p, q] = [box(a), box(b)]; return p.left < q.right - 1 && q.left < p.right - 1 && p.top < q.bottom - 1 && q.top < p.bottom - 1; };
+  const parts = [...document.querySelectorAll("#frame button, #title, nav h1, .section, #stage, #page")].filter(shown);
+  parts.forEach((a, i) => parts.slice(i + 1).forEach((b) => cross(a, b) && out.push(name(a) + " lies on " + name(b))));
+  const cards = [...page.querySelectorAll(".card, .group > h2, .reading, .chart")].filter(shown);
+  cards.forEach((a, i) => cards.slice(i + 1).forEach((b) => !a.contains(b) && !b.contains(a) && cross(a, b) && out.push("on each other: " + name(a) + ", " + name(b))));
+  return out;`;
+
+for (const [base, scheme] of [["dockyard", "dark"], ["dockyard", "light"], ["macos", "dark"], ["macos", "light"]]) {
+  const P = await open(base, scheme);
+  const told = [];
+  for (const [w, h] of scheme === "light" ? SIZES.slice(1, 2) : SIZES) { // colours do not move anything
+    await size(P, w, h);
+    await sleep(150);
+    for (const [i, name] of NAMES.entries()) {
+      await P.run(`document.querySelectorAll(".section")[${i}].click()`);
+      await sleep(330); // the page comes in for 280 ms
+      for (const one of await P.run(wrong)) told.push(`${w} ${name}: ${one}`);
+      await P.shot(`cw-${base}-${scheme}-${w}-${name}`);
+    }
+  }
+  ok(`${base}, ${scheme}: nothing cut off or overlapping`, !told.length, told.slice(0, 12));
+  ok(`${base}, ${scheme}: no errors`, !P.log.length, P.log);
+}
+
+const P = await open("macos", "dark", 3);
+ok("opens on the section from the pop-up", (await P.run(`return document.getElementById("title").textContent`)) === "Wentylatory");
+await P.run(`fire("center-section", 2)`);
+ok("an open window moves to the section asked for", (await P.run(`return document.getElementById("title").textContent`)) === "Widgety");
+
+const order = `return [...document.querySelectorAll("#frame button")].map((node) => [node.dataset.button, Math.round(node.getBoundingClientRect().x)])`;
+const lights = await P.run(order);
+ok("macOS: lights on the left", lights.map(([name]) => name).join() === "close,minimize,maximize" && lights.every(([, x]) => x < 80), lights);
+await P.run(`document.documentElement.classList.remove("idle")`);
+await sleep(300);
+await P.shot("cw-lights", { x: 0, y: 0, width: 240, height: 130, scale: 3 });
+for (const name of ["minimize", "maximize", "close"]) await P.run(`document.querySelector('[data-button="${name}"]').click()`);
+ok("the buttons send their commands", (await said(P, "center_button")).map(({ button }) => button).join() === "minimize,maximize,close", await said(P, "center_button"));
+const drag = await P.run(`return ["#top", "#frame button", "nav > header"].map((one) => getComputedStyle(document.querySelector(one)).getPropertyValue("app-region"))`);
+ok("the top drags the window, the buttons do not", drag.join() === "drag,no-drag,drag", drag);
+await P.run(`window.full = true; dispatchEvent(new Event("resize"))`);
+await sleep(250);
+ok("knows it is maximised", await P.run(`return document.documentElement.classList.contains("full") && document.querySelector('[data-button="maximize"]').title === "Przywróć rozmiar"`));
+await P.run(`dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`);
+ok("Escape does not close it", !(await said(P, "close_popup")).length);
+
+// The fans are asked about only while somebody can see them.
+const asks = async (act) => { const before = (await said(P, "fans_state")).length; await P.run(act); await sleep(2600); return (await said(P, "fans_state")).length - before; };
+const see = (on) => `window.unseen = ${!on}; document.dispatchEvent(new Event("visibilitychange"))`;
+const counts = { watched: await asks(`${see(true)}; fire("center-section", 3)`), hidden: await asks(see(false)), back: await asks(see(true)), elsewhere: await asks(`fire("center-section", 2)`) };
+ok("asks about the fans only when they are seen", counts.watched > 1 && !counts.hidden && counts.back > 1 && !counts.elsewhere, counts);
+
+// What happens in the pop-up reaches the window.
+await P.run(`const now = await __TAURI__.core.invoke("center_state"); fire("parts", { ...now, weather: false })`);
+ok("a switch from the pop-up is seen here", (await P.run(`return [...document.querySelectorAll(".page [role=switch]")].filter((node) => node.ariaChecked === "false" || node.checked === false).length`)) > 0);
+
+// The preview keeps up with the window, and a drag follows the pointer although the preview is scaled.
+const stage = `const s = document.getElementById("stage"), a = s.getBoundingClientRect(), clock = document.getElementById("time").getBoundingClientRect(); return { width: Math.round(a.width), height: Math.round(a.height), room: s.parentNode.clientWidth - 2 * parseFloat(getComputedStyle(s.parentNode).paddingLeft), inside: clock.right <= a.right && clock.left > a.left + a.width * .7 }`;
+const grown = [];
+for (const [w, h] of SIZES) { await size(P, w, h); await sleep(400); grown.push(await P.run(stage)); }
+ok("the preview is laid out again after a resize", grown.every(({ width, room, inside }) => Math.abs(width - room) < 2 && inside) && grown[0].width < grown[1].width && grown[1].width < grown[2].width, grown);
+await P.run(`fire("center-section", 0)`);
+await sleep(400);
+const where = `const r = document.querySelector('#stage [data-piece="music"]')?.getBoundingClientRect(); return r && { x: r.x + r.width / 2, y: r.y + r.height / 2 }`;
+const from = await P.run(where);
+await mouse(P, "mousePressed", from.x, from.y);
+for (let i = 1; i <= 10; i++) await mouse(P, "mouseMoved", from.x + i * 12, from.y + i * 6);
+await sleep(300);
+const to = await P.run(where);
+await P.shot("cw-drag");
+await mouse(P, "mouseReleased", from.x + 120, from.y + 60);
+ok("a dragged widget stays under the pointer", Math.abs(to.x - from.x - 120) < 6 && Math.abs(to.y - from.y - 60) < 6, { x: to.x - from.x, y: to.y - from.y });
+ok("no errors", !P.log.length, P.log);
+
+const D = await open("dockyard", "dark", 1);
+const plain = await D.run(order);
+ok("Dockyard: buttons on the right", plain.map(([name]) => name).join() === "minimize,maximize,close" && plain.every(([, x]) => x > 1040), plain);
+
+await D.run(`const { style } = await __TAURI__.core.invoke("look"); fire("look", { style: { ...style, files: "columns" }, explorer: "columns", docked: false })`);
+await sleep(100);
+ok("the look of windows can be chosen apart from the bar", (await D.run(order)).every(([, x]) => x < 80));
+// The large window stays open next to the desktop, so it has to hear about the bin, and it can be closed without our own button.
+const binned = await D.run(`const full = () => document.querySelector("#stage .trash").classList.contains("full"), before = full(); fire("trash", { shown: true, full: true }); await new Promise((r) => setTimeout(r, 50)); return [before, full()]`);
+ok("the preview follows the bin", binned.join() === "false,true", binned);
+const kept = await D.run(`fire("center-section", 0); const rest = (ms) => new Promise((r) => setTimeout(r, ms)); await rest(200);
+  const n = () => calls.filter(([m]) => m === "styles_change").length, r = [...document.querySelectorAll("input[type=range]")].find((x) => x.ariaLabel === "Zaokrąglenia");
+  const set = (v) => { r.value = v; r.dispatchEvent(new Event("input", { bubbles: true })); };
+  set(5); await rest(40); set(9); await rest(0); const before = n(); dispatchEvent(new KeyboardEvent("keydown", { key: "Alt" })); await rest(0); return [before, n()]`);
+ok("a change still waiting is saved before Alt+F4", kept[1] === kept[0] + 1, kept);
+const C = await centre();
+await C.run(`document.querySelectorAll(".section")[2].click(); document.getElementById("enlarge").click()`);
+ok("the pop-up opens the window on its section", (await said(C, "center_window"))[0]?.section === 2);
+await C.run(`dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`);
+ok("Escape still closes the pop-up", (await said(C, "close_popup")).length === 1);
+ok("the pop-up has no title bar", await C.run(`return !document.getElementById("top").checkVisibility() && !document.documentElement.classList.contains("big")`));
+end();

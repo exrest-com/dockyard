@@ -23,6 +23,8 @@ pub struct Item {
 #[serde(default)]
 pub struct Parts {
     pub shelf: bool,
+    /// Kosz na prawym końcu półki.
+    pub trash: bool,
     pub start: bool,
     pub search: bool,
     pub quick: bool,
@@ -43,7 +45,7 @@ pub struct Parts {
 
 impl Default for Parts {
     fn default() -> Self {
-        Self { shelf: true, start: true, search: true, quick: true, calendar: true, preview: true, weather: true, music: true, assistant: true, launchpad: true, winkey: true, files: true, fileskey: false }
+        Self { shelf: true, trash: true, start: true, search: true, quick: true, calendar: true, preview: true, weather: true, music: true, assistant: true, launchpad: true, winkey: true, files: true, fileskey: false }
     }
 }
 
@@ -78,13 +80,21 @@ pub struct Config {
     /// Układ i wygląd paska.
     #[serde(deserialize_with = "crate::style::choice_from_file")]
     pub look: crate::style::Choice,
+    /// Znak na przycisku Start.
+    #[serde(deserialize_with = "crate::start_icon::from_file")]
+    pub start_sign: crate::start_icon::Sign,
     /// Układ programów w Launchpadzie.
     #[serde(deserialize_with = "crate::launchpad::slots_from_file")]
     pub launchpad: Vec<crate::launchpad::Slot>,
+    /// Ile kolumn i wierszy ma Launchpad i jak duże są w nim ikony.
+    pub launchpad_grid: crate::launchpad::Grid,
     /// Jak wyglądają listy w oknie Pliki i gdzie to okno ostatnio stało.
     #[serde(deserialize_with = "crate::files::options_from_file")]
     pub files: crate::files::Options,
     pub files_frame: Option<crate::win::Frame>,
+    /// Gdzie ostatnio stało duże okno Centrum.
+    #[serde(deserialize_with = "lenient")]
+    pub center_frame: Option<crate::win::Frame>,
     pub items: Vec<Item>,
     /// Ikony Pliki i Launchpad trafiły już na półkę. Raz: usunięte mają nie wracać.
     pub own_tiles: bool,
@@ -97,7 +107,7 @@ pub fn lenient<'de, D: Deserializer<'de>, T: DeserializeOwned>(from: D) -> Resul
 
 impl Default for Config {
     fn default() -> Self {
-        Self { replace_taskbar: true, always_visible: false, parts: Parts::default(), meters: true, github: true, github_seen: String::new(), github_frame: None, place: None, show_place: true, agent: Options::default(), voice: Default::default(), music: Default::default(), curve: Default::default(), fans: Default::default(), look: Default::default(), launchpad: Vec::new(), files: Default::default(), files_frame: None, items: Vec::new(), own_tiles: false }
+        Self { replace_taskbar: true, always_visible: false, parts: Parts::default(), meters: true, github: true, github_seen: String::new(), github_frame: None, place: None, show_place: true, agent: Options::default(), voice: Default::default(), music: Default::default(), curve: Default::default(), fans: Default::default(), look: Default::default(), start_sign: Default::default(), launchpad: Vec::new(), launchpad_grid: Default::default(), files: Default::default(), files_frame: None, center_frame: None, items: Vec::new(), own_tiles: false }
     }
 }
 
@@ -232,7 +242,7 @@ impl Store {
 }
 
 /// Przy starcie systemu plik bywa chwilowo zajęty przez antywirusa lub kopię zapasową.
-fn read_patiently(path: &Path) -> std::io::Result<Option<Vec<u8>>> {
+pub fn read_patiently(path: &Path) -> std::io::Result<Option<Vec<u8>>> {
     let mut tries = 0;
     loop {
         match fs::read(path) {
@@ -279,7 +289,7 @@ mod tests {
         fs::write(dir.join("config.json"), old).unwrap();
         let config = Store::open(dir).get();
         assert!(config.always_visible && config.replace_taskbar && !config.music.others);
-        assert!(config.parts.shelf && config.parts.start && config.parts.assistant); // nic samo nie zniknęło
+        assert!(config.parts.shelf && config.parts.trash && config.parts.start && config.parts.assistant); // nic samo nie zniknęło
         assert!(config.parts.winkey && config.parts.files && !config.parts.fileskey);
         assert_eq!((config.items.len(), config.music.last), (1, None));
     }
@@ -290,6 +300,17 @@ mod tests {
         fs::write(dir.join("config.json"), r#"{ "parts": { "music": false } }"#).unwrap();
         let parts = Store::open(dir).get().parts;
         assert!(!parts.music && parts.weather && parts.preview);
+    }
+
+    #[test]
+    fn a_broken_place_of_the_center_forgets_only_itself() {
+        let dir = temp_dir("centrum");
+        fs::write(dir.join("config.json"), r#"{ "always_visible": true, "center_frame": { "left": "obok" } }"#).unwrap();
+        let store = Store::open(dir.clone());
+        assert!(store.get().always_visible && store.get().center_frame.is_none());
+        let frame = crate::win::Frame { left: 10, top: 20, right: 1200, bottom: 800, maximized: true };
+        store.update(|c| c.center_frame = Some(frame)).unwrap();
+        assert!(Store::open(dir).get().center_frame == Some(frame));
     }
 
     #[test]

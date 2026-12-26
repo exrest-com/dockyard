@@ -1,5 +1,5 @@
 // Clicking around Dockyard Center: dragging and keys on the curve, saving after an error, slow answers, quitting with two clicks.
-import { end } from "./preview.mjs"; import { centre } from "./computer.mjs";
+import { end } from "./preview.mjs"; import { all, centre, styles } from "./computer.mjs";
 const P = await centre();
 
 const nap = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -37,5 +37,26 @@ console.log("clicks", JSON.stringify(await P.run(`const nap = (ms) => new Promis
  console.log("key and grab: during", during, "after", JSON.stringify(await Q.run(`return calls.filter(([x]) => x === "fans_rule").map(([, a]) => a.points[0])`)));
  await Q.run(`document.querySelectorAll(".points g")[0].focus()`); await Q.send("Input.dispatchKeyEvent", { type: "keyDown", key: "ArrowUp", code: "ArrowUp" }); await Q.run(`fire("close")`); await nap(60); console.log("closing saves at once", await Q.run(`return calls.filter(([x]) => x === "fans_rule").length`));
  console.log(Q.log.filter((l) => !l.includes("favicon"))); }
+{ // the Launchpad grid: the same limits and the same saving as in Launchpad itself
+ let bad = 0; const ok = (what, right, seen) => { if (!right) bad++; console.log(right ? "ok  " : "BAD ", what, right ? "" : JSON.stringify(seen)); }, same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+ const mac = { look: styles({ base: "macos" }) }, L = await centre(undefined, mac), errors = [];
+ const pad = (Q) => Q.run(`const pad = document.querySelector(".pad"), icons = [...pad.querySelectorAll(".icons i")]; return { note: pad.querySelector(".absent").checkVisibility() ? pad.querySelector(".absent").textContent : "", controls: pad.querySelector(".mesh").checkVisibility(), icons: icons.length, across: new Set(icons.map((n) => Math.round(n.getBoundingClientRect().x))).size, size: pad.querySelector("output").textContent, picked: [...pad.querySelectorAll(":checked")].map((n) => n.parentNode.textContent) }`);
+ const grids = () => L.run(`return calls.filter(([n]) => n === "launchpad_grid").map(([, a]) => a.grid)`);
+ await L.run(`document.querySelectorAll(".section")[1].click(); await new Promise((r) => setTimeout(r, 350)); document.querySelector(".pad").scrollIntoView({ block: "center" })`);
+ let seen = await pad(L); ok("the group shows what Launchpad does on its own", seen.controls && !seen.note && seen.icons > 0 && seen.size === "Auto" && same(seen.picked, ["Auto", "Auto"]) && !(await grids()).length, seen);
+ const bar = await L.run(`const b = document.querySelector(".pad [type=range]").getBoundingClientRect(); return { x: b.x + 12, y: b.y + b.height / 2 }`), move = (type, x) => L.send("Input.dispatchMouseEvent", { type, x, y: bar.y, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1 });
+ await L.run("window.slow = { launchpad_grid: 80 }"); await move("mousePressed", bar.x); for (let i = 1; i <= 40; i++) { await move("mouseMoved", bar.x + i * 7); await nap(12); } await move("mouseReleased", bar.x + 280); await nap(500);
+ let sent = await grids(); const value = await L.run(`return document.querySelector(".pad [type=range]").valueAsNumber`); seen = await pad(L);
+ ok(`the slider saves rarely and keeps the last value (${sent.length} saves for 40 moves)`, sent.length > 0 && sent.length < 8 && value > 60 && sent.at(-1).icon === value && seen.size === `${value} px`, { sent, value, seen });
+ await L.run(`const [cols, rows] = document.querySelectorAll(".pad .counts"); cols.querySelectorAll("input")[7].click(); rows.querySelectorAll("input")[2].click(); await new Promise((r) => setTimeout(r, 700))`);
+ const asked = await L.run(`fire("open", "center"); await new Promise((r) => setTimeout(r, 50)); const n = () => calls.filter(([m]) => m === "launchpad_grid_kept").length, first = n(); fire("landed", 1); await new Promise((r) => setTimeout(r, 50)); const second = n(); document.querySelectorAll(".section")[2].click(); document.querySelectorAll(".section")[1].click(); const third = n(); fire("close"); return [second - first, third - second]`); ok("the room for the dock is asked for again after a change of layout and on every visit", same(asked, [1, 1]), asked);
+ sent = await grids(); seen = await pad(L); ok("the picture has as many icons as the grid", seen.icons === 27 && seen.across === 9 && same(sent.at(-1), { icon: value, cols: 9, rows: 3 }), { sent: sent.at(-1), seen }); await L.shot("cc-launchpad");
+ await L.run(`fire("launchpad-grid", { icon: 56, cols: 6, rows: null })`); await nap(400); seen = await pad(L); ok("a change made in Launchpad shows here and is not saved again", seen.across === 6 && seen.size === "56 px" && same(seen.picked, ["6", "Auto"]) && (await grids()).length === sent.length, seen);
+ await L.run(`window.refuseGrid = "Dysk jest pełny."; document.querySelector(".pad .counts input").click(); await new Promise((r) => setTimeout(r, 500))`); seen = await pad(L); ok("a failed save goes back and says why", same(seen.picked, ["6", "Auto"]) && (await L.run(`return document.querySelector("#note").textContent`)).includes("Dysk jest pełny."), seen);
+ await L.run(`window.refuseGrid = null; document.querySelector(".pad .outcome button").click(); fire("close"); await new Promise((r) => setTimeout(r, 150))`); ok("back to automatic, saved at once on closing", same((await grids()).at(-1), { icon: null, cols: null, rows: null }) && (await L.run(`return document.querySelector(".pad .outcome button").hidden`)), await grids());
+ await L.run(`[...document.querySelectorAll("#page .card")].find((c) => c.querySelector("b").textContent === "Launchpad").querySelector("input").click()`); await nap(80); seen = await pad(L); ok("turned off, it says so and shows no controls", !seen.controls && seen.note === "Launchpad jest wyłączony.", seen);
+ errors.push(...L.log);
+ for (const [what, more, words] of [["a style without Launchpad", {}, "W tym stylu"], ["our bar turned off", { ...mac, parts: { ...all, bar: false } }, "Launchpad działa tylko z paskiem"]]) { const Q = await centre(undefined, more); await Q.run(`document.querySelectorAll(".section")[1].click(); await new Promise((r) => setTimeout(r, 100))`); seen = await pad(Q); ok(`${what}: one line instead of controls`, !seen.controls && seen.note.startsWith(words), seen); errors.push(...Q.log); }
+ console.log(errors.filter((l) => !l.includes("favicon"))); if (bad) process.exitCode = 1; }
 console.log(P.log.filter((l) => !l.includes("favicon")));
 end();

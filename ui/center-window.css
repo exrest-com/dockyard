@@ -1,0 +1,126 @@
+/* Centrum w zwykłym, dużym oknie (`big` na html). Okienko bierze stąd tylko przycisk, który je otwiera.
+   W `data-frame` jest strona, po której stoją przyciski okna: mac po lewej, plain po prawej. */
+
+/* ---- okrągłe przyciski ---- */
+
+.round { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; outline: none; transition: background .15s; }
+.round:hover { background: var(--raised); }
+.round:focus-visible { box-shadow: 0 0 0 2px var(--focus); }
+.round:active svg { scale: .86; }
+.round svg { width: 18px; height: 18px; transition: scale .18s var(--ease), transform var(--spring); }
+/* Każda ikona rusza się zgodnie z tym, co przedstawia. */
+.round:is(:hover, :focus-visible) svg > [class] { animation: .6s var(--ease); transform-box: fill-box; transform-origin: center; }
+.round:is(:hover, :focus-visible) svg > .up { animation-name: go-up; }
+.round:is(:hover, :focus-visible) svg > .down { animation-name: go-down; }
+.round:is(:hover, :focus-visible) svg > .sink { animation-name: sink; }
+.round:is(:hover, :focus-visible) svg > .grow { animation-name: grow; }
+[data-button="close"]:is(:hover, :focus-visible) svg { transform: rotate(90deg); }
+@keyframes go-up { 40% { transform: translate(2.2px, -2.2px); } }
+@keyframes go-down { 40% { transform: translate(-2.2px, 2.2px); } }
+@keyframes sink { 40% { transform: translateY(4px); } }
+@keyframes grow { 40% { transform: scale(.66); } }
+#enlarge { margin: -5px -7px -5px auto; color: var(--muted); }
+#enlarge:is(:hover, :focus-visible) { color: var(--text); }
+
+/* ---- rama ---- */
+
+.big {
+  --side: 220px;
+  --widest: 1240px;
+  --gap: max(28px, calc((100vw - var(--side) - var(--widest)) / 2)); /* szersze okno dokłada miejsce po bokach, a nie w kartach */
+  padding: 0;
+
+  body { position: relative; opacity: 1; border: 0; border-radius: 0; box-shadow: none; }
+  #enlarge { display: none; }
+  nav { width: var(--side); border-radius: 0; }
+  main { padding: 0 var(--gap); }
+  /* Okno nie ma belki z Windows, więc chwyta się je za górę; dwuklik je powiększa. */
+  :is(nav > header, #top) { app-region: drag; }
+  #top { gap: 12px; height: 58px; margin: 0 calc(-1 * var(--gap)); padding: 0 12px 0 var(--gap); }
+  #title { flex: 1; padding: 0; overflow: hidden; font: 600 22px/1.3 "Segoe UI Variable Display", "Segoe UI", sans-serif; text-overflow: ellipsis; white-space: nowrap; color: inherit; }
+  #frame { display: flex; gap: 2px; }
+  #frame button { app-region: no-drag; }
+  &:not(.full) [data-button="maximize"] svg:last-child, &.full [data-button="maximize"] svg:first-child { display: none; }
+  #page { margin: 0 calc(-1 * var(--gap)); padding: 2px var(--gap) 28px; scrollbar-width: auto; scrollbar-color: auto; }
+  /* Pasek przewijania mieści się w odstępie z boku, więc karty nie zmieniają szerokości, gdy się pojawia. */
+  .page { width: calc(100vw - var(--side) - 2 * var(--gap)); }
+  #page::-webkit-scrollbar { width: 10px; }
+  #page::-webkit-scrollbar-thumb { border: 3px solid transparent; border-radius: 5px; background: var(--edge) content-box; }
+  #page::-webkit-scrollbar-thumb:hover { background-color: var(--muted); }
+
+  /* Okna, którego nikt nie używa, nie trzeba rysować klatka po klatce (`idle` ustawia lights.js). */
+  &.idle #stage :is(*, *::before, *::after) { animation-play-state: paused !important; }
+}
+
+/* ---- treść ---- */
+
+.big {
+  :is(#caption, .size) { font-size: calc(12px / var(--scale, 1)); } /* podgląd się skaluje, a napis ma być zawsze tej samej wielkości */
+  #caption { white-space: nowrap; }
+  .cards { grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); }
+  :is(.pair, .controls) { grid-template-columns: repeat(auto-fit, minmax(min(350px, 100%), 1fr)); }
+  .styles { grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); }
+  .thumb { height: auto; aspect-ratio: 844 / 260; }
+  .pad { flex-wrap: wrap; justify-content: center; }
+  .pad .mesh { flex: 1 1 330px; }
+}
+/* Krótki panel mieści się pod pierwszym, obok wysokiego. */
+@media (min-width: 1000px) {
+  .big .pair:has(> .under) { grid-template-rows: auto 1fr; }
+  .big .pair:has(> .under) > :nth-child(2) { grid-area: 1 / 2 / span 2; }
+  .big .pair > .under { grid-column: 1; }
+}
+/* Szeroko: odczyty z boku, a krzywa obok nich, więc widać skutek bez przewijania. */
+@media (min-width: 1330px) {
+  .big .page:has(> .part) { display: grid; grid-template-columns: 372px minmax(0, 1fr); gap: 0 24px; align-items: start; }
+  .big .part { display: block; }
+}
+@media (max-width: 899px) {
+  .big { --side: 188px; --gap: 18px; }
+  .big .readings { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+  .big .reading :is(small, span) { white-space: normal; }
+}
+
+/* ---- macOS: jak Ustawienia systemowe ---- */
+
+[data-frame="mac"] {
+  --widest: 1000px;
+  --pane: rgb(16 16 19 / 52%);
+
+  main { background: var(--pane); }
+  nav { padding: 0 10px 12px; background: rgb(255 255 255 / 5%); }
+  nav > header { padding: 54px 8px 14px; }
+  nav h1 { font-size: 16px; }
+  #frame { position: absolute; left: 14px; top: 15px; gap: 0; }
+  #top { height: 52px; }
+  #title { font-size: 15px; }
+
+  #sections { gap: 2px; }
+  .section { gap: 9px; height: 32px; padding: 0 8px; color: var(--text); border-radius: 8px; }
+  .section > svg { width: 22px; height: 22px; padding: 3px; color: #fff; background: var(--hue, #8a8a90); border-radius: 6px; }
+  .section:hover > svg { transform: scale(1.08); }
+  .section::before { display: none; }
+  .section[aria-current] { font-weight: 400; color: var(--on-accent); background: var(--accent); }
+  .section.news[aria-current]::after { background: var(--on-accent); }
+
+  /* Przełączniki to wiersze jednej listy, a listy stoją w dwóch szpaltach. */
+  .page:has(> .group) { columns: 2 380px; column-gap: 20px; }
+  .page:has(> .group:only-child) { columns: auto; }
+  .page:has(> .group) > .pair { display: contents; }
+  .page:has(> .group) .group { break-inside: avoid; }
+  .cards { display: block; overflow: hidden; background: var(--shade); border-radius: 12px; box-shadow: inset 0 0 0 1px var(--line); }
+  :is(.cards, .panel) .card { min-height: 52px; padding: 7px 14px; background: none; border-radius: 0; box-shadow: none; }
+  .cards .card:not([hidden]) ~ .card { border-top: 1px solid var(--line); }
+  .cards .card:is(:hover, .hot):not(:disabled) { background: var(--raised); }
+  .cards .card.sure { background: var(--danger-soft); }
+  .cards .card:is(:focus-visible, :has([role="switch"]:focus-visible)) { box-shadow: inset 0 0 0 1.5px var(--accent); }
+  .cards .card:first-child { border-radius: 12px 12px 0 0; }
+  .cards .card:last-child { border-radius: 0 0 12px 12px; }
+  .panel { border-radius: 12px; }
+}
+@media (prefers-color-scheme: light) {
+  [data-frame="mac"] {
+    --pane: rgb(255 255 255 / 58%);
+    nav { background: rgb(0 0 0 / 3%); }
+  }
+}

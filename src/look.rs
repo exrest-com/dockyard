@@ -4,6 +4,7 @@ use crate::{
     agent::Agent,
     config::{Config, Store},
     files, keys, launchpad, pins, shell, spare,
+    start_icon::Sign,
     style::{Choice, Edge, Files, Shelf, State, Style},
     taskbar::Taskbar,
     Reply,
@@ -28,6 +29,8 @@ pub struct Look {
     launchpad: bool,
     /// Wygląd okna Pliki.
     explorer: Files,
+    /// Znak na przycisku Start.
+    sign: Sign,
     /// Numer zmiany układu, przy której pasek i dok zjeżdżają z ekranu i wracają w nowym miejscu; 0 to zmiana od razu.
     shift: u32,
 }
@@ -47,8 +50,13 @@ pub fn look(app: AppHandle) -> Look {
         if !config.replace_taskbar {
             style.bar.edge = Edge::Bottom; // okienka otwierają się wtedy nad paskiem Windows
         }
-        Look { docked: docked(config), launchpad: launchpad::shown(config), explorer: style.explorer(), style, shift: 0 }
+        Look { docked: docked(config), launchpad: launchpad::shown(config), explorer: style.explorer(), sign: config.start_sign, style, shift: 0 }
     })
+}
+
+/// Sama zmiana na stronach, bez ruszania okien i klawiszy.
+pub fn repaint(app: &AppHandle) {
+    let _ = app.emit("look", look(app.clone()));
 }
 
 /// Mówi stronom, jak mają teraz wyglądać.

@@ -5,6 +5,7 @@ import { createMeters } from "./meters.js";
 import { pace, rest } from "./pace.js";
 import { follow, NEXT, NOTE, paintCover, position, press, PREVIOUS, TOGGLE } from "./player.js";
 import { degrees, describe, slowly } from "./sky.js";
+import { paint as paintSign } from "./start-icon.js";
 
 // Program sprawdza, czy pasek działa; gdy zamilknie, wraca pasek Windows.
 listen("ping", () => invoke("alive"), { target: { kind: "AnyLabel", label } });
@@ -714,6 +715,7 @@ for (const node of [document.body, pieces.tray, pieces.status, pieces.clock]) wa
 
 // Dopiero tutaj, bo układ sięga po wszystko, co powyżej.
 onLook((next) => {
+  paintSign(document.querySelector('[data-piece="start"]'), next);
   look = next;
   const { height, look: kind } = look.style.bar;
   const strip = kind === "strip";

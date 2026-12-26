@@ -2,6 +2,7 @@
 //! gdzie stały. Belkę tytułu i jej przyciski rysuje strona.
 
 use crate::{
+    center_window,
     config::{Config, Item, Store},
     files, github_window, hide_popup, launchpad, page, shell,
     win::{self, Frame, Screen},
@@ -40,7 +41,7 @@ pub struct Own {
 }
 
 /// Wszystkie takie okna programu.
-pub static ALL: [&Own; 2] = [&github_window::WINDOW, &files::WINDOW];
+pub static ALL: [&Own; 3] = [&github_window::WINDOW, &files::WINDOW, &center_window::WINDOW];
 
 /// Okno, które na pasku i na półce nazywa się `target`.
 pub fn named(target: &str) -> Option<&'static Own> {

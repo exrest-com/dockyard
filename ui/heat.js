@@ -553,9 +553,16 @@ export function createHeat(say) {
     setTimeout(measure, EVERY, mine, read);
   }
 
+  const part = (...nodes) => {
+    const box = el("div", "part");
+    box.append(...nodes);
+    return box;
+  };
+
   show();
   return {
-    nodes: [readings, el("h2", "", { textContent: "Sterowanie i odczyt" }), controls, games, inside, spots, title, picks, plug.box, hint, chart, heard, none, about],
+    // Dwie części: w szerokim oknie stoją obok siebie.
+    nodes: [part(readings, el("h2", "", { textContent: "Sterowanie i odczyt" }), controls, games, inside, spots), part(title, picks, plug.box, hint, chart, heard, none, about)],
     /** Mierzy tylko wtedy, gdy ktoś na to patrzy. */
     start() {
       turn += 1;
@@ -565,6 +572,7 @@ export function createHeat(say) {
         throw reason;
       }));
     },
+    flush: () => unsaved && save(),
     stop() {
       if (unsaved) save();
       sure = 0;

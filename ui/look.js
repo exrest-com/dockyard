@@ -1,5 +1,6 @@
 /** Styl programu: kolory, szkło, zaokrąglenia i układ. Podaje go program (src/style.rs), a stąd trafia do arkuszy każdej strony.
- *  W `html` są `data-edge` (krawędź paska), `data-look` (wyspy albo pas) i `data-docked` (dok trzyma też otwarte programy). */
+ *  W `html` są `data-edge` (krawędź paska), `data-look` (wyspy albo pas), `data-docked` (dok trzyma też otwarte programy)
+ *  i `data-windows` (wygląd okien: mac albo own). */
 const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
 
@@ -41,6 +42,7 @@ function apply(next) {
   root.dataset.edge = bar.edge;
   root.dataset.look = bar.look;
   root.toggleAttribute("data-docked", now.docked);
+  root.dataset.windows = now.explorer === "columns" ? "mac" : "own";
   const round = (part) => `${Math.round(corners * part)}px`;
   sheet.textContent = `:root { --bar: ${bar.height}px; --radius: ${round(1)}; --radius-small: ${round(2 / 3)}; --radius-large: ${round(11 / 6)}; ${colors(themes.dark, glass, { tint: "#141417", glass: 76 })} }
     @media (prefers-color-scheme: light) { :root { ${colors(themes.light, glass, { tint: "#fafafb", glass: 80 })} } }`;

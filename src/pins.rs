@@ -38,6 +38,38 @@ fn fits(address: &str, group: &str) -> bool {
     between().is_some_and(|name| !name.contains('\\') && name.as_bytes().windows(3).any(|w| w[0].is_ascii_digit() && w[1] == b'.' && w[2].is_ascii_digit()))
 }
 
+/// Separator to pozycja jak każda inna, tylko nie prowadzi do żadnego programu. Po tym początku adresu stoi numer.
+pub const GAP: &str = "dockyard:gap:";
+
+pub fn is_gap(target: &str) -> bool {
+    target.starts_with(GAP)
+}
+
+/// Miejsce dla separatora, którego nikt nie wskazał: ostatnie między dwiema ikonami. Na samym końcu półki i tak stoi stała kreska
+/// przed programami albo Koszem, więc byłyby dwie obok siebie.
+fn between_icons(config: &Config) -> Option<usize> {
+    let seen: Vec<_> = config.items.iter().enumerate().filter(|(_, item)| is_seen(config, item)).collect();
+    seen.windows(2).rev().find(|pair| pair.iter().all(|(_, item)| !is_gap(&item.target))).map(|pair| pair[1].0)
+}
+
+/// Stawia nowy separator za pozycją `after`, a gdy takiej nie ma, między ostatnimi ikonami.
+pub fn add_gap(config: &mut Config, after: Option<&str>) {
+    let last = config.items.iter().filter_map(|item| item.target.strip_prefix(GAP)?.parse::<u32>().ok()).max();
+    let gap = Item { name: "Separator".into(), target: format!("{GAP}{}", last.map_or(1, |last| last.saturating_add(1))) };
+    let place = config.items.iter().position(|item| Some(item.target.as_str()) == after).map(|place| place + 1);
+    let place = place.or_else(|| between_icons(config)).unwrap_or(config.items.len());
+    config.items.insert(place, gap);
+}
+
+/// Pełna kolejność z podanej bez separatorów, na przykład przez asystenta: one zostają na swoich miejscach.
+pub fn around_gaps(config: &Config, targets: &[String]) -> Vec<String> {
+    let seen = || config.items.iter().filter(|item| is_seen(config, item)).map(|item| item.target.clone());
+    let mut programs: Vec<String> = seen().filter(|target| !is_gap(target)).collect();
+    programs.sort_by_key(|own| targets.iter().position(|target| target == own).unwrap_or(targets.len()));
+    let mut programs = programs.into_iter();
+    seen().filter_map(|target| if is_gap(&target) { Some(target) } else { programs.next() }).collect()
+}
+
 /// Już ustalone: adres pozycji → adresy grup.
 #[derive(Default)]
 pub struct Pins(Mutex<HashMap<String, Vec<String>>>);
@@ -172,6 +204,39 @@ mod tests {
         };
         assert_eq!(order(&["c", "a", "b"]), ["c", launchpad::TARGET, "a", "b"]);
         assert_eq!(order(&["b"]), ["b", launchpad::TARGET, "c", "a"]); // asystent podaje czasem tylko jedną nazwę
+    }
+
+    #[test]
+    fn separators_are_added_where_asked_and_never_twice_the_same() {
+        let mut config = Config { items: items(&["a", "b", "c"]), ..Config::default() };
+        let mut add = |after: Option<&str>| {
+            add_gap(&mut config, after);
+            config.items.iter().map(|item| item.target.strip_prefix(GAP).unwrap_or(&item.target).to_owned()).collect::<Vec<_>>()
+        };
+        assert_eq!(add(None), ["a", "b", "1", "c"]);
+        assert_eq!(add(Some("a")), ["a", "2", "b", "1", "c"]);
+        assert_eq!(add(Some("nie ma")), ["a", "2", "b", "1", "c", "3"]); // wolnego miejsca między ikonami już nie ma
+        config.items.retain(|item| item.target != "dockyard:gap:2");
+        add_gap(&mut config, Some(""));
+        let targets: Vec<_> = config.items.iter().map(|item| item.target.as_str()).collect();
+        assert_eq!(targets, ["a", "dockyard:gap:4", "b", "dockyard:gap:1", "c", "dockyard:gap:3"]);
+    }
+
+    #[test]
+    fn separators_stand_still_when_only_programs_are_ordered() {
+        let config = Config { items: items(&["a", "dockyard:gap:1", launchpad::TARGET, "b", "c", "dockyard:gap:2"]), ..Config::default() };
+        let order = |targets: &[&str]| around_gaps(&config, &targets.iter().map(|target| target.to_string()).collect::<Vec<_>>());
+        assert_eq!(order(&["c", "b"]), ["c", "dockyard:gap:1", "b", "a", "dockyard:gap:2"]);
+        let mut config = config.clone();
+        arrange(&mut config, &order(&["c", "b"]));
+        let targets: Vec<_> = config.items.iter().map(|item| item.target.as_str()).collect();
+        assert_eq!(targets, ["c", "dockyard:gap:1", launchpad::TARGET, "b", "a", "dockyard:gap:2"]);
+    }
+
+    #[test]
+    fn a_separator_stands_for_no_program() {
+        let pin = Pin { item: items(&["dockyard:gap:1"]).remove(0), also: groups_of("dockyard:gap:1") };
+        assert!(pin.also.is_empty() && !pin.stands_for("dockyard:files") && !pin.stands_for(r"c:\a.exe"));
     }
 
     #[test]

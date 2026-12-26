@@ -200,15 +200,6 @@ body.glass { border: 0; box-shadow: none; --at-x: 0; --at-y: 100%; }
 #github.small #github-count { position: absolute; top: 1px; right: 1px; min-width: 16px; padding: 0 4px; font-size: 10px; line-height: 16px; }
 
 svg { width: var(--sign); height: var(--sign); fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
-.start { fill: var(--accent); stroke: none; }
-/* Na pasie zamiast okienek stoi znak programu: kontenery na pasku. */
-.logo { display: none; fill: currentColor; stroke: none; }
-[data-look="strip"] .logo { display: block; }
-[data-look="strip"] .start { display: none; }
-.logo rect { transition: transform var(--spring); }
-.tile:hover > .logo rect:nth-child(-n+3) { transform: translateY(-1.4px); }
-.logo rect:nth-child(2) { transition-delay: 50ms; }
-.logo rect:nth-child(3) { transition-delay: .1s; }
 
 .tile {
   --icon: min(24px, calc(var(--cell, 34px) - 6px));
@@ -231,7 +222,6 @@ svg { width: var(--sign); height: var(--sign); fill: none; stroke: currentColor;
 /* Każda ikona reaguje na mysz po swojemu. */
 .tile:hover > .icon { transform: translateY(-1px) scale(1.1); animation: jiggle .5s ease-out; }
 @keyframes jiggle { 25% { rotate: -7deg; } 55% { rotate: 5deg; } 80% { rotate: -2deg; } }
-.tile:hover > .start { transform: rotate(90deg) scale(1.12); }
 .tile:hover > .lens { transform: rotate(-18deg) scale(1.18); }
 .tile:hover > .orb { transform: scale(1.14); }
 .tile:hover > .orb i { animation: orb 2.4s linear infinite; }

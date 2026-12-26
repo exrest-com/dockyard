@@ -1,6 +1,6 @@
 // Pop-ups and window previews with the bar at the bottom and at the top: which side they stick to and where the best search hit is.
 import { look, end, style } from "./preview.mjs";
-const top = { look: { style: style("macos"), docked: true } };
+const top = { look: { style: style("macos"), docked: true, explorer: "columns" } };
 let bad = 0;
 const ok = (what, right, seen) => { if (!right) bad++; console.log(right ? "ok  " : "BAD ", what, JSON.stringify(seen)); };
 const apps = ["Notatnik", "Notion", "Kalendarz"].map((name) => ({ name, target: `C:\\${name}.exe`, used: 0 }));

@@ -22,7 +22,7 @@ export function stands(item, group) {
 /** Tylko zdarzenia tego okna; bez tego każde okno słyszałoby pliki upuszczane na inne. */
 const here = { target: { kind: "AnyLabel", label } };
 
-/** Pliki przeciągane nad oknem: `{ enter, over, leave, drop }`, każde dostaje `{ paths, x }`. */
+/** Pliki przeciągane nad oknem: `{ enter, over, leave, drop }`, każde dostaje `{ paths, x, y }`. */
 export async function onFiles(handlers) {
   for (const [name, handler] of Object.entries(handlers)) {
     await listen(`files-${name}`, ({ payload }) => handler(payload), here);

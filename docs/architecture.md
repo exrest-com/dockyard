@@ -6,23 +6,24 @@ The interface and the code comments are in Polish. The names of the interface pa
 
 ## What it does
 
-- **Bar and shelf**: open programs with window previews, and shortcuts dragged straight from the desktop.
+- **Bar and shelf**: open programs with window previews, and shortcuts dragged straight from the desktop. Separators split the shelf into groups, and the Recycle Bin stands at its right end.
 - **Pop-ups**: Start, search, calendar, hidden icons. The Windows key opens our Start, or Launchpad where the style has it.
-- **Launchpad**: every program on the whole screen, in pages and folders. It belongs to styles like macOS; the dock stays above it.
+- **Launchpad**: every program on the whole screen, in pages and folders. It belongs to styles like macOS; the dock stays above it. The size of the icons and the number of columns
+  and rows are set in Launchpad itself (the button next to the search field, or a right click on an empty place) and in Dockyard Center.
 - **Files** (Pliki): our own file window, with tiles in the Dockyard style and columns in the macOS style. Windows itself copies, moves and asks about conflicts,
   and deleting always means the Recycle Bin. Windows Explorer stays, and other programs still open it.
-- **Control center**: network, volume, microphone and brightness. The mouse wheel over the network and sound icons changes
+- **Control center** (Centrum sterowania): network, Bluetooth, volume, microphone, brightness, volume of each program and music, in two looks that change with the style. The mouse wheel over the network and sound icons changes
   the volume without opening anything, and over the music widget it turns down only the player.
 - **Widgets**: weather, music, changes from GitHub, system load and temperatures.
 - **GitHub in a pop-up**: code, pull requests with file diffs, issues, checks with logs and releases, without a browser. A button in the corner opens the same place in a large window.
 - **Styles**: the bar at the bottom with a shelf, or a thin bar at the top with a dock, as in macOS. Order, widths and colours can be changed on the preview,
-  and a style is one file that can be shared. See [styles.md](styles.md).
+  and a style is one file that can be shared. See [styles.md](styles.md). The picture on the Start button is chosen separately: one of ours or any picture from the disk.
 - **Dockyard Center** (Centrum Dockyard): in Overlays (Nakładki) and Widgets (Widgety) you can turn each of these parts on and off on a live preview of the desktop.
   Fans (Wentylatory) shows graphics card readings and can drive its fans along your own curves (NVIDIA only for now, off by default).
   A second switch reads temperatures and speeds from the motherboard and processor, and lets you take selected fan and pump headers
   over from the BIOS (Nuvoton chips). It needs the [PawnIO](https://pawnio.eu) driver.
   Program holds the rest: the assistant, autostart and updates. Weather and music settings live in Widgets. A new section is one entry in `SECTIONS`
-  in `ui/center.js`.
+  in `ui/center.js`. A button next to its name opens the same page in an ordinary large window, which can stay open.
 - **Assistant**: talk to the computer and control it by voice or text. It asks for permission before serious steps.
 
 ## Building
@@ -93,7 +94,10 @@ A style goes one way: a file, `src/style.rs`, `src/look.rs`, `ui/look.js`, the p
 - `src/style.rs` reads a file and brings every value within limits (`tidy`), so pages never have to check anything. It knows nothing about windows.
 - `src/look.rs` keeps the choice, answers Dockyard Center and sends the `look` event. A built-in style is not copied to the settings until someone changes it,
   so corrections to it reach everyone.
-- `ui/look.js` turns the style into CSS variables and attributes on `<html>` (`data-edge`, `data-look`, `data-docked`).
+- `ui/look.js` turns the style into CSS variables and attributes on `<html>` (`data-edge`, `data-look`, `data-docked`, `data-windows`).
+- The field `files` chooses the look of all our own windows, not only of Files: the control center (`data-quick` in `ui/quick.js`), Dockyard Center and the small parts all pages share (switches, sliders, choices, the glint on the glass) read it too, as `data-windows` with `mac` or `own`. The coloured window buttons are shared, in `ui/lights.css` and `ui/lights.js`.
+- The picture on the Start button belongs to the person, not to the style, so it is in the settings (`start_sign`, `src/start_icon.rs`) and travels in the same `look` event. `ui/start-icon.js` draws it on the bar and on the preview.
+  A person's own picture is made smaller by the page to 96 pixels and saved as `start.png` in the settings folder. The program checks that it is a readable PNG and never uses the original file again. We do not ship the Apple logo; the apple among our pictures is our own drawing.
 
 When the bar or the dock changes its place or what it is made of (`rebuilds` in `src/look.rs`), the change has a number, and the `look` event carries it as `shift`:
 
@@ -110,20 +114,30 @@ With the bar at the top (`Taskbar::raised`):
 - The hidden Windows taskbar keeps its 48 pixels at the bottom. The dock stands there, on every monitor that has a Windows taskbar, and asks only for what is missing.
   With the shelf turned off these 48 pixels stay empty, because Windows gives no way to take them back without changing its settings.
 - The dock shows shortcuts and running programs together. `src/pins.rs` finds out which program a shortcut leads to. It ignores arguments that choose nothing in the program and accepts a program that runs from a folder with its version in the name, as Discord does.
+- A separator is a shelf item like any other, `dockyard:gap:N`. It is never launched, no icon is looked up for it, and the assistant's reordering leaves it in place (`around_gaps` in `src/pins.rs`). Without a chosen place it goes between the last two icons,
+  because at the very end it would stand next to the fixed line before the programs or the bin.
+- The Recycle Bin (`src/trash.rs`, `ui/trash.js`) is not an item but a part with its own switch. Files dropped on it go the same way as deleting in Files, so what would be erased for good is refused. Emptying always asks through Windows.
+  A hidden window hears about changes from the shell (`SHChangeNotifyRegister`) only while the bin is visible, so nothing is asked on a timer.
 - Pop-ups hang below the bar (`bar_line` in `src/main.rs`) and open next to their button, wherever the style puts it.
 
 ## Files, Launchpad and the Windows key
 
-- `src/own.rs` holds what our two ordinary windows, Files and GitHub, have in common: the icon on the bar, the remembered place, the buttons of the title bar drawn by the page.
+- `src/own.rs` holds what our three ordinary windows, Files, GitHub and Dockyard Center (`src/center_window.rs`), have in common: the icon on the bar, the remembered place, the buttons of the title bar drawn by the page.
 - `src/files.rs` joins `ui/files.html` with `crates/files`. The crate knows the disk and nothing about windows. A folder opened from the shelf, Start or search goes through `files::take`;
   with the switch off it opens in Windows Explorer.
 - Everything that changes the disk goes through `IFileOperation`, so questions, progress and the administrator prompt are those of Windows. Deleting is refused when a file would not fit in the Recycle Bin or the drive has none, because Windows would erase it for good.
 - A page may not know where a dropped file lies. It sends the dropped files back with `postMessageWithAdditionalObjects`, and `catch_drops` in `src/files.rs` reads their paths. The message has to be a string: for anything else the window library reports an error, and the browser stops asking the other listeners.
 - Dragging files out blocks the window thread until the mouse button is released. Events for pages wait that long and then arrive in order.
 - Launchpad is one of the pop-ups (`Popup::Launchpad`), only as large as the screen. `src/dock.rs` keeps the dock above it. Its page is loaded in advance only when the style has it.
+- `ui/launchpad-grid.js` works out the grid (`arrange`) for Launchpad and for its picture in Dockyard Center. A size that does not fit the screen gets smaller, down to 40 pixels, and then the number of rows or columns drops. The settings keep what the person asked for (`launchpad_grid`), always within limits.
 - Windows gives nobody the Windows key through ordinary shortcuts, so `src/keys.rs` listens to the keyboard with a low-level hook. The hook exists only while one of its switches is on, looks at the Windows key
   and at what is pressed together with it, and stores nothing. Shortcuts such as Win+D pass through untouched, and so does the key itself in a full-screen game or over a window running as administrator.
 - The icons of Files and Launchpad are put on the shelf once (`own_tiles` in the settings). Removed, they do not come back, but the list of applications has them.
+
+## Dockyard Center in two places
+
+`ui/center.html` is one page for the pop-up and for the large window (label `center-window`, class `big` on `<html>`). What is different in the window is in `ui/center-window.css` and `ui/center-window.js`.
+Both can be open at once, so a change made in one has to be sent as an event that reaches the other: use `emit`, or `emit_to` for both labels. A minimised window is put to sleep, otherwise the page would keep asking about the fans.
 
 ## Keeping it light
 

@@ -1,57 +1,138 @@
-import { el, iconFor, invoke, listen, onOpen, reconcile } from "./common.js";
+import { el, iconFor, invoke, listen, onLook, onOpen, reconcile } from "./common.js";
+import { follow, NEXT, NOTE, paintCover, press, PREVIOUS, TOGGLE } from "./player.js";
 
 const $ = (id) => document.getElementById(id);
+const root = document.documentElement;
+const calm = matchMedia("(prefers-reduced-motion: reduce)");
 const parser = document.createElement("template");
 const drawing = (shapes, className = "") => {
   parser.innerHTML = `<svg viewBox="0 0 20 20" class="${className}" aria-hidden="true">${shapes}</svg>`;
   return parser.content.firstChild;
 };
 const speaker = () => drawing(`<path d="M3 8v4h2.8L9.5 15V5L5.8 8Z"/><path class="low" d="M12.2 7.8a3.2 3.2 0 0 1 0 4.4"/><path class="high" d="M14.5 5.6a6.2 6.2 0 0 1 0 8.8"/><path class="mute" d="m12.6 8 4 4m0-4-4 4"/>`, "speaker");
-const microphone = () => drawing(`<rect x="7.5" y="3" width="5" height="9" rx="2.5"/><path d="M4.8 9.8a5.2 5.2 0 0 0 10.4 0M10 15v2.2"/><path class="slash" d="m4 3.5 12 13"/>`);
-const sun = () => drawing(`<circle cx="10" cy="10" r="3.2"/><path d="M10 2.8v1.4m0 11.6v1.4M2.8 10h1.4m11.6 0h1.4M4.9 4.9l1 1m8.2 8.2 1 1m0-10.2-1 1m-8.2 8.2-1 1"/>`, "glyph");
-const tick = () => drawing(`<path d="m5 10.4 3.3 3.3L15 7"/>`, "tick");
+const microphone = () => drawing(`<rect x="7.5" y="3" width="5" height="9" rx="2.5"/><path d="M4.8 9.8a5.2 5.2 0 0 0 10.4 0M10 15v2.2"/><path class="slash" d="m4 3.5 12 13"/>`, "microphone");
+const sun = () => drawing(`<circle cx="10" cy="10" r="3.2"/><path d="M10 2.8v1.4m0 11.6v1.4M2.8 10h1.4m11.6 0h1.4M4.9 4.9l1 1m8.2 8.2 1 1m0-10.2-1 1m-8.2 8.2-1 1"/>`, "sun");
 const signal = () => drawing(`<path class="bar3" d="M2.8 8.2a10.4 10.4 0 0 1 14.4 0"/><path class="bar2" d="M5.4 11a6.6 6.6 0 0 1 9.2 0"/><circle class="bar1 dot" cx="10" cy="14.4" r="1.4"/>`);
+const box = () => drawing(`<rect x="5" y="2.8" width="10" height="14.4" rx="2.2"/><circle cx="10" cy="12" r="2.5"/><path d="M10 6.2v.01"/>`);
+const rune = () => drawing(`<path d="m5.8 6.4 8.2 7.2-4 3.6V2.8l4 3.6-8.2 7.2"/>`);
+const arrow = () => drawing(`<path d="m8 5.5 4.5 4.5L8 14.5"/>`, "arrow");
+
+let view = $("front"); // kafelki albo jedna z ich stron
+
+/** Dwa wyglądy: `mac` jak Centrum sterowania w macOS i `tiles` w stylu Dockyard. Decyduje to samo, co o oknie Pliki. */
+onLook(({ explorer }) => {
+  root.dataset.quick = explorer === "columns" ? "mac" : "tiles";
+  arrange();
+});
 
 /* ---- polecenia ---- */
 
-/** Wykonuje zmianę; powód niepowodzenia zostaje w karcie, której dotyczył. */
-async function change(section, what, details) {
-  const trouble = section.querySelector(".trouble");
+let failed = null; // co się ostatnio nie udało; komunikat zdejmuje dopiero powodzenie tego samego
+
+/** Mówi, co się nie udało, tam, gdzie człowiek właśnie patrzy. */
+function tell(reason, what = null) {
+  view.querySelector(".trouble").textContent = reason;
+  failed = what;
+}
+
+async function run(what, work) {
   try {
-    await invoke("quick_set", { change: { what, ...details } });
-    trouble.textContent = "";
+    await work();
+    if (failed === what) tell("");
     return true;
   } catch (reason) {
-    trouble.textContent = String(reason);
+    tell(String(reason), what);
     return false;
   }
 }
+const change = (what, details) => run(what, () => invoke("quick_set", { change: { what, ...details } }));
 
 /** Zamyka okienko i otwiera wskazaną stronę ustawień Windows. */
 const settings = (target) => invoke("open_from_popup", { target });
+
+/* ---- strony ---- */
+
+for (const page of document.querySelectorAll(".page")) {
+  const { title, switch: toggles, settings: target, more } = page.dataset;
+  const header = el("header");
+  const back = el("button", "back", { title: "Wróć", ariaLabel: "Wróć" });
+  back.append(drawing(`<path class="nudge" d="m12 5-5 5 5 5"/>`));
+  back.addEventListener("click", () => go("front"));
+  header.append(back, el("h2", "", { textContent: title }));
+  if (toggles) {
+    const toggle = el("input", "", { type: "checkbox", ariaLabel: title });
+    toggle.setAttribute("role", "switch");
+    toggle.addEventListener("change", () => {
+      if (!turn(toggles, toggle.checked)) toggle.checked = !toggle.checked; // poprzednia zmiana jeszcze trwa
+    });
+    header.append(toggle);
+  }
+  const link = el("button", "link", { textContent: `${more}…` });
+  link.addEventListener("click", () => settings(target));
+  const footer = el("footer");
+  footer.append(link);
+  page.prepend(header);
+  page.append(el("p", "trouble", { role: "alert" }), footer);
+}
+for (const button of document.querySelectorAll("[data-go]")) button.addEventListener("click", () => go(button.dataset.go, button));
+for (const button of document.querySelectorAll("button.open[data-settings]")) button.addEventListener("click", () => settings(button.dataset.settings));
+
+let opener = null; // tu wraca klawiatura po zamknięciu strony
+
+/** Przechodzi do strony kafelka albo z powrotem. Karta płynnie zmienia wysokość, a treść wjeżdża z boku. */
+function go(id, from = null) {
+  const next = $(id);
+  if (next === view) return;
+  const before = document.body.offsetHeight;
+  tell("");
+  if (id === "wifi-page") {
+    shown = []; // lista dopiero się pokaże, więc układa się od nowa
+    showNetwork(known.network);
+  }
+  view.hidden = true;
+  next.hidden = false;
+  view = next;
+  (next.querySelector(".scroll") ?? next.querySelector("main")).scrollTop = 0;
+  if (from) opener = from;
+  const target = id !== "front" ? next.querySelector(".back") : opener && present(opener) ? opener : volumes[0].range;
+  target?.focus({ focusVisible: false, preventScroll: true });
+  if (calm.matches || document.hidden) return;
+  const ease = { duration: 300, easing: "cubic-bezier(.22, 1, .36, 1)" };
+  document.body.animate([{ height: `${before}px` }, { height: `${document.body.offsetHeight}px` }], ease);
+  next.animate([{ opacity: 0, transform: `translateX(${id === "front" ? -26 : 26}px)` }, { opacity: 1, transform: "none" }], ease);
+}
+
+/** Czy coś jest wśród kafelków, także wtedy, gdy zasłania je otwarta strona. */
+const present = (node) => [null, $("front")].includes(node.closest("[hidden]"));
+
+/** Kafelek nieparzysty zostałby sam w wierszu, więc ostatni zajmuje wtedy cały.
+ *  Strona odłączonego urządzenia nie ma już czego pokazać. Mikser sam mówi, że nic nie gra. */
+function arrange() {
+  $("windows").classList.toggle("wide", [...document.querySelectorAll("#front .tile")].filter(present).length % 2 === 1);
+  if (view.id !== "front" && view.id !== "mixer-page" && !present(document.querySelector(`[data-go="${view.id}"]`))) go("front");
+}
 
 /* ---- suwaki ---- */
 
 const QUIET = 400; // tyle po ruchu ręki nie słuchamy wartości, które właśnie do nas wracają
 
-/** Wiersz z suwakiem. `show({ level, muted })` ustawia go z zewnątrz, `send(level)` wysyła ruch.
+/** Suwak z ikoną na początku. `show({ level, muted })` ustawia go z zewnątrz, `send(level)` wysyła ruch.
  *  Ruch suwaka zdejmuje wyciszenie, chyba że `held`. */
-function strip({ lead, name, label, send, held = false }) {
-  const row = el("div", "row strip");
-  const middle = el("div", "middle");
+function strip({ lead, label, send, held = false }) {
+  const row = el("div", "strip");
   const range = el("input", "", { type: "range", min: 0, max: 100, step: 1, ariaLabel: label });
   const value = el("output", "", { ariaHidden: "true" });
-  if (name) middle.append(el("small", "name", { textContent: name, title: name }));
-  middle.append(range);
-  row.append(lead, middle, value);
+  if (lead) row.append(lead);
+  row.append(range, value);
 
   let muted = false;
   function draw() {
     const level = range.valueAsNumber;
-    range.style.setProperty("--at", level / 100);
+    row.style.setProperty("--at", level / 100);
+    row.classList.toggle("far", level > 88); // wypełnienie wjechało pod liczbę
     range.ariaValueText = `${level}%${muted ? ", wyciszone" : ""}`;
     value.textContent = level;
-    row.classList.toggle("muted", muted);
+    row.classList.toggle("muted", muted || level === 0);
   }
 
   // W drodze jest najwyżej jedno polecenie; kolejne ruchy czekają, a liczy się ostatni z nich.
@@ -102,85 +183,108 @@ function strip({ lead, name, label, send, held = false }) {
   return { row, range, show };
 }
 
-/* ---- rozwijane listy ---- */
+/* ---- przełączniki ---- */
 
-for (const button of document.querySelectorAll("button.open")) {
-  button.append(drawing(`<path d="m6 8 4 4 4-4"/>`, "chevron"));
-  button.ariaExpanded = "false";
-  button.setAttribute("aria-controls", button.dataset.fold);
-  button.addEventListener("click", () => unfold(button.ariaExpanded === "true" ? null : button.dataset.fold));
+/** Czym jest włączony mikrofon, a czym sieć: `ask` wysyła zmianę, `draw` przywraca prawdziwy stan po nieudanej. */
+const toggles = {
+  wifi: { ask: (on) => change("wifi", { on }), draw: () => showNetwork(known.network) },
+  bluetooth: { ask: (on) => change("bluetooth", { on }), draw: () => showBluetooth(known.bluetooth) },
+  talk: { ask: (on) => change("mute", { input: true, muted: !on }), draw: () => showSound(known.sound) },
+};
+const switchesOf = (id) => [$(id).querySelector(".knob"), document.querySelector(`[data-switch="${id}"] input`)];
+
+for (const id of Object.keys(toggles)) {
+  const [knob] = switchesOf(id);
+  knob.addEventListener("click", () => turn(id, knob.ariaChecked !== "true"));
 }
 
-/** Naraz otwarta jest najwyżej jedna lista, żeby okienko nie urosło ponad ekran. */
-function unfold(id) {
-  if (id === "networks") showNetwork(known.network); // jeszcze zwinięta, więc układa się od nowa
-  for (const button of document.querySelectorAll("button.open")) {
-    const open = button.dataset.fold === id;
-    button.ariaExpanded = String(open);
-    $(button.dataset.fold).classList.toggle("open-now", open);
-    $(button.dataset.fold).inert = !open;
-  }
+/** Mówi, czy zmiana ruszyła: w drodze jest najwyżej jedna. */
+function turn(id, on) {
+  const one = toggles[id];
+  if (one.busy) return false;
+  toggled(id, on); // przełącznik rusza od razu, a prawdziwy stan przyjdzie zdarzeniem
+  one.busy = true;
+  one.news = false;
+  switchesOf(id).forEach((node) => node.classList.add("busy"));
+  one.ask(on).then((done) => {
+    one.busy = false;
+    switchesOf(id).forEach((node) => node.classList.remove("busy"));
+    if (!done || one.news) one.draw();
+  });
+  return true;
 }
 
-/** Nagłówek listy. Bez niczego do wyboru zostaje samym napisem. */
-function head(id, title, detail, choice) {
-  const button = $(id).querySelector(".open");
-  const [name, small] = button.querySelectorAll("b, small");
-  name.textContent = name.title = title;
-  small.textContent = small.title = detail;
-  small.hidden = !detail;
-  if (button.dataset.fold) {
-    button.disabled = !choice;
-    if (!choice && button.ariaExpanded === "true") unfold(null);
-  }
+function toggled(id, on) {
+  if (toggles[id].busy) return void (toggles[id].news = true); // pokaże się zaraz po zmianie
+  const [knob, input] = switchesOf(id);
+  knob.ariaChecked = String(on);
+  input.checked = on;
+  $(id).classList.toggle("on", on);
 }
 
-for (const button of document.querySelectorAll(".more")) {
-  button.append(drawing(`<path d="M7 13 13.2 6.8M8 6.5h5.5V12"/>`));
-  button.ariaLabel = button.title;
-  button.addEventListener("click", () => settings(button.dataset.settings));
+/** Drugi wiersz kafelka. Ucięty zostaje w podpowiedzi. */
+function say(id, words, title = null) {
+  const [name, small] = $(id).querySelectorAll("b, small");
+  if (title) name.textContent = title;
+  small.textContent = words;
+  small.hidden = !words;
+  $(id).querySelector(".open").title = [title, words].filter(Boolean).join("\n");
 }
 
 /* ---- dźwięk ---- */
 
-const sound = $("sound");
-const mute = el("button", "glyph");
-mute.append(speaker());
-const volume = strip({ lead: mute, name: "Głośność", label: "Głośność", send: (level) => change(sound, "level", { level }) });
-$("volume").append(volume.row);
-const mic = el("button", "glyph", { id: "mic" });
+/** Ten sam suwak głośności stoi na kafelku i na stronie dźwięku. */
+const volumes = ["volume", "volume-too"].map((id) => {
+  const lead = el("button", "lead");
+  lead.append(speaker());
+  lead.addEventListener("click", () => change("mute", { input: false, muted: lead.ariaPressed !== "true" }));
+  const made = strip({ lead, label: "Głośność", send: (level) => change("level", { level }) });
+  $(id).append(made.row);
+  return { ...made, lead };
+});
+$("talk").querySelector(".knob").append(microphone());
+const mic = el("button", "lead", { id: "mic" });
 mic.append(microphone());
 // Wyciszony mikrofon włącza tylko przycisk, żeby nikt nie zaczął nadawać przez przypadek.
-const talk = strip({ lead: mic, name: "Mikrofon", label: "Głośność mikrofonu", held: true, send: (level) => change(sound, "level", { input: true, level }) });
-$("talk").append(talk.row);
+const talk = strip({ lead: mic, label: "Głośność mikrofonu", held: true, send: (level) => change("level", { input: true, level }) });
+$("talk-level").append(talk.row);
+mic.addEventListener("click", () => turn("talk", mic.ariaPressed === "true"));
 
 function pressed(button, muted, [on, off]) {
   button.ariaPressed = String(muted);
   button.title = button.ariaLabel = muted ? off : on;
 }
-mute.addEventListener("click", () => change(sound, "mute", { input: false, muted: mute.ariaPressed !== "true" }));
-mic.addEventListener("click", () => change(sound, "mute", { input: true, muted: mic.ariaPressed !== "true" }));
 
 const choices = { outputs: new Map(), inputs: new Map() };
 
 /** Sprzęt, do którego należy urządzenie. Sterowniki wirtualnych kart powtarzają tu jego nazwę. */
 const adapterOf = ({ name, adapter }) => (adapter.startsWith(name.split(" - ")[0]) ? "" : adapter);
 
-function showDevices(fold, row, devices, detail) {
-  const current = devices.find((device) => device.current);
-  const kind = fold === "outputs" ? "Wyjście dźwięku" : "Mikrofon";
-  head(row, current?.name ?? "Wybierz urządzenie", detail || (current && adapterOf(current)) || kind, devices.length > 1 || !current);
+/** Wiersz listy: ikona w kółku, nazwa i dopisek. */
+function item(tag, drawn) {
+  const row = el(tag, "item");
+  const chip = el("i", "chip");
+  chip.append(drawn);
+  const words = el("span", "words");
+  words.append(el("b"), el("small"));
+  row.append(chip, words);
+  return row;
+}
+function fill(row, name, detail) {
+  const [title, small] = row.querySelectorAll("b, small");
+  title.textContent = name;
+  small.textContent = detail;
+  small.hidden = !detail;
+}
+
+function showDevices(id, devices) {
   const list = devices.map((device) => ({ ...device, target: device.id }));
-  reconcile($(fold).firstElementChild, choices[fold], list, ({ id }) => {
-    const button = el("button", "item");
-    button.append(tick(), el("span", ""), el("small", ""));
-    button.addEventListener("click", async () => {
-      if (button.ariaCurrent === "true" || await change(sound, "device", { id })) unfold(null);
-    });
+  reconcile($(id), choices[id], list, ({ id: device }) => {
+    const button = item("button", id === "outputs" ? box() : microphone());
+    button.addEventListener("click", () => button.ariaCurrent !== "true" && change("device", { id: device }));
     return button;
   }, (button, device) => {
-    button.children[1].textContent = device.name;
-    button.children[2].textContent = adapterOf(device);
+    fill(button, device.name, adapterOf(device));
     button.title = `${device.name}\n${device.adapter}`;
     button.ariaCurrent = String(device.current);
   });
@@ -189,77 +293,79 @@ function showDevices(fold, row, devices, detail) {
 const playing = new Map();
 const strips = new WeakMap();
 
+/** Program w mikserze: ikona wycisza, a suwak ścisza tylko jego. */
 function createApp({ id, name, icon }) {
+  const row = el("div", "app");
   const lead = el("button", "glyph");
   lead.append(iconFor({ name, target: icon }));
-  const made = strip({ lead, name, label: `Głośność: ${name}`, send: (level) => change(sound, "appLevel", { id, level }) });
-  lead.addEventListener("click", () => change(sound, "appMute", { id, muted: lead.ariaPressed !== "true" }));
-  strips.set(made.row, { ...made, lead });
-  return made.row;
+  lead.addEventListener("click", () => change("appMute", { id, muted: lead.ariaPressed !== "true" }));
+  const made = strip({ label: `Głośność: ${name}`, send: (level) => change("appLevel", { id, level }) });
+  const middle = el("div", "middle");
+  middle.append(el("small", "name", { textContent: name, title: name }), made.row);
+  row.append(lead, middle);
+  strips.set(row, { ...made, lead });
+  return row;
 }
 
 function showSound(state) {
   if (!state) return;
+  known.sound = state;
   const { output, input, outputs, inputs, apps } = state;
-  sound.hidden = !output && !outputs.length && !input;
-  $("volume").hidden = !output;
+  // Gdy obecne głośniki nie odpowiadają, zostaje wybór innych.
+  $("sound").hidden = !output && !outputs.length;
+  $("volume").parentElement.hidden = $("volume-too").hidden = !output;
   if (output) {
     const silent = output.muted || output.level === 0;
-    volume.show(output);
-    mute.firstChild.dataset.level = silent ? "mute" : output.level < 50 ? "low" : "high";
-    pressed(mute, output.muted, ["Wycisz dźwięk", "Włącz dźwięk"]);
+    for (const { show, lead } of volumes) {
+      show(output);
+      lead.firstChild.dataset.level = silent ? "mute" : output.level < 50 ? "low" : "high";
+      pressed(lead, output.muted, ["Wycisz dźwięk", "Włącz dźwięk"]);
+    }
   }
-  $("output").hidden = !outputs.length;
-  showDevices("outputs", "output", outputs);
+  const through = outputs.find((device) => device.current)?.name ?? "Wybierz głośniki";
+  $("sound").querySelector(".to span").textContent = through;
+  $("sound").querySelector(".to").title = $("sound").querySelector(".round").title = `Dźwięk idzie przez: ${through}`;
+  showDevices("outputs", outputs);
 
   $("mixer").hidden = !apps.length;
-  head("mixer", "Głośność programów", apps.map(({ name }) => name).join(", "), apps.length > 0);
+  $("no-apps").hidden = apps.length > 0;
+  $("mixer").title = apps.map(({ name }) => name).join(", ");
   // Ikona ma własną ścieżkę, a wiersz rozpoznajemy po programie.
   const list = apps.map((app) => ({ ...app, icon: app.target, target: app.id }));
-  reconcile($("apps").firstElementChild, playing, list, createApp, (row, app) => {
+  reconcile($("apps"), playing, list, createApp, (row, app) => {
     const { show, lead } = strips.get(row);
     show(app);
+    row.classList.toggle("silent", app.muted);
     pressed(lead, app.muted, [`Wycisz: ${app.name}`, `Włącz dźwięk: ${app.name}`]);
   });
 
-  $("talk").hidden = $("input").hidden = !input;
+  $("talk").hidden = !input;
   if (input) {
     talk.show(input);
     pressed(mic, input.muted, ["Wycisz mikrofon", "Włącz mikrofon"]);
+    toggled("talk", !input.muted);
+    const used = inputs.find((device) => device.current);
+    // Wiele mikrofonów nazywa się po prostu „Mikrofon”, więc wtedy mówi o nim nazwa sprzętu.
+    say("talk", input.muted ? "Wyciszony" : (used?.name === "Mikrofon" ? adapterOf(used) : used?.name) || "Włączony");
   }
-  showDevices("inputs", "input", inputs, input?.muted && "Wyciszony");
+  showDevices("inputs", inputs);
+  arrange();
 }
 
 /* ---- połączenia ---- */
 
-const links = $("links");
-const known = {}; // ostatnie stany sieci i Bluetooth, do cofnięcia nieudanego przełączenia
+const known = {}; // ostatnie stany, do cofnięcia nieudanego przełączenia
 
 function drawLinks() {
   $("network").hidden = !known.network || known.network.kind === "wifi";
   $("wifi").hidden = !known.network?.wifi;
   $("bluetooth").hidden = !known.bluetooth;
-  links.hidden = !known.network && !known.bluetooth;
-}
-
-for (const [id, draw] of [["wifi", () => showNetwork(known.network)], ["bluetooth", () => showBluetooth(known.bluetooth)]]) {
-  const toggle = $(id).querySelector("[role=switch]");
-  toggle.addEventListener("change", async () => {
-    toggle.disabled = true;
-    const done = await change(links, id, { on: toggle.checked });
-    toggle.disabled = false;
-    if (!done) draw();
-  });
-}
-
-function toggled(id, on) {
-  const toggle = $(id).querySelector("[role=switch]");
-  if (!toggle.disabled) toggle.checked = on;
-  $(id).classList.toggle("off", !on);
+  $("links").hidden = !known.network && !known.bluetooth;
+  arrange();
 }
 
 const access = { none: "Brak internetu", local: "Brak internetu", portal: "Zaloguj się na stronie tej sieci" };
-const carriers = { wired: "Połączono kablem", mobile: "Połączono przez sieć komórkową", wifi: "Połączono" };
+const carriers = { wired: "Przez kabel", mobile: "Sieć komórkowa" };
 const nearby = new Map();
 let shown = []; // sieci w kolejności z ekranu
 let joining = null;
@@ -268,21 +374,24 @@ function showNetwork(network) {
   if (!network) return;
   known.network = network;
   const { kind, name, vpn, wifi } = network;
-  const state = [access[network.access] ?? carriers[kind], vpn && `VPN: ${vpn}`].filter(Boolean).join(" · ");
+  const more = [access[network.access], vpn && `VPN: ${vpn}`];
   $("network").dataset.kind = kind;
-  head("network", kind === "none" ? "Brak połączenia" : name, kind === "none" ? "" : state);
-  if (wifi) showWifi(wifi, kind === "wifi" ? { name, state } : null);
+  $("network").classList.toggle("on", kind !== "none");
+  if (kind === "none") say("network", "Nic nie jest podłączone", "Brak sieci");
+  else say("network", [access[network.access] ?? carriers[kind], vpn && `VPN: ${vpn}`].filter(Boolean).join(", "), name);
+  if (wifi) showWifi(wifi, kind === "wifi" ? [name, ...more].filter(Boolean).join(", ") : null);
   drawLinks();
 }
 
 function showWifi({ on, blocked, networks }, current) {
   toggled("wifi", on);
-  const idle = !on ? "Wyłączone" : networks.length ? "Nie połączono" : blocked ? "Włączone" : "Szukam sieci…";
-  head("wifi", current?.name ?? "Wi-Fi", current?.state ?? idle, on && (networks.length > 0 || blocked));
+  say("wifi", !on ? "Wyłączone" : current ?? (networks.length || blocked ? "Nie połączono" : "Szukam sieci…"));
+  const about = document.querySelector("#wifi-page .about");
+  about.textContent = on && current?.includes(", ") ? current : ""; // brak internetu i VPN mieszczą się na kafelku tylko w kawałku
 
   // Kliknięcie od razu łączy, więc pod kursorem nic nie może się przesunąć:
-  // rozwinięta lista trzyma kolejność, znikające sieci czekają na zwinięcie, a nowe idą na koniec.
-  if (networks.length && $("networks").classList.contains("open-now")) {
+  // otwarta lista trzyma kolejność, znikające sieci czekają na jej zamknięcie, a nowe idą na koniec.
+  if (networks.length && view.id === "wifi-page") {
     const fresh = new Map(networks.map((one) => [one.name, one]));
     const kept = shown.map((one) => fresh.get(one.name) ?? { ...one, connected: false, gone: true });
     shown.forEach(({ name }) => fresh.delete(name));
@@ -291,27 +400,23 @@ function showWifi({ on, blocked, networks }, current) {
   shown = networks;
 
   const list = networks.map((one) => ({ ...one, target: one.name }));
-  const box = $("networks").firstElementChild;
-  box.querySelector("p")?.remove();
-  reconcile(box, nearby, list, ({ name }) => {
-    const button = el("button", "item");
-    button.append(signal(), el("span", ""), el("small", ""));
+  reconcile($("networks"), nearby, list, ({ name }) => {
+    const button = item("button", signal());
     button.addEventListener("click", () => join(name));
     return button;
   }, (button, { name, signal, secured, connected, known: saved, gone }) => {
     button.firstChild.dataset.bars = signal > 66 ? 3 : signal > 33 ? 2 : 1;
-    button.children[1].textContent = name;
-    button.children[2].textContent = joining === name ? "Łączę…" : gone ? "Poza zasięgiem" : connected ? "Połączono" : saved ? "Zapisana" : secured ? "Wymaga hasła" : "Otwarta";
+    fill(button, name, joining === name ? "Łączę…" : gone ? "Poza zasięgiem" : connected ? "Połączono" : saved ? "Zapisana" : secured ? "Wymaga hasła" : "Otwarta");
     button.title = saved || connected ? `Siła sygnału: ${signal}%` : "Nowa sieć: połączysz się z nią w ustawieniach Windows";
     button.ariaCurrent = String(connected);
     button.disabled = joining !== null || Boolean(gone);
   });
-  if (blocked) {
-    const note = el("p", "", { textContent: "Windows pokazuje listę sieci dopiero po włączeniu lokalizacji. " });
+  const note = $("no-networks");
+  note.textContent = !on ? "Wi-Fi jest wyłączone." : blocked ? "Windows pokazuje listę sieci dopiero po włączeniu lokalizacji. " : networks.length ? "" : "Szukam sieci…";
+  if (on && blocked) {
     const allow = el("button", "", { textContent: "Otwórz ustawienia lokalizacji" });
     allow.addEventListener("click", () => settings("ms-settings:privacy-location"));
     note.append(allow);
-    box.append(note);
   }
 }
 
@@ -321,7 +426,7 @@ async function join(name) {
   if (!network.known) return settings("ms-settings:network-wifi");
   joining = name;
   showNetwork(known.network);
-  await change(links, "join", { name });
+  await change("join", { name });
   joining = null;
   showNetwork(known.network);
 }
@@ -333,11 +438,14 @@ function showBluetooth(bluetooth) {
   const { on, devices } = bluetooth;
   const connected = devices.filter((device) => device.connected).map(({ name }) => name).join(", ");
   toggled("bluetooth", on);
-  head("bluetooth", "Bluetooth", !on ? "Wyłączony" : connected || (devices.length ? "Nic nie jest połączone" : "Brak sparowanych urządzeń"), devices.length > 0);
-  $("devices").firstElementChild.replaceChildren(...devices.map(({ name, connected }) => {
-    const item = el("li", `item${connected ? " on" : ""}`);
-    item.append(el("i", "mark"), el("span", "", { textContent: name, title: name }), el("small", "", { textContent: connected ? "Połączono" : "Nie połączono" }));
-    return item;
+  say("bluetooth", !on ? "Wyłączony" : connected || "Nic nie połączono");
+  $("no-devices").textContent = !on ? "Bluetooth jest wyłączony." : devices.length ? "" : "Brak sparowanych urządzeń.";
+  $("devices").replaceChildren(...(on ? devices : []).map(({ name, connected }) => {
+    const row = item("li", rune());
+    fill(row, name, connected ? "Połączono" : "Nie połączono");
+    row.title = name;
+    row.ariaCurrent = String(connected);
+    return row;
   }));
 }
 
@@ -348,13 +456,54 @@ const lamps = new Map();
 function showScreens(screens) {
   if (!screens) return;
   $("screens").hidden = !screens.length;
+  $("screens").classList.toggle("many", screens.length > 1); // przy jednym monitorze jego nazwa stoi w nagłówku
+  $("screens").querySelector(".cap small").textContent = screens.length === 1 ? screens[0].name : "";
   const list = screens.map((screen) => ({ ...screen, target: screen.id }));
   reconcile($("levels"), lamps, list, ({ id, name }) => {
-    const made = strip({ lead: sun(), name, label: `Jasność: ${name}`, send: (level) => change($("screens"), "brightness", { id, level }) });
-    strips.set(made.row, made);
-    return made.row;
+    const lead = el("span", "lead");
+    lead.append(sun());
+    const made = strip({ lead, label: `Jasność: ${name}`, send: (level) => change("brightness", { id, level }) });
+    const row = el("div", "lamp");
+    row.append(el("small", "name", { textContent: name, title: name }), made.row);
+    strips.set(row, made);
+    return row;
   }, (row, screen) => strips.get(row).show(screen));
 }
+
+/* ---- muzyka ---- */
+
+let music = null;
+let wanted = false; // widget muzyki jest włączony w centrum
+$("cover").innerHTML = NOTE;
+$("previous").innerHTML = PREVIOUS;
+$("toggle").innerHTML = TOGGLE;
+$("next").innerHTML = NEXT;
+
+function showMusic(state = music) {
+  music = state;
+  const track = music?.track;
+  $("now").hidden = !track && !wanted;
+  $("now").classList.toggle("idle", !track);
+  $("now").classList.toggle("playing", Boolean(track?.playing));
+  const [title, artist] = $("track").querySelectorAll("b, small");
+  title.textContent = track?.title ?? (music?.starting ? "Uruchamiam…" : "Nic nie gra");
+  artist.textContent = track ? track.artist : "";
+  artist.hidden = !artist.textContent;
+  $("track").title = track ? [track.title, track.artist].filter(Boolean).join("\n") : "Otwórz odtwarzacz";
+  $("toggle").title = $("toggle").ariaLabel = track?.playing ? "Pauza" : track ? "Graj" : "Puść muzykę";
+  $("toggle").disabled = track ? !(track.playing ? track.can.pause : track.can.play) : Boolean(music?.starting);
+  $("previous").disabled = !track?.can.previous;
+  $("next").disabled = !track?.can.next;
+  paintCover($("cover"), track?.cover);
+}
+$("toggle").addEventListener("click", async () => {
+  const { track } = music;
+  if (!track) return run("music", () => invoke("music_play"));
+  $("now").classList.toggle("playing", !track.playing); // przycisk reaguje od razu, a prawdziwy stan przyjdzie zdarzeniem
+  if (!await run("music", () => press(track, track.playing ? "pause" : "play"))) showMusic();
+});
+for (const id of ["previous", "next"]) $(id).addEventListener("click", () => run("music", () => press(music.track, id)));
+for (const id of ["cover", "track"]) $(id).addEventListener("click", () => run("music", () => invoke("music_open", { id: music?.track?.id ?? null })));
 
 /* ---- bateria ---- */
 
@@ -403,19 +552,25 @@ await listen("status", ({ payload }) => {
   const { battery, charging } = payload ?? {};
   showBattery(battery === null || battery === undefined ? null : { level: battery, charging });
 });
+const heed = (parts) => {
+  wanted = Boolean(parts?.music);
+  showMusic();
+};
+await listen("parts", ({ payload }) => heed(payload));
+heed(await invoke("center_state"));
+await follow(showMusic);
 show(await invoke("quick_state"));
 
 onOpen(async () => {
   // Kształt okna mógł zostać po innym monitorze, a przy tej samej treści nic by go nie odświeżyło.
   clearTimeout(settled);
   settled = 0;
-  fit();
-  document.body.classList.add("still");
-  unfold(null);
-  document.body.offsetHeight; // zwinięcie ma się stać, zanim wrócą animacje
-  document.body.classList.remove("still");
   document.querySelectorAll(".trouble").forEach((trouble) => (trouble.textContent = ""));
+  view.hidden = true;
+  view = $("front");
+  view.hidden = false;
   document.querySelector("main").scrollTop = 0;
-  volume.range.focus({ focusVisible: false, preventScroll: true });
+  fit();
+  volumes[0].range.focus({ focusVisible: false, preventScroll: true });
   show(await invoke("quick_state"));
 });

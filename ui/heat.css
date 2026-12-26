@@ -1,4 +1,5 @@
-/* Dział „Temperatury” w Centrum Dockyard. */
+/* Dział „Wentylatory” w Centrum Dockyard. */
+.part { display: contents; }
 .readings { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px; }
 .reading { display: grid; gap: 1px; padding: 13px 16px 12px; background: var(--shade); border-radius: 16px; box-shadow: inset 0 0 0 1px var(--line); }
 .reading :is(small, span) { overflow: hidden; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
@@ -28,6 +29,11 @@
 .chips { display: flex; flex-wrap: wrap; gap: 5px; }
 .chips .quiet { height: 28px; border-radius: 14px; }
 .quiet[aria-pressed="true"] { color: var(--on-accent); background: var(--accent); }
+/* W stylu macOS wybór leży na wspólnej szynie, a zaznaczone pole jest z niej uniesione. */
+[data-windows="mac"] .chips { gap: 2px 0; padding: 2px; background: var(--raised); border-radius: 14px; }
+[data-windows="mac"] .chips .quiet { height: 24px; background: none; border-radius: 12px; }
+[data-windows="mac"] .chips .quiet:not([aria-pressed="true"]):hover { background: var(--raised); }
+[data-windows="mac"] .chips .quiet[aria-pressed="true"] { background: var(--accent); box-shadow: 0 1px 3px rgb(0 0 0 / 28%); }
 .heard { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 10px 6px 0; }
 .heard small { font-size: 11.5px; color: var(--muted); }
 .title h2 { padding: 0 6px; }

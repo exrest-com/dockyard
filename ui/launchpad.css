@@ -34,10 +34,46 @@ body {
   transition: background .2s;
 }
 #field:hover, #field:focus-within { background: rgb(255 255 255 / 19%); }
-#field svg { flex: none; width: 17px; fill: none; stroke: var(--muted); stroke-width: 1.6; stroke-linecap: round; }
+#field svg, #adjust svg { flex: none; width: 17px; fill: none; stroke: var(--muted); stroke-width: 1.6; stroke-linecap: round; }
 input { min-width: 0; padding: 0; border: 0; outline: 0; background: none; color: inherit; font: inherit; text-shadow: inherit; user-select: text; }
 #search { flex: 1; font-size: 14px; }
 #search::placeholder { color: var(--muted); }
+
+#adjust {
+  position: absolute;
+  z-index: 2;
+  top: calc(var(--top) + 40px);
+  left: calc(50% + 150px);
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  outline: 0;
+  transition: background .2s;
+}
+#adjust:is(:hover, :focus-visible, [aria-expanded="true"]) { background: rgb(255 255 255 / 16%); }
+#adjust:focus-visible { box-shadow: 0 0 0 2px var(--focus); }
+#adjust svg { width: 19px; }
+#adjust:is(:hover, :focus-visible, [aria-expanded="true"]) svg { stroke: var(--text); }
+#adjust circle { fill: #4a4856; transition: transform var(--spring); }
+#adjust:is(:hover, [aria-expanded="true"]) circle { transform: translateX(-5.4px); }
+#adjust:is(:hover, [aria-expanded="true"]) circle + circle { transform: translateX(5.4px); }
+
+/* Ta sama tapeta, tylko jaśniejsza, tak jak w folderze. Kolory są tu białe w obu motywach. */
+#tune {
+  --edge: rgb(255 255 255 / 20%);
+  --raised: rgb(255 255 255 / 10%);
+  position: absolute;
+  z-index: 4;
+  width: 432px;
+  padding: 10px 18px 12px;
+  border-radius: var(--radius-large);
+  background: linear-gradient(rgb(255 255 255 / 9%), rgb(255 255 255 / 9%)), linear-gradient(rgb(12 11 20 / 66%), rgb(12 11 20 / 66%)), var(--wall, none) var(--at-x) var(--at-y) / var(--wall-size, cover) no-repeat, #23242b;
+  box-shadow: 0 24px 60px rgb(0 0 0 / 38%);
+  text-shadow: none;
+  outline: 0;
+}
 
 /* ---- siatka ---- */
 
@@ -55,6 +91,7 @@ main { position: absolute; inset: 0; overflow: hidden; transition: opacity .2s; 
   justify-items: center;
   gap: 9px;
   width: var(--slot);
+  margin: calc(var(--icon) / -2) 0 0 calc(var(--slot) / -2);
   pointer-events: none;
 }
 .slot > * { pointer-events: auto; }

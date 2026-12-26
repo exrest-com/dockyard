@@ -1,7 +1,8 @@
 // Checks the shelf page (ui/bar.html) in both looks: today's shelf, and the macOS dock with running programs.
 // Clicks and drags are real mouse events sent to the page, so they take the same path as the owner's mouse.
-// Run it from the project folder with PREVIEW_PORT=9821.
-import { look, end, style, sleep } from "./preview.mjs";
+// Run it from the project folder with PREVIEW_PORT=9821. It takes about a minute and a half, so it gives itself more time than the other scripts.
+process.env.PREVIEW_LIMIT ??= "170";
+const { look, end, style, sleep } = await import("./preview.mjs");
 
 const bad = [];
 const check = (ok, name, detail = "") => {
@@ -63,7 +64,7 @@ for (const scheme of ["dark", "light"]) {
 }
 
 // 2. The dock: states of the icons, the divider and the dots.
-const dockedLook = { style: style("macos"), docked: true };
+const dockedLook = { style: style("macos"), docked: true, explorer: "columns" };
 for (const scheme of ["dark", "light"]) {
   const P = await look("bar.html", { items: pins, groups, look: dockedLook }, "bar", 1100, 200, scheme);
   logs.push(P.log);
@@ -221,6 +222,222 @@ for (const scheme of ["dark", "light"]) {
   logs.push(P.log);
   await P.run(open);
   await P.shot("dock-states-light-check");
+}
+
+// 5. Separators and the Recycle Bin, in both looks.
+const gap = (n) => ({ name: "Separator", target: `dockyard:gap:${n}`, also: [] });
+const [ga, gb] = [gap(1), gap(2)];
+const targets = (list) => list.map(({ target }) => target);
+const BIN = "shell:RecycleBinFolder";
+/** The shelf on a screen 1920 px wide. `window.refusal` is what the program answers instead of taking the files. */
+async function shelfOf({ docked, items, trash = { shown: true, full: false }, scheme = "dark", width = 1100 }) {
+  const answers = { items, groups: docked ? groups.slice(2) : [], look: { style: style(docked ? "macos" : "dockyard"), docked }, trash_state: trash, trash_take: { made: [], undo: "Przeniesiono do Kosza: 1", stopped: false }, add_paths: [] };
+  const P = await look("bar.html", answers, "bar", width, 200, scheme);
+  await P.send("Emulation.setDeviceMetricsOverride", { width, height: 200, deviceScaleFactor: 1, mobile: false, screenWidth: 1920, screenHeight: 1080 });
+  await P.send("Page.addScriptToEvaluateOnNewDocument", { source: `{ const { core } = window.__TAURI__, plain = core.invoke; core.invoke = async (name, args) => { const answer = await plain(name, args); if (name === "trash_take" && window.refusal) throw window.refusal; return answer; }; }` });
+  await P.send("Page.reload");
+  await sleep(600);
+  await P.run(`${open}; window.row = () => [...document.querySelector("#items").children].filter((n) => n.offsetWidth).map((n) => n.dataset.target ?? (n.className === "slot open" ? "slot" : n.className.split(" ")[0]));
+    window.said = () => { const l = document.getElementById("label"); return l.classList.contains("shown") ? l.textContent : ""; };
+    window.files = (kind, x, y = 160, paths = ["C:\\\\a.txt"]) => fire("files-" + kind, { paths, x, y });`);
+  logs.push(P.log);
+  return P;
+}
+const row = (P) => P.run(`return row()`);
+const away = async (P) => { await mouse(P, "mouseMoved", 5, 5); await P.run(`fire("dock", { mode: "open", over: false })`); await wait(450); };
+const find = async (P, target) => (await P.run(`return [...document.querySelectorAll("[data-target]")].findIndex((n) => n.dataset.target === ${JSON.stringify(target)})`));
+const middle = async (P, target) => center(P, "[data-target]", await find(P, target));
+/** Presses at rest, moves through the points in small steps, and reports how many times the order changed on the way. */
+async function pull(P, target, points, release = true) {
+  const [x0, y0] = await middle(P, target);
+  await mouse(P, "mouseMoved", x0, y0);
+  await mouse(P, "mousePressed", x0, y0, "left", 1);
+  await P.run(`window.turns = 0; window.watcher?.disconnect(); window.watcher = new MutationObserver((all) => (turns += all.filter((m) => m.addedNodes.length).length)); watcher.observe(document.querySelector("#items"), { childList: true })`);
+  let [x, y] = [x0, y0];
+  for (const [tx, ty] of points) {
+    const steps = Math.max(4, Math.round(Math.abs(tx - x) / 6));
+    for (let i = 1; i <= steps; i++) await mouse(P, "mouseMoved", x + ((tx - x) * i) / steps, y + ((ty - y) * i) / steps, "none", 1);
+    [x, y] = [tx, ty];
+  }
+  await wait(230);
+  if (release) { await mouse(P, "mouseReleased", x, y, "left", 0); await wait(300); }
+  return P.run(`return turns`);
+}
+
+for (const docked of [true, false]) {
+  const name = docked ? "dock" : "shelf";
+  const five = docked ? pins : plain;
+  const items = [five[0], five[1], ga, ...five.slice(2)];
+  const tail = docked ? ["line", "D:\\Game.exe", "D:\\Music.exe"] : [];
+
+  // The bin turned off and no separators: exactly the old places.
+  const off = await shelfOf({ docked, items: five, trash: { shown: false, full: true }, width: docked ? 1100 : 1000 });
+  const old = await rects(off, ".app");
+  check(!(await row(off)).includes(BIN) && (docked || same(old.map((r) => r.x), [381, 429, 477, 525, 573])), `${name}, bin off: old places`, JSON.stringify(old.map((r) => r.x)));
+  await off.run(`fire("trash", { shown: true, full: false })`); await wait(300);
+  check(same((await row(off)).slice(-2), ["line", BIN]), `${name}: the bin appears when it is turned on`);
+  await off.run(`fire("trash", { shown: false, full: false })`); await wait(300);
+  check(same((await rects(off, ".app")).map((r) => r.x), old.map((r) => r.x)), `${name}: turned off again, the icons are back in their places`);
+
+  const P = await shelfOf({ docked, items });
+  check(same(await row(P), [...targets(items), ...tail, "line", BIN]), `${name}: the bin stands last, after its own line`, JSON.stringify(await row(P)));
+  const asked = await calls(P, "icon");
+  check(!asked.some(({ target }) => target === BIN || target.startsWith("dockyard:gap")), `${name}: no icon is looked for in Windows`);
+  const line = (await rects(P, ".gap"))[0], rule = (await rects(P, ".gap .line"))[0];
+  check(line.w === 9 && rule.w === 1 && rule.h === 28, `${name}: a separator is a thin line`, JSON.stringify([line.w, rule.w, rule.h]));
+  await P.shot(`dock-bin-${name}-dark`);
+
+  // Empty and full.
+  const full = () => P.run(`return [document.querySelector(".trash").classList.contains("full"), getComputedStyle(document.querySelector(".papers")).opacity]`);
+  const empty = await full();
+  await P.run(`fire("trash", { shown: true, full: true })`); await wait(450);
+  check(same([empty, await full()], [[false, "0"], [true, "1"]]), `${name}: papers show up when something is in the bin`);
+  await P.shot(`dock-bin-${name}-full-dark`);
+
+  // Clicks.
+  await tap(P, `[data-target]`, await find(P, BIN));
+  check((await last(P, "launch"))?.target === BIN && (await P.run(`return said()`)) === "Kosz", `${name}: a click opens the bin`, await P.run(`return said()`));
+  await tap(P, `[data-target]`, await find(P, BIN), "right");
+  check((await calls(P, "trash_menu")).length === 1 && !(await calls(P, "show_menu")).length, `${name}: a right click opens the bin's own menu`);
+  await away(P);
+  const before = (await calls(P, "launch")).length + (await calls(P, "click_app")).length;
+  await tap(P, ".gap", 0);
+  check((await calls(P, "launch")).length + (await calls(P, "click_app")).length === before && !(await P.run(`return said()`)), `${name}: a click on a separator does nothing and it has no label`);
+  await tap(P, ".gap", 0, "right");
+  check(same(await last(P, "show_menu"), { target: ga.target }), `${name}: a right click on a separator opens its menu`);
+  await away(P);
+
+  if (docked) {
+    // Magnification: nothing overlaps, with the pointer anywhere, and every line stays in the middle of its space.
+    const spots = await P.run(`const list = document.querySelector("#items").getBoundingClientRect(); return [list.left, list.right]`);
+    let [worst, off, most] = [Infinity, 0, 0];
+    for (let x = spots[0] + 8; x < spots[1]; x += 21) {
+      await mouse(P, "mouseMoved", x, 165); await wait(260);
+      const cells = await P.run(`return [...document.querySelector("#items").children].filter((n) => n.offsetWidth).map((n) => { const r = n.getBoundingClientRect(); return [r.left, r.right, !n.matches(".app")] })`);
+      cells.slice(1).forEach((c, i) => (worst = Math.min(worst, c[0] - cells[i][1])));
+      cells.forEach((c, i) => c[2] && (off = Math.max(off, Math.abs(c[0] - cells[i - 1][1] - (cells[i + 1][0] - c[1])))));
+      most = Math.max(most, cells.at(-1)[1] - cells.at(-1)[0]);
+      if (x > spots[0] + 110 && x < spots[0] + 132) await P.shot("dock-bin-zoom-dark");
+    }
+    check(worst > 1.4 && off < 0.6, "dock: magnified icons never touch a line, and lines stay between them", JSON.stringify([worst, off].map((n) => +n.toFixed(2))));
+    check(most > 58 * 1.3, "dock: the bin grows like the other icons", `${Math.round(most)}`);
+    await away(P);
+  }
+
+  // Moving a separator past two icons, then an icon past the separator. The order changes once for each, with no going back and forth.
+  const at = async (target) => (await middle(P, target))[0];
+  let turns = await pull(P, ga.target, [[(await at(five[3].target)) + 6, 160]]);
+  check(same((await last(P, "reorder"))?.targets, targets([five[0], five[1], five[2], five[3], ga, ...five.slice(4)])) && turns <= 2, `${name}: a separator is moved by dragging`, `${turns} changes`);
+  turns = await pull(P, five[3].target, [[(await at(ga.target)) + 2, 160]]);
+  check(same((await last(P, "reorder"))?.targets, targets([five[0], five[1], five[2], ga, five[3], ...five.slice(4)])) && turns === 1, `${name}: an icon is moved past a separator`, `${turns} changes`);
+
+  // Removing: up from the shelf.
+  const [gx] = await middle(P, ga.target);
+  await pull(P, ga.target, [[gx, 90]], false);
+  check((await P.run(`return said()`)) === "Puść, żeby usunąć separator", `${name}: a separator pulled up says what will happen`, await P.run(`return said()`));
+  await mouse(P, "mouseReleased", gx, 90, "left", 0); await wait(350);
+  check(same((await last(P, "toggle_app"))?.item, { target: ga.target, name: "Separator" }), `${name}: a separator pulled up is removed`);
+
+  // Adding: the program sends a new list.
+  await P.run(`fire("items", ${JSON.stringify(five)})`); await wait(250);
+  await P.run(`fire("items", ${JSON.stringify([...items, gb])})`); await wait(350);
+  check(same(await row(P), [...targets([...items, gb]), ...tail, "line", BIN]), `${name}: a new separator stands at the end of the pinned icons`);
+  await away(P);
+
+  // An icon dropped on the bin only leaves the shelf.
+  const opened = (await calls(P, "launch")).length;
+  const [bx] = await middle(P, BIN);
+  await pull(P, five[1].target, [[bx, 160]], false);
+  const flips = await P.run(`window.leaves = 0; new MutationObserver((all) => (leaves += all.length)).observe(document.querySelector('[data-target=${JSON.stringify(JSON.stringify(five[1].target)).slice(1, -1)}]'), { attributes: true, attributeFilter: ["class"] }); return said()`);
+  for (let i = 0; i < 8; i++) await mouse(P, "mouseMoved", bx + (i % 2), 160, "none", 1);
+  check(flips === "Puść, żeby zdjąć z półki" && (await P.run(`return document.querySelectorAll(".taking").length === 1 && leaves <= 0`)), `${name}: an icon held over the bin says it only leaves the shelf`, flips);
+  await P.shot(`dock-bin-${name}-icon-dark`);
+  await mouse(P, "mouseReleased", bx, 160, "left", 0); await wait(350);
+  check((await last(P, "toggle_app"))?.item.target === five[1].target && !(await calls(P, "trash_take")).length && (await calls(P, "launch")).length === opened, `${name}: an icon dropped on the bin is taken off, nothing is deleted or opened`);
+  await P.run(`fire("items", ${JSON.stringify(items.filter((item) => item !== five[1]))})`); await wait(250);
+  await P.run(`fire("items", ${JSON.stringify(items)})`); await wait(900); await away(P);
+
+  // Files: all the way along the shelf, in small steps, and back. The bin takes over once and gives back once.
+  const [left] = await middle(P, five[0].target), [right] = await middle(P, BIN);
+  await P.run(`window.swaps = 0; new MutationObserver((all) => (swaps += all.length)).observe(document.querySelector('[data-kind="trash"]'), { attributes: true, attributeFilter: ["class"] }); files("enter", ${left})`);
+  const sweep = (from, to) => P.run(`for (let i = 0; i <= 60; i++) { files("over", ${from} + ((${to}) - (${from})) * i / 60); await new Promise((r) => setTimeout(r, 12)); } await new Promise((r) => setTimeout(r, 300))`);
+  await sweep(left, right);
+  // The space for the icon has moved the bin to the right, so the hand goes a little further, and then holds still.
+  const [there] = await middle(P, BIN), brink = there - 18;
+  await sweep(right, brink);
+  const [taken] = await rects(P, '[data-kind="trash"]');
+  check(brink > taken.x && brink < taken.r, `${name}: the bin stays under the cursor when it takes over`, JSON.stringify([taken.x, brink, taken.r].map(Math.round)));
+  await sweep(brink, there);
+  for (let i = 0; i < 5; i++) await P.run(`files("over", ${there})`);
+  const over = await P.run(`return { said: said(), row: row(), swaps }`);
+  check(over.said === "Przenieś do Kosza" && !over.row.includes("slot") && over.swaps === 1, `${name}: files over the bin`, JSON.stringify(over));
+  await P.shot(`dock-bin-${name}-files-dark`);
+  await sweep(there, left);
+  const back = await P.run(`return { said: said(), row: row(), swaps }`);
+  check(!back.said && back.row.includes("slot") && back.swaps === 2, `${name}: files back over the icons get their space`, JSON.stringify(back));
+  const [sx] = await middle(P, items[3].target);
+  await P.run(`files("over", ${sx} - 40); files("drop", ${sx} - 40)`); await wait(350);
+  const added = await last(P, "add_paths");
+  check(added && added.index >= 2 && added.index <= 3 && !(await calls(P, "trash_take")).length, `${name}: files dropped beside the bin are pinned, and separators count`, JSON.stringify(added));
+
+  await P.run(`files("enter", ${right}); files("over", ${right}); files("drop", ${right})`); await wait(300);
+  check(same(await calls(P, "trash_take"), [{ paths: ["C:\\a.txt"] }]) && (await calls(P, "add_paths")).length === 1 && !(await P.run(`return said()`)), `${name}: files dropped on the bin go to the bin only`);
+  // Far beside the shelf is never the bin.
+  const edge = await P.run(`return document.getElementById("shelf").getBoundingClientRect().right`);
+  await P.run(`files("enter", ${edge + 60}); files("drop", ${edge + 60})`); await wait(300);
+  check((await calls(P, "trash_take")).length === 1 && (await calls(P, "add_paths")).length === 2, `${name}: files dropped far to the right are not deleted`);
+  // The window that catches files reaches far above the shelf, so the column over the bin is not the bin.
+  const [roof, floor] = await P.run(`const r = document.getElementById("shelf").getBoundingClientRect(); return [r.top, r.bottom]`);
+  const eaten = [], outside = docked ? [roof - 100, roof - 40] : [roof - 100, roof - 40, floor + 25];
+  for (const y of outside) { const before = (await calls(P, "trash_take")).length; await P.run(`files("enter", ${right}, ${y}); files("over", ${right}, ${y}); files("drop", ${right}, ${y})`); await wait(250); if ((await calls(P, "trash_take")).length > before) eaten.push(Math.round(y - roof)); }
+  check(!eaten.length, `${name}: files dropped above or below the bin are not deleted`, eaten);
+  const deep = await P.run(`files("enter", ${right}, ${floor - 4}); const on = document.querySelectorAll(".taking").length; files("leave", 0); return on`); await wait(300);
+  check(deep === 1, `${name}: the whole height of the shelf over the bin counts`, deep);
+  await P.run(`calls.splice(0, calls.length, ["trash_take", { paths: ["C:\\\\a.txt"] }])`);
+  // The burst that comes after a drag from our own window: all events at once.
+  await P.run(`files("enter", ${left}); files("over", ${right}); files("drop", ${right})`); await wait(300);
+  check((await calls(P, "trash_take")).length === 2, `${name}: late events still find the bin`);
+  await P.run(`window.refusal = "Na tym dysku nie ma Kosza, więc „a.txt” zniknęłoby na stałe. Nic nie zostało usunięte."; files("enter", ${right}); files("drop", ${right})`); await wait(300);
+  check(await P.run(`return said() === refusal && document.getElementById("label").classList.contains("problem")`), `${name}: a refusal is shown over the shelf`, await P.run(`return said()`));
+  check(await P.run(`const l = document.getElementById("label"), r = l.getBoundingClientRect(); return l.scrollHeight <= l.clientHeight && l.scrollWidth <= l.clientWidth && r.top >= 0`), `${name}: the whole refusal can be read`);
+  await P.shot(`dock-bin-${name}-refused-dark`);
+  await P.run(`files("enter", ${right})`); await wait(100);
+  check((await P.run(`return said()`)) === "Przenieś do Kosza", `${name}: the next files replace the old refusal`);
+  await P.run(`files("leave", 0)`); await wait(400);
+  check(!(await P.run(`return said()`)) && !(await P.run(`return document.querySelectorAll(".taking, .slot, .dropping").length`)), `${name}: files taken away leave nothing behind`);
+
+  // An empty shelf.
+  const E = await shelfOf({ docked, items: [], trash: { shown: true, full: false } });
+  await E.run(`fire("groups", [])`); await wait(200);
+  const bare = async () => { const [h] = await rects(E, "#hint"), [b] = await rects(E, '[data-kind="trash"]'); return [h.w > 100 && h.r < b.x, Math.round(b.x)]; };
+  const first = await bare();
+  await E.shot(`dock-bin-${name}-empty-dark`);
+  await E.run(`files("enter", ${first[1] + 20})`); await wait(300);
+  const holding = [await bare(), await E.run(`return said()`)];
+  check(first[0] && same(holding, [first, "Przenieś do Kosza"]), `${name}: an empty shelf has the hint and the bin beside it, and they stand still`, JSON.stringify([first, holding]));
+  await E.run(`files("over", ${first[1] - 60})`); await wait(300);
+  check(!(await E.run(`return said()`)), `${name}: beside the bin, on the hint, it is a new icon`);
+  await E.run(`files("drop", ${first[1] - 60})`); await wait(200);
+  check(same(await last(E, "add_paths"), { paths: ["C:\\a.txt"], index: 0 }) && !(await calls(E, "trash_take")).length, `${name}: the hint still works`);
+
+  // Many icons.
+  const many = Array.from({ length: docked ? 36 : 40 }, (_, i) => ({ name: `Program ${i}`, target: `C:\\p${i}.exe`, also: [] }));
+  many.splice(10, 0, ga); many.splice(20, 0, gb);
+  const F = await shelfOf({ docked, items: many, width: 1920 });
+  await wait(200);
+  const all = await rects(F, "#items > *:not([hidden])"), [box] = await rects(F, "#shelf");
+  if (docked) check(box.w <= 1920 - 180 && new Set(all.map((r) => r.b)).size <= 2 && all.at(-1).w >= 38, "dock: 38 programs, two separators and the bin fit in one row", `${Math.round(box.w)} px`);
+  else {
+    const [b] = await rects(F, '[data-kind="trash"]');
+    await F.run(`files("enter", ${b.x + 20}, ${b.y - 30})`); const above = await F.run(`return said()`);
+    await F.run(`files("over", ${b.x + 20}, ${b.y + 20})`); const on = await F.run(`return said()`);
+    check(b.y > all[0].y && !above && on === "Przenieś do Kosza", "shelf in two rows: the icons above the bin are not the bin", JSON.stringify([above, on]));
+  }
+
+  const L = await shelfOf({ docked, items, trash: { shown: true, full: true }, scheme: "light" });
+  await L.shot(`dock-bin-${name}-full-light`);
+  await L.run(`fire("trash", { shown: true, full: false })`); await wait(400);
+  await L.shot(`dock-bin-${name}-light`);
 }
 
 console.log(bad.length ? `BAD: ${bad.length} checks failed` : "all checks passed");

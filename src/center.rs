@@ -1,7 +1,7 @@
 //! Centrum Dockyard: jedno miejsce, w którym włącza się i wyłącza każdą część programu.
 //! Tych samych przełączników używają okno centrum, menu paska i asystent.
 
-use crate::{agent, config::{Config, Store}, github, keys, look, spare, Reply};
+use crate::{agent, config::{Config, Store}, github, keys, look, spare, trash, Reply};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use std::{path::Path, sync::Mutex};
@@ -18,6 +18,8 @@ pub enum Part {
     Shelf,
     /// Półka nie chowa się pod oknami.
     Always,
+    /// Kosz na prawym końcu półki.
+    Trash,
     // Bez tych czterech przyciski na pasku otwierają to, co ma Windows.
     Start,
     Search,
@@ -42,9 +44,9 @@ pub enum Part {
 }
 
 impl Part {
-    pub const ALL: [Part; 18] = {
+    pub const ALL: [Part; 19] = {
         use Part::*;
-        [Bar, Shelf, Always, Start, Search, Quick, Calendar, Launchpad, Winkey, Files, Fileskey, Preview, Weather, Music, Github, Meters, Assistant, Autostart]
+        [Bar, Shelf, Always, Trash, Start, Search, Quick, Calendar, Launchpad, Winkey, Files, Fileskey, Preview, Weather, Music, Github, Meters, Assistant, Autostart]
     };
 
     /// Miejsce w ustawieniach. Autostart pamięta sam Windows.
@@ -54,6 +56,7 @@ impl Part {
             Part::Bar => &mut config.replace_taskbar,
             Part::Shelf => &mut parts.shelf,
             Part::Always => &mut config.always_visible,
+            Part::Trash => &mut parts.trash,
             Part::Start => &mut parts.start,
             Part::Search => &mut parts.search,
             Part::Quick => &mut parts.quick,
@@ -124,6 +127,9 @@ pub fn set(app: &AppHandle, part: Part, on: bool) -> Reply<()> {
             keys::settle(app);
             spare::settle(app);
         }
+    }
+    if matches!(part, Part::Shelf | Part::Trash) {
+        trash::settle(app);
     }
     app.emit("parts", state(app)).map_err(|e| e.to_string())
 }

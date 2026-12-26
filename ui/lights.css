@@ -1,0 +1,17 @@
+/* Przyciski okna w stylu macOS: czerwone zamyka, żółte minimalizuje, zielone powiększa. Znaki pokazują się dopiero po
+   najechaniu na którykolwiek, a w oknie, którego nikt nie używa, kółka szarzeją (`idle` na html). Działają w elemencie
+   z klasą `lights`, w kolejności close, minimize, maximize; `full` na html znaczy okno powiększone. */
+.lights { display: flex; gap: 0; }
+.lights [data-button] { position: relative; flex: none; display: block; width: 20px; height: 22px; padding: 0; background: none; outline: none; }
+.lights [data-button] > svg { display: none; }
+.lights [data-button]::before { content: ""; position: absolute; inset: 5px 4px; border-radius: 50%; background: var(--light); box-shadow: inset 0 0 0 .5px rgb(0 0 0 / 22%); transition: background .15s, filter .1s; }
+.lights [data-button]::after { content: ""; position: absolute; left: 7px; top: 8px; width: 6px; height: 6px; background: rgb(0 0 0 / 62%); clip-path: var(--sign); opacity: 0; transition: opacity .1s; }
+.lights [data-button="close"] { --light: #ff5f57; --sign: polygon(12% 0, 50% 38%, 88% 0, 100% 12%, 62% 50%, 100% 88%, 88% 100%, 50% 62%, 12% 100%, 0 88%, 38% 50%, 0 12%); }
+.lights [data-button="minimize"] { --light: #febc2e; --sign: inset(38% 0 38% 0 round 1px); }
+.lights [data-button="maximize"] { --light: #28c840; --sign: polygon(0 0, 76% 0, 0 76%, 0 0, 100% 100%, 24% 100%, 100% 24%, 100% 100%); }
+.full .lights [data-button="maximize"] { --sign: polygon(46% 46%, 46% -20%, -20% 46%, 46% 46%, 54% 54%, 54% 120%, 120% 54%, 54% 54%); }
+.lights:is(:hover, :focus-within) [data-button]::after { opacity: 1; }
+.lights [data-button]:active::before { filter: brightness(.8); }
+.lights [data-button]:focus-visible::before { box-shadow: 0 0 0 2px var(--focus); }
+.idle .lights:not(:hover, :focus-within) [data-button] { --light: rgb(255 255 255 / 20%); }
+@media (prefers-color-scheme: light) { .idle .lights:not(:hover, :focus-within) [data-button] { --light: rgb(0 0 0 / 16%); } }

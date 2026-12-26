@@ -1,7 +1,9 @@
 // Launchpad: the grid on three window sizes, searching, pages, folders, changing the order, saving, Escape and programs that come and go. Screenshots are launchpad-*.png.
 // The mouse, the wheel and the keys go through the browser protocol, so the page gets the same events as from a person.
 // `node tools/preview/launchpad.mjs icon` draws icons/launchpad.png instead.
-import fs from "node:fs"; import { look, end, sleep, style } from "./preview.mjs";
+import fs from "node:fs";
+process.env.PREVIEW_LIMIT ??= 110; // the longest of the previews; it has to be set before the next line
+const { look, end, sleep, style } = await import("./preview.mjs");
 let bad = 0; const logs = [];
 const ok = (what, right, seen) => { if (!right) bad++; console.log(right ? "ok  " : "BAD ", what, right || seen === undefined ? "" : JSON.stringify(seen)); };
 const fail = () => setTimeout(() => process.exit(1), 100); // before the zero in `end`
@@ -39,7 +41,14 @@ function fake(rig) {
   window.rig = rig;
   const { core } = window.__TAURI__, rest = core.invoke;
   core.invoke = async (name, args) => {
-    if (name === "launchpad_state") return structuredClone({ slots: rig.slots, top: rig.top, bottom: rig.bottom });
+    if (name === "launchpad_state") return structuredClone({ slots: rig.slots, grid: rig.grid, top: rig.top, bottom: rig.bottom });
+    if (name === "launchpad_grid") {
+      window.calls.push([name, structuredClone(args)]); const asked = structuredClone(args.grid);
+      rig.flying = (rig.flying ?? 0) + 1; rig.most = Math.max(rig.most ?? 0, rig.flying);
+      await new Promise((r) => setTimeout(r, rig.saving ?? 5)); rig.flying--;
+      if (rig.refuse) throw rig.refuse;
+      rig.grid = asked; window.fire("launchpad-grid", structuredClone(asked)); return asked;
+    }
     if (name === "list_apps") return [...(await rest(name, args)), ...(rig.fresh ?? [])];
     if (name === "launchpad_save") rig.slots = structuredClone(args.slots);
     if (name === "big_icon") { window.calls.push([name, args]); await new Promise((r) => setTimeout(r, rig.slow ?? 0)); return rig.icons[args.target] ?? Promise.reject("brak"); }
@@ -47,10 +56,10 @@ function fake(rig) {
   };
 }
 
-async function open(w, h, slots = [], { list = names, scheme = "dark", closed = false, more = {} } = {}) {
+async function open(w, h, slots = [], { list = names, scheme = "dark", closed = false, grid = { icon: null, cols: null, rows: null }, more = {} } = {}) {
   const icons = Object.fromEntries(names.map((name, n) => [id(name), icon(n)]));
   const P = await look("theme.css", { current_popup: closed ? null : "launchpad", list_apps: list.map(app), agent_state: {}, center_state: {}, popup_corner: [0, 0], look: { style: style("macos"), docked: true }, backdrop: { image: wall, stretch: false }, ...more }, "launchpad", w, h, scheme);
-  await P.send("Page.addScriptToEvaluateOnNewDocument", { source: `(${fake})(${JSON.stringify({ slots, top: 32, bottom: 76, icons })})` });
+  await P.send("Page.addScriptToEvaluateOnNewDocument", { source: `(${fake})(${JSON.stringify({ slots, grid, top: 32, bottom: 76, icons })})` });
   await P.send("Emulation.setDeviceMetricsOverride", { width: w, height: h, screenWidth: w, screenHeight: h, deviceScaleFactor: 1, mobile: false }); // the wallpaper is as big as the screen
   P.log.length = 0; logs.push(P.log);
   await P.send("Page.navigate", { url: (await P.run("return location.origin")) + "/launchpad.html" }); await sleep(700);
@@ -200,6 +209,69 @@ const start = ["Mapy", "Czat", "Notatki", "Poczta", "Muzyka", "Wideo", "Zdjęcia
   await P.grab(await P.at("Poczta"), await P.at("Muzyka")); await P.drop(await P.at("Muzyka")); await P.sent();
   const f = await P.at("Folder"); await P.click(f.x, f.y); await sleep(450); await P.grab(await P.at("Poczta"), { x: 60, y: 690 }); await P.drop({ x: 60, y: 690 });
   ok("the same when it is dropped at once", saves(await P.sent()) === 1 && !(await P.slots()).some((s) => s.items) && (await order()).length === 80);
+}
+
+/* ---- icon size and grid ---- */
+{
+  const P = await open(1920, 1080, [], { grid: { icon: 64, cols: 5, rows: 3 } });
+  const press = async (key, code) => { for (const type of ["rawKeyDown", "keyUp"]) await P.send("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode: code, ...(key === "Enter" && type === "rawKeyDown" && { type: "keyDown", text: "\r" }) }); await sleep(30); };
+  const right = async (x, y) => { await P.hover(x, y); await P.mouse("mousePressed", x, y, { button: "right", buttons: 2 }); await P.mouse("mouseReleased", x, y, { button: "right" }); await sleep(60); };
+  const middle = (what) => P.run(`const b = document.querySelector(${JSON.stringify(what)}).getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2, w: b.width, left: b.x, top: b.y }`);
+  const tap = async (what) => { const { x, y } = await middle(what); await P.click(x, y); await sleep(60); };
+  const grids = () => P.run(`const list = calls.slice(window.from ?? 0).filter(([n]) => n === "launchpad_grid").map(([, a]) => a.grid); window.from = calls.length; return list`);
+  /** What stands on the page now, and whether anything touches. */
+  const mesh = () => P.run(`const on = all().filter((n) => { const { x } = spot(n); return x > 0 && x < innerWidth; }), at = on.map(spot), names = on.map((n) => n.lastChild.getBoundingClientRect()), arts = on.map((n) => n.firstChild.getBoundingClientRect());
+    return { cols: new Set(at.map(({ x }) => Math.round(x))).size, rows: new Set(at.map(({ y }) => Math.round(y))).size, icon: Math.round(at[0].w), first: seen()[0], clash: names.some((a) => arts.some((b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom)), low: Math.max(...names.map((b) => b.bottom)) < innerHeight - 76 - 40 }`);
+  const panel = () => P.run("return { open: !document.querySelector('#tune').hidden, told: document.querySelector('#adjust').ariaExpanded, text: document.querySelector('#tune small').textContent, size: document.querySelector('#tune output').textContent, back: !document.querySelector('#tune button').hidden, picked: [...document.querySelectorAll('#tune :checked')].map((n) => n.parentNode.textContent) }");
+  const count = (line, nth) => `#tune .line:nth-child(${line}) label:nth-child(${nth})`;
+  const commands = async () => (await P.sent()).map(([name]) => name);
+
+  let now = await mesh(); ok("the chosen grid and icon size are used", now.cols === 5 && now.rows === 3 && now.icon === 64 && !now.clash && !(await grids()).length, now);
+  await tap("#adjust"); await sleep(260); let told = await panel();
+  ok("the button opens the panel with what is set", told.open && told.told === "true" && told.size === "64 px" && same(told.picked, ["5", "3"]) && told.back && told.text === "Na stronie 5 × 3, ikony 64 px", told);
+
+  // A long pull with a slow disk: the grid follows at once, one save flies at a time and the last value wins.
+  await P.run("rig.saving = 90"); const bar = await middle("#tune [type=range]"), sizes = new Set(), from = Date.now();
+  await P.hover(bar.left + 20, bar.y); await P.mouse("mousePressed", bar.left + 20, bar.y);
+  for (let i = 1; i <= 40; i++) { await P.mouse("mouseMoved", bar.left + 20 + i * 4, bar.y); await sleep(12); if (i % 5 === 0) sizes.add(await P.run("return Math.round(spot(all()[0]).w)")); }
+  await P.mouse("mouseReleased", bar.left + 180, bar.y); const pulled = Date.now() - from, end = await P.run("return document.querySelector('#tune [type=range]').valueAsNumber"); await sleep(520);
+  let sent = await grids(); const most = await P.run("return rig.most"); now = await mesh();
+  ok(`the slider works live: ${sizes.size} sizes on the way, ${sent.length} saves in ${pulled} ms`, sizes.size > 5 && sent.length > 0 && sent.length <= Math.ceil(pulled / 220) + 1 && most === 1 && end > 70 && end !== 64 && now.icon === end && same(sent.at(-1), { icon: end, cols: 5, rows: 3 }) && same(await P.run("return rig.grid"), sent.at(-1)), { sizes: [...sizes], sent, most, end, now });
+  await P.run("rig.saving = 5"); await P.shot("launchpad-tune");
+
+  await tap(count(2, 11)); await tap(count(3, 8)); await sleep(400); now = await mesh(); told = await panel();
+  ok("too much for the screen shrinks the icons, and the panel says so", now.cols === 12 && now.icon < end && now.icon >= 40 && !now.clash && now.low && told.text.startsWith("Zmieści się 12 × 8") && told.size === `${end} px`, { now, told });
+  await tap("#tune button"); await sleep(700); now = await mesh(); told = await panel(); sent = await grids();
+  ok("“Przywróć automatyczne” brings back 7 × 5 and hides", now.cols === 7 && now.rows === 5 && now.icon <= 88 && !told.back && told.size === "Auto" && same(sent.at(-1), { icon: null, cols: null, rows: null }) && !(await commands()).length, { now, told, sent });
+
+  await P.key("Escape"); await sleep(200); told = await panel(); ok("Escape closes the panel and not Launchpad", !told.open && told.told === "false" && !(await commands()).length && (await P.run("return document.activeElement.id")) === "search", told);
+  const icon = await P.at("Czat"); await tap("#adjust"); await P.click(icon.x, icon.y); await sleep(200); ok("a click outside only closes the panel, also on an icon", !(await panel()).open && !(await commands()).length);
+  await right(60, 700); told = await panel(); const at = await middle("#tune"); await P.shot("launchpad-tune-here");
+  ok("the right button on an empty place opens it there", told.open && Math.abs(at.left - 60) < 30 && Math.abs(at.top - 700) < 20 && !(await commands()).length, { told, at });
+  await P.click(1880, 500); await sleep(200); await right(icon.x, icon.y); ok("on an icon it still opens the menu of the program", !(await panel()).open && same(await commands(), ["entry_menu"]));
+  await tap("#adjust"); await P.type("czat"); await sleep(150); ok("typing goes back to searching", !(await panel()).open && same((await shown(P))[0], "Czat"), await shown(P)); await P.key("Escape");
+
+  // Keys alone.
+  await press("Tab", 9); await press("Enter", 13); await sleep(60); const size = await P.run("return document.activeElement.valueAsNumber"); await press("ArrowRight", 39); await press("Tab", 9); await press("ArrowRight", 39); await press("Tab", 9); await press("ArrowRight", 39); await press("ArrowRight", 39); await sleep(600);
+  sent = (await grids()).at(-1); now = await mesh(); ok("everything works with keys alone", same(sent, { icon: size + 2, cols: 3, rows: 3 }) && now.cols === 3 && now.rows === 3 && now.icon === size + 2, { size, sent, now });
+  await P.key("Escape"); await sleep(150);
+
+  // A new grid keeps the programs that were on the screen; the Center may be the one changing it.
+  await P.key("PageDown"); await sleep(550); const kept = (await shown(P))[0]; for (const cols of [9, 4, 12, 3]) { await P.run(`fire("launchpad-grid", { icon: null, cols: ${cols}, rows: 3 })`); await sleep(40); } await sleep(600);
+  ok("a change from Dockyard Center shows at once, on the same page, and is not saved again", (await shown(P))[0] === kept && (await panel()).picked[0] === "3" && !(await grids()).length, { kept, now: await shown(P) });
+  await P.run("rig.refuse = 'Dysk jest pełny.'"); await tap("#adjust"); await tap(count(2, 6)); const tried = (await mesh()).cols; await sleep(700);
+  ok("a failed save goes back and says why", tried > 3 && (await mesh()).cols === 3 && (await P.run("return document.querySelector('#note').textContent")).includes("Dysk jest pełny."), { tried });
+  await P.run("rig.refuse = null"); await tap(count(3, 5)); await P.run(`fire("close")`); await sleep(40); ok("closing saves at once what was waiting", (await grids()).length === 2 && !(await commands()).length);
+  const screen = (width, height) => P.send("Emulation.setDeviceMetricsOverride", { width, height, screenWidth: 1920, screenHeight: 1080, deviceScaleFactor: 1, mobile: false });
+  await screen(1, 1); await sleep(150); await P.run(`rig.grid = { icon: 72, cols: 6, rows: 4 }; fire("launchpad-grid", { ...rig.grid })`); await screen(1920, 1080); await sleep(350); await P.run(`fire("open", "launchpad"); await new Promise((r) => setTimeout(r, 400))`); now = await mesh();
+  ok("a grid set while Launchpad is put away is there on opening", now.cols === 6 && now.rows === 4 && now.icon === 72 && !(await panel()).open, now);
+}
+{
+  for (const [w, h, grid, name] of [[2560, 1440, { icon: 48, cols: 12, rows: 8 }, "small"], [1366, 768, { icon: 128, cols: 3, rows: 2 }, "large"]]) {
+    const P = await open(w, h, [pack("Gry", ...names.slice(20, 40))], { grid }); const box = await P.at("Gry"); await P.click(box.x, box.y); await sleep(450); await P.shot(`launchpad-folder-${name}`);
+    const seen = await P.run(`const b = document.querySelector("#panel").getBoundingClientRect(), names = [...document.querySelectorAll("#inside .name")]; return { high: document.querySelector("#title").getBoundingClientRect().top > document.querySelector("#field").getBoundingClientRect().bottom, low: b.bottom < innerHeight - 76, icon: Math.round(document.querySelector("#inside .icon").getBoundingClientRect().width), cut: names.filter((n) => n.scrollWidth > n.clientWidth).length }`);
+    ok(`a folder fits with ${name} icons`, seen.high && seen.low && !seen.cut && seen.icon === grid.icon, seen);
+  }
 }
 
 /* ---- programs that are gone, new ones, no list, light theme, no wallpaper ---- */

@@ -8,6 +8,7 @@ import { closePeek, createInfo, isPeeking, peek, togglePeek } from "./files-info
 import { closeMenu, forShortcut, isMenu, menuAt, showMenu, sortItems, viewsOf } from "./files-menu.js";
 import { back, canBack, canNext, choose, chosen, entriesOf, found, go, listing, mode, next, onTell, readPlaces, refresh, seek, seekFirst, setOptions, state, tell, trouble, up, upper } from "./files-state.js";
 import { active, draw, meter, press, reveal } from "./files-view.js";
+import "./lights.js";
 import { BIN, bytes, COMPUTER, isSpecial, nameOf, quoted, RECENT, said, same, steps, things, under } from "./files-words.js";
 
 const $ = (id) => document.getElementById(id);
@@ -238,6 +239,7 @@ function drawLook() {
   document.querySelector("footer").prepend(...(columns ? [$("path")] : []));
   if (!columns) $("title").after($("path"));
   // Przyciski okna stoją tam, gdzie w danym stylu szuka ich ręka.
+  $("frame").classList.toggle("lights", columns);
   for (const id of columns ? ["close", "minimize", "maximize"] : ["minimize", "maximize", "close"]) $("frame").append(document.querySelector(`[data-button="${id}"]`));
   drawSide();
   drawPlaces();

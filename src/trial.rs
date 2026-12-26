@@ -109,7 +109,7 @@ fn unused_popups_leave_and_come_back() {
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec![AUTOSTART])))
         .invoke_handler(generate_handler![
             agent_state, icon, big_icon, list_apps, backdrop, popup_corner, current_popup, recent_files, look::look, center::center_state,
-            launchpad::launchpad_state, spare::leave_note, spare::left_note, island::island_ready, island::aura_ready, island::touch_ready, live::live_call,
+            launchpad::launchpad_state, launchpad::launchpad_grid_kept, spare::leave_note, spare::left_note, island::island_ready, island::aura_ready, island::touch_ready, live::live_call,
             island_shape, aura
         ])
         .on_page_load(|page, load| {
@@ -207,8 +207,8 @@ fn pages_wait_to_be_weighed() {
         .any_thread()
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec![AUTOSTART])))
         .invoke_handler(generate_handler![
-            agent_state, trial_end, items, groups, icon, big_icon, list_apps, backdrop, popup_corner, current_popup, recent_files, set_layout, dock_ready,
-            user::user, look::look, look::styles_state, center::center_state, launchpad::launchpad_state,
+            agent_state, trial_end, items, groups, icon, big_icon, list_apps, backdrop, popup_corner, current_popup, recent_files, set_layout, dock_ready, trash::trash_state,
+            user::user, look::look, look::styles_state, center::center_state, launchpad::launchpad_state, launchpad::launchpad_grid_kept,
             files::files_start, files::files_options, files::files_places, files::files_list, files::files_watch, spare::leave_note, spare::left_note
         ])
         .setup(move |app| {
@@ -220,6 +220,7 @@ fn pages_wait_to_be_weighed() {
             app.manage(PopupTurn::default());
             app.manage(spare::Spare::default());
             app.manage(files::Files::quiet());
+            app.manage(trash::Trash::default());
             let app = app.handle().clone();
             std::thread::spawn(move || {
                 for name in pages.split(',').filter(|name| !name.is_empty()) {

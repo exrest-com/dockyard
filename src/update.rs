@@ -4,7 +4,7 @@
 mod nurse;
 mod swap;
 
-use crate::Reply;
+use crate::{center_window, Reply};
 use github::{Bounds, Gh, Release, Trouble};
 use serde::Serialize;
 use std::{
@@ -25,7 +25,8 @@ const REPO: &str = "exrest-com/dockyard";
 /// Pod taką nazwą wydaje go tools/release.ps1.
 const FILE: &str = "Dockyard.exe";
 const VERSION: &str = env!("CARGO_PKG_VERSION");
-const LABEL: &str = "center";
+/// Okienko i duże okno Centrum.
+const LABELS: [&str; 2] = ["center", center_window::LABEL];
 
 /// Pytanie do nowego pliku: czy to ta wersja. Odpowiada kodem wyjścia, bez okien.
 const ASK: &str = "--wersja";
@@ -182,7 +183,9 @@ fn change<T>(app: &AppHandle, how: impl FnOnce(&mut Board) -> T) -> T {
 
 /// Dostaje stan spod blokady, więc wiadomości idą w kolejności zmian.
 fn tell(app: &AppHandle, board: &Board) {
-    let _ = app.emit_to(LABEL, "update", board.view());
+    for label in LABELS {
+        let _ = app.emit_to(label, "update", board.view());
+    }
 }
 
 fn look() -> Reply<Option<Found>> {

@@ -1,6 +1,6 @@
 // A fake computer for trying out Dockyard Center.
 import { look, sleep, style } from "./preview.mjs";
-export const all = Object.fromEntries("bar shelf always start search quick calendar launchpad winkey files preview weather music github meters assistant autostart".split(" ").map((k) => [k, true]).concat([["fileskey", false]]));
+export const all = Object.fromEntries("bar shelf always trash start search quick calendar launchpad winkey files preview weather music github meters assistant autostart".split(" ").map((k) => [k, true]).concat([["fileskey", false]]));
 const icon = (c) => "data:image/svg+xml," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="${c}"/></svg>`);
 export const answers = (parts) => ({ center_state: parts, current_popup: "center", icon: icon("#4a8fe0"), items: ["Kod", "Notatki", "Poczta", "Muzyka", "Pliki"].map((name) => ({ name, target: name, also: name === "Kod" ? ["code.exe"] : [] })),
   groups: [["code.exe", "Kod", true], ["Pliki", "Pliki", false], ["edge.exe", "Edge", false], ["term.exe", "Terminal", false]].map(([target, name, active], i) => ({ target, name, active, windows: [{ id: i + 1, title: name }] })),
@@ -104,8 +104,17 @@ function styled(rig) {
     return structuredClone({ style: rig.style, base: base.id, changed: bare(base.style) !== bare(rig.style), docked: docked(), styles: rig.styles, broken: rig.broken });
   };
   core.invoke = async (name, args) => {
-    if (name === "look") return structuredClone({ style: rig.style, docked: docked() });
+    if (name === "look") return structuredClone({ style: rig.style, docked: docked(), explorer: rig.style.files });
     if (name === "center_set") rig.parts[args.part] = args.on;
+    if (name === "launchpad_grid_kept") return window.calls.push([name]), structuredClone({ grid: rig.grid, top: 0, bottom: rig.parts.shelf ? 76 : 0 });
+    if (name === "launchpad_grid") {
+      window.calls.push([name, structuredClone(args)]);
+      await nap(window.slow?.[name] ?? 5);
+      if (window.refuseGrid) throw window.refuseGrid;
+      rig.grid = structuredClone(args.grid);
+      window.fire("launchpad-grid", structuredClone(rig.grid));
+      return structuredClone(rig.grid);
+    }
     if (!name.startsWith("styles_")) return rest(name, args);
     window.calls.push([name, structuredClone(args)]);
     if (name === "styles_folder") return null;
@@ -126,7 +135,7 @@ function styled(rig) {
       if (!rig.styles.some(({ own, id }) => own && id === args.id)) throw "Tego stylu nie da się usunąć.";
       rig.styles = rig.styles.filter(({ id }) => id !== args.id);
     }
-    if (name !== "styles_state") window.fire("look", structuredClone({ style: rig.style, docked: docked() }));
+    if (name !== "styles_state") window.fire("look", structuredClone({ style: rig.style, docked: docked(), explorer: rig.style.files }));
     return state();
   };
 }
@@ -140,7 +149,7 @@ export const styles = ({ base = "dockyard", own = [], broken = [] } = {}) => {
 /** Opens Dockyard Center with these fans. The fake has to be in place before the page, hence the second load. */
 export async function centre(rig = fans(), { scheme = "dark", parts = all, more = {}, height = 630, look: chosen = styles() } = {}) {
   const P = await look("center.html", { ...answers(parts), ...more }, "center", 1096, height, scheme);
-  await P.send("Page.addScriptToEvaluateOnNewDocument", { source: `(${rigged})(${JSON.stringify(rig)}, ${JSON.stringify(usual)}, ${JSON.stringify(seen)}); (${styled})(${JSON.stringify({ ...chosen, parts: { ...parts } })})` });
+  await P.send("Page.addScriptToEvaluateOnNewDocument", { source: `(${rigged})(${JSON.stringify(rig)}, ${JSON.stringify(usual)}, ${JSON.stringify(seen)}); (${styled})(${JSON.stringify({ ...chosen, parts: { ...parts }, grid: { icon: null, cols: null, rows: null } })})` });
   P.log.length = 0; // the first load had no fans
   await P.send("Page.reload"); await sleep(700);
   return P;

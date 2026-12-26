@@ -1,6 +1,8 @@
 /** Dział „Wygląd”: podgląd rysowany według stylu, układanie paska myszą i klawiaturą, wybór stylu i kilka suwaków.
  *  Ten sam podgląd stoi nad innymi działami; tam klika się w niego, żeby coś włączyć albo wyłączyć. */
+import { createStart } from "./center-start.js";
 import { el, iconFor, invoke, onLook, stands } from "./common.js";
+import { trashIcon } from "./trash.js";
 
 const AREAS = ["left", "center", "right"];
 const EDGES = { weather: [64, 360], music: [150, 480], github: [150, 480] }; // tyle pozwala src/style.rs
@@ -29,7 +31,7 @@ const KIN = { start: "nav", search: "nav", assistant: "nav", apps: "nav", tray: 
 const WIDTH = { start: 30, search: 30, assistant: 30, apps: 78, meters: 92, tray: 24, status: 52, clock: 48, title: 88, desktop: 12 };
 const [SQUARE, GAP, RIM, APART] = [36, 6, 3, 10]; // obrazek, odstęp, brzeg wyspy, odstęp między częściami paska
 const MOST = 0.34; // największa skala szerokości widgetów
-const [ROOM, TALL] = [844, 206]; // podgląd w oknie zwykłej wielkości
+const [ROOM, TALL] = [844, 206]; // podgląd w okienku
 
 /** Elementy jednej części paska po kolei, liczone od zera. */
 function pack(names, islands, width) {
@@ -135,8 +137,8 @@ function sketch(style) {
 
 /* ---- dział ---- */
 
-/** `on(part)` mówi, czy część jest włączona, `say(text)` pokazuje kłopot pod podglądem. */
-export function createStyles({ stage, on, say }) {
+/** `on(part)` mówi, czy część jest włączona, `say(text)` pokazuje kłopot pod podglądem, a `grows` pozwala podglądowi rosnąć z oknem. */
+export function createStyles({ stage, on, say, grows = false }) {
   const bar = stage.querySelector(".bar");
   const shelf = stage.querySelector(".shelf");
   const caption = stage.querySelector("#caption");
@@ -155,7 +157,7 @@ export function createStyles({ stage, on, say }) {
   let editing = false;
   let held = null; // trzymany element albo jego brzeg
   let layout = null; // ostatnie rozmieszczenie
-  let content = { items: [], groups: [] };
+  let content = { items: [], groups: [], full: false };
 
   /* ---- rozmowa z programem ---- */
 
@@ -234,6 +236,20 @@ export function createStyles({ stage, on, say }) {
   const docked = () => style.dock.apps && style.bar.edge === "top" && on("bar") && on("shelf");
   const gone = () => (docked() ? ["apps"] : []);
   const room = () => stage.clientWidth || ROOM;
+  let [scale, tall] = [1, TALL];
+
+  /** W dużym oknie cały podgląd rośnie i maleje razem z miejscem, a gdy okno jest wysokie, jest też trochę wyższy. */
+  function fit() {
+    const main = stage.parentNode;
+    const wide = main.clientWidth - 2 * parseFloat(getComputedStyle(main).paddingLeft);
+    scale = clamp(wide / ROOM, 0.6, 1.5);
+    tall = Math.round(clamp((innerHeight * 0.3) / scale, TALL, 250));
+    stage.style.zoom = scale;
+    stage.style.setProperty("--scale", scale);
+    stage.style.setProperty("--high", `${tall}px`);
+    if (!held) draw();
+  }
+  if (grows) new ResizeObserver(fit).observe(stage.parentNode);
 
   function draw() {
     if (!style) return;
@@ -246,7 +262,7 @@ export function createStyles({ stage, on, say }) {
     bar.inert = !on("bar"); // niewidocznego paska nie da się układać także z klawiatury
     paint(stage, style);
     const low = !on("bar") ? 44 : top ? 9 : off + h + 8;
-    for (const [name, value] of Object.entries({ h, top: top ? off : TALL - off - h, low, icon: style.dock.icon * 0.75 })) stage.style.setProperty(`--${name}`, `${value}px`);
+    for (const [name, value] of Object.entries({ h, top: top ? off : tall - off - h, low, icon: style.dock.icon * 0.75 })) stage.style.setProperty(`--${name}`, `${value}px`);
     stage.style.setProperty("--zoom", style.dock.zoom);
     stock();
     arrange(style);
@@ -292,12 +308,14 @@ export function createStyles({ stage, on, say }) {
   /** Półka ze skrótami. Gdy jest dokiem, stoją na niej też otwarte programy, a przypięte mają pod sobą kropkę. */
   function stock() {
     const together = docked();
-    const key = JSON.stringify([together, content]);
+    const bin = on("trash");
+    const key = JSON.stringify([together, bin, content]);
     if (key === stocked) return;
     stocked = key;
     const { items, groups } = content;
     const pinned = items.slice(0, 9);
     const icons = pinned.map((item) => {
+      if (item.target.startsWith("dockyard:gap:")) return el("i", "gap");
       const icon = iconFor(item);
       icon.classList.toggle("runs", together && groups.some((group) => stands(item, group)));
       return icon;
@@ -310,6 +328,7 @@ export function createStyles({ stage, on, say }) {
     shelf.replaceChildren(...(icons.length || together ? icons : [el("small", "", { textContent: "Pusta półka" })]));
     if (together) shelf.append(apps);
     else if (apps.parentNode !== bar) bar.insertBefore(apps, landing);
+    if (bin) shelf.append(el("i", "gap"), trashIcon(content.full));
     pieces.get("title").querySelector("b").textContent = groups.find(({ active }) => active)?.name ?? "Program";
   }
 
@@ -357,7 +376,7 @@ export function createStyles({ stage, on, say }) {
 
   bar.addEventListener("pointermove", (event) => {
     if (held?.id !== event.pointerId) return;
-    const by = [event.clientX - held.from[0], event.clientY - held.from[1]];
+    const by = [event.clientX - held.from[0], event.clientY - held.from[1]].map((way) => way / scale);
     if (!held.moved) {
       if (Math.hypot(...by) < (held.side ? 2 : 4)) return;
       lift();
@@ -383,7 +402,7 @@ export function createStyles({ stage, on, say }) {
     const x = clamp(start.x + dx, 4, room() - start.w - 4);
     const [top, high] = [bar.offsetTop, bar.offsetHeight];
     node.style.setProperty("--x", `${x}px`);
-    node.style.setProperty("--y", `${clamp(dy, 4 - top, TALL - high - top - 4)}px`);
+    node.style.setProperty("--y", `${clamp(dy, 4 - top, tall - high - top - 4)}px`);
     const middle = x + start.w / 2;
     held.next = spots.reduce((best, spot) => (Math.abs(spot.middle - middle) < Math.abs(best.middle - middle) ? spot : best)).next;
     arrange(held.next);
@@ -651,13 +670,16 @@ export function createStyles({ stage, on, say }) {
       choice("Szkło paska", [["islands", "Wyspy"], ["strip", "Jeden pas"]], ({ bar: { look } }) => look, (look) => onBar({ look })),
       choice("Otwarte programy", [[false, "Na pasku"], [true, "Na półce"]], ({ dock: { apps } }) => apps, (apps) => onDock({ apps }), () => style.bar.edge === "top" && on("shelf")),
       choice("Menu programów", [["menu", "Start"], ["launchpad", "Launchpad"]], ({ launcher }) => launcher, (launcher) => ({ ...style, launcher }), () => on("bar") && on("launchpad")),
-      choice("Okno Pliki", [["tiles", "Kafelki"], ["columns", "Kolumny"]], ({ files }) => files, (files) => ({ ...style, files }), () => on("files")),
+      choice("Wygląd okien", [["tiles", "Dockyard"], ["columns", "macOS"]], ({ files }) => files, (files) => ({ ...style, files })), // Pliki, Centrum sterowania i Centrum Dockyard
       slide("Ikony na półce", [24, 64, 1], px, ({ dock: { icon } }) => icon, (icon) => onDock({ icon }), () => on("shelf")),
       slide("Powiększenie", [1, 2, 0.05], (zoom) => `${zoom.toLocaleString("pl")}×`, ({ dock: { zoom } }) => zoom, (zoom) => onDock({ zoom }), () => on("shelf")),
     ]),
   );
   // Powiększenie widać dopiero pod kursorem, więc na czas zmiany podgląd pokazuje je sam.
   const zoom = pair.querySelector(".group:last-child .knob:last-child input");
+  const sign = panel("Przycisk Start", [knob("Ikona", createStart({ bit: pieces.get("start"), say }), () => on("bar"))]);
+  sign.classList.add("under");
+  pair.append(sign);
   let showing = 0;
   zoom.addEventListener("input", () => {
     stage.classList.add("zooming");
@@ -714,6 +736,7 @@ export function createStyles({ stage, on, say }) {
     edit,
     tell,
     editing: () => editing,
+    flush,
     stop() {
       if (held) settle(false);
       flush();

@@ -7,18 +7,33 @@
 <link rel="stylesheet" href="agent.css">
 <link rel="stylesheet" href="sky.css">
 <link rel="stylesheet" href="center.css">
+<link rel="stylesheet" href="trash.css">
 <link rel="stylesheet" href="center-look.css">
+<link rel="stylesheet" href="start-icon.css">
 <link rel="stylesheet" href="heat.css">
+<link rel="stylesheet" href="lights.css">
+<link rel="stylesheet" href="center-window.css">
+<link rel="stylesheet" href="launchpad-grid.css">
 <body class="glass">
   <nav aria-label="Działy">
     <header>
       <svg id="logo" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="5" height="9" rx="1.6"/><rect x="9.5" y="3.5" width="5" height="12.5" rx="1.6"/><rect x="16" y="9" width="5" height="7" rx="1.6"/><rect x="1.5" y="18.2" width="21" height="3" rx="1.5"/></svg>
       <h1>Dockyard</h1>
+      <button id="enlarge" class="round" title="Otwórz w dużym oknie" aria-label="Otwórz w dużym oknie"><svg viewBox="0 0 20 20"><path class="up" d="M11.5 4H16v4.5M16 4l-5.2 5.2"/><path class="down" d="M8.5 16H4v-4.5M4 16l5.2-5.2"/></svg></button>
     </header>
     <div id="sections"></div>
   </nav>
 
   <main>
+    <!-- Belka dużego okna; okienko jej nie ma. -->
+    <header id="top" hidden>
+      <h2 id="title"></h2>
+      <div id="frame">
+        <button class="round" data-button="minimize" title="Minimalizuj" aria-label="Minimalizuj"><svg viewBox="0 0 20 20"><path class="sink" d="M5 10.5h10"/></svg></button>
+        <button class="round" data-button="maximize"><svg viewBox="0 0 20 20"><rect class="grow" x="5" y="5" width="10" height="10" rx="2.2"/></svg><svg viewBox="0 0 20 20"><path class="up" d="M8 5.5V5.2A1.7 1.7 0 0 1 9.7 3.5h5.1a1.7 1.7 0 0 1 1.7 1.7v5.1a1.7 1.7 0 0 1-1.7 1.7h-.3"/><rect class="down" x="3.5" y="7.5" width="9" height="9" rx="1.9"/></svg></button>
+        <button class="round" data-button="close" title="Zamknij" aria-label="Zamknij"><svg viewBox="0 0 20 20"><path d="m5.5 5.5 9 9m0-9-9 9"/></svg></button>
+      </div>
+    </header>
     <!-- Podgląd pulpitu. To samo robią przełączniki niżej, więc czytnik ekranu go pomija; w dziale „Wygląd” układa się na nim pasek. -->
     <section id="stage" aria-hidden="true">
       <i class="glow"></i>
@@ -37,7 +52,7 @@
         <button class="bit" data-piece="weather" data-part="weather"><span id="sky"></span><b id="degrees"></b><span class="words" id="outside"></span></button>
         <button class="bit" data-piece="music" data-part="music"><span id="cover"></span><span class="words" id="track"></span></button>
         <button class="bit" data-piece="github" data-part="github"><span id="hub"></span><span class="words" id="repo"></span></button>
-        <button class="bit" data-piece="start" data-part="start"><svg class="start" viewBox="0 0 20 20"><rect x="3" y="3" width="6" height="6" rx="1.6"/><rect x="11" y="3" width="6" height="6" rx="1.6"/><rect x="3" y="11" width="6" height="6" rx="1.6"/><rect x="11" y="11" width="6" height="6" rx="1.6"/></svg><svg class="mark" viewBox="0 0 20 20"><rect x="3.4" y="6.4" width="3.6" height="6.6" rx="1.1"/><rect x="8.2" y="3.4" width="3.6" height="9.6" rx="1.1"/><rect x="13" y="8" width="3.6" height="5" rx="1.1"/><rect x="2" y="14.4" width="16" height="2.4" rx="1.2"/></svg></button>
+        <button class="bit" data-piece="start" data-part="start"></button>
         <button class="bit" data-piece="search" data-part="search"><svg viewBox="0 0 20 20"><circle cx="8.8" cy="8.8" r="5.3"/><path d="m12.8 12.8 4 4"/></svg></button>
         <button class="bit" data-piece="assistant" data-part="assistant"></button>
         <button class="bit apps" data-piece="apps" data-part="preview"></button>

@@ -54,7 +54,8 @@ const count = (T) => T.run(`return acts().length`);
   await C.go(at("Obrazy", "Wakacje 2026")); await C.on("zatoka.jpg");
   for (const [n, name] of [[0, "icons"], [1, "list"], [3, "gallery"]]) { await C.tap(`$$("#views button")[${n}]`); await sleep(350); check(`the ${name} view keeps the selection`, same(await picked(C), ["zatoka.jpg"]) && (await C.run(`return sent("files_options").at(-1).options.columns`)) === name); await C.shot(`fm-${name}`); }
   await C.key("ArrowLeft"); await sleep(200); check("arrows walk along the gallery", (await C.run(`return $1(".stage h3").textContent`)) === "przełęcz.jpg", await C.run(`return $1(".stage h3").textContent`));
-  check("window buttons are on the left and grey", await C.run(`return $$("#frame button").map((n) => n.dataset.button).join() === "close,minimize,maximize" && box($1("#frame")).right < 100 && getComputedStyle($1("#frame button"), "::before").backgroundColor.startsWith("rgba(255, 255, 255")`));
+  check("window buttons are on the left, red, yellow and green, and grey in a window nobody uses", await C.run(`document.documentElement.classList.remove("idle"); const light = () => $$("#frame button").map((n) => getComputedStyle(n, "::before").backgroundColor).join(" "); await new Promise((r) => setTimeout(r, 200)); const used = light(); dispatchEvent(new Event("blur")); document.documentElement.classList.add("idle"); await new Promise((r) => setTimeout(r, 200)); const grey = light(); document.documentElement.classList.remove("idle");
+    return $$("#frame button").map((n) => n.dataset.button).join() === "close,minimize,maximize" && box($1("#frame")).right < 100 && used === "rgb(255, 95, 87) rgb(254, 188, 46) rgb(40, 200, 64)" && grey.startsWith("rgba(255, 255, 255")`));
   for (const name of ["close", "minimize", "maximize"]) await C.tap(`$1('[data-button="${name}"]')`); check("and work", (await C.run(`return sent("files_button").map((a) => a.button).join()`)) === "close,minimize,maximize");
 }
 

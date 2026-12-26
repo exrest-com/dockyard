@@ -4,7 +4,8 @@
 use crate::{center::{self, Part}, config::{Config, Item, Store}, dock, taskbar::Taskbar, win::Screen, Reply};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
-use tauri::{AppHandle, Manager};
+use std::sync::Mutex;
+use tauri::{AppHandle, Emitter, Manager};
 use windows::Win32::Foundation::RECT;
 
 /// Tak Launchpad nazywa się na półce.
@@ -32,6 +33,29 @@ pub fn slots_from_file<'de, D: Deserializer<'de>>(from: D) -> Result<Vec<Slot>, 
     Ok(slots.into_iter().filter_map(|slot| serde_json::from_value(slot).ok()).collect())
 }
 
+/// Siatka i wielkość ikon. `None` to „automatycznie”: stronę układa wtedy wielkość ekranu.
+#[derive(Clone, Copy, Default, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(from = "Value")]
+pub struct Grid {
+    /// W pikselach CSS. Strona zmniejsza ikony, które nie zmieściłyby się w siatce.
+    icon: Option<u16>,
+    cols: Option<u8>,
+    rows: Option<u8>,
+}
+
+/// Każda liczba, z pliku i od strony, przechodzi przez te granice, a to, co liczbą nie jest, znaczy „automatycznie”.
+/// Granice zna też ui/launchpad-grid.js.
+impl From<Value> for Grid {
+    fn from(from: Value) -> Self {
+        let within = |name: &str, low: f64, high: f64| from[name].as_f64().map(|value| value.round().clamp(low, high));
+        Self {
+            icon: within("icon", 48.0, 128.0).map(|icon| icon as u16),
+            cols: within("cols", 3.0, 12.0).map(|cols| cols as u8),
+            rows: within("rows", 2.0, 8.0).map(|rows| rows as u8),
+        }
+    }
+}
+
 /// Bez własnego paska człowiek ma zwykły pulpit Windows, więc Launchpad tam nie pasuje.
 pub fn shown(config: &Config) -> bool {
     config.replace_taskbar && config.parts.launchpad && config.look.style().launchpad()
@@ -50,18 +74,41 @@ pub fn area(app: &AppHandle, screen: &Screen) -> RECT {
     }
 }
 
+/// Siatka i miejsce, w którym ma się zmieścić. Centrum rysuje z tego podgląd.
 #[derive(Serialize)]
-pub struct State {
-    slots: Vec<Slot>,
+pub struct Room {
+    grid: Grid,
     /// Tyle pikseli CSS u góry i u dołu ma zostać wolnych. Na dole stoi dok.
     top: f64,
     bottom: f64,
 }
 
+#[derive(Serialize)]
+pub struct State {
+    slots: Vec<Slot>,
+    #[serde(flatten)]
+    room: Room,
+}
+
 #[tauri::command]
 pub fn launchpad_state(app: AppHandle) -> State {
+    State { slots: app.state::<Store>().peek(|config| config.launchpad.clone()), room: launchpad_grid_kept(app) }
+}
+
+#[tauri::command]
+pub fn launchpad_grid_kept(app: AppHandle) -> Room {
     let bottom = if center::is_on(&app, Part::Shelf) { dock::height(&app) } else { 0.0 };
-    State { slots: app.state::<Store>().peek(|config| config.launchpad.clone()), top: 0.0, bottom }
+    Room { grid: app.state::<Store>().peek(|config| config.launchpad_grid), top: 0.0, bottom }
+}
+
+/// Zapisuje siatkę i rozsyła ją, żeby Launchpad i centrum pokazywały to samo.
+#[tauri::command]
+pub async fn launchpad_grid(app: AppHandle, grid: Grid) -> Reply<Grid> {
+    static TURN: Mutex<()> = Mutex::new(()); // jako ostatnia ma się rozejść ta, która została zapisana
+    let _turn = TURN.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    app.state::<Store>().update(|config| config.launchpad_grid = grid)?;
+    let _ = app.emit("launchpad-grid", grid);
+    Ok(grid)
 }
 
 #[tauri::command]
@@ -83,6 +130,40 @@ mod tests {
         assert_eq!(slots, [Slot::App { target: "a".into() }, Slot::Folder { name: "Gry".into(), items: vec!["b".into(), "c".into()] }]);
         assert_eq!(serde_json::to_value(&slots).unwrap(), json!([{ "target": "a" }, { "name": "Gry", "items": ["b", "c"] }]));
         assert!(read(json!("co?")).is_empty());
+    }
+
+    #[test]
+    fn a_grid_always_stays_within_limits() {
+        let read = |value: Value| serde_json::from_value::<Grid>(value).unwrap();
+        let grid = |icon, cols, rows| Grid { icon, cols, rows };
+        assert_eq!(read(json!({ "icon": 64, "cols": 9, "rows": 4 })), grid(Some(64), Some(9), Some(4)));
+        assert_eq!(read(json!({ "icon": 9000, "cols": -1, "rows": 1.6 })), grid(Some(128), Some(3), Some(2)));
+        assert_eq!(read(json!({ "icon": 0, "cols": 1e300, "rows": 99 })), grid(Some(48), Some(12), Some(8)));
+        assert_eq!(read(json!({ "icon": null, "rows": 3 })), grid(None, None, Some(3)));
+        assert_eq!(read(json!({ "icon": "duże", "cols": 5, "rows": [2] })), grid(None, Some(5), None)); // zły wpis nie zabiera reszty
+        for broken in [json!(7), json!("co?"), json!([1, 2]), json!(null)] {
+            assert_eq!(read(broken), Grid::default());
+        }
+    }
+
+    #[test]
+    fn a_grid_survives_a_restart_and_does_not_harm_other_settings() {
+        let read = |value: Value| serde_json::from_value::<Config>(value).unwrap();
+        assert_eq!(read(json!({})).launchpad_grid, Grid::default());
+        let config = read(json!({ "always_visible": true, "launchpad": [{ "target": "a" }], "launchpad_grid": "co?" }));
+        assert!(config.always_visible && config.launchpad.len() == 1 && config.launchpad_grid == Grid::default());
+        let grid = Grid { icon: Some(72), cols: None, rows: Some(4) };
+        let saved = serde_json::to_value(Config { launchpad_grid: grid, ..Config::default() }).unwrap();
+        assert_eq!(saved["launchpad_grid"], json!({ "icon": 72, "cols": null, "rows": 4 }));
+        assert_eq!(read(saved).launchpad_grid, grid);
+    }
+
+    /// Te nazwy czyta strona.
+    #[test]
+    fn the_page_gets_the_grid_next_to_the_slots() {
+        let room = Room { grid: Grid { cols: Some(6), ..Grid::default() }, top: 0.0, bottom: 76.0 };
+        let state = serde_json::to_value(State { slots: Vec::new(), room }).unwrap();
+        assert_eq!(state, json!({ "slots": [], "grid": { "icon": null, "cols": 6, "rows": null }, "top": 0.0, "bottom": 76.0 }));
     }
 
     #[test]

@@ -2,6 +2,7 @@
 import { el, invoke, label, listen, onOpen } from "./common.js";
 import { loadApps } from "./find.js";
 import { bare, edit, join, keep, move, program, pull, settle, tidy } from "./launchpad-order.js";
+import { arrange, createGrid } from "./launchpad-grid.js";
 import { best } from "./match.js";
 
 const $ = (id) => document.getElementById(id);
@@ -30,30 +31,37 @@ const pages = () => Math.max(1, Math.ceil(listed().length / shape.per));
 
 /* ---- wymiary ---- */
 
+const space = () => ({ width: innerWidth, height: innerHeight, ...edges });
+const mesh = createGrid({ measure: (grid) => arrange(space(), grid), apply: regrid, say: (text) => text && say(text) });
+
 function measure() {
-  const [head, foot] = [edges.top + 92, edges.bottom + 54];
-  const [width, height] = [innerWidth * 0.86, innerHeight - head - foot];
-  const cols = clamp(Math.floor(width / 140), 1, 7);
-  const rows = clamp(Math.floor(height / 122), 1, 5);
-  const icon = Math.round(clamp(Math.min((height / rows) * 0.58, (width / cols) * 0.54), 40, 112));
-  const cell = { width: Math.min(width / cols, icon * 2.4), height: Math.min(height / rows, icon * 1.85) };
-  shape = {
-    cols, rows, icon, cell, per: cols * rows,
-    left: (innerWidth - cols * cell.width) / 2,
-    top: head + (height - rows * cell.height) / 2,
-    slot: Math.min(cell.width - 12, icon + 76),
-  };
-  const sizes = { top: edges.top, bottom: edges.bottom, icon, slot: shape.slot, font: clamp(icon * 0.15, 13, 15) };
+  shape = arrange(space(), mesh.grid);
+  const { icon, slot } = shape;
+  const sizes = { top: edges.top, bottom: edges.bottom, icon, slot, font: clamp(icon * 0.15, 13, 15) };
   for (const [name, size] of Object.entries(sizes)) root.style.setProperty(`--${name}`, `${size}px`);
+}
+
+let anchor = null; // pozycja, która ma zostać na ekranie, choćby siatka zmieniała się wiele razy z rzędu
+
+/** Nowa siatka. Kolejność jest jedną listą, więc zmienia się tylko podział na strony. */
+function regrid() {
+  if (!shape || innerWidth < 2) return; // schowane okno policzy ją przy powrocie
+  drop(false);
+  anchor ??= current && !folder ? current : listed()[page * shape.per]?.key;
+  measure();
+  if (folder) measureInner();
+  page = Math.max(0, Math.floor(listed().findIndex(({ key }) => key === anchor) / shape.per));
+  paint(true);
 }
 
 const ROOM = 26; // odstęp siatki od brzegu folderu
 function measureInner() {
   const count = opened().items.length;
   const cols = Math.min(shape.cols, clamp(count, 3, clamp(shape.cols - 2, 3, 5)));
-  const cell = { width: Math.min(shape.cell.width, shape.icon * 2), height: shape.cell.height };
+  const cell = { width: Math.min(shape.cell.width, shape.icon * 1.4 + 70), height: shape.cell.height };
   inner = { ...shape, cols, cell, per: Infinity, left: ROOM, top: ROOM, slot: Math.min(cell.width - 12, shape.slot) };
-  const [rows, most] = [Math.ceil(count / cols), Math.max(1, shape.rows - 1)];
+  const tallest = innerHeight - edges.top - edges.bottom - 200; // bez pola szukania, nazwy folderu i brzegów
+  const [rows, most] = [Math.ceil(count / cols), Math.max(1, Math.min(shape.rows - 1, Math.floor(tallest / cell.height - 0.4)))];
   inside.style.height = `${rows * cell.height + 2 * ROOM}px`;
   panel.style.width = `${cols * cell.width + 2 * ROOM}px`;
   panel.style.height = `${(rows > most ? most + 0.4 : rows) * cell.height + 2 * ROOM}px`; // ucięty rząd mówi, że jest co przewinąć
@@ -158,8 +166,8 @@ function fill(box, list, size, slide) {
     const node = nodes.get(slot.key) ?? create(slot);
     update(node, slot);
     const { x, y } = centre(size, index);
-    const left = x - size.slot / 2 + (size === shape ? Math.floor(index / size.per) * innerWidth : 0);
-    node.style.transform = `translate(${left}px, ${y - size.icon / 2}px)`;
+    const left = x + (size === shape ? Math.floor(index / size.per) * innerWidth : 0);
+    node.style.transform = `translate(${left}px, ${y}px)`; // środek ikony; resztę odsuwa arkusz
     node.classList.toggle("lifted", slot.key === drag?.key);
     const next = box.children[index] ?? null;
     // `moveBefore` nie przerywa ruchu elementu, który już tu jest.
@@ -217,6 +225,7 @@ function goTo(to, jump = false) {
 /** Przejście na inną stronę przez człowieka: zaznaczenie nie może zostać tam, gdzie go nie widać. */
 function turn(by) {
   const before = page;
+  anchor = null;
   goTo(page + by);
   if (page === before) return;
   select(found ? found[page * shape.per].key : null);
@@ -224,6 +233,7 @@ function turn(by) {
 }
 
 function select(key) {
+  anchor = null;
   const old = nodes.get(current);
   old?.classList.remove("current");
   if (old) old.ariaSelected = "false";
@@ -286,6 +296,7 @@ function fold(key, out) {
 }
 
 function unfold(key) {
+  tune(false);
   const grow = fold(key, false);
   folder = key;
   $("folder").hidden = false;
@@ -356,7 +367,7 @@ function adopt() {
 async function refresh() {
   const mark = changes;
   try {
-    const [state, list] = await Promise.all([invoke("launchpad_state"), loadApps()]);
+    const [state, list] = await Promise.all([mesh.ask(invoke("launchpad_state")), loadApps()]);
     if (state.top !== edges.top || state.bottom !== edges.bottom) {
       edges = { top: state.top, bottom: state.bottom };
       resize();
@@ -375,10 +386,50 @@ function resize() {
   drop(false);
   shut(true);
   measure();
+  mesh.draw();
   paint();
   goTo(page, true);
 }
 addEventListener("resize", resize);
+
+/* ---- wielkość ikon i siatka ---- */
+
+const [adjust, tuner] = [$("adjust"), $("tune")];
+tuner.append(mesh.node);
+const tuning = () => adjust.ariaExpanded === "true";
+
+/** Panel z kontrolkami: pod przyciskiem albo tam, gdzie kliknięto. Siatka pod nim zmienia się od razu. */
+function tune(on, at = null, keys = false) {
+  if (!on && !tuning()) return;
+  adjust.ariaExpanded = String(on);
+  if (!on) {
+    if (tuner.contains(document.activeElement)) search.focus();
+    glide(tuner, { opacity: 0, transform: "scale(.96)" }, 130).finished.then(() => tuning() || (tuner.hidden = true), () => {});
+    return;
+  }
+  drop(false);
+  shut();
+  mesh.draw();
+  tuner.hidden = false;
+  const { left, right, bottom } = adjust.getBoundingClientRect();
+  const { x, y } = at ?? { x: (left + right - tuner.offsetWidth) / 2, y: bottom + 10 };
+  const place = { x: clamp(x, 12, innerWidth - tuner.offsetWidth - 12), y: clamp(y, edges.top + 12, innerHeight - edges.bottom - tuner.offsetHeight - 12) };
+  tuner.style.left = `${place.x}px`;
+  tuner.style.top = `${place.y}px`;
+  tuner.style.setProperty("--at-x", `${-place.x}px`);
+  tuner.style.setProperty("--at-y", `${-place.y}px`);
+  tuner.style.transformOrigin = at ? `${at.x - place.x}px ${at.y - place.y}px` : "50% 0";
+  glide(tuner, { opacity: [0, 1], transform: ["scale(.92)", "none"] }, 240);
+  if (keys) mesh.focus();
+  else tuner.focus(); // po kliknięciu suwak nie musi się wyróżniać, a Tab i tak do niego prowadzi
+}
+adjust.addEventListener("click", ({ detail }) => tune(!tuning(), null, !detail));
+
+addEventListener("contextmenu", ({ target, clientX: x, clientY: y }) => {
+  if (drag || folder || target.closest("#field, #dots, #adjust, #tune")) return;
+  if (target.closest(".slot")) return tune(false); // ikona ma własne menu
+  tune(true, { x, y });
+});
 
 /* ---- przeciąganie ---- */
 
@@ -413,7 +464,7 @@ function aim() {
     if (out) return plan(null, null);
     return look(inner, contents(), x - inner.x, y - inner.y + panel.scrollTop, 0);
   }
-  const brim = shape.left * 0.7;
+  const brim = Math.min(shape.left * 0.7, innerWidth * 0.1);
   creep(drag.x < brim ? -1 : drag.x > innerWidth - brim ? 1 : 0);
   look(shape, now(), x, y, page * shape.per);
 }
@@ -530,10 +581,13 @@ function swipe({ clientX, timeStamp }) {
 }
 
 // Fokus zostaje w polu szukania, cokolwiek się kliknie.
-addEventListener("mousedown", (event) => event.target.closest("input, #field") || event.preventDefault());
+addEventListener("mousedown", (event) => event.target.closest("input, #field, #tune") || event.preventDefault());
 
 addEventListener("pointerdown", (event) => {
-  if (event.button || !event.isPrimary || event.target.closest("#field, #dots, #title")) return;
+  if (event.button || !event.isPrimary || event.target.closest("#dots, #title, #adjust, #tune")) return;
+  const aside = tuning(); // kliknięcie obok panelu tylko go zamyka
+  tune(false);
+  if (aside || event.target.closest("#field")) return;
   if (document.activeElement === title) {
     search.focus();
     if (!event.target.closest(".slot")) return; // to kliknięcie kończy tylko zmianę nazwy
@@ -580,6 +634,7 @@ const wheel = { at: 0, last: 0, sum: 0, turned: 0 };
 addEventListener("wheel", (event) => {
   if (folder && !event.ctrlKey) return;
   event.preventDefault();
+  if (event.target.closest("#tune")) return;
   const by = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
   if (event.ctrlKey || !by) return;
   const { timeStamp: at } = event;
@@ -596,6 +651,7 @@ addEventListener("wheel", (event) => {
 function seek() {
   drop(false);
   shut(true);
+  tune(false);
   const query = search.value.trim();
   found = query ? best([...apps.values()], query).map(({ target }) => program(target)) : null;
   select(null);
@@ -613,6 +669,7 @@ function escape() {
     title.value = opened().name;
     return search.focus();
   }
+  if (tuning()) return tune(false);
   if (folder) {
     const key = folder;
     shut();
@@ -629,6 +686,11 @@ addEventListener("keydown", (event) => {
   if (key === "Escape") return escape();
   if (activeElement === title) return void (key === "Enter" && search.focus());
   if (hold?.moved) return;
+  if (activeElement.closest("#adjust, #tune")) {
+    if (key.length > 1 || key === " " || ctrlKey) return; // to klawisze kontrolek, a litera znaczy szukanie
+    tune(false);
+    return search.focus();
+  }
   if (arrows[key] && !shiftKey && !ctrlKey) {
     event.preventDefault();
     step(...arrows[key]);
@@ -647,9 +709,14 @@ addEventListener("keydown", (event) => {
 
 paint();
 refresh();
-listen("close", () => drop(false), { target: { kind: "AnyLabel", label } });
+listen("close", () => {
+  drop(false);
+  tune(false);
+  mesh.flush();
+}, { target: { kind: "AnyLabel", label } });
 onOpen(() => {
   ready = 0;
+  tuner.hidden = true;
   search.value = "";
   seek();
   search.focus();

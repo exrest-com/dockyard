@@ -1,6 +1,6 @@
 //! Narzędzia asystenta: sterowanie oknami z crate `desktop` i do tego sam Dockyard.
 
-use crate::{agent::Agent, center::{self, Part}, look, music, publish, shell, show_popup, store_place, weather, Item, Located, Popup, Store};
+use crate::{agent::Agent, center::{self, Part}, look, music, pins, publish, shell, show_popup, store_place, weather, Item, Located, Popup, Store};
 use agent_api::{Host, Output, Tool, Toolbox};
 use desktop::Desktop;
 use serde_json::{json, Value};
@@ -86,20 +86,21 @@ impl Tools {
                 Ok(format!("\"{name}\" is on the shelf."))
             }
             "remove" => {
-                let item = named(&store.get().items, what)?;
+                let item = named(&programs(store.get().items), what)?;
                 host.step(&format!("Zdejmuję „{}” z półki", item.name));
                 crate::drop_item(&self.app, &item.target)?;
                 Ok(format!("Removed \"{}\" from the shelf.", item.name))
             }
             "order" => {
                 host.step("Układam półkę");
-                let items = store.get().items;
+                let items = programs(store.get().items);
                 let names = args["names"].as_array().ok_or("Give the item names in \"names\".")?;
                 let wanted: Vec<String> = names
                     .iter()
                     .filter_map(Value::as_str)
                     .map(|name| named(&items, name).map(|item| item.target))
                     .collect::<Result<_, _>>()?;
+                let wanted = store.peek(|config| pins::around_gaps(config, &wanted));
                 crate::reorder(self.app.clone(), wanted)?;
                 Ok(self.state())
             }
@@ -169,7 +170,7 @@ impl Tools {
 
     fn state(&self) -> String {
         let config = self.app.state::<Store>().get();
-        let names: Vec<&str> = config.items.iter().map(|i| i.name.as_str()).collect();
+        let names: Vec<&str> = config.items.iter().map(|i| if pins::is_gap(&i.target) { "|" } else { i.name.as_str() }).collect();
         let place = config.place.as_ref().map_or("not set".into(), |p| p.name.clone());
         format!(
             "Shelf, left to right: {}\nStyle: {}\nWeather place: {place}\nSwitched on: {}\nSwitched off: {}",
@@ -198,6 +199,11 @@ fn is_music(what: &str) -> bool {
     let page = what.trim_start_matches("https://").trim_end_matches('/');
     let name: String = what.chars().filter(|c| c.is_alphanumeric()).collect();
     page == "music.youtube.com" || ["youtubemusic", "ytmusic", "aeri", "ytmrs"].contains(&name.as_str())
+}
+
+/// Półka bez separatorów. Je stawia i przesuwa tylko człowiek.
+fn programs(items: Vec<Item>) -> Vec<Item> {
+    items.into_iter().filter(|item| !pins::is_gap(&item.target)).collect()
 }
 
 /// Pozycja, której nazwa jest taka jak podana albo ją zawiera.
@@ -243,13 +249,13 @@ impl Toolbox for Tools {
                     "do": {
                         "type": "string",
                         "enum": ["state", "add", "remove", "order", "show", "music", "weather", "style", "on", "off"],
-                        "description": "state: list the shelf and settings; add/remove: pin or unpin `what`; \
+                        "description": "state: list the shelf (“|” is a separator line, not an app; only the user adds or moves those) and settings; add/remove: pin or unpin `what`; \
                             order: arrange the shelf by `names`; show: open the popup `what`; \
                             music: play, pause, next, previous or open the user's YouTube Music (`what`), play with `query` finds and starts that song or video; without `what` tells what is playing; \
                             weather: town in `what`, or \"here\" for the user's location; \
                             style: switch the look of the bar to `what`, e.g. Dockyard (bar at the bottom) or macOS (thin bar at the top and a dock), or the user's own by name; \
                             on/off: switch a part in `what`: bar (the whole custom taskbar; off brings the Windows one back), \
-                            shelf, always (keep the shelf over windows), start, search, quick (Centrum sterowania: sound, microphone, Wi-Fi, \
+                            shelf, always (keep the shelf over windows), trash (the Recycle Bin at the right end of the shelf; only shows or hides it, never empties it), start, search, quick (Centrum sterowania: sound, microphone, Wi-Fi, \
                             brightness), calendar (off: the Windows version opens instead), launchpad (full-screen grid of apps in the macOS style), \
                             winkey (the Windows key opens our menu), files (folders open in our own Pliki window), fileskey (Win+E opens it too), preview (window thumbnails), weather, music, github, meters \
                             (widgets on the bar), autostart"
@@ -299,6 +305,14 @@ mod tests {
         for what in ["YouTube", "https://www.youtube.com", "https://music.youtube.com/watch?v=x", "muzyka", "", "Music"] {
             assert!(!is_music(what), "{what}");
         }
+    }
+
+    #[test]
+    fn separators_are_not_programs() {
+        let item = |name: &str, target: &str| Item { name: name.into(), target: target.into() };
+        let items = programs(vec![item("Notatnik", "a"), item("Separator", "dockyard:gap:1"), item("Kod", "b")]);
+        assert_eq!(items.iter().map(|item| item.name.as_str()).collect::<Vec<_>>(), ["Notatnik", "Kod"]);
+        assert!(named(&items, "separator").is_err());
     }
 
     #[test]

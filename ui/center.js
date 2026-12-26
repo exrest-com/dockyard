@@ -1,6 +1,8 @@
-/** Centrum Dockyard: działy w menu z boku. Prawie wszystkie mają nad sobą podgląd pulpitu na żywo, a wentylatory krzywe. */
+/** Centrum Dockyard: działy w menu z boku. Prawie wszystkie mają nad sobą podgląd pulpitu na żywo, a wentylatory krzywe.
+ *  Ta sama strona jest w okienku i w zwykłym, dużym oknie. */
 import { orb } from "./agent.js";
 import { GITHUB } from "./changes.js";
+import { createPad } from "./center-launchpad.js";
 import { createStyles } from "./center-look.js";
 import { el, invoke, label, listen, onOpen, warms } from "./common.js";
 import { createHeat } from "./heat.js";
@@ -9,6 +11,9 @@ import { degrees, describe } from "./sky.js";
 
 const $ = (id) => document.getElementById(id);
 const stage = $("stage");
+const big = label === "center-window"; // zwykłe, duże okno
+const ours = { target: { kind: "AnyLabel", label } }; // zdarzenia tylko dla tego okna
+document.documentElement.classList.toggle("big", big);
 const draw = (path) => `<svg viewBox="0 0 20 20" aria-hidden="true">${path}</svg>`;
 
 /** Nazwy części są też w src/center.rs. `needs` to część, bez której przełącznik na razie nic nie zmienia. */
@@ -16,6 +21,7 @@ const PARTS = {
   bar: { name: "Pasek", on: "Zamiast paska Windows", off: "Działa pasek Windows", icon: '<rect x="2.5" y="4" width="15" height="12" rx="2.2"/><path d="M5.5 13h2M9 13h2M12.5 13h2"/>' },
   shelf: { name: "Półka", on: "Skróty na dole ekranu", off: "Schowana", icon: '<path d="M3 15.5h14"/><rect x="4" y="8.5" width="4.4" height="4.4" rx="1.2"/><rect x="11.6" y="8.5" width="4.4" height="4.4" rx="1.2"/>' },
   always: { name: "Półka na wierzchu", on: "Nie chowa się pod oknami", off: "Chowa się pod oknami", needs: "shelf", icon: '<rect x="3" y="3.5" width="11" height="8.5" rx="1.8"/><rect x="6.5" y="9.5" width="10.5" height="7" rx="1.8" fill="currentColor" stroke="none"/>' },
+  trash: { name: "Kosz", on: "Na prawym końcu półki", off: "Nie ma go na półce", needs: "shelf", icon: '<path d="M4 5.8h12M8 5.6V4.2c0-.6.4-1 1-1h2c.6 0 1 .4 1 1v1.4M5.6 6l.7 9.3c.1.9.7 1.5 1.6 1.5h4.2c.9 0 1.5-.6 1.6-1.5l.7-9.3M8.5 8.8l.2 5M11.5 8.8l-.2 5"/>' },
   start: { name: "Start", on: "Menu od Dockyard", off: "Menu z Windows", needs: "bar", icon: '<rect x="3.5" y="3.5" width="5.4" height="5.4" rx="1.5"/><rect x="11.1" y="3.5" width="5.4" height="5.4" rx="1.5"/><rect x="3.5" y="11.1" width="5.4" height="5.4" rx="1.5"/><rect x="11.1" y="11.1" width="5.4" height="5.4" rx="1.5"/>' },
   search: { name: "Szukajka", on: "Szukanie od Dockyard", off: "Szukanie z Windows", needs: "bar", icon: '<circle cx="8.8" cy="8.8" r="5.3"/><path d="m12.8 12.8 4 4"/>' },
   quick: { name: "Centrum sterowania", on: "Dźwięk, mikrofon, sieć", off: "Panel z Windows", needs: "bar", icon: '<path d="M3.5 6.5h7M15 6.5h1.5M3.5 13.5H5M9.5 13.5h7"/><circle cx="12.7" cy="6.5" r="2.2"/><circle cx="7.2" cy="13.5" r="2.2"/>' },
@@ -35,16 +41,17 @@ const PARTS = {
 let state = {}; // nazwa części → czy włączona
 const say = (text) => ($("note").textContent = text);
 const heat = createHeat(say);
-const styles = createStyles({ stage, say, on: (part) => state[part] !== false });
+const pad = createPad({ say, on: (part) => state[part] !== false });
+const styles = createStyles({ stage, say, on: (part) => state[part] !== false, grows: big });
 
 /** Menu z boku. Nowy dział to nowy wpis: `page` buduje jego treść, `stage` pokazuje nad nią podgląd pulpitu,
- *  a `start` i `stop` mówią, od kiedy do kiedy ktoś na niego patrzy. */
+ *  a `start` i `stop` mówią, od kiedy do kiedy ktoś na niego patrzy. `hue` to barwa ikony w stylu macOS. */
 const SECTIONS = [
-  { name: "Wygląd", stage: true, edit: true, page: () => styles.nodes, stop: styles.stop, icon: '<path d="M10 3a7 7 0 1 0 0 14c1.4 0 1.9-.9 1.5-1.9-.5-1.3.2-2.4 1.6-2.4h1.5c1.5 0 2.4-1 2.4-2.6C17 6.1 13.9 3 10 3Z"/><circle class="dot" cx="6.7" cy="9.8" r="1.1"/><circle class="dot" cx="9.3" cy="6.5" r="1.1"/><circle class="dot" cx="13" cy="7.5" r="1.1"/>' },
-  { name: "Nakładki", stage: true, page: overlays, icon: '<rect x="2.8" y="3.5" width="14.4" height="13" rx="2.4"/><path d="M6 13.3h8"/>' },
-  { name: "Widgety", stage: true, page: widgets, icon: '<rect x="3" y="3" width="6" height="8" rx="1.7"/><rect x="11" y="3" width="6" height="4.6" rx="1.7"/><rect x="3" y="13" width="6" height="4" rx="1.7"/><rect x="11" y="9.6" width="6" height="7.4" rx="1.7"/>' },
-  { name: "Wentylatory", page: () => heat.nodes, start: heat.start, stop: heat.stop, icon: '<circle cx="10" cy="10" r="1.6"/><path d="M10 8.4c-1.6-1.7-1.7-5 .6-5.3 2.500-.3 2.800 3.300.9 5.600M11.400 10.800c2.300-.5 5.100 1.100 4.200 3.200-1 2.300-4.300.8-5.300-2M8.600 10.800c-.7 2.200-3.500 3.900-4.900 2.100-1.500-2 1.400-4.100 4.300-3.500"/>' },
-  { name: "Program", stage: true, page: program, icon: PARTS.autostart.icon },
+  { name: "Wygląd", hue: "#6b62e8", stage: true, edit: true, page: () => styles.nodes, stop: styles.stop, icon: '<path d="M10 3a7 7 0 1 0 0 14c1.4 0 1.9-.9 1.5-1.9-.5-1.3.2-2.4 1.6-2.4h1.5c1.5 0 2.4-1 2.4-2.6C17 6.1 13.9 3 10 3Z"/><circle class="dot" cx="6.7" cy="9.8" r="1.1"/><circle class="dot" cx="9.3" cy="6.5" r="1.1"/><circle class="dot" cx="13" cy="7.5" r="1.1"/>' },
+  { name: "Nakładki", hue: "#2f7cf6", stage: true, page: overlays, start: () => pad.ask(), icon: '<rect x="2.8" y="3.5" width="14.4" height="13" rx="2.4"/><path d="M6 13.3h8"/>' },
+  { name: "Widgety", hue: "#2fa56b", stage: true, page: widgets, icon: '<rect x="3" y="3" width="6" height="8" rx="1.7"/><rect x="11" y="3" width="6" height="4.6" rx="1.7"/><rect x="3" y="13" width="6" height="4" rx="1.7"/><rect x="11" y="9.6" width="6" height="7.4" rx="1.7"/>' },
+  { name: "Wentylatory", hue: "#1f97bd", page: () => heat.nodes, start: heat.start, stop: heat.stop, icon: '<circle cx="10" cy="10" r="1.6"/><path d="M10 8.4c-1.6-1.7-1.7-5 .6-5.3 2.500-.3 2.800 3.300.9 5.600M11.400 10.800c2.300-.5 5.100 1.100 4.200 3.200-1 2.300-4.300.8-5.300-2M8.600 10.800c-.7 2.200-3.500 3.900-4.900 2.100-1.500-2 1.400-4.100 4.300-3.500"/>' },
+  { name: "Program", hue: "#86868c", stage: true, page: program, icon: PARTS.autostart.icon },
 ];
 
 let hot = ""; // część, na którą wskazuje mysz
@@ -98,12 +105,12 @@ const READ = 700; // ms
 let asked = 0;
 const leave = row("Zamknij Dockyard", "Wraca pasek Windows", '<path d="m6 6 8 8M14 6l-8 8"/>');
 leave.addEventListener("click", () => {
-  if (!asked) return ask(true);
+  if (!asked) return doubt(true);
   if (performance.now() - asked > READ) invoke("quit").catch((reason) => ($("note").textContent = String(reason)));
 });
-leave.addEventListener("blur", () => ask(false));
-leave.addEventListener("pointerleave", () => ask(false));
-function ask(on) {
+leave.addEventListener("blur", () => doubt(false));
+leave.addEventListener("pointerleave", () => doubt(false));
+function doubt(on) {
   asked = on ? performance.now() : 0;
   leave.classList.toggle("sure", on);
   leave.querySelector("small").textContent = on ? "Na pewno? Kliknij jeszcze raz" : "Wraca pasek Windows";
@@ -128,9 +135,11 @@ function group(title, nodes, look = "cards") {
 }
 
 function overlays() {
-  const nodes = [group("Pasek i półka", ["bar", "preview", "shelf", "always"].map(card)), group("Okienka", ["start", "search", "quick", "calendar", "launchpad", "winkey"].map(card)), group("Pliki i foldery", ["files", "fileskey"].map(card))];
+  const nodes = [group("Pasek i półka", ["bar", "preview", "shelf", "always", "trash"].map(card)), group("Okienka", ["start", "search", "quick", "calendar", "launchpad", "winkey"].map(card)), group("Launchpad", [pad.node], "panel"), group("Pliki i foldery", ["files", "fileskey"].map(card))];
   add = extra("shelf", "Dodaj aplikację do półki", '<path d="M10 4v12M4 10h12"/>', () => invoke("open_popup", { name: "picker" }));
   warms(add, "picker");
+  split = extra("shelf", "Dodaj separator do półki", '<path d="M10 3.5v13"/><rect x="2.8" y="7.3" width="4" height="5.4" rx="1.2"/><rect x="13.2" y="7.3" width="4" height="5.4" rx="1.2"/>', () =>
+    invoke("add_gap", { after: null }).then(() => ask("items")).then(pinned).catch((reason) => say(String(reason))));
   return nodes;
 }
 
@@ -277,13 +286,14 @@ function program() {
   return nodes;
 }
 
-let tune, add;
+let tune, add, split;
 let shown = null; // otwarty dział
 let open = false; // czy okno jest na ekranie
 const pages = new Map();
 for (const section of SECTIONS) {
   const tab = el("button", "section");
   tab.innerHTML = draw(section.icon);
+  tab.style.setProperty("--hue", section.hue);
   tab.append(el("span", "", { textContent: section.name }));
   tab.addEventListener("click", () => visit(section));
   $("sections").append(tab);
@@ -297,12 +307,13 @@ function visit(section) {
   shown?.stop?.();
   shown = section;
   for (const [one, { tab }] of pages) tab.ariaCurrent = one === section ? "page" : null;
+  $("title").textContent = section.name;
   stage.hidden = !section.stage;
   styles.edit(Boolean(section.edit));
   $("page").replaceChildren(pages.get(section).page);
   $("page").scrollTop = 0;
   $("note").textContent = "";
-  ask(false);
+  doubt(false);
   point("");
   if (open) section.start?.();
   invoke("leave_note", { note: { section: SECTIONS.indexOf(section) } }); // nieużywane centrum znika z pamięci, a ma wrócić w to samo miejsce
@@ -369,19 +380,32 @@ function show() {
   stage.classList.toggle("always", state.always);
   stage.classList.toggle("assistant", state.assistant);
   tune.hidden = !state.assistant;
-  add.hidden = !state.shelf;
+  add.hidden = split.hidden = !state.shelf;
   styles.refresh();
+  pad.refresh();
   tell();
 }
 
+const ask = (name) => invoke(name).catch(() => null);
 /** Na podglądzie jest to, co naprawdę widać na pasku. Czego nie ma, to zostaje ogólne. */
-async function dress() {
-  const time = new Date().toLocaleTimeString("pl", { hour: "2-digit", minute: "2-digit" });
-  $("time").textContent = stage.querySelector(".native time").textContent = time;
-  const ask = (name) => invoke(name).catch(() => null);
+function dress() {
+  tick();
   ask("backdrop").then((wall) => (stage.style.backgroundImage = wall?.image ? `url("${wall.image}")` : ""));
   townState.ask();
   release.ask();
+  outside();
+  musicState.ask().then(play);
+  ask("github_news").then(news);
+  ask("items").then(pinned);
+  ask("groups").then(running);
+  ask("trash_state").then((bin) => styles.fill({ full: Boolean(bin?.full) }));
+}
+
+function tick() {
+  const time = new Date().toLocaleTimeString("pl", { hour: "2-digit", minute: "2-digit" });
+  $("time").textContent = stage.querySelector(".native time").textContent = time;
+}
+function outside() {
   ask("weather").then((weather) => {
     const now = weather?.data?.current;
     const { icon, text } = describe(now?.weather_code ?? 2, now?.is_day ?? 1);
@@ -390,41 +414,93 @@ async function dress() {
     styles.fill({ weather: text });
     $("degrees").textContent = now ? degrees(now.temperature_2m) : "";
   });
-  musicState.ask().then((music) => {
-    $("track").textContent = music?.track?.title ?? "Muzyka";
-    paintCover($("cover"), music?.track?.cover);
-  });
-  ask("github_news").then((news) => ($("repo").textContent = news?.latest?.repo.split("/")[1] ?? "GitHub"));
-  ask("items").then((items) => styles.fill({ items: items ?? [] }));
-  ask("groups").then((groups) => styles.fill({ groups: groups ?? [] }));
+}
+function play(music) {
+  $("track").textContent = music?.track?.title ?? "Muzyka";
+  paintCover($("cover"), music?.track?.cover);
+}
+const news = (now) => ($("repo").textContent = now?.latest?.repo.split("/")[1] ?? "GitHub");
+const pinned = (items) => styles.fill({ items: items ?? [] });
+// Bez tytułów okien: zmieniają się co chwilę, a podgląd ich nie pokazuje.
+const running = (groups) => styles.fill({ groups: (groups ?? []).map(({ target, name, active }) => ({ target, name, active })) });
+
+/** Od teraz ktoś na to patrzy: okienko się otworzyło albo duże okno wróciło na ekran. */
+function wake() {
+  open = true;
+  shown.start?.();
+  refresh(); // autostart można zmienić też w Menedżerze zadań
+  dress();
+  styles.ask(); // do folderu ze stylami mogło coś trafić
+}
+function rest() {
+  open = false;
+  shown.stop?.();
+  pad.flush();
 }
 
-addEventListener("keydown", ({ key }) => key === "Escape" && invoke("close_popup"));
+/** To, co zmieniło się w drugim Centrum albo na pulpicie. Gdy nikt nie patrzy, szkoda pracy, bo `wake` i tak pyta o wszystko. */
+const hear = (name, act) => listen(name, ({ payload }) => open && act(payload));
+
+addEventListener("keydown", ({ key }) => key === "Escape" && !big && invoke("close_popup"));
+$("enlarge").addEventListener("click", () => invoke("center_window", { section: SECTIONS.indexOf(shown) }).catch((reason) => say(String(reason))));
 await listen("parts", ({ payload }) => {
   state = payload;
   show();
 });
-await listen("update", ({ payload }) => release.tell(payload), { target: { kind: "AnyLabel", label } });
-await listen("close", () => {
-  open = false;
-  shown.stop?.();
-}, { target: { kind: "AnyLabel", label } });
+await listen("update", ({ payload }) => release.tell(payload), ours);
+await listen("close", rest, ours);
+await listen("center-section", ({ payload }) => visit(SECTIONS[payload] ?? shown), ours);
+await hear("landed", () => pad.ask()); // pasek i dok stoją już w nowym miejscu, więc siatka Launchpada liczy się od nowa
+await hear("place", () => {
+  townState.ask();
+  outside();
+});
+await hear("music", (music) => {
+  musicState.tell(music);
+  play(music);
+});
 async function refresh() {
   state = await invoke("center_state");
   show();
 }
 visit(SECTIONS[(await invoke("left_note"))?.section] ?? SECTIONS[0]);
 await refresh();
-onOpen(() => {
-  open = true;
-  shown.start?.();
+if (big) await settle();
+else onOpen(() => {
   $("note").textContent = "";
-  ask(false);
+  doubt(false);
   point("");
   $("page").scrollTop = 0;
+  greet();
+  wake();
+});
+
+/** Znak Dockyard wyrasta na powitanie. */
+function greet() {
   document.body.classList.add("fresh");
   setTimeout(() => document.body.classList.remove("fresh"), 900);
-  refresh(); // autostart można zmienić też w Menedżerze zadań
-  dress();
-  styles.ask(); // do folderu ze stylami mogło coś trafić
-});
+}
+
+/** Duże okno stoi otwarte długo, więc podgląd sam nadąża za pulpitem. Zminimalizowane niczego nie pyta. */
+async function settle() {
+  const { setFrame } = await import("./center-window.js");
+  setFrame(rest);
+  await hear("items", pinned);
+  await hear("groups", running);
+  await hear("github-news", news);
+  await hear("wallpaper", dress);
+  await hear("trash", ({ full }) => styles.fill({ full }));
+  // Okno zamyka też Alt+F4 i menu na pasku, a wtedy strona znika od razu razem z tym, co czekało na zapis.
+  const keep = () => [heat, styles, pad].forEach((part) => part.flush());
+  addEventListener("blur", keep);
+  addEventListener("keydown", ({ key }) => key === "Alt" && keep());
+  document.addEventListener("visibilitychange", () => (document.hidden ? rest() : wake()));
+  addEventListener("focus", () => {
+    if (!open) return;
+    refresh();
+    dress();
+  });
+  setInterval(() => open && tick(), 20000);
+  greet();
+  if (!document.hidden) wake();
+}

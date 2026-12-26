@@ -138,17 +138,26 @@ footer { grid-area: foot; }
 [data-explorer="columns"] {
   --pane: rgb(16 16 19 / 52%);
   --soft: rgb(255 255 255 / 14%);
+  --pill: rgb(255 255 255 / 8%);
   body { grid-template: "side head" 52px "side main" minmax(0, 1fr) "side foot" 30px / 204px minmax(0, 1fr); }
   :is(#up) { display: none; }
 
   :is(header, #middle, footer) { background: var(--pane); }
-  header { gap: 6px; padding: 0 14px 0 10px; border-bottom: 1px solid var(--line); }
-  #nav { display: flex; }
+  header { gap: 8px; padding: 0 12px; border-bottom: 1px solid var(--line); }
+  /* Przyciski leżą razem w szklanych kapsułkach. */
+  :is(#nav, #views, #sort, #share, #find) { background: var(--pill); box-shadow: inset 0 1px 0 var(--shine); }
+  #nav { display: flex; border-radius: 16px; }
   .round { border-radius: 50%; }
   #title { flex: 1; margin-left: 4px; font-size: 15px; }
-  #show { display: flex; align-items: center; gap: 4px; }
-  #views { display: flex; margin-right: 6px; padding: 3px; border-radius: 9px; background: rgb(255 255 255 / 7%); }
-  #views .round { width: 34px; height: 24px; color: var(--muted); border-radius: 7px; }
+  #show { display: flex; align-items: center; }
+  #views { display: flex; margin-right: 8px; padding: 3px; border-radius: 16px; }
+  #views .round { width: 34px; height: 26px; color: var(--muted); border-radius: 13px; }
+  :is(#sort, #share) { width: 36px; }
+  #sort { border-radius: 16px 0 0 16px; }
+  #share { border-radius: 0 16px 16px 0; }
+  :is(#sort, #share):not(:disabled):hover { background: var(--soft); }
+  #share:disabled { opacity: 1; }
+  #share:disabled .i { opacity: .4; }
   #views .round .i { width: 16px; height: 16px; }
   #views .round:hover { color: var(--text); background: none; }
   #views [aria-checked="true"] { color: var(--text); background: rgb(255 255 255 / 17%) !important; }
@@ -157,17 +166,12 @@ footer { grid-area: foot; }
   #find button { width: 32px; height: 32px; border-radius: 50%; }
   #seek:hover { background: var(--raised); }
   #search { flex: none; width: 0; transition: width .28s var(--ease); }
-  #find:is(:focus-within, .on) { background: rgb(255 255 255 / 9%); }
   #find:is(:focus-within, .on) #search { width: 150px; }
   #find:focus-within { box-shadow: 0 0 0 2px var(--focus); }
 
-  /* Przyciski okna: szare kółka po lewej. Znaki widać zawsze, bo bez kolorów nic innego ich nie rozróżnia. */
+  /* Przyciski okna: kolorowe kółka po lewej (lights.css). */
   #grip { position: absolute; left: 0; top: 0; width: 204px; height: 52px; }
-  #frame { position: absolute; left: 16px; top: 15px; z-index: 1; display: flex; gap: 1px; }
-  #frame .round { width: 22px; height: 22px; background: none; }
-  #frame .round::before { content: ""; grid-area: 1 / 1; width: 15px; height: 15px; border-radius: 50%; background: rgb(255 255 255 / 22%); transition: background .14s; }
-  #frame .round:hover::before { background: rgb(255 255 255 / 38%); }
-  #frame .i { grid-area: 1 / 1; z-index: 1; width: 10px; height: 10px; stroke-width: 2.6; opacity: .85; }
+  #frame { position: absolute; left: 14px; top: 15px; z-index: 1; }
 
   #places { gap: 1px; padding: 52px 10px 12px; background: rgb(255 255 255 / 5%); }
   #places h2 { padding: 10px 8px 4px; font-size: 11.5px; font-weight: 600; }
@@ -188,13 +192,10 @@ footer { grid-area: foot; }
   [data-explorer="columns"] {
     --pane: rgb(255 255 255 / 58%);
     --soft: rgb(0 0 0 / 10%);
+    --pill: rgb(0 0 0 / 6%);
     #places { background: rgb(0 0 0 / 3%); }
     .place:hover { background: rgb(0 0 0 / 5%); }
-    #views { background: rgb(0 0 0 / 6%); }
     #views [aria-checked="true"] { background: #fff !important; box-shadow: 0 1px 3px rgb(0 0 0 / 16%); }
-    #find:is(:focus-within, .on) { background: rgb(0 0 0 / 6%); }
-    #frame .round::before { background: rgb(0 0 0 / 15%); }
-    #frame .round:hover::before { background: rgb(0 0 0 / 26%); }
   }
 }
 @media (max-width: 899px) {

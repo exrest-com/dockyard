@@ -1,4 +1,5 @@
 import { el, forgetIcon, iconFor, invoke, label as windowName, listen, onFiles, onLook, onShift, stands, warms, warmsMenu } from "./common.js";
+import { trashIcon } from "./trash.js";
 
 const root = document.documentElement;
 const shelf = document.getElementById("shelf");
@@ -23,6 +24,9 @@ let slot = null; // miejsce na upuszczany plik
 let leaveTimer = 0; // odliczanie do zamknięcia tego miejsca
 let cursor = null; // kursor w układzie listy; null, gdy nic nie powiększamy
 let frame = 0;
+let bin = { shown: false, full: false }; // Kosz: czy stoi na półce i czy coś w nim leży
+let held = null; // pliki trzymane nad półką
+let feeding = false; // trzymane nad samym Koszem
 let extra = 0; // dodatkowy margines po bokach, bo powiększone ikony wychodzą poza listę
 
 const SIDE = 90; // margines okna po bokach (src/dock.rs)
@@ -30,8 +34,11 @@ const PULL = 26; // o ile pikseli nad półkę trzeba wyciągnąć ikonę, żeby
 const SPREAD = 2; // od ilu odstępów ikon w bok powiększenie gaśnie
 const CAP = 170; // najwięcej, o ile półka urośnie łącznie; po połowie z każdej strony mieści się w bocznym marginesie
 
+/** Separator to pozycja na liście skrótów, tyle że bez programu (src/pins.rs). */
+const isGap = ({ target }) => target.startsWith("dockyard:gap:");
+
 const apps = () => [...list.querySelectorAll(".app")];
-const pinNodes = () => [...list.querySelectorAll('.app[data-kind="pin"]')];
+const pinNodes = () => [...list.querySelectorAll('[data-kind="pin"]')]; // razem z separatorami, bo liczą się w kolejności
 const runNodes = () => [...list.querySelectorAll('.app[data-kind="run"]')];
 
 /* ---- programy uruchomione i przypięte ---- */
@@ -87,7 +94,6 @@ function aim(x) {
 function tick() {
   frame = 0;
   const row = apps();
-  if (!row.length) return;
   const zoom = style?.dock.zoom ?? 1;
   // Pozycje w spoczynku: przesunięcia transformacjami nie zmieniają offsetLeft, a margines półki przesuwa wszystko razem.
   const rest = row.map((node) => ({ left: node.offsetLeft - list.offsetLeft, width: node.offsetWidth }));
@@ -109,25 +115,27 @@ function tick() {
   });
 
   const grown = row.reduce((sum, node, i) => sum + rest[i].width * (node.size - 1), 0);
-  let at = rest[0].left - grown / 2; // lewa krawędź widocznego rzędu
+  let at = row.length ? rest[0].left - grown / 2 : 0; // lewa krawędź widocznego rzędu
   let before = 0; // szerokość poprzedniej ikony po powiększeniu
+  const pushed = new Map(); // o ile odsuwa się to, co stoi tuż przed ikoną
   row.forEach((node, i) => {
     const width = rest[i].width * node.size;
     if (i) {
       const end = at + before; // koniec poprzedniej ikony po powiększeniu
       at = end + rest[i].left - (rest[i - 1].left + rest[i - 1].width);
-      if (node.previousElementSibling === divider) {
-        // Kreska stoi między ikonami, więc jedzie za środkiem tego odstępu.
-        const middle = (rest[i - 1].left + rest[i - 1].width + rest[i].left) / 2;
-        const moved = (end + at) / 2 - middle;
-        divider.style.translate = moved ? `${moved}px 0` : "";
-      }
     }
+    pushed.set(node, at - rest[i].left);
     const shift = at + width / 2 - (rest[i].left + rest[i].width / 2);
     node.style.translate = shift ? `${shift}px 0` : "";
     node.style.scale = node.size === 1 ? "" : `${node.size}`;
     before = width;
   });
+  // Odstępy między ikonami nie rosną, więc kreska jedzie razem z tym, w którym stoi. Za ostatnią ikoną idzie jej koniec.
+  let push = row.length ? at + before - (rest.at(-1).left + rest.at(-1).width) : 0;
+  for (const node of [...list.children].reverse()) {
+    if (pushed.has(node)) push = pushed.get(node);
+    else if (node.matches(".line, .gap")) node.style.translate = push ? `${push}px 0` : "";
+  }
 
   const pad = grown / 2;
   if (Math.abs(pad - extra) > 0.01) {
@@ -183,8 +191,52 @@ function ripple(from) {
 
 /** Położenie ikony w układzie. Pomija trwające animacje, przez które ikony zamieniałyby się w kółko. */
 function place(node) {
-  const left = shelf.getBoundingClientRect().left + shelf.clientLeft + node.offsetLeft;
-  return { left, right: left + node.offsetWidth, middle: left + node.offsetWidth / 2 };
+  const box = shelf.getBoundingClientRect();
+  const scale = box.width / shelf.offsetWidth || 1; // uniesiona półka jest trochę większa
+  const left = box.left + (shelf.clientLeft + node.offsetLeft) * scale;
+  return { left, right: left + node.offsetWidth * scale, middle: left + (node.offsetWidth * scale) / 2 };
+}
+
+/** Czy kursor jest nad Koszem. Okno, które łapie pliki, sięga wysoko nad półkę i zasłania cudze okna, a tam nikt nie celuje w Kosz.
+ *  Gdy kursor już nad nim jest (`already`), granica z prawej się odsuwa: luka na ikonę się zamyka i Kosz
+ *  przesuwa się w lewo o połowę jej szerokości, a bez tego wracałby i uciekał w kółko. */
+function overBin(x, y, already) {
+  if (!bin.shown) return false;
+  const { left, right } = place(trash);
+  const [glass, own] = [shelf, trash].map((node) => node.getBoundingClientRect());
+  if (y < Math.min(glass.top, own.top) - (already ? 14 : 4)) return false;
+  if (!docked && y > glass.bottom + 8) return false; // pod półką leży pasek, a pod dokiem jest już tylko krawędź ekranu
+  // Długa półka ma kilka rzędów, a Kosz stoi w ostatnim.
+  if (!docked && list.offsetHeight > 2 * trash.offsetHeight && y < own.top - 2) return false;
+  return x >= left - 2 && x <= right + (already ? trash.offsetWidth / 2 + 14 : 6);
+}
+
+/** Trzymane pliki trafią albo do Kosza, albo w lukę między ikonami. */
+function hold({ paths, x, y }) {
+  clearTimeout(leaveTimer);
+  held = paths ?? held;
+  if (!held) return;
+  feed(overBin(x, y, feeding));
+  if (feeding) shutSlot(); // uniesiona półka zostaje uniesiona, żeby Kosz nie uciekał spod kursora
+  else openSlot({ paths: held, x });
+}
+
+function feed(on) {
+  if (feeding === on) return;
+  feeding = on;
+  trash.classList.toggle("taking", on);
+  if (!on) return label.classList.contains("problem") || label.classList.remove("shown");
+  setNear(null);
+  clearTimeout(problemTimer);
+  label.classList.remove("problem");
+  showLabel("Przenieś do Kosza", trash);
+}
+
+/** Pliki zabrano znad półki. */
+function letGo() {
+  held = null;
+  feed(false);
+  closeSlot();
 }
 
 /** Pozycja wśród przypiętych skrótów, na którą wskazuje kursor. */
@@ -202,11 +254,11 @@ function moveSlot({ x }) {
 }
 
 function openSlot({ paths, x }) {
-  clearTimeout(leaveTimer);
   if (slot?.dataset.path === paths[0]) return moveSlot({ x }); // plik tylko na chwilę wyszedł poza pole
   closeSlot();
   setNear(null);
   root.classList.add("dropping");
+  if (root.classList.contains("empty") && bin.shown) return; // obok Kosza stoi podpowiedź i to ona czeka na plik
   slot = el("div", "slot");
   slot.dataset.path = paths[0];
   slot.append(iconFor({ target: paths[0], name: paths[0].split("\\").at(-1) }));
@@ -217,6 +269,10 @@ function openSlot({ paths, x }) {
 
 function closeSlot() {
   root.classList.remove("dropping");
+  shutSlot();
+}
+
+function shutSlot() {
   if (!slot) return;
   const old = slot;
   slot = null;
@@ -224,8 +280,12 @@ function closeSlot() {
   setTimeout(() => old.remove(), 200);
 }
 
-async function dropFiles({ paths, x }) {
+async function dropFiles({ paths, x, y }) {
   clearTimeout(leaveTimer);
+  const eaten = overBin(x, y, feeding);
+  held = null;
+  feed(false);
+  if (eaten) return throwAway(paths);
   const index = dropIndex(x);
   root.classList.remove("dropping");
   try {
@@ -236,6 +296,39 @@ async function dropFiles({ paths, x }) {
     showProblem(String(reason));
   }
   closeSlot();
+}
+
+/* ---- Kosz ---- */
+
+const edge = el("div", "line"); // kreska przed Koszem
+const trash = el("button", "app", { ariaLabel: "Kosz" });
+trash.dataset.kind = "trash";
+trash.dataset.target = "shell:RecycleBinFolder";
+trash.dataset.name = "Kosz";
+trash.append(trashIcon());
+trash.addEventListener("click", () => launch(trash));
+trash.addEventListener("contextmenu", (event) => {
+  event.stopPropagation();
+  invoke("trash_menu");
+});
+
+function showBin(next) {
+  const moves = next.shown !== bin.shown;
+  bin = next;
+  trash.querySelector(".trash").classList.toggle("full", bin.full);
+  if (moves && loaded) arrange();
+}
+
+/** Przenosi pliki do Kosza. Czego nie da się tam włożyć, zostaje na miejscu, a półka mówi dlaczego. */
+async function throwAway(paths) {
+  closeSlot();
+  play(trash, "fed");
+  try {
+    const { undo, stopped } = await invoke("trash_take", { paths });
+    if (stopped && undo) showProblem(undo.includes(", bez ") ? undo : `${undo}. Reszta została pominięta.`); // „Przeniesiono do Kosza: 2, bez …” mówi już samo
+  } catch (reason) {
+    showProblem(String(reason));
+  }
 }
 
 /* ---- ikony ---- */
@@ -252,13 +345,30 @@ function createNode(type, { name, target }) {
   });
   button.addEventListener("pointerenter", () => hover(button));
   button.addEventListener("pointerdown", (event) => {
-    if (event.button !== 0) return;
-    const icon = button.querySelector(".icon");
-    drag = { node: button, icon, startX: event.clientX, startY: event.clientY, moved: false, leaving: false, x: event.clientX, y: event.clientY };
-    // Capture na liście, nie na ikonie: przestawienie ikony w DOM odebrałoby jej capture.
-    list.setPointerCapture(event.pointerId);
+    if (event.button === 0) grab(event, button, button.querySelector(".icon"));
   });
   return button;
+}
+
+function grab(event, node, icon) {
+  drag = { node, icon, startX: event.clientX, startY: event.clientY, moved: false, leaving: false, x: event.clientX, y: event.clientY };
+  // Capture na liście, nie na ikonie: przestawienie ikony w DOM odebrałoby jej capture.
+  list.setPointerCapture(event.pointerId);
+}
+
+/** Separator: cienka kreska, ale łapie się ją też tuż obok. Nie rośnie i nie ma podpisu. */
+function createGap({ target, name }) {
+  const node = el("div", "gap", { role: "separator" });
+  const line = el("span", "line");
+  Object.assign(node.dataset, { kind: "pin", target, name });
+  node.append(line);
+  node.addEventListener("contextmenu", (event) => {
+    event.stopPropagation();
+    invoke("show_menu", { target });
+  });
+  node.addEventListener("pointerdown", (event) => event.button === 0 && grab(event, node, line));
+  if (loaded) play(node, "landed");
+  return node;
 }
 
 /** Ustawia to, co pokazuje ikona: nazwę i, w doku, program, który za nią stoi. */
@@ -319,17 +429,23 @@ function moveDragged(event) {
   }
 
   const pinnedOne = node.dataset.kind === "pin";
-  const leaving = pinnedOne && y < shelf.getBoundingClientRect().top - PULL;
+  const gap = node.matches(".gap");
+  const binned = pinnedOne && y >= shelf.getBoundingClientRect().top - PULL && overBin(x, Math.max(y, shelf.getBoundingClientRect().top), drag.leaving);
+  const leaving = pinnedOne && (binned || y < shelf.getBoundingClientRect().top - PULL);
+  trash.classList.toggle("taking", binned);
   if (leaving !== drag.leaving) {
     drag.leaving = leaving;
     node.classList.toggle("leaving", leaving);
-    if (leaving) showLabel("Puść, żeby zdjąć z półki", shelf);
+    if (leaving) showLabel(gap ? "Puść, żeby usunąć separator" : "Puść, żeby zdjąć z półki", shelf);
     else label.classList.remove("shown");
   }
   if (pinnedOne && !leaving) {
     const over = pinNodes().find((other) => {
-      const { left, right } = place(other);
-      return other !== node && x > left && x < right;
+      const { left, right, middle } = place(other);
+      if (other === node || x <= left || x >= right) return false;
+      if (!gap) return true;
+      // Wąska kreska po zamianie z ikoną dalej jest nad nią, więc zamienia się dopiero za jej środkiem.
+      return node.compareDocumentPosition(other) & Node.DOCUMENT_POSITION_FOLLOWING ? x > middle : x < middle;
     });
     if (over) {
       const forward = node.compareDocumentPosition(over) & Node.DOCUMENT_POSITION_FOLLOWING;
@@ -365,8 +481,9 @@ async function endDrag(released) {
   if (!drag) return;
   const { node, icon, moved, leaving, x, y } = drag;
   drag = null;
+  trash.classList.remove("taking");
   if (!moved) {
-    if (released) activate(node);
+    if (released && !node.matches(".gap")) activate(node);
     return;
   }
   if (node.dataset.kind === "run") {
@@ -396,7 +513,7 @@ async function endDrag(released) {
 
 /* ---- układ ---- */
 
-/** Ikony przypięte, kreska, a po niej uruchomione programy, które nie są przypięte. */
+/** Ikony przypięte, kreska, a po niej uruchomione programy, które nie są przypięte. Na końcu, za swoją kreską, Kosz. */
 function arrange(fresh = []) {
   const shown = docked ? looseGroups() : [];
   const kept = new Set(items.map((item) => item.target));
@@ -419,9 +536,9 @@ function arrange(fresh = []) {
       slot = null;
     }
     const pins = items.map((item) => {
-      if (!pinned.has(item.target)) pinned.set(item.target, createNode("pin", item));
+      if (!pinned.has(item.target)) pinned.set(item.target, isGap(item) ? createGap(item) : createNode("pin", item));
       const node = pinned.get(item.target);
-      update(node, item.name, docked ? runningOf(item) : null);
+      if (!isGap(item)) update(node, item.name, docked ? runningOf(item) : null);
       return node;
     });
     const runs = shown.map((group) => {
@@ -431,14 +548,16 @@ function arrange(fresh = []) {
       return node;
     });
     divider.hidden = !(pins.length && runs.length);
-    const order = [...pins, divider, ...runs];
+    const order = [...pins, divider, ...runs, ...(bin.shown ? [edge, trash] : [])];
+    if (!bin.shown) for (const node of [edge, trash]) node.remove();
     let at = list.firstElementChild;
     for (const node of order) {
       while (at?.classList.contains("slot")) at = at.nextElementSibling; // miejsce na plik zostaje tam, gdzie jest
       if (at === node) at = at.nextElementSibling;
       else list.insertBefore(node, at);
     }
-    root.classList.toggle("empty", !pins.length && !runs.length);
+    root.classList.toggle("empty", items.every(isGap) && !runs.length);
+    root.classList.toggle("binned", bin.shown);
   });
   for (const { target } of fresh) play(pinned.get(target), "landed");
   if (fresh.length) {
@@ -453,9 +572,11 @@ function arrange(fresh = []) {
 function fit() {
   list.style.maxWidth = docked ? "" : `${screen.availWidth - 320}px`;
   let icon = style?.dock.icon ?? 32;
-  const count = pinned.size + running.size;
+  const gaps = items.filter(isGap).length;
+  const count = pinned.size - gaps + running.size + bin.shown;
   if (docked && count) {
-    const room = screen.availWidth - 2 * SIDE - 20 - 9; // 20: padding półki, 9: kreska z odstępami
+    const lines = 9 + 11 * (gaps + bin.shown); // kreska z marginesami, a przy kolejnych także odstęp od sąsiada
+    const room = screen.availWidth - 2 * SIDE - 20 - lines; // 20: padding półki
     const fitting = Math.floor((room - 2 * (count - 1)) / count) - 14;
     icon = Math.max(24, Math.min(icon, fitting));
   }
@@ -468,7 +589,7 @@ function reportLayout() {
 }
 
 function showItems(next) {
-  const fresh = next.filter((item) => loaded && !pinned.has(item.target));
+  const fresh = next.filter((item) => loaded && !pinned.has(item.target) && !isGap(item));
   const kept = new Set(next.map((item) => item.target));
   for (const target of pinned.keys()) if (!kept.has(target)) forgetIcon(target);
   items = next;
@@ -508,7 +629,8 @@ await listen("groups", ({ payload }) => {
   if (docked && !drag?.moved) arrange(); // w trakcie przeciągania ikony wróciłyby na stare miejsca; odświeży je `endDrag`
 });
 await listen("problem", ({ payload }) => showProblem(payload), here);
-await onFiles({ enter: openSlot, over: moveSlot, leave: () => (leaveTimer = setTimeout(closeSlot, 140)), drop: dropFiles });
+await listen("trash", ({ payload }) => showBin(payload), here);
+await onFiles({ enter: hold, over: hold, leave: () => (leaveTimer = setTimeout(letGo, 140)), drop: dropFiles });
 onLook(({ style: next, docked: on }) => {
   style = next;
   docked = on;
@@ -520,6 +642,7 @@ onShift(() => {
   const nodes = apps();
   nodes.forEach((node, index) => node.style.setProperty("--late", `${Math.round(60 + Math.abs(index - (nodes.length - 1) / 2) * 28)}ms`));
 }, 70);
+showBin((await invoke("trash_state").catch(() => null)) ?? bin);
 showItems(await invoke("items"));
 groups = (await invoke("groups").catch(() => [])) ?? [];
 arrange();

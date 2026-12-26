@@ -5,6 +5,8 @@
   --solid: #1c1c1e;                 /* gdy pulpit ma jednolity kolor zamiast tapety */
   --edge: rgb(255 255 255 / 12%);
   --shine: rgb(255 255 255 / 7%);   /* jaśniejsza krawędź u góry szkła */
+  --glint: rgb(255 255 255 / 34%);  /* w stylu macOS szkło jest grubsze i światło zbiera się w dwóch rogach */
+  --gleam: inset 1px 1px 1px -.5px var(--glint), inset -1px -1px 1px -.5px color-mix(in srgb, var(--glint) 55%, transparent);
   --raised: rgb(255 255 255 / 9%);
   --shade: rgb(0 0 0 / 22%);        /* wgłębienie w szkle, np. boczny panel */
   --line: rgb(255 255 255 / 9%);
@@ -43,6 +45,7 @@
     --solid: #f4f4f5;
     --edge: rgb(0 0 0 / 10%);
     --shine: rgb(255 255 255 / 85%);
+    --glint: #fff;
     --raised: rgb(0 0 0 / 6%);
     --shade: rgb(0 0 0 / 3%);
     --line: rgb(0 0 0 / 9%);

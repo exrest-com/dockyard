@@ -80,8 +80,9 @@ unsafe extern "system" fn on_message(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM)
 #[derive(Clone, Serialize)]
 struct Files {
     paths: Vec<String>,
-    /// Położenie kursora w poziomie, w pikselach CSS od lewej krawędzi okna półki.
+    /// Położenie kursora w pikselach CSS, od lewego górnego rogu okna półki.
     x: f64,
+    y: f64,
 }
 
 #[implement(IDropTarget)]
@@ -101,7 +102,8 @@ impl Catcher {
         let (mut rect, shelf) = (RECT::default(), HWND(shelf as _));
         let _ = unsafe { GetWindowRect(shelf, &mut rect) };
         let scale = win::screen_of(shelf).map_or(1.0, |s| s.scale);
-        let files = Files { paths: self.paths.borrow().clone(), x: (at.x - rect.left) as f64 / scale };
+        let place = |at: i32, from: i32| (at - from) as f64 / scale;
+        let files = Files { paths: self.paths.borrow().clone(), x: place(at.x, rect.left), y: place(at.y, rect.top) };
         // Plik przeszedł prosto na półkę innego monitora. Okno łapiące jest to samo, więc system o tym nie powie,
         // a poprzednia półka trzymałaby otwarte miejsce.
         let before = self.told.replace(label.clone());
@@ -114,21 +116,23 @@ impl Catcher {
         let _ = self.app.emit_to(label, event, files);
     }
 
-    /// Prosimy o utworzenie skrótu: niczego nie przenosimy ani nie kopiujemy.
     unsafe fn answer(&self, effect: *mut DROPEFFECT) -> DROPEFFECT {
-        let allowed = *effect;
-        *effect = if self.paths.borrow().is_empty() {
-            DROPEFFECT_NONE
-        } else if allowed.contains(DROPEFFECT_LINK) {
-            DROPEFFECT_LINK
-        } else {
-            allowed & DROPEFFECT_COPY
-        };
+        *effect = if self.paths.borrow().is_empty() { DROPEFFECT_NONE } else { chosen(*effect) };
         *effect
     }
 
     fn set_over(&self, over: bool) {
         self.app.state::<Dock>().files_over.store(over, Relaxed);
+    }
+}
+
+/// Prosimy o utworzenie skrótu, także nad Koszem. Gdyby program, z którego idą pliki, usłyszał o przeniesieniu, sam by je
+/// usunął, i to na stałe. Do Kosza przenosimy je my, po upuszczeniu.
+fn chosen(allowed: DROPEFFECT) -> DROPEFFECT {
+    if allowed.contains(DROPEFFECT_LINK) {
+        DROPEFFECT_LINK
+    } else {
+        allowed & DROPEFFECT_COPY
     }
 }
 
@@ -220,5 +224,22 @@ fn read_paths(data: &IDataObject) -> Vec<String> {
             .collect();
         ReleaseStgMedium(&mut medium);
         paths
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows::Win32::System::Ole::DROPEFFECT_MOVE;
+
+    #[test]
+    fn the_source_never_hears_that_its_files_were_moved() {
+        for allowed in 0..8 {
+            let answer = chosen(DROPEFFECT(allowed));
+            assert_eq!(answer & DROPEFFECT_MOVE, DROPEFFECT_NONE, "{allowed}");
+        }
+        assert_eq!(chosen(DROPEFFECT_MOVE), DROPEFFECT_NONE);
+        assert_eq!(chosen(DROPEFFECT_COPY | DROPEFFECT_MOVE), DROPEFFECT_COPY);
+        assert_eq!(chosen(DROPEFFECT_COPY | DROPEFFECT_MOVE | DROPEFFECT_LINK), DROPEFFECT_LINK);
     }
 }

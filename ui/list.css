@@ -1,6 +1,9 @@
 /* Pozycje do otwarcia: wiersze, kolumny i kafelki. */
 .entry { display: flex; align-items: center; width: 100%; border-radius: 12px; text-align: left; }
 .entry.current { background: var(--raised); }
+/* W stylu macOS wybrana pozycja ma kolor akcentu, jak w menu. */
+[data-windows="mac"] .entry.current { color: var(--on-accent); background: var(--accent); }
+[data-windows="mac"] .entry.current small { color: inherit; opacity: .8; }
 .entry .icon { flex: none; transition: transform var(--spring); }
 .rows .current .icon { transform: scale(1.16); animation: jiggle .5s ease-out; }
 @keyframes jiggle { 25% { rotate: -9deg; } 55% { rotate: 6deg; } 80% { rotate: -3deg; } }
