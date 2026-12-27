@@ -41,6 +41,7 @@ If there is a `CLAUDE.local.md` next to this file, read it too. It holds private
 - **Limits show what is left**, in numbers, rings and texts, not what is used. The programs give what is used, and `remaining` in `ui/limits-words.js` is the only place that turns it around.
 - **Installing other programs:** only from the closed list in `src/install.rs`, only after a click, from winget or, for Aeri, from its makers' releases with the sum checked. An agent never really installs anything while testing.
 - **OpenBot:** a widget on the bar, off by default, that only shows: whether it is running, its agents with what each is doing now, and their next routines. OpenBot does not say how its agents look, so their faces are our own (`ui/openbot-faces.js`). Only its official command is run, and only `list` and `routine list`. Dockyard never opens `%APPDATA%\OpenBot\automation`, where its token is, never turns on Local scripts and starts OpenBot only after a click.
+  Agents from another computer come through a connection that the person makes in OpenBot (MCP access) and pastes once in Dockyard Center. This key is the only one of OpenBot that Dockyard keeps: in Windows Credential Manager, never in `config.json`, a log or a page. Only `list_agents` is ever asked with it, although the key may allow more. An agent never asks a person for it.
   Nothing is copied from it, neither code nor texts nor the logo (PolyForm Noncommercial).
 - **Assistant:** does ordinary things on its own and asks about serious ones (such as those needing an administrator). The voice is from OpenAI, through Codex.
   For managing the computer it has two tools with a closed list of orders, `computer` and `files`. These two ask before turning off the network or the computer, ending a program and touching files outside the person's own folders even when questions are turned off.
@@ -125,6 +126,7 @@ node tools\preview\center-clicks.mjs
 node tools\preview\center-window.mjs
 node tools\preview\center-assistant.mjs
 node tools\preview\center-weather.mjs
+node tools\preview\center-openbot.mjs
 node tools\preview\start-icon.mjs
 node tools\preview\agent-sign.mjs
 node tools\preview\quick.mjs tiles
@@ -244,6 +246,7 @@ of errors at the end means trouble. A preview stops after 58 seconds; `PREVIEW_L
 - More accounts: a real second Codex account was never signed in, with the browser or with a code, and never signed out or removed. Only a made-up Codex was tried. The same goes for adding a Claude account from the limits instead of the Assistant section. An agent never does it, because it needs a person's account.
 - Shuffle, repeat and the volume of the player in the music pop-up: Aeri with its switch really on, Spotify, and changing the level of a real player. Only made-up players were tried.
 - Installing and updating programs from Dockyard: only questions about the newest versions went to the real winget and GitHub. The progress of a real installation was never seen, only recorded and made-up ones.
+- OpenBot on a server: a real address and key, from pasting them to the agents on the bar, and a revoked key. Only a made-up server was tried.
 - OpenBot: the widget and the pop-up next to a running OpenBot, the list of agents and what they are doing from its real command (only a made-up one was tried), and whether the button brings its window to the front.
 - Files: dragging out to other programs, dropping from outside, the questions Windows asks about conflicts, sharing, and drives other than the system one.
 - Launchpad on the real screen: the dock above it, two monitors, opening with the Windows key and with the icon.

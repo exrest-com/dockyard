@@ -97,7 +97,7 @@ The choice is in the Program section of Dockyard Center (`src/language.rs`). Unt
 | `crates/link` | the MCP server (`Dockyard.exe --mcp`) through which other applications can take control |
 | `crates/chat`, `crates/codex` | conversation through Claude Code and through Codex; `usage.rs`, `gemini.rs` and `crates/codex/src/limits.rs` read the limits |
 | `crates/voice` | listening and speaking on the computer, without the internet |
-| `crates/openbot` | OpenBot: where it is, its version, and its agents with their routines, through its own command |
+| `crates/openbot` | OpenBot: where it is, its version, and its agents with their routines, through its own command, or from a server, with an address and a key |
 | `crates/controls` | volume, brightness, Wi-Fi, Bluetooth, music, system load |
 | `crates/files` | files and folders for the Files window: lists, search, copying, moving and undo through Windows, clipboard, dragging |
 | `crates/fans` | fans: curves, safeguards and the service that changes speeds |
@@ -274,6 +274,14 @@ Its licence is PolyForm Noncommercial, so nothing of it is here, neither code no
 - Every field may be missing. A time that has passed is not shown, because nobody knows whether the routine has started. When OpenBot closes, its agents disappear from the widget.
 - The button starts `OpenBot.exe` like any other program. Only one OpenBot can run, so a second start brings its window to the front.
 - `ui/openbot-words.js` has the sign and the texts shared by the bar, the pop-up and Dockyard Center.
+
+**OpenBot on another computer.** In OpenBot 0.96.6 and newer a person can make a connection for an app “on another computer or in the cloud” (Server Settings, MCP access) and gets an address and a key. Pasted in Dockyard Center (`ui/center-openbot.js`), they bring the agents of that server to the bar. Local scripts, Node.js and OpenBot on this computer are not needed then, and agents of this computer are not shown.
+
+- `crates/openbot/src/server.rs` sends one fixed question, the MCP tool `list_agents`, as a single `POST`. Nothing else can be asked from there. It takes only `https`, follows no redirects, so the key goes nowhere but to the pasted address, keeps no cookies or cache, and stops after 20 seconds or 2 MB.
+- The key may also allow giving agents tasks, and OpenBot does not offer a weaker one. So the page says it, and also that the questions and answers pass through OpenBot's servers.
+- `crates/openbot/src/secret.rs` keeps both in Windows Credential Manager as “Dockyard: OpenBot”. They are saved only after the server has answered. A page gets the name of the server and nothing more, and `Link` does not print the key. “Disconnect” removes them here; the key itself is revoked in OpenBot.
+- The server is asked every minute, and every 15 seconds while the pop-up is open, only when the widget is on a visible bar or the pop-up is open. Not more often, because OpenBot writes every question on its Recent activity list and keeps only the newest 200 entries, so Dockyard slowly pushes the others out. Dockyard Center says so. After more than three failures it is asked every 5 minutes, or every 30 seconds with the pop-up open. A break in the network keeps the list, but nobody is shown as working. A refused key takes the list away.
+- The server says only whether an agent is busy, so nobody is shown as waiting for a person, and there are no routines. The pop-up says so.
 
 ## Dockyard Center in two places
 

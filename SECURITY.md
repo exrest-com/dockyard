@@ -24,6 +24,7 @@ A way around any of these is a security problem:
 - A style file from a stranger can only choose from what Dockyard already has: colours, sizes, places, one of the two looks of Files and whether Launchpad or the menu opens. It cannot carry CSS, addresses or scripts.
 - An update is installed only if it matches the checksum published on GitHub.
 - Dockyard does not read or store sign-ins of GitHub or Codex. It asks their own programs. Claude accounts added in Dockyard are kept by Claude Code in the program's data folder, under `konta`, so never attach that folder to a report.
+- The address and key of an OpenBot server, if you paste them, are kept in Windows Credential Manager. Dockyard uses them only to ask that server for the list of agents, over HTTPS.
 - Deleting a file moves it to the Recycle Bin. A file that would not fit there is left alone.
 
 ## What is already known

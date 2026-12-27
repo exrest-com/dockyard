@@ -14,6 +14,7 @@ import { createHeat } from "./heat.js";
 import { CONSENT, createInstall, TERMS } from "./install.js";
 import { rings } from "./limits-ring.js";
 import { SIGN } from "./limits-words.js";
+import { createServer } from "./center-openbot.js";
 import { HOW, SIGN as BOT } from "./openbot-words.js";
 import { AERI_SWITCH, NOTE, paintCover } from "./player.js";
 import { beside, degrees, describe, useUnit } from "./sky.js";
@@ -218,9 +219,12 @@ function lookAround() {
   programs.then(install.check);
   const limits = limitState.ask();
   people.ask();
+  bots.ask();
   limits.then(() => state.limits && invoke("limits_check", { now: false }));
   looked = Promise.all([programs, limits]);
 }
+const botTip = el("p", "tip", { textContent: HOW });
+const bots = createServer({ row, say, changed: (host) => (botTip.hidden = Boolean(host)) }); // z serwerem ustawienia tego komputera nic nie zmieniają
 const botTerms = el("p", "terms", { textContent: TERMS });
 function fetching() {
   install.dress(aeri, "aeri");
@@ -370,7 +374,7 @@ const limitState = follow("limits_state", (view) => {
 const SPOTS = {
   music: () => [sound],
   limits: () => [limitsLook.cards, limitsLook.panel],
-  openbot: () => [openbotRow.hidden ? cards.get("openbot") : openbotRow],
+  openbot: () => [openbotRow.hidden || bots.joined() ? bots.node.firstChild : openbotRow],
 };
 let sound; // ustawienia muzyki
 
@@ -427,7 +431,7 @@ function widgets() {
     tab("limits", limitsLook.sample, limitsLook.cards, pair),
     tab("meters", settings(t("Które zegary widać", "Which gauges are shown"), Object.entries(GAUGES).map(([key, [name, about, icon]]) => row(name, about, icon, gauges[key])))),
     tab("github", el("p", "tip", { textContent: t("Konto, organizacje i przypięte repozytoria ustawisz w oknie GitHuba: kliknij widget, a potem powiększ okienko.", "The account, organizations and pinned repositories are set in the GitHub window: click the widget, then enlarge the pop-up.") })),
-    tab("openbot", openbotRow, botTerms, el("p", "tip", { textContent: HOW })),
+    tab("openbot", openbotRow, botTerms, group(t("Agenci z serwera", "Agents from a server"), [bots.node], "whole"), botTip),
   ], { label: t("Widgety", "Widgets"), hover: point });
   return [pieces.node];
 }

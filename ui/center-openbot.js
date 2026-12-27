@@ -1,0 +1,92 @@
+/** OpenBot na innym komputerze, w Centrum: adres i klucz wkleja się raz, potem widać tylko, z czym jest połączenie.
+ *  Klucz zna wyłącznie src/openbot.rs. Ta strona nigdy go nie dostaje z powrotem.
+ *
+ *  const bots = createServer({ row, say, changed });
+ *  bots.ask();   // przy każdym otwarciu
+ *  `changed(host)` woła, gdy już wiadomo, czy jest połączenie (`null`: nie ma) */
+import { el, invoke, listen } from "./common.js";
+import { t } from "./words.js";
+
+const LINK = '<rect x="3" y="3.500" width="14" height="5.500" rx="1.800"/><rect x="3" y="11" width="14" height="5.500" rx="1.800"/><path d="M6 6.250h.1M6 13.750h.1M9 6.250h5M9 13.750h5"/>';
+
+export function createServer({ row, say, changed }) {
+  const node = el("div", "server");
+  const panel = el("div", "panel");
+  const leave = el("button", "quiet", { type: "button", textContent: t("Rozłącz", "Disconnect"), hidden: true });
+  const head = row(t("OpenBot na serwerze", "OpenBot on a server"), "", LINK, leave);
+  const about = head.querySelector("small");
+  about.setAttribute("role", "status");
+
+  const field = (type, name) => el("input", "", { type, placeholder: name, ariaLabel: name, autocomplete: "off", spellcheck: false, maxLength: 500 });
+  const address = field("text", t("Adres (URL)", "Address (URL)"));
+  const key = field("password", t("Klucz (API key)", "API key"));
+  const join = el("button", "quiet", { type: "submit", textContent: t("Połącz", "Connect") });
+  const form = el("form", "server-form");
+  form.append(address, key, join);
+  form.hidden = true;
+  panel.append(head, form);
+
+  const how = el("p", "tip", { textContent: t(
+    "W OpenBocie otwórz ustawienia serwera, dział „MCP access”, i wybierz „New connection”. Zaznacz agentów i uprawnienie „Tasks”, a w „Gdzie działa aplikacja” wybierz „Na innym komputerze lub w chmurze”. Skopiuj adres i klucz, bo klucz widać tylko raz, i wklej je tutaj. Potrzebny jest OpenBot 0.96.6 lub nowszy.",
+    "In OpenBot open Server Settings, go to MCP access and select New connection. Select the agents and the Tasks permission, and in Where the app runs choose On another computer or in the cloud. Copy the URL and the API key, which is shown only once, and paste them here. It needs OpenBot 0.96.6 or newer.",
+  ) });
+  const risk = el("p", "terms", { textContent: t(
+    "Dockyard tylko pyta o listę agentów, ale sam klucz pozwala też zlecać im zadania, więc nikomu go nie pokazuj. Leży w Menedżerze poświadczeń Windows, a nie w ustawieniach Dockyard. Pytania i odpowiedzi idą przez serwery OpenBota. Każde pytanie, zwykle jedno na minutę, trafia tam na listę „Recent activity”, a mieści się na niej 200 wpisów.",
+    "Dockyard only asks for the list of agents, but the key itself also lets others give them tasks, so show it to nobody. It is kept in Windows Credential Manager, not in the Dockyard settings. Questions and answers pass through OpenBot's servers. Each question, usually one a minute, is put on the Recent activity list there, which holds 200 entries.",
+  ) });
+  node.append(panel, how, risk);
+
+  let host; // `undefined`: jeszcze nie wiadomo
+  let busy = ""; // trwające polecenie
+  let latest;
+  let turn = 0;
+
+  function draw() {
+    const known = host !== undefined;
+    about.textContent = busy ? (busy === "openbot_disconnect" ? t("Rozłączam…", "Disconnecting…") : t("Sprawdzam połączenie…", "Checking the connection…")) : !known ? "" : host ? `${t("Połączono", "Connected")}: ${host}` : t("Pokaż na pasku agentów z innego komputera albo z chmury", "Show agents from another computer or the cloud on the bar");
+    leave.hidden = !host;
+    form.hidden = !known || Boolean(host);
+    how.hidden = risk.hidden = form.hidden;
+    for (const one of [address, key]) one.readOnly = Boolean(busy);
+    for (const one of [join, leave]) one.ariaDisabled = String(Boolean(busy)); // wyłączony guzik zgubiłby klawiaturę
+  }
+
+  const ask = () => (latest = learn());
+  async function learn() {
+    const mine = (turn += 1);
+    const now = await invoke("openbot_server").catch(() => undefined);
+    if (mine !== turn || now === undefined) return;
+    host = now;
+    draw();
+    changed(host);
+  }
+
+  async function run(command, args) {
+    if (busy) return;
+    busy = command;
+    say("");
+    draw();
+    const good = await invoke(command, args).then(() => true, (reason) => {
+      say(String(reason));
+      return false;
+    });
+    if (good) address.value = key.value = "";
+    ask();
+    // Wiadomość z programu mogła w tym czasie zapytać drugi raz, a liczy się ostatnia odpowiedź.
+    for (let seen; seen !== latest; ) await (seen = latest);
+    busy = "";
+    draw();
+    if (good) (host ? leave : address).focus({ preventScroll: true });
+  }
+
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const empty = [address, key].find(({ value }) => !value.trim());
+    if (empty) return empty.focus();
+    run("openbot_connect", { address: address.value, key: key.value });
+  });
+  leave.addEventListener("click", () => run("openbot_disconnect"));
+  listen("openbot-server", ask); // Centrum bywa otwarte w dwóch miejscach
+  draw();
+  return { node, ask, joined: () => Boolean(host) };
+}

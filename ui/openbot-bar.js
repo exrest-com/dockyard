@@ -1,7 +1,7 @@
 /** OpenBot na pasku: twarze agentów i to, co robią. Gdy ich nie widać, znak z kropką, a obok nazwa i czy działa. */
 import { el, invoke, listen } from "./common.js";
 import { faceOf, lively } from "./openbot-faces.js";
-import { about, byUrgency, headline, SIGN } from "./openbot-words.js";
+import { about, alive, byUrgency, headline, SIGN } from "./openbot-words.js";
 
 /** Tyle twarzy naraz. Resztę liczy „+2”. */
 const SHOWN = 3;
@@ -33,7 +33,7 @@ export function createOpenbot(box, resized, ready) {
 
   function draw() {
     const now = new Date();
-    box.classList.toggle("running", Boolean(view?.running));
+    box.classList.toggle("running", alive(view));
     const title = about(view, now);
     if (box.title !== title) [box.title, box.ariaLabel] = [title, title.replaceAll("\n", ". ")];
     const [name, what] = headline(view, now);

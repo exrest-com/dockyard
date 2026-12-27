@@ -269,7 +269,7 @@ impl Toolbox for Tools {
                             on/off: switch a part in `what`: bar (the whole custom taskbar; off brings the Windows one back), \
                             shelf, always (keep the shelf over windows), trash (the Recycle Bin at the right end of the shelf; only shows or hides it, never empties it), start, search, quick (Centrum sterowania: sound, microphone, Wi-Fi, \
                             brightness), calendar (off: the Windows version opens instead), launchpad (full-screen grid of apps in the macOS style), \
-                            winkey (the Windows key opens our menu), files (folders open in our own Pliki window), fileskey (Win+E opens it too), preview (window thumbnails), weather, music, github, meters, limits (how much of the Claude, Codex and Gemini plans is used), openbot (whether the OpenBot app is running, the agents that allow local scripts, what each of them is doing now and their next routine; only shows, never controls it) \
+                            winkey (the Windows key opens our menu), files (folders open in our own Pliki window), fileskey (Win+E opens it too), preview (window thumbnails), weather, music, github, meters, limits (how much of the Claude, Codex and Gemini plans is used), openbot (whether the OpenBot app is running, the agents that allow local scripts, what each of them is doing now and their next routine, or the agents of a server connected in Dockyard Center; only shows, never controls it) \
                             (widgets on the bar), autostart"
                         // bez tłumaczenia do tego miejsca
                     },

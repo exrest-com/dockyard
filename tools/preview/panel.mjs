@@ -246,6 +246,8 @@ for (const [name, width, height, id, change, more, scheme, expect] of [
   ["openbot with agents light", 2560, 48, "dockyard", {}, { openbot: crew }, "light", (s) => told(s, `3 agentów, następne ${clockOf(soon)}`) && s.faces === 3 && !s.dot && s.inside],
   ["openbot running", 2560, 48, "dockyard", {}, { openbot: botOf() }, "light", (s) => told(s, "Działa") && s.dot && !s.dim],
   ["openbot without some times", 2560, 48, "dockyard", {}, { openbot: { ...agents(soon), agents: [...agents(soon).agents, { ...agentOf("Bruno", ["Raport", null]), unsure: true }] } }, "dark", (s) => told(s, "2 agentów") && s.faces === 2 && !s.dot && s.inside],
+  ["openbot on a server", 2560, 48, "dockyard", {}, { openbot: { ...doing("ready", "working"), installed: false, running: false, server: true } }, "dark", (s) => s.text === "Bruno | pracuje" && !s.dim && s.faces === 2 && s.inside],
+  ["openbot on a silent server", 2560, 48, "dockyard", {}, { openbot: { ...doing(null, null), installed: false, running: false, server: true, trouble: "away" } }, "light", (s) => told(s, "Serwer nie odpowiada") && s.dim && s.inside],
   ["openbot closed", 2560, 48, "dockyard", {}, { openbot: botOf({ running: false }) }, "dark", (s) => told(s, "Wyłączony") && !s.dot && s.dim],
   ["openbot missing", 2560, 48, "dockyard", {}, { openbot: botOf({ installed: false, version: null, running: false }) }, "light", (s) => told(s, "Nie zainstalowany") && !s.dot && s.dim],
   ["openbot one agent", 2560, 48, "dockyard", {}, { openbot: agents(false) }, "dark", (s) => told(s, "1 agent") && s.faces === 1 && !s.dot && s.inside],

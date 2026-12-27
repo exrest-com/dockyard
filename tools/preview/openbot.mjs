@@ -67,6 +67,22 @@ for (const [name, state, extra, scheme, expect] of [
   await sleep(300); await page.shot(`openbot-${name}`);
 }
 
+/* ---- OpenBot on a server ---- */
+const afar = (...ways) => ways.map((status, i) => ({ ...agentOf(["Ada", "Bruno", "Celina"][i]), status }));
+for (const [name, state, expect] of [
+  ["server", { agents: afar("ready", "working") }, (s) => s.state === "Połączony z serwerem, 2 agentów" && s.agents.join() === "Bruno: pracuje,Ada: wolny" && s.title === null],
+  ["server-away", { agents: afar(null, null), trouble: "away" }, (s) => s.state === "Serwer nie odpowiada, 2 agentów" && s.agents.length === 2 && s.title === "Serwer nie odpowiada"],
+  ["server-refused", { trouble: "refused" }, (s) => s.state === "Brak dostępu" && s.title.includes("nie przyjmuje klucza") && !s.agents.length],
+  ["server-unclear", { trouble: "unclear" }, (s) => s.state === "Niezrozumiała odpowiedź serwera" && s.text.includes("Tasks") && !s.agents.length],
+  ["server-empty", { trouble: "notAllowed" }, (s) => s.title.includes("nie obejmuje") && !s.agents.length],
+  ["server-first", {}, (s) => s.state === "Łączę z serwerem…" && s.text === "Łączę z serwerem…"],
+]) {
+  const page = await open(botOf({ installed: false, version: null, running: false, server: true, agents: null, ...state })), seen = await read(page);
+  const more = await page.run(`const seen = (id) => document.getElementById(id).checkVisibility(); return { far: seen("far"), some: seen("some"), older: seen("older"), get: seen("get"), main: seen("main"), dot: document.body.classList.contains("running") }`);
+  ok(`agents of a server: ${name}`, expect(seen) && more.far === Boolean(state.agents) && !more.some && !more.older && !more.get && !more.main && more.dot === (name === "server") && !seen.cut.length && seen.fit === seen.height, { ...seen, ...more });
+  await sleep(300); await page.shot(`openbot-${name}`);
+}
+
 /* ---- the buttons ---- */
 { const page = await open(botOf()), seen = await page.run(`const n = document.querySelector("#setup"), [a, b] = [n, document.querySelector("#version")].map((x) => x.getBoundingClientRect()); n.click(); return [n.title, n.ariaLabel, a.width > 20 && a.right <= innerWidth - 8 && a.left >= b.right, calls.filter(([n]) => n === "widget_settings").map(([, a]) => a.widget).join()]`);
   ok("the gear leads to the settings of OpenBot", seen.join() === "Ustawienia widgetu,Ustawienia widgetu,true,openbot", seen); }

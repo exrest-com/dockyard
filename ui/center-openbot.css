@@ -1,0 +1,11 @@
+/* Połączenie z OpenBotem na serwerze (center-openbot.js). */
+.server { display: grid; gap: 8px; }
+.server > :is(.tip, .terms) { margin: 0 6px; }
+.server small { overflow-wrap: anywhere; }
+.server-form { display: flex; flex-wrap: wrap; gap: 7px; padding: 2px 14px 13px 45px; }
+.server-form[hidden] { display: none; }
+.server-form input { flex: 1 1 190px; min-width: 0; height: 30px; padding: 0 13px; font: inherit; font-size: 12.5px; color: inherit; background: var(--raised); border: 0; border-radius: 15px; outline: none; user-select: text; }
+.server-form input:focus-visible { box-shadow: 0 0 0 2px var(--focus); }
+.server-form input::placeholder { color: var(--muted); }
+.server-form input:read-only { opacity: .6; }
+.server [aria-disabled="true"] { opacity: .55; }

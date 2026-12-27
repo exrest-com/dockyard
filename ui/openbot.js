@@ -4,7 +4,7 @@ import { gear } from "./gear.js";
 import { createInstall, TERMS } from "./install.js";
 import { moment } from "./limits-words.js";
 import { faceOf, lively } from "./openbot-faces.js";
-import { HOW, byUrgency, crew, doing, isSure, plans, SIGN, status } from "./openbot-words.js";
+import { HOW, alive, byUrgency, crew, doing, isSure, plans, SIGN, status } from "./openbot-words.js";
 import { plural, t } from "./words.js";
 
 const $ = (id) => document.getElementById(id);
@@ -21,7 +21,8 @@ const RISK = t(
 );
 
 /** Dlaczego nie ma agentów: krótko, co można zrobić i o czym trzeba wiedzieć. */
-function why({ installed, running, scripts, agents, trouble }) {
+function why({ installed, running, scripts, agents, trouble, server }) {
+  if (server) return distant(agents, trouble);
   if (!installed) return [t("Nie ma go na tym komputerze", "It is not on this computer"), t("OpenBot to osobny program z zespołem agentów AI. Gdy go zainstalujesz, zobaczysz tu, czy działa i co jego agenci mają w planach.", "OpenBot is a separate program with a team of AI agents. Once you install it, you will see here whether it is running and what its agents have planned.")];
   if (!running) return ["", t("Jego agenci czekają, aż go uruchomisz.", "Its agents are waiting for you to start it.")];
   if (!scripts || trouble === "notAllowed") return [t("OpenBot nie pokazuje swoich agentów", "OpenBot does not show its agents"), HOW, RISK];
@@ -34,18 +35,30 @@ function why({ installed, running, scripts, agents, trouble }) {
   }
 }
 
+/** To samo o OpenBocie na serwerze. */
+function distant(agents, trouble) {
+  const again = t("W ustawieniach widgetu, pod zębatką, rozłącz serwer i wklej nowy adres i klucz.", "In the widget settings, under the gear, disconnect the server and paste a new address and key.");
+  switch (trouble) {
+    case "refused": return [t("Serwer nie przyjmuje klucza", "The server does not accept the key"), `${t("Pewnie ktoś go unieważnił w OpenBocie.", "Someone probably revoked it in OpenBot.")} ${again}`];
+    case "notAllowed": return [t("Klucz nie obejmuje już żadnego agenta", "The key no longer covers any agent"), `${t("Utwórz w OpenBocie nowe połączenie i zaznacz agentów.", "Make a new connection in OpenBot and select the agents.")} ${again}`];
+    case "away": return [t("Serwer nie odpowiada", "The server does not answer"), t("Może jest wyłączony albo nie ma internetu. Dockyard zapyta jeszcze raz.", "It may be off, or there is no internet. Dockyard will ask again.")];
+    case null: return agents ? null : ["", t("Łączę z serwerem…", "Connecting to the server…")];
+    default: return [t("Nie da się odczytać listy agentów", "The list of agents cannot be read"), t("Sprawdź w OpenBocie, czy połączenie ma uprawnienie „Tasks”, i zaktualizuj OpenBota na serwerze.", "Check in OpenBot that the connection has the Tasks permission, and update OpenBot on the server.")];
+  }
+}
+
 function card(agent, first, now) {
   const { name, active, paused, unsure } = agent;
   const box = el("article", "agent");
   const head = el("header");
-  head.append(faceOf(agent), el("b", "", { textContent: name, title: name }), el("em", agent.status ?? "", { textContent: doing(agent, now) }));
+  head.append(faceOf(agent), el("b", "", { textContent: name, title: name }), el("em", agent.status ?? "", { textContent: doing(agent, now) || (view.server && agent.status === "ready" ? t("wolny", "free") : "") }));
   box.append(head);
   active.forEach((routine, index) => {
     const row = el("div", first && !index && routine.next ? "first" : "");
     row.append(el("span", "", { textContent: routine.name, title: routine.name }), el("time", "", { textContent: routine.next ? moment(routine.next, now) : "" }));
     box.append(row);
   });
-  const rest = paused ? `${paused} ${plural(paused, ["wstrzymane zadanie", "wstrzymane zadania", "wstrzymanych zadań"], ["paused routine", "paused routines"])}` : active.length ? "" : t("Nie ma zaplanowanych zadań", "No routines planned");
+  const rest = paused ? `${paused} ${plural(paused, ["wstrzymane zadanie", "wstrzymane zadania", "wstrzymanych zadań"], ["paused routine", "paused routines"])}` : active.length || view.server ? "" : t("Nie ma zaplanowanych zadań", "No routines planned");
   if (unsure) box.append(el("small", "", { textContent: t("Nie udało się sprawdzić godzin", "The times could not be checked") }));
   if (rest) box.append(el("small", "", { textContent: rest }));
   return box;
@@ -58,9 +71,9 @@ function draw() {
   if (!view) return;
   const now = new Date();
   const list = plans(view, now);
-  document.body.classList.toggle("running", view.running);
+  document.body.classList.toggle("running", alive(view));
   $("state").textContent = [status(view), list.length && crew(list.length)].filter(Boolean).join(", ");
-  $("version").hidden = !view.version;
+  $("version").hidden = view.server || !view.version;
   $("version").textContent = view.version ?? "";
 
   $("list").hidden = !list.length;
@@ -72,16 +85,17 @@ function draw() {
   drawn = next;
   move(open);
 
-  $("some").hidden = !list.length;
-  $("older").hidden = !list.length || Boolean(view.trouble) || list.some((agent) => agent.status);
+  $("some").hidden = view.server || !list.length;
+  $("far").hidden = !view.server || !list.length;
+  $("older").hidden = view.server || !list.length || Boolean(view.trouble) || list.some((agent) => agent.status);
   const reason = why(view);
   $("why").hidden = !reason;
   const [title, text] = $("why").children;
   [title.textContent, text.textContent, $("risk").textContent] = [reason?.[0] ?? "", reason?.[1] ?? "", reason?.[2] ?? ""];
-  if (view.installed) $("get").hidden = true;
+  if (view.installed || view.server) $("get").hidden = true;
   else install.dress($("get"), "openbot");
   $("terms").textContent = $("get").hidden || install.state("openbot") ? "" : TERMS;
-  $("main").hidden = false;
+  $("main").hidden = view.server && !view.installed; // na serwer nie da się stąd wejść
   $("main").textContent = view.installed ? t("Otwórz OpenBota", "Open OpenBot") : t("Zobacz OpenBota na GitHubie", "See OpenBot on GitHub");
 }
 
