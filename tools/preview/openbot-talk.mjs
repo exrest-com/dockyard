@@ -101,7 +101,11 @@ for (const scheme of ["dark", "light"]) {
   await page.shot(`talk-center-folder-${scheme}`);
   const gone = await page.run(`answers.openbot_folder = null; answers.openbot_faces = {}; answers.openbot_faces_own = []; const drop = folder.querySelector("button"); drop.focus(); drop.click(); fire("openbot-faces"); await rest(200); return ${see}`);
   ok(`a folder gives everyone a picture, ${scheme}`, s.none.buttons === "Wybierz folder" && !s.none.pictures && s.asked === 1 && s.some.title === "Moje postacie, obrazki: 120" && s.some.buttons === "Nie używaj,Zmień" && s.some.pictures === 3 && !s.some.remove && s.own.remove && !s.other.remove && [s.none, s.some, s.own].every((n) => n.inside), s);
-  ok(`and without the folder the drawings are back, ${scheme}`, gone.buttons === "Wybierz folder" && !gone.pictures && gone.focus === "Wybierz folder", gone); await done(page);
+  ok(`and without the folder the drawings are back, ${scheme}`, gone.buttons === "Wybierz folder" && !gone.pictures && gone.focus === "Wybierz folder", gone);
+  // The folder can be changed also when OpenBot is off and nobody is seen, and without both there is nothing to show.
+  const empty = await page.run(`const group = folder.closest(".group"), look = () => ({ group: group.checkVisibility(), pick: document.querySelector(".faces-acts").checkVisibility(), buttons: ${see}.buttons });
+    fire("openbot", { ...answers.openbot_state, agents: [] }); await rest(100); const none = look(); answers.openbot_folder = { name: "Moje postacie", path: "C:\\\\Obrazy", count: 120 }; fire("openbot-faces"); await rest(200); return { none, some: look() }`);
+  ok(`the folder can be changed when nobody is seen, ${scheme}`, !empty.none.group && empty.some.group && !empty.some.pick && empty.some.buttons === "Nie używaj,Zmień", empty); await done(page);
 }
 
 console.log(logs); if (logs.length) process.exitCode = 1;

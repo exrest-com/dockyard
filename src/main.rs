@@ -595,6 +595,9 @@ fn show_popup_about(app: &AppHandle, popup: Popup, about: Option<String>, screen
         return Ok(());
     }
 
+    if popup == Popup::Openbot {
+        openbot::notice::clear(app);
+    }
     let window = popup.window(app)?;
     if popup == Popup::Launchpad {
         let screen = screen.or_else(win::primary_screen).ok_or(tauri::Error::WindowNotFound)?;

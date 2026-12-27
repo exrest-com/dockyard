@@ -121,6 +121,14 @@ fn tell(app: &AppHandle) {
     let _ = app.emit_to(LABEL, "openbot-notes", notes);
 }
 
+/// Otwarte okienko pokazuje to samo, a karteczki by je zasłaniały.
+pub fn clear(app: &AppHandle) {
+    let some = !std::mem::take(&mut *NOTES.lock().unwrap()).is_empty();
+    if some {
+        tell(app);
+    }
+}
+
 /// Windows wie, czy trwa gra, prezentacja albo film na pełnym ekranie.
 fn accepts() -> bool {
     unsafe { SHQueryUserNotificationState() }.map_or(true, |state| state == QUNS_ACCEPTS_NOTIFICATIONS)

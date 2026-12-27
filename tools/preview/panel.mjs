@@ -372,12 +372,12 @@ if (!process.env.ONLY && part !== "looks") {
   const area = await page.run(`const { x, y, width, height } = document.querySelector("#apps .tile:nth-child(3)").getBoundingClientRect(); return { x, y, width, height }`);
   ok("hover and click on a program say where it is", [await last("hover_app"), await last("click_app")].every((sent) => sent?.target === "app-2" && Object.keys(area).every((k) => Math.abs(sent.area[k] - area[k]) < 1)), JSON.stringify(area));
   logs.push(...page.log);
-  // When not all fit, those who are seen stay until somebody more urgent needs the place, and the one whose conversation was opened goes last.
+  // When not all fit, those who are seen stay until somebody more urgent needs the place, and the one whose conversation is open keeps it.
   { const crew = (...states) => ({ ...doing(...states), installed: false, running: false, server: true }), free = Array(5).fill("ready"), names = [];
     const one = await open(2560, 48, { ...bot, style: made("dockyard", { widths: { openbot: 94 } }), openbot: crew(...free) }), see = async (name, payload) => { if (name) await one.run(`fire("${name}", ${JSON.stringify(payload)}); await new Promise((r) => setTimeout(r, 80))`); names.push((await one.run(robot)).tips.map((tip) => tip[0]).join("")); };
-    await see(); await see("openbot-unread", ["id-Ewa"]); await one.run(`[...document.querySelectorAll("#openbot .bot-face")].at(-1).click()`); await see("openbot-unread", []);
-    await see("openbot", crew("ready", "ready", "working", "ready", "ready")); await see("openbot", crew("ready", "needsPerson", "working", "ready", "ready")); await see("openbot", crew(...free));
-    ok("faces that are seen stay until somebody more urgent comes", names.join() === "AB,AE,AE,CE,BC,BC", names.join()); logs.push(...one.log); await one.close(); }
+    await see(); await see("openbot-unread", ["id-Ewa"]); await one.run(`fire("openbot-about", "id-Ewa")`); await see("openbot-unread", []);
+    await see("openbot", crew("ready", "ready", "working", "ready", "ready")); await see("openbot", crew("ready", "needsPerson", "working", "ready", "ready")); await see("openbot-about", null); await see("openbot", crew(...free));
+    ok("faces that are seen stay until somebody more urgent comes, and the one talked to stays anyway", names.join() === "AB,AE,AE,CE,BE,BC,BC", names.join()); logs.push(...one.log); await one.close(); }
   // The gauges of the bar move to a new number in small steps, never past it, and stop exactly there. With animations turned off they jump.
   for (const reduced of [false, true]) {
     const one = await open(2560, 48, { parts: { limits: true }, limits: limits(41, 9) });

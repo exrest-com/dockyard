@@ -1,6 +1,7 @@
 //! Folder z obrazkami dla agentów, którym człowiek nie wybrał własnego. Wskazuje go sam człowiek, a Dockyard tylko
 //! z niego czyta. Każdy agent dostaje jeden obrazek i zawsze ten sam, także ten, który pojawi się później.
 
+use super::faces;
 use crate::{config::Store, shell, Reply};
 use serde::Serialize;
 use std::{
@@ -10,7 +11,7 @@ use std::{
     sync::{Mutex, PoisonError},
     time::SystemTime,
 };
-use tauri::{async_runtime::spawn_blocking, AppHandle, Emitter, Manager, WebviewWindow};
+use tauri::{async_runtime::spawn_blocking, AppHandle, Manager, WebviewWindow};
 use windows::{
     core::{Error, HSTRING},
     Win32::{
@@ -159,7 +160,9 @@ fn small(file: &Path, ready: &mut BTreeMap<PathBuf, Small>) -> Option<String> {
     match ready.get(file) {
         Some((known, weighed, image)) if (*known, *weighed) == (when, size) => image.clone(),
         _ => {
-            let image = (size <= HEAVY).then(|| fs::read(file).ok()).flatten().and_then(|png| shrink(&png)).map(|png| shell::data_uri(&png));
+            // Pliku, którego nie da się teraz odczytać, nie wolno zapamiętać jako zepsutego: może być zajęty albo jeszcze w chmurze.
+            let png = if size <= HEAVY { fs::read(file).ok()? } else { Vec::new() };
+            let image = shrink(&png).map(|png| shell::data_uri(&png));
             ready.insert(file.to_owned(), (when, size, image.clone()));
             image
         }
@@ -204,7 +207,8 @@ pub async fn openbot_folder(app: AppHandle) -> Option<Folder> {
 
 fn save(app: &AppHandle, folder: Option<PathBuf>) -> Reply<()> {
     app.state::<Store>().update(|config| config.openbot_folder = folder)?;
-    app.emit("openbot-faces", ()).map_err(|e| e.to_string())
+    faces::changed(app);
+    Ok(())
 }
 
 /// Pyta o folder oknem Windows. Zamknięte bez wyboru niczego nie zmienia.
@@ -358,6 +362,10 @@ mod tests {
         assert!(first.is_some() && small(&file, &mut ready) == first);
         fs::write(&file, b"to nie obrazek").unwrap();
         assert_eq!(small(&file, &mut ready), None);
+        // Tego nie da się odczytać tylko teraz, więc następnym razem trzeba spróbować znowu.
+        let busy = room.0.join("Ewa.png");
+        fs::create_dir(&busy).unwrap();
+        assert!(small(&busy, &mut ready).is_none() && !ready.contains_key(&busy));
         assert_eq!(deal(&room.0, &[("agent-1".into(), Some("Ada".into()))]).len(), 0);
     }
 }

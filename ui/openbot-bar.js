@@ -23,7 +23,7 @@ export function createOpenbot(box, resized, ready) {
   let seen = []; // agenci w kolejności twarzy
   let turns = []; // które miejsce ma każdy z nich, gdy wszyscy się nie mieszczą
   let shown = new Set(); // czyje twarze widać
-  let recent = null; // czyją rozmowę ktoś ostatnio otworzył
+  let talking = null; // o kim jest teraz otwarte okienko
   const nodes = [];
   const more = el("i", "", { hidden: true });
   const known = { key: "", list: [] };
@@ -57,11 +57,10 @@ export function createOpenbot(box, resized, ready) {
   /** Zwraca, czy coś się zmieniło, a z tym być może szerokość. */
   function drawFaces() {
     // Twarze stoją według nazw i nie zamieniają się miejscami, gdy ktoś zaczyna albo kończy pracę: inaczej rozmowa otwarta nad twarzą zostałaby nad cudzą.
-    // Gdy wszystkie się nie mieszczą, kto już stoi, zostaje. Miejsca ustępuje tylko pilniejszemu, a ten, z kim się rozmawia, na końcu.
+    // Gdy wszystkie się nie mieszczą, kto już stoi, zostaje. Miejsca ustępuje tylko pilniejszemu, a ten, z kim się rozmawia, nikomu.
     const list = [...(view?.agents ?? [])].sort((a, b) => (a.name ?? "").localeCompare(b.name ?? "") || a.id.localeCompare(b.id));
-    const rank = (agent) => (unread.includes(agent.id) ? 0 : urgency(agent));
-    const place = ({ id }) => (shown.has(id) ? Number(id !== recent) : 2);
-    const urgent = [...list].sort((a, b) => rank(a) - rank(b) || place(a) - place(b));
+    const rank = (agent) => (agent.id === talking ? -1 : unread.includes(agent.id) ? 0 : urgency(agent));
+    const urgent = [...list].sort((a, b) => rank(a) - rank(b) || shown.has(b.id) - shown.has(a.id));
     seen = list;
     turns = list.map((agent) => urgent.indexOf(agent));
     const now = new Date();
@@ -124,6 +123,12 @@ export function createOpenbot(box, resized, ready) {
     count(payload);
   }).then(() => invoke("openbot_unread")).then((list) => heard || count(list), () => {});
 
+  listen("openbot-about", ({ payload }) => {
+    talking = payload;
+    draw();
+    resized();
+  });
+
   /** Kliknięty agent i jego twarz, bo rozmowa staje właśnie przy niej. Liczy się też kawałek pola nad twarzą, pod nią i obok.
    *  Agenci z tego komputera poleceń stąd nie przyjmują. */
   function faceAt({ target, clientX, detail }) {
@@ -134,9 +139,7 @@ export function createOpenbot(box, resized, ready) {
       const { left, right, width } = node.getBoundingClientRect();
       return width && clientX >= left - AROUND && clientX < right + AROUND;
     });
-    if (at < 0) return null;
-    recent = seen[at].id;
-    return { id: recent, node: nodes[at] };
+    return at < 0 ? null : { id: seen[at].id, node: nodes[at] };
   }
   return { draw, widths, show, faceAt };
 }

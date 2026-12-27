@@ -20,5 +20,5 @@
 .face-pick[aria-checked="true"] { box-shadow: inset 0 0 0 2px var(--accent); }
 .face-pick:focus-visible { background: var(--raised); box-shadow: 0 0 0 2px var(--focus); }
 .faces-acts, .faces-folder { display: flex; gap: 8px; }
-.faces-folder [hidden] { display: none; }
+:is(.faces-grid, .faces-acts, .faces-folder > *)[hidden] { display: none; }
 .faces-folder [aria-disabled="true"] { opacity: .55; }

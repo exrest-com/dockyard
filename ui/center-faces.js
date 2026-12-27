@@ -97,7 +97,9 @@ export function createFaces({ row, say, changed }) {
       one.tabIndex = one.dataset.id === chosen ? 0 : -1;
     }
     back.hidden = !own.includes(chosen);
-    changed(agents.length > 0);
+    // Folder da się zmienić także wtedy, gdy OpenBot jest wyłączony i nikogo nie widać.
+    grid.hidden = acts.hidden = !agents.length;
+    changed(agents.length > 0 || Boolean(folder));
   }
   const current = () => [...grid.children].find((one) => one.dataset.id === chosen);
   function select(id) {

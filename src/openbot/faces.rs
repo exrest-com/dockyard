@@ -48,6 +48,12 @@ fn put(faces: &mut Faces, id: String, image: Option<String>) -> Reply<()> {
     Ok(())
 }
 
+/// Każe wszystkim stronom zapytać o obrazki jeszcze raz. Pierwsza odpowiedź jest wtedy nowa dla każdej, więc nie trzeba o niej mówić drugi raz.
+pub fn changed(app: &AppHandle) {
+    *TOLD.lock().unwrap() = None;
+    let _ = app.emit("openbot-faces", ());
+}
+
 fn own(app: &AppHandle) -> Faces {
     read_patiently(&file(app)).ok().flatten().map(|text| parse(&text)).unwrap_or_default()
 }
@@ -96,7 +102,7 @@ pub async fn openbot_face(app: AppHandle, id: String, image: Option<String>) -> 
             fs::rename(&draft, &to)
         };
         write().map_err(failed)?;
-        let _ = app.emit("openbot-faces", ());
+        changed(&app);
         Ok(())
     };
     spawn_blocking(work).await.map_err(|e| e.to_string())?

@@ -16,6 +16,7 @@ use ::openbot::{
 use controls::program;
 use serde::Serialize;
 use std::{
+    collections::BTreeSet,
     path::Path,
     sync::{
         mpsc::{channel, RecvTimeoutError, Sender},
@@ -252,9 +253,9 @@ fn tell(app: &AppHandle, view: &View) {
     if before.as_ref() != Some(view) {
         let _ = app.emit("openbot", view);
         // Nowy agent i nowa nazwa dostają obrazek z folderu, jeśli człowiek go wskazał.
-        let known = |view: Option<&View>| view.and_then(|view| view.agents.as_ref()).map(|list| list.iter().map(|one| (one.id.clone(), one.name.clone())).collect::<Vec<_>>());
+        let known = |view: Option<&View>| view.and_then(|view| view.agents.as_ref()).map(|list| list.iter().map(|one| (one.id.clone(), one.name.clone())).collect::<BTreeSet<_>>());
         if known(before.as_ref()) != known(Some(view)) && folder::chosen(app).is_some() {
-            let _ = app.emit("openbot-faces", ());
+            faces::changed(app);
         }
     }
 }
@@ -268,11 +269,14 @@ fn name_of(app: &AppHandle, agent: &str) -> Option<String> {
     app.state::<OpenBot>().view.lock().unwrap().as_ref()?.agents.as_ref()?.iter().find(|one| one.id == agent)?.name.clone()
 }
 
-/// O kim ma być okienko. `true`: teraz o kimś innym niż przed chwilą.
+/// O kim ma być okienko, a po zamknięciu o nikim. `true`: teraz o kimś innym niż przed chwilą. Pasek nie chowa wtedy tej twarzy.
 pub fn aim(app: &AppHandle, about: Option<String>) -> bool {
-    let state = app.state::<OpenBot>();
-    let mut now = state.about.lock().unwrap();
-    std::mem::replace(&mut *now, about.clone()) != about
+    let before = std::mem::replace(&mut *app.state::<OpenBot>().about.lock().unwrap(), about.clone());
+    let other = before != about;
+    if other {
+        let _ = app.emit("openbot-about", about);
+    }
+    other
 }
 
 /// Strona przeszła do innego agenta albo wróciła do listy.
