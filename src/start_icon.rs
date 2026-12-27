@@ -5,7 +5,7 @@ use crate::{
     look, shell, Reply,
 };
 use serde::{Deserialize, Deserializer, Serialize};
-use std::{fs, path::PathBuf};
+use std::{fs, io, path::PathBuf};
 use tauri::{async_runtime::spawn_blocking, AppHandle, Manager};
 
 /// Strona zmniejsza obrazek przed wysłaniem, więc większy nie pochodzi od niej.
@@ -39,8 +39,11 @@ pub fn from_file<'de, D: Deserializer<'de>>(from: D) -> Result<Sign, D::Error> {
     Ok(lenient(from)?.unwrap_or_default())
 }
 
-fn file(app: &AppHandle) -> PathBuf {
-    app.state::<Store>().folder().join("start.png")
+const FILE: &str = "start.png";
+
+/// Gdzie leży mały obrazek. Oryginału nie trzymamy.
+pub fn file(app: &AppHandle, name: &str) -> PathBuf {
+    app.state::<Store>().folder().join(name)
 }
 
 /// Obrazek od strony: PNG rozsądnej wielkości, który naprawdę da się odczytać.
@@ -48,6 +51,23 @@ pub fn picture(uri: &str) -> Reply<Vec<u8>> {
     let png = shell::from_data_uri(uri);
     let good = png.len() <= LIMIT && shell::window_icon(&png).is_some_and(|image| image.width() <= SIDE && image.height() <= SIDE);
     good.then_some(png).ok_or_else(|| words::pick("Nie udało się odczytać tego obrazka.", "This picture could not be read.").into())
+}
+
+/// Zapisuje obrazek od strony pod `name` w folderze ustawień.
+pub fn keep(app: &AppHandle, name: &str, image: &str) -> Reply<()> {
+    let (png, to) = (picture(image)?, file(app, name));
+    let draft = to.with_extension("tmp");
+    let write = || {
+        fs::create_dir_all(app.state::<Store>().folder())?;
+        fs::write(&draft, png)?;
+        fs::rename(&draft, &to)
+    };
+    write().map_err(|e: io::Error| words::say!("Nie udało się zapisać obrazka: {e}", "The picture could not be saved: {e}"))
+}
+
+/// Zapisany obrazek jako adres `data:`.
+pub fn kept(app: &AppHandle, name: &str) -> Option<String> {
+    read_patiently(&file(app, name)).ok().flatten().map(|png| shell::data_uri(&png))
 }
 
 fn put(app: &AppHandle, change: impl FnOnce(&mut Sign)) -> Reply<()> {
@@ -58,7 +78,7 @@ fn put(app: &AppHandle, change: impl FnOnce(&mut Sign)) -> Reply<()> {
 
 #[tauri::command]
 pub async fn start_sign(app: AppHandle, mark: Mark) -> Reply<()> {
-    if mark == Mark::Own && !file(&app).exists() {
+    if mark == Mark::Own && !file(&app, FILE).exists() {
         return Err(words::pick("Najpierw wybierz obrazek z dysku.", "First choose a picture from the disk.").into());
     }
     spawn_blocking(move || put(&app, |sign| sign.mark = mark)).await.map_err(|e| e.to_string())?
@@ -68,14 +88,7 @@ pub async fn start_sign(app: AppHandle, mark: Mark) -> Reply<()> {
 #[tauri::command]
 pub async fn start_own(app: AppHandle, image: String) -> Reply<()> {
     let work = move || {
-        let (png, to) = (picture(&image)?, file(&app));
-        let draft = to.with_extension("tmp");
-        let write = || {
-            fs::create_dir_all(app.state::<Store>().folder())?;
-            fs::write(&draft, png)?;
-            fs::rename(&draft, &to)
-        };
-        write().map_err(|e: std::io::Error| words::say!("Nie udało się zapisać obrazka: {e}", "The picture could not be saved: {e}"))?;
+        keep(&app, FILE, &image)?;
         put(&app, |sign| *sign = Sign { mark: Mark::Own, stamp: sign.stamp.wrapping_add(1) })
     };
     spawn_blocking(work).await.map_err(|e| e.to_string())?
@@ -83,8 +96,7 @@ pub async fn start_own(app: AppHandle, image: String) -> Reply<()> {
 
 #[tauri::command]
 pub async fn start_picture(app: AppHandle) -> Option<String> {
-    let read = move || read_patiently(&file(&app)).ok().flatten().map(|png| shell::data_uri(&png));
-    spawn_blocking(read).await.ok().flatten()
+    spawn_blocking(move || kept(&app, FILE)).await.ok().flatten()
 }
 
 #[cfg(test)]

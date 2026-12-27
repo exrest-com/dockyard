@@ -13,6 +13,10 @@
 .orb .skin { transition: fill .3s; }
 .orb :is(.lids, .lips, .beam, .star, .twin, .dot, .arrow) { transform-box: fill-box; transform-origin: 50% 50%; }
 .orb .orbit { transform-origin: 10px 10px; }
+.orb :is(.puff, .tilt) { transform-box: fill-box; transform-origin: 50% 100%; }
+.orb .mast { transform-origin: 10px 7.6px; }
+/* Obrazek zamiast rysunku; na kole układa go center-marks.js. */
+.orb > .photo { display: block; width: 100%; height: 100%; object-fit: cover; border-radius: 50%; pointer-events: none; }
 
 .working .orb {
   .skin { fill: var(--accent); }
@@ -29,6 +33,10 @@
   .dot:nth-child(3) { animation-delay: .14s; }
   .dot:nth-child(4) { animation-delay: .28s; }
   .arrow { animation: orb-press 1.1s ease-in-out infinite; }
+  .puff { animation: orb-puff .55s ease-in-out infinite alternate; }
+  .tilt { animation: orb-nod 1.5s ease-in-out infinite; }
+  .mast { animation: orb-mast .8s ease-in-out infinite alternate; }
+  > .photo { animation: orb-nod 1.5s ease-in-out infinite; }
 }
 
 /* Pod kursorem jeden krótki ruch. Dawną kulą kręci panel.css. */
@@ -45,6 +53,10 @@
   .dot:nth-child(3) { animation-delay: 90ms; }
   .dot:nth-child(4) { animation-delay: .18s; }
   .arrow { animation: orb-press .5s ease-in-out; }
+  .puff { animation: orb-puff .22s ease-in-out 2 alternate; }
+  .tilt { animation: orb-nod .7s ease-in-out; }
+  .mast { animation: orb-mast .2s ease-in-out 4 alternate; }
+  > .photo { animation: orb-nod .7s ease-in-out; }
 }
 
 /* Słuchając, znak rośnie od głosu, oczy się otwierają, a słupki skaczą; w ciszy wszystko stoi. */
@@ -65,6 +77,9 @@
 @keyframes orb-star { to { transform: scale(.72); } }
 @keyframes orb-twin { from { transform: rotate(-90deg) scale(.3); } }
 @keyframes orb-dot { 25% { transform: translateY(-1.6px); } 50%, 100% { transform: none; } }
+@keyframes orb-puff { to { transform: scale(1.05, .9); } }
+@keyframes orb-mast { from { transform: rotate(-9deg); } to { transform: rotate(9deg); } }
+@keyframes orb-nod { 25% { transform: rotate(-7deg); } 75% { transform: rotate(7deg); } }
 @keyframes orb-press { 40% { transform: translate(-.8px, -.8px) scale(.84); } 75%, 100% { transform: none; } }
 
 /* Dawny znak: szklana kula ze światłem w środku. W trakcie pracy światło wiruje, a kula mocniej świeci. */
