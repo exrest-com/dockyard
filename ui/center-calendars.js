@@ -1,5 +1,6 @@
-/** Połączone kalendarze, w Centrum: lista, zmiana nazwy i koloru, dodawanie następnego.
+/** Połączone kalendarze, w Centrum: lista, zmiana nazwy i koloru, logowanie do Google i dodawanie adresem iCal.
  *  Adres kalendarza jest jak hasło. Zna go wyłącznie src/calendars.rs i ta strona nigdy go nie dostaje z powrotem.
+ *  O koncie Google (src/calendars/google.rs) strona wie tylko, czy jest zalogowane, a bez `google.ready` w ogóle o nim nie wspomina.
  *
  *  const calendars = createCalendars({ row, option, say, turnOn, changed });
  *  calendars.ask();          // przy każdym otwarciu
@@ -8,7 +9,7 @@
  *  `changed(some)` woła, gdy wiadomo, czy jest choć jeden kalendarz */
 import { el, invoke, listen, onAway, reconcile } from "./common.js";
 import { moment } from "./limits-words.js";
-import { t } from "./words.js";
+import { plural, t } from "./words.js";
 
 /** Kolory do wyboru: nazwa z src/calendars.rs i słowo dla człowieka. Wyglądają tak, jak mówi calendar-tones.css. */
 const TONES = [
@@ -23,6 +24,8 @@ const TONES = [
 ];
 const [EDIT, LEAVE] = [t("Zmień nazwę albo kolor", "Change the name or colour"), t("Odłącz", "Disconnect")];
 const READ = 700; // ms; dwuklik to za mało, żeby zdążyć przeczytać pytanie
+const GOOGLE = "Google"; // tak zamiast komputera podpisane są kalendarze z konta
+const KEY = '<circle cx="7" cy="10" r="3.500"/><path d="M10.500 10h6.300M14 10v2.700M16.800 10v2"/>';
 const PLUS = '<rect x="3.200" y="4.500" width="13.600" height="12" rx="2.200"/><path d="M3.200 8.500h13.600M7 3v3M13 3v3M10 10.400v4M8 12.400h4"/>';
 const draw = (path) => `<svg viewBox="0 0 20 20" aria-hidden="true">${path}</svg>`;
 const PEN = draw('<path d="m4 16 .8-3.400 8.100-8.100a1.600 1.600 0 0 1 2.300 0l.3.300a1.600 1.600 0 0 1 0 2.300l-8.100 8.100Z"/><path d="m11.600 5.800 2.600 2.600"/>');
@@ -34,6 +37,7 @@ const write = (node, text) => node.textContent !== text && (node.textContent = t
 export function createCalendars({ row, option, say, turnOn, changed }) {
   const node = el("div", "calendars");
   let view = null; // `null`: jeszcze nie wiadomo
+  const account = () => view?.google ?? {};
 
   /* ---- lista ---- */
 
@@ -94,20 +98,27 @@ export function createCalendars({ row, option, say, turnOn, changed }) {
     return one.seen ? `${one.host}, ${t("sprawdzono", "checked")} ${moment(one.seen)}` : t("Wczytuję wydarzenia…", "Loading events…");
   }
 
-  /** Odłączanie wymaga drugiego kliknięcia, bo adres trzeba by potem wklejać od nowa. */
-  function remover(id, head) {
-    const button = el("button", "extra cut", { type: "button", innerHTML: OUT, title: LEAVE });
+  /** Pyta drugi raz, zanim zrobi `act`. `idle` mówi, czy guzik może w tej chwili działać. */
+  function twice(button, head, idle, act) {
     let asked = 0;
     const doubt = (on) => {
       asked = on ? performance.now() : 0;
       head.classList.toggle("sure", on);
       dress();
     };
-    button.addEventListener("click", async (event) => {
-      event.preventDefault(); // wiersz jest etykietą przełącznika
-      if (leaving.has(id)) return;
+    button.addEventListener("click", (event) => {
+      event.preventDefault(); // wiersz bywa etykietą przełącznika
+      if (!idle()) return;
       if (!asked) return doubt(true);
-      if (performance.now() - asked < READ) return;
+      if (performance.now() - asked >= READ) act(doubt);
+    });
+    onAway(button, () => asked && doubt(false));
+  }
+
+  /** Odłączanie wymaga drugiego kliknięcia, bo adres trzeba by potem wklejać od nowa. */
+  function remover(id, head) {
+    const button = el("button", "extra cut", { type: "button", innerHTML: OUT, title: LEAVE });
+    twice(button, head, () => !leaving.has(id), async (doubt) => {
       leaving.add(id);
       say("");
       doubt(false);
@@ -116,10 +127,15 @@ export function createCalendars({ row, option, say, turnOn, changed }) {
       await ask();
       leaving.delete(id);
       dress();
-      if (good && held) (view?.calendars.length ? more : address).focus({ preventScroll: true });
+      if (good && held) onward();
     });
-    onAway(button, () => asked && doubt(false));
     return button;
+  }
+
+  /** Dokąd idzie klawiatura, gdy zniknął wiersz, na którym stała. */
+  function onward() {
+    const next = [more, sign.node, address, leave].find((one) => one.checkVisibility());
+    (next === sign.node ? sign : next)?.focus({ preventScroll: true });
   }
 
   /** Nazwa i kolor, rozwijane pod wierszem. */
@@ -177,6 +193,81 @@ export function createCalendars({ row, option, say, turnOn, changed }) {
     };
   }
 
+  /* ---- konto Google ---- */
+
+  let opening = false; // przeglądarka dopiero się otwiera
+  let going = false; // trwa wylogowanie
+
+  /** Guzik logowania, a w trakcie „Anuluj”. Jest w dwóch miejscach: przy dodawaniu i przy koncie, które Google wylogował. */
+  function signer(words) {
+    const box = el("div", "sign-in");
+    const go = el("button", "act main", { type: "button", textContent: words });
+    const stop = el("button", "act", { type: "button", textContent: t("Anuluj", "Cancel"), hidden: true });
+    const about = el("span", "");
+    about.setAttribute("role", "status");
+    box.append(go, stop, about);
+    go.addEventListener("click", async () => {
+      if (opening) return;
+      opening = true;
+      say("");
+      dress();
+      await invoke("calendars_sign_in").catch((reason) => say(String(reason)));
+      await ask();
+      opening = false;
+      dress();
+    });
+    stop.addEventListener("click", async () => {
+      await invoke("calendars_sign_in_cancel");
+      await ask();
+    });
+    return {
+      node: box,
+      focus: (how) => (stop.hidden ? go : stop).focus(how),
+      /** `quiet` stoi tam, gdzie nic się nie dzieje. */
+      show(quiet) {
+        const { step, trouble } = account();
+        const held = box.contains(document.activeElement);
+        const swap = stop.hidden === Boolean(step);
+        go.hidden = Boolean(step);
+        stop.hidden = !step;
+        if (held && swap && box.checkVisibility()) this.focus({ preventScroll: true }); // guzik zmienił się pod klawiaturą
+        go.ariaDisabled = String(opening);
+        about.classList.toggle("wrong", !step && Boolean(trouble));
+        write(about, step === "browser" ? t("Dokończ w przeglądarce", "Finish in the browser") : step ? t("Wczytuję listę kalendarzy…", "Loading the list of calendars…") : (trouble ?? quiet));
+      },
+    };
+  }
+
+  const leave = el("button", "quiet", { type: "button", textContent: t("Wyloguj", "Sign out") });
+  const holder = row(GOOGLE, "", KEY, leave);
+  const again = signer(t("Zaloguj się ponownie", "Sign in again"));
+  const accountPanel = el("div", "panel", { hidden: true });
+  holder.querySelector("small").setAttribute("role", "status");
+  accountPanel.append(holder, again.node);
+  twice(leave, holder, () => !going, async (doubt) => {
+    going = true;
+    say("");
+    doubt(false);
+    const told = await invoke("calendars_sign_out").catch((reason) => void say(String(reason)));
+    const held = node.contains(document.activeElement) || document.activeElement === document.body;
+    await ask();
+    going = false;
+    dress();
+    if (told === false) say(t("Wylogowano, ale Google tego nie potwierdził. Zgodę możesz cofnąć na stronie swojego konta Google", "Signed out, but Google did not confirm it. You can take the consent back on your Google account page"));
+    if (told !== undefined && held) onward();
+  });
+
+  function standing() {
+    const { account: stands, ready, left } = account();
+    if (going) return t("Wylogowuję…", "Signing out…");
+    if (holder.classList.contains("sure")) return t("Jego kalendarze znikną z listy. Na pewno? Kliknij jeszcze raz", "Its calendars will leave the list. Are you sure? Click again");
+    if (stands === "out") return ready ? t("Google wylogował Dockyard", "Google signed Dockyard out") : t("Google wylogował Dockyard, a do ponownego logowania brakuje pliku google-client.json", "Google signed Dockyard out, and the google-client.json file needed to sign in again is missing");
+    const all = t("Zalogowano, tylko do odczytu", "Signed in, only for reading");
+    if (!left) return all;
+    const rest = plural(left, ["kalendarz się nie zmieścił", "kalendarze się nie zmieściły", "kalendarzy się nie zmieściło"], ["calendar did not fit", "calendars did not fit"]);
+    return `${all}. ${left} ${rest}: ${t(`najwyżej ${view.most} razem`, `${view.most} in all at most`)}`;
+  }
+
   /* ---- dodawanie ---- */
 
   const panel = el("div", "panel");
@@ -197,11 +288,14 @@ export function createCalendars({ row, option, say, turnOn, changed }) {
   const steps = el("ol", "lead-in");
   steps.append(
     step(t("W ustawieniach Kalendarza Google, po lewej, w części „Ustawienia moich kalendarzy”, wybierz kalendarz.", "In the Google Calendar settings, on the left under “Settings for my calendars”, choose a calendar."), google),
-    step(t("Znajdź „Integrowanie kalendarza” i skopiuj „Tajny adres w formacie iCal”.", "Find “Integrate calendar” and copy “Secret address in iCal format”.")),
+    step(t("Znajdź „Integrowanie kalendarza” i skopiuj „Tajny adres w formacie iCal”, a nie publiczny.", "Find “Integrate calendar” and copy “Secret address in iCal format”, not the public one.")),
     step(t("Wklej go tutaj.", "Paste it here."), form),
   );
+  const sign = signer(t("Zaloguj się przez Google", "Sign in with Google"));
+  const byAddress = el("button", "quiet", { type: "button", textContent: t("Mam adres iCal", "I have an iCal address"), ariaExpanded: "false" });
+  sign.node.append(byAddress);
   const guide = el("div", "", { hidden: true });
-  guide.append(steps);
+  guide.append(sign.node, steps);
   panel.append(head, guide);
 
   const other = el("p", "tip", { textContent: t(
@@ -213,7 +307,13 @@ export function createCalendars({ row, option, say, turnOn, changed }) {
     "Anyone who knows this address can see the whole calendar, so show it to nobody. Dockyard keeps it in Windows Credential Manager, not in its settings, and only reads the events: every 30 minutes and when you open the calendar. Disconnecting changes nothing in Google. If somebody else got the address, select “Reset” there and the old one stops working.",
   ) });
 
+  const trust = el("p", "terms", { textContent: t(
+    "Po zalogowaniu Dockyard może tylko odczytać listę Twoich kalendarzy i wydarzenia. Niczego nie zmieni i nie zobaczy hasła, bo podajesz je w przeglądarce. Przepustkę od Google trzyma w Menedżerze poświadczeń Windows. Kalendarz odłączony z listy wróci, gdy się wylogujesz i zalogujesz jeszcze raz.",
+    "After signing in Dockyard can only read the list of your calendars and the events. It changes nothing and never sees the password, because you give it in the browser. It keeps the pass from Google in Windows Credential Manager. A calendar disconnected from the list comes back when you sign out and in again.",
+  ) });
+
   let folded = true; // z połączonym kalendarzem instrukcja czeka, aż ktoś chce dodać następny
+  let unfolded = false; // instrukcja z adresem iCal obok logowania
   let busy = false;
 
   form.addEventListener("submit", async (event) => {
@@ -236,10 +336,23 @@ export function createCalendars({ row, option, say, turnOn, changed }) {
   });
   more.addEventListener("click", () => {
     if (busy) return; // sprawdzania adresu nie da się cofnąć
-    folded = !folded;
-    if (folded) address.value = "";
+    folded = !guide.hidden;
+    if (folded) {
+      address.value = "";
+      unfolded = false;
+      if (signing()) invoke("calendars_sign_in_cancel").then(ask);
+      Object.assign(view.google ?? {}, { step: null, trouble: null }); // widać to od razu
+    }
     dress();
     if (folded) return;
+    (offered() ? sign : address).focus({ preventScroll: true });
+    panel.scrollIntoView({ block: "nearest" });
+  });
+  byAddress.addEventListener("click", () => {
+    if (busy) return;
+    unfolded = !unfolded;
+    dress();
+    if (!unfolded) return;
     address.focus({ preventScroll: true });
     panel.scrollIntoView({ block: "nearest" });
   });
@@ -252,7 +365,12 @@ export function createCalendars({ row, option, say, turnOn, changed }) {
   let part = null;
   lacking.hidden = true;
   lack.addEventListener("click", () => turnOn(part));
-  node.append(lacking, list, panel, other, risk);
+  node.append(lacking, list, accountPanel, panel, other, risk, trust);
+
+  /** Czy przy dodawaniu jest logowanie. Zalogowane konto ma swój wiersz, więc wtedy zostaje sam adres. */
+  const offered = () => Boolean(account().ready && !account().account);
+  /** Logowanie, o którym trzeba powiedzieć także przy zwiniętej instrukcji, na przykład po ponownym otwarciu Centrum. */
+  const signing = () => offered() && Boolean(account().step || account().trouble);
 
   function dress() {
     const some = view?.calendars ?? [];
@@ -260,11 +378,23 @@ export function createCalendars({ row, option, say, turnOn, changed }) {
     list.hidden = !some.length;
     reconcile(list, rows, some.map((one) => ({ target: one.id, ...one })), create, update);
     more.hidden = !some.length || full;
-    more.textContent = folded ? t("Dodaj", "Add") : t("Anuluj", "Cancel");
-    more.ariaExpanded = String(!folded);
-    guide.hidden = !view || full || (some.length > 0 && folded);
-    other.hidden = guide.hidden;
-    risk.hidden = !view;
+    guide.hidden = !view || full || (some.length > 0 && folded && !signing());
+    more.textContent = guide.hidden ? t("Dodaj", "Add") : t("Anuluj", "Cancel");
+    more.ariaExpanded = String(!guide.hidden);
+    sign.node.hidden = !offered();
+    steps.hidden = offered() && !unfolded;
+    byAddress.ariaExpanded = String(!steps.hidden);
+    other.hidden = guide.hidden || steps.hidden;
+    risk.hidden = !view || (other.hidden && some.length > 0 && some.every((one) => one.host === GOOGLE)) || (other.hidden && !some.length);
+    const { account: stands, ready } = account();
+    trust.hidden = !stands && (guide.hidden || !ready);
+    accountPanel.hidden = !stands;
+    again.node.hidden = stands !== "out" || !ready;
+    leave.ariaLabel = `${leave.textContent}: ${GOOGLE}`;
+    leave.ariaDisabled = String(going);
+    write(holder.querySelector("small"), stands ? standing() : "");
+    sign.show(t("Dockyard będzie tylko odczytywać kalendarze.", "Dockyard will only read the calendars."));
+    again.show("");
     write(words, busy ? t("Sprawdzam adres…", "Checking the address…") : full && view ? t(`Połączono już ${view.most}, więcej się nie zmieści`, `${view.most} are connected, there is no room for more`) : t("Kalendarz Google albo inny, który ma adres iCal", "Google Calendar or another one with an iCal address"));
     address.readOnly = busy;
     for (const one of [join, more]) one.ariaDisabled = String(busy); // wyłączony guzik zgubiłby klawiaturę
@@ -275,8 +405,16 @@ export function createCalendars({ row, option, say, turnOn, changed }) {
   function take(now) {
     turn += 1;
     if (!now) return;
+    const known = new Set(view?.calendars.map((one) => one.id));
+    const held = [sign, again].some((one) => one.node.contains(document.activeElement));
+    const entered = view && account().account !== "in" && now.google?.account === "in";
     view = now;
+    if (entered) folded = true;
     dress();
+    if (entered && held) {
+      const fresh = view.calendars.find((one) => !known.has(one.id));
+      (rows.get(fresh?.id)?.edit ?? leave).focus({ preventScroll: true }); // guziki logowania właśnie zniknęły
+    }
     changed(view.calendars.length > 0);
   }
   async function ask() {

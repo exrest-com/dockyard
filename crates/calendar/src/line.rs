@@ -88,8 +88,13 @@ pub fn words(value: &str, gap: &str, longest: usize) -> Option<Box<str>> {
             other => plain.push(other),
         }
     }
+    self::plain(&plain, gap, longest)
+}
+
+/// To samo z tekstu, w którym nic nie jest ukryte za ukośnikiem.
+pub fn plain(value: &str, gap: &str, longest: usize) -> Option<Box<str>> {
     let mut text = String::new();
-    for part in plain.lines().map(str::trim).filter(|part| !part.is_empty()) {
+    for part in value.lines().map(str::trim).filter(|part| !part.is_empty()) {
         if !text.is_empty() {
             text.push_str(gap);
         }

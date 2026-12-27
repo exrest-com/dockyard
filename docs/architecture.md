@@ -8,7 +8,7 @@ The interface is in English and Polish, and the code comments are in Polish.
 
 - **Bar and shelf**: open programs with window previews, and shortcuts dragged straight from the desktop. Separators split the shelf into groups, and the Recycle Bin stands at its right end.
 - **Pop-ups**: Start, search, calendar, notifications, hidden icons. The Windows key opens our Start, or Launchpad where the style has it.
-  With a connected calendar (Google Calendar or any other with an iCal address) the one under the clock also shows the events: dots under the days and a list under the month.
+  With a connected calendar (from a Google account or any other with an iCal address) the one under the clock also shows the events: dots under the days and a list under the month.
 - **Launchpad**: every program on the whole screen, in pages and folders. It belongs to styles like macOS; the dock stays above it. The size of the icons and the number of columns
   and rows are set in Launchpad itself (the button next to the search field, or a right click on an empty place) and in Dockyard Center.
 - **Files** (Pliki): our own file window, with tiles in the Dockyard style and columns in the macOS style. Windows itself copies, moves and asks about conflicts,
@@ -100,7 +100,7 @@ The choice is in the Program section of Dockyard Center (`src/language.rs`). Unt
 | `crates/chat`, `crates/codex` | conversation through Claude Code and through Codex; `usage.rs`, `gemini.rs` and `crates/codex/src/limits.rs` read the limits |
 | `crates/voice` | listening and speaking on the computer, without the internet |
 | `crates/openbot` | OpenBot: where it is, its version, and its agents with their routines, through its own command, or from a server, with an address and a key |
-| `crates/calendar` | calendars from iCal addresses: getting the file, reading it, and working out repeated events and time zones |
+| `crates/calendar` | calendars from iCal addresses (getting the file, reading it, repeated events and time zones) and from Google after signing in |
 | `crates/controls` | volume, brightness, Wi-Fi, Bluetooth, music, system load |
 | `crates/files` | files and folders for the Files window: lists, search, copying, moving and undo through Windows, clipboard, dragging |
 | `crates/fans` | fans: curves, safeguards and the service that changes speeds |
@@ -315,11 +315,13 @@ The bell next to the clock opens our own list of what Windows keeps in its notif
 
 ## Calendars
 
-A person pastes the address of a calendar in the Connections section of Dockyard Center (`ui/center-calendars.js`), up to eight of them. For Google Calendar it is the “Secret address in iCal format” ([Google's help](https://support.google.com/calendar/answer/37648)),
-and any other calendar published in this format works too. There is no signing in and no key of Google Cloud, and such an address allows only reading.
+There are two ways to connect one, and both only read. The calendars stand on the same list, up to eight in all.
+
+A person pastes the address of a calendar in the Connections section of Dockyard Center (`ui/center-calendars.js`). For Google Calendar it is the “Secret address in iCal format” ([Google's help](https://support.google.com/calendar/answer/37648)),
+and any other calendar published in this format works too. Such an address allows only reading. The other way is signing in with Google, described below.
 
 - Anyone who knows the address can see the whole calendar, so it is kept like a password: in Windows Credential Manager, as “Dockyard: Calendar 1” and so on (`crates/calendar/src/secret.rs`). It is saved only after a calendar was really found there. `config.json` has the number, name, colour and switch of each calendar. A page, an event and a log get the name of the server and nothing more, and `Link` does not print the address. The assistant and other programs have no way to it, nor to the events. When `config.json` is lost, the addresses that are still in Windows come back to the list, so that they can be seen and removed.
-- `crates/calendar/src/link.rs` asks through `Windows.Web.Http`: only HTTPS (`webcal://` becomes `https://`), no names or passwords in the address, at most three redirects, each checked the same way, 32 MB and 60 seconds.
+- `crates/calendar/src/link.rs` asks through `Windows.Web.Http`: only HTTPS (`webcal://` becomes `https://`), no names or passwords in the address, at most three redirects, each checked the same way, 32 MB and 60 seconds. `Link::kind` recognises two addresses that are easily copied from Google by mistake: the one of the page itself, for which nobody is asked, and the public one, which answers 404 when the calendar is not public. The page then says which address is needed.
 - `src/calendars.rs` has one thread that only waits, and every question goes on a thread of its own, so a silent server does not hold the other calendars. Every switched on calendar is asked every 30 minutes, and at once when the pop-up or the page opens and the answer is older than 5 minutes. After a failure it waits 1, 2, 4… up to 30 minutes from the end of the last try, the last events stay, and the pages say what is wrong. Without a calendar it sleeps and nothing is asked. How soon a change gets into the file is up to the calendar's own server.
 - The events are only in memory. `Calendar::between` works out the ones between two moments, also from repeated events, and the pages ask for the month they show and for the next two weeks. Times without a zone and whole days belong to the clock of the person who looks, so these come with a day to spare and `ui/agenda.js` picks the right ones.
 - The file is written by somebody else. The parser never stops the program, skips what it does not understand, and the work on repeated events has a limit, as has the number of changes to single dates. Titles and places are put on the page only as text, and “Join” opens only an address that starts with `https://meet.google.com/`.
@@ -327,6 +329,19 @@ and any other calendar published in this format works too. There is no signing i
 - Not supported, so only the first date of such an event is shown: weeks of the year and days of the year (`BYWEEKNO`, `BYYEARDAY`), repeating more often than daily, several hours in one rule, and calendars other than the Gregorian one. A change made to “this and following events” is read as a change of that one event.
 - The pop-up has a fixed window and a card as high as its content (`hug`, `quick_fit`). Choosing a day does not change the height, because the card stands by the bar and the days would move away from under the pointer. The colours of calendars are in `ui/calendar-tones.css`, and the program knows only their names.
 - The hint of the clock on the bar has a second line with the next event of today (`ui/events-next.js`).
+
+### Signing in with Google
+
+A click on “Sign in with Google” opens Google's page in the person's own browser, never in a window of ours. After the consent their main calendar and those they show in Google Calendar come to the list, as far as there is room.
+
+- Dockyard introduces itself with an OAuth client. It is looked for in `google-client.json` in the settings folder each time the page asks, and then in what was put in at build time (`DOCKYARD_GOOGLE_CLIENT`, `id|secret`). Only the id and the secret are read from the file, never the addresses in it. Without a client the page does not mention signing in at all. How a maintainer makes one is in [google-sign-in.md](google-sign-in.md).
+- It asks for two rights: to read the list of calendars and to read the events. Google lets a person untick either, so the answer is checked and the page says which one is missing.
+- `crates/calendar/src/google/door.rs` waits for the browser on `127.0.0.1`, on a free port chosen by Windows, for five minutes and only for this one sign-in. Any program or open page can knock there, so only a request with the right `state` counts; the others are turned away and the waiting goes on. The code from Google is useless without the `verifier` that never leaves the program (PKCE). The page shown in the browser has only our own words, no scripts and nothing from the request.
+- The lasting pass is kept only in Windows Credential Manager, as “Dockyard: Google”, together with a hash that lets Dockyard notice a different account at the next sign-in. The pass for an hour is only in memory. Which calendar is which is there too, under the same names as the iCal addresses, because the id of a Google calendar is often an e-mail address. For the same reason a name that looks like an e-mail address is shown but not written to `config.json`. The format of `config.json` has not changed: a Dockyard from before signing in says of such a calendar that Windows no longer has its address.
+- `crates/calendar/src/google.rs` asks the Calendar API for events from half a year back to a year and a half ahead, at most 10 000 of one calendar. Google works out the repeated ones, so the rules above do not apply to them. Everything later is the same as with a file, also how often it asks. As with a file, called off events are left out and declined ones are shown. Working locations are left out, because they would mark every day.
+- When Google ends the sign-in (the time of a trial client, a changed password, a consent taken back), the calendars and their last events stay, nothing more is asked, and the page has a button to sign in again. The same account then gets back exactly the list it had. A different one replaces the calendars of the previous one.
+- Signing out forgets everything here first and then asks Google to take the consent back. When Google does not confirm that, the page says so.
+- The assistant and other programs have no way to any of this. A failure is only said in our own words: what Google answered goes neither to a log nor to a page.
 
 ## The window of Dockyard Center
 
