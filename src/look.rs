@@ -34,6 +34,8 @@ pub struct Look {
     sign: Sign,
     /// Znak asystenta.
     agent: agent_sign::Mark,
+    /// Obrazek, który może stać zamiast rysunku.
+    agent_picture: agent_sign::Picture,
     /// Numer zmiany układu, przy której pasek i dok zjeżdżają z ekranu i wracają w nowym miejscu; 0 to zmiana od razu.
     shift: u32,
 }
@@ -63,7 +65,7 @@ pub fn look(app: AppHandle) -> Look {
         if !config.replace_taskbar {
             style.bar.edge = Edge::Bottom; // okienka otwierają się wtedy nad paskiem Windows
         }
-        Look { docked: docked(config), launchpad: launchpad::shown(config), explorer: style.explorer(), sign: config.start_sign, agent: config.agent_sign, style, shift: 0 }
+        Look { docked: docked(config), launchpad: launchpad::shown(config), explorer: style.explorer(), sign: config.start_sign, agent: config.agent_sign, agent_picture: config.agent_picture.clone(), style, shift: 0 }
     })
 }
 

@@ -15,7 +15,7 @@ use windows::{
             DeleteObject, GetDC, GetDIBits, GetObjectW, ReleaseDC, BITMAP, BITMAPINFO,
             BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, HBITMAP,
         },
-        Storage::EnhancedStorage::PKEY_FileDescription,
+        Storage::EnhancedStorage::{PKEY_FileDescription, PKEY_Link_TargetParsingPath},
         System::Com::{
             CoInitializeEx, CoTaskMemFree, CoUninitialize, COINIT_APARTMENTTHREADED,
             COINIT_DISABLE_OLE1DDE,
@@ -91,6 +91,20 @@ pub fn list_apps() -> Result<Vec<Item>> {
 fn is_noise(name: &str, id: &str) -> bool {
     let name = name.to_lowercase();
     id.starts_with("http") || ["uninstall", "odinstaluj", "deinstal"].iter().any(|w| name.contains(w))
+}
+
+/// Czy wpis ze Startu prowadzi do pliku, który jest na dysku. Po odinstalowanym programie zostaje czasem sam skrót.
+pub fn is_there(target: &str) -> bool {
+    let _com = Com::new();
+    let read = || unsafe {
+        let item: IShellItem2 = SHCreateItemFromParsingName(&HSTRING::from(target), None).ok()?;
+        let raw = item.GetString(&PKEY_Link_TargetParsingPath).ok()?;
+        let path = String::from_utf16_lossy(raw.as_wide());
+        CoTaskMemFree(Some(raw.0 as *const c_void));
+        Some(path)
+    };
+    // Programy ze Sklepu nie mają ścieżki, a dysku sieciowego lepiej nie pytać.
+    read().is_none_or(|path| path.get(1..3) != Some(r":\") || Path::new(&path).exists())
 }
 
 /// Nazwa i `target` aplikacji ze Startu o podanym AppUserModelID, o ile taka istnieje.

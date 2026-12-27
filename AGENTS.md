@@ -49,7 +49,7 @@ If there is a `CLAUDE.local.md` next to this file, read it too. It holds private
   For managing the computer it has two tools with a closed list of orders, `computer` and `files`. These two ask before turning off the network or the computer, ending a program and touching files outside the person's own folders even when questions are turned off.
   It is not true of `act` and `open`: with questions turned off, the same done by clicking or typing in other programs is not asked about. Do not promise more than that anywhere.
   Other applications connected over MCP are asked about every change these tools make. The whole table is in docs/architecture.md, under “What the assistant can do with the computer”.
-- **The assistant's icon** is chosen in the Asystent section from our own drawings (`ui/agent-sign.js`). The usual one is Buddy, a small face; the old glossy ball stays only as the last choice. It moves only under the pointer, while the assistant works and from the voice. The large sphere shown during a conversation is a separate thing.
+- **The assistant's icon** is chosen in the Asystent section from our own drawings (`ui/agent-sign.js`). The usual one is Buddy, a small face; the old glossy ball stays only as the last choice. A person can also choose their own picture, or the icon of another assistant installed on their computer (a closed list in `src/agent_sign.rs`), taken live from that program. Nobody else's logo or drawing is ever put into the project, and pictures never go into a style file. When a picture is missing or broken, Buddy comes back. It moves only under the pointer, while the assistant works and from the voice. The large sphere shown during a conversation is a separate thing.
 - **Fans** are off by default. Nobody's agent makes the first speed change on a motherboard: a person does.
 - **Other people's designs** may inspire, but nothing is copied from them, above all from paid sets. We write our own.
 - **The YouTube Music player** ([Aeri](https://aerimusic.app)) is a separate project with its own authors. Do not copy its code here without asking, although it is GPL-3.0 as well.
@@ -268,6 +268,7 @@ of errors at the end means trouble. A preview stops after 58 seconds; `PREVIEW_L
 - The new control center with real devices: joining a network, Bluetooth, choosing speakers and microphones, brightness.
 - The grid of Launchpad on two monitors of different sizes and with touch.
 - A person's own picture on the Start button, from choosing the file to seeing it after a restart.
+- A picture as the assistant's icon: choosing one from a program or a file, pasting a real screenshot, and seeing it on the bar, in the conversation and after a restart. Only the icons of installed programs were read for real.
 - Changing speeds on motherboard headers, going back to the BIOS and disconnecting during a game. The list of trials is in [docs/fans.md](docs/fans.md).
 - The card: whether speeds follow the curve, and whether the card takes its fans back after switching off, a crash and sleep.
 - Motherboards other than MSI X670E GAMING PLUS WIFI and cards other than GeForce RTX 5070. Their chips were checked only on fake ones.

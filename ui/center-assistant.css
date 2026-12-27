@@ -8,7 +8,16 @@
 .panel .choose:has(> :focus-visible) { box-shadow: inset 0 0 0 1.5px var(--accent); }
 .choose > input:focus-visible { box-shadow: none; }
 
-/* Ikona asystenta: rysunek i jego nazwa. */
+/* Ikona asystenta: rysunek albo obrazek i jego nazwa. */
+.marks-all { padding-bottom: 11px; }
+.marks-all > h3 { margin: 4px 14px 0; font-size: 12px; font-weight: 500; color: var(--muted); }
+.marks-all > .tip { margin: 0 14px; }
+.marks[hidden] { display: none; }
+.marks > .quiet { grid-column: span 2; place-self: center start; margin-left: 6px; }
+.marks > .quiet[hidden] { display: none; }
+.mark-pick > .plus { width: 24px; height: 24px; }
+.mark-pick:hover > .plus { transform: rotate(90deg) scale(1.1); }
+.mark-pick > span:last-child { max-width: 100%; overflow-wrap: anywhere; text-align: center; }
 .marks { display: grid; grid-template-columns: repeat(auto-fill, minmax(70px, 1fr)); gap: 4px; padding: 8px; }
 .mark-pick { display: grid; justify-items: center; gap: 7px; padding: 11px 2px 8px; font-size: 11.5px; line-height: 14px; color: var(--muted); border-radius: 11px; outline: none; transition: background .15s, box-shadow .15s, color .15s; }
 .mark-pick > .orb { --size: 24px; color: var(--text); transition: transform var(--spring); }
