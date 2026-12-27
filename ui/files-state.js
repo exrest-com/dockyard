@@ -5,8 +5,8 @@ import { above, BIN, COMPUTER, isSpecial, RECENT, said, same, sorted, under } fr
 
 export const state = {
   look: "tiles", // albo "columns": wygląd okna, zależny od stylu
-  options: { tiles: "grid", columns: "columns", sort: "name", down: false, hidden: false, side: true },
-  places: { favorites: [], drives: [] },
+  options: { tiles: "grid", columns: "columns", sort: "name", down: false, hidden: false, side: true, folded: [] },
+  places: { favorites: [], drives: [], binned: null }, // panel boczny; `binned` to liczba rzeczy w Koszu, gdy program ją zna
   path: "",
   root: "", // od tego folderu zaczynają się kolumny
   selected: new Set(), // ścieżki
@@ -64,6 +64,7 @@ export function load(path) {
     folder.trouble = wrong;
     // Ten sam wynik zostawia stary obiekt, żeby nie układać i nie rysować wszystkiego od nowa.
     if (fresh && JSON.stringify(fresh) !== JSON.stringify(folder.listing)) folder.listing = fresh;
+    if (fresh) weigh(fresh);
     return folder;
   })();
   return folder.asked;
@@ -109,13 +110,25 @@ export function entriesOf(path = state.path) {
   if (!folder?.listing || folder.trouble) return [];
   const { sort, down } = orderOf(path);
   const key = `${sort} ${down} ${hidden}`;
+  if (path === COMPUTER) return drivesOf(folder);
   if (folder.order?.key !== key || folder.order.of !== folder.listing) {
     const entries = folder.listing.entries.filter((entry) => hidden || !entry.hidden);
-    // Dyski stoją po literach, tak jak w panelu bocznym.
-    folder.order = { key, of: folder.listing, entries: path === COMPUTER ? entries.sort((a, b) => a.path.localeCompare(b.path)) : sorted(entries, { sort, down }) };
+    folder.order = { key, of: folder.listing, entries: sorted(entries, { sort, down }) };
   }
   return folder.order.entries;
 }
+
+/** Dyski stoją po literach i nazywają się tak jak w panelu bocznym: jego nazwa bywa nowsza niż lista. */
+function drivesOf(folder) {
+  if (folder.order?.of !== folder.listing || folder.order.places !== state.places) {
+    const entries = folder.listing.entries.map((entry) => ({ ...entry, name: driveOf(entry.path)?.name ?? entry.name })).sort((a, b) => a.path.localeCompare(b.path));
+    folder.order = { of: folder.listing, places: state.places, entries };
+  }
+  return folder.order.entries;
+}
+
+/** Dysk, którego to jest korzeń. */
+export const driveOf = (path) => state.places.drives.find((drive) => same(drive.path, path));
 
 /** Czy widać same dyski, a nie wyniki szukania w całym komputerze. */
 export const isDrives = () => state.path === COMPUTER && !state.find;
@@ -304,11 +317,41 @@ export async function refresh(paths = shown()) {
   tell("list");
 }
 
-export async function readPlaces() {
-  const places = await invoke("files_places").catch(() => null);
-  if (!places || JSON.stringify(places) === JSON.stringify(state.places)) return;
+/* ---- panel boczny ---- */
+
+let readings = 0;
+const late = new Map(); // ścieżka → odpowiedź dysku, która wyprzedziła listę
+
+/** Liczy się ostatnie pytanie. Dysk, który milczy, jest na liście bez liczb i odezwie się przez `heardDrive`. */
+export async function readPlaces(ask = () => invoke("files_places")) {
+  const turn = ++readings;
+  late.clear();
+  const places = await ask().catch(() => null);
+  if (!places || turn !== readings) return;
+  setPlaces({ ...places, drives: places.drives.flatMap((drive) => (drive.asked && late.has(drive.path) ? late.get(drive.path) ?? [] : [drive])) });
+}
+
+function setPlaces(places) {
+  if (JSON.stringify(places) === JSON.stringify(state.places)) return;
   state.places = places;
   tell("places");
+}
+
+const swap = (old, drive) => setPlaces({ ...state.places, drives: state.places.drives.flatMap((each) => (each === old ? drive ?? [] : [each])) });
+
+/** Spóźniona odpowiedź. Bez dysku znaczy: to czytnik, w którym nic nie ma. */
+export function heardDrive({ path, drive }) {
+  late.set(path, drive);
+  const old = state.places.drives.find((each) => each.path === path);
+  if (old) swap(old, drive);
+}
+
+export const heardBin = ({ count }) => setPlaces({ ...state.places, binned: count });
+
+/** Folder przy okazji mówi, ile zostało miejsca na jego dysku. Inny rozmiar całości ma dysk podpięty jako folder. */
+function weigh({ path, free, total }) {
+  const drive = state.places.drives.find((each) => under(each.path, path));
+  if (drive && total !== null && drive.total === total && drive.free !== free) swap(drive, { ...drive, free });
 }
 
 /* ---- szukanie ---- */

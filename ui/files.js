@@ -1,4 +1,4 @@
-/** Okno „Pliki”: jedna strona, dwa wyglądy. Tu jest rama okna, panel boczny, ścieżka i klawiatura; resztę robią pliki files-*.js. */
+/** Okno „Pliki”: jedna strona, dwa wyglądy. Tu jest rama okna, ścieżka i klawiatura; resztę robią pliki files-*.js. */
 import { followWallpaper, settle } from "./behind.js";
 import { el, invoke, label, listen, onLook } from "./common.js";
 import { t } from "./words.js";
@@ -8,9 +8,10 @@ import { icon } from "./files-art.js";
 import { listenDrops } from "./files-drag.js";
 import { closePeek, createInfo, isPeeking, peek, togglePeek } from "./files-info.js";
 import { closeMenu, forShortcut, isMenu, menuAt, showMenu, sortItems, viewsOf } from "./files-menu.js";
-import { back, canBack, canNext, choose, chosen, entriesOf, found, go, listing, mode, next, onTell, readPlaces, refresh, seek, seekFirst, setOptions, state, tell, trouble, up, upper } from "./files-state.js";
+import { back, canBack, canNext, choose, chosen, entriesOf, found, go, heardBin, heardDrive, isDrives, listing, mode, next, onTell, readPlaces, refresh, seek, seekFirst, setOptions, state, tell, trouble, up, upper } from "./files-state.js";
+import { drawSidebar } from "./files-side.js";
 import { giveUp, isAsking } from "./files-sure.js";
-import { active, draw, meter, press, reveal } from "./files-view.js";
+import { active, draw, press, reveal } from "./files-view.js";
 import "./lights.js";
 import { BIN, bytes, COMPUTER, isSpecial, nameOf, quoted, RECENT, said, same, steps, things, under } from "./files-words.js";
 
@@ -22,48 +23,6 @@ const side = createInfo("side");
 $("middle").after(side.node);
 
 for (const [id, shape] of Object.entries({ back: "back", next: "next", up: "up", seek: "search", clear: "close", sort: "sort", share: "share" })) $(id).innerHTML = icon(shape);
-
-/* ---- panel boczny ---- */
-
-const DRIVES = { fixed: "drive", removable: "removable", network: "network", disc: "disc" };
-
-function placeButton(place, shape, extra = null) {
-  const node = el("button", "place", { title: place.name, innerHTML: icon(shape) });
-  node.append(el("span", "words", { textContent: place.name }));
-  if (extra) node.append(...extra);
-  node.drop = () => place.path;
-  node.path = place.path;
-  node.addEventListener("click", () => {
-    $("search").value = "";
-    if (same(place.path, state.path) && !state.find) return refresh();
-    go(place.path, { root: place.path });
-  });
-  node.addEventListener("contextmenu", ({ clientX, clientY }) => showMenu(forShortcut(place), clientX, clientY));
-  return node;
-}
-
-function drawPlaces() {
-  const { favorites, drives } = state.places;
-  const tiles = state.look === "tiles";
-  const title = (textContent) => el("h2", "", { textContent });
-  const room = (drive) => tiles && drive.total ? [el("small", "", { textContent: bytes(drive.free), title: t("Wolne miejsce", "Free space") }), meter(drive)] : null;
-  const bin = placeButton({ name: t("Kosz", "Recycle Bin"), path: BIN }, "bin");
-  $("places").replaceChildren(
-    title(tiles ? t("Miejsca", "Places") : t("Ulubione", "Favourites")),
-    ...favorites.map((place) => placeButton(place, place.id)),
-    title(t("Dyski", "Drives")),
-    ...drives.map((drive) => placeButton(drive, DRIVES[drive.kind] ?? "drive", room(drive))),
-    ...(tiles ? [el("span", "fill")] : [title(t("Inne", "Other")), placeButton({ name: t("Ten komputer", "This PC"), path: COMPUTER }, "computer")]),
-    bin,
-  );
-}
-
-/** Podświetla miejsce, w którym leży otwarty folder. */
-function markPlace() {
-  const list = [...$("places").querySelectorAll(".place")];
-  const near = list.filter((node) => under(node.path, state.path)).sort((a, b) => b.path.length - a.path.length)[0];
-  for (const node of list) node.ariaCurrent = String(node === near);
-}
 
 /* ---- ścieżka ---- */
 
@@ -203,7 +162,6 @@ function drawHeader() {
   if (!state.find && document.activeElement !== $("search")) $("search").value = "";
   drawFind();
   drawPath();
-  markPlace();
 }
 
 function drawFind() {
@@ -268,7 +226,7 @@ function drawLook() {
   $("frame").classList.toggle("lights", columns);
   for (const id of columns ? ["close", "minimize", "maximize"] : ["minimize", "maximize", "close"]) $("frame").append(document.querySelector(`[data-button="${id}"]`));
   drawSide();
-  drawPlaces();
+  drawSidebar();
   drawViews();
 }
 
@@ -284,14 +242,11 @@ wide.addEventListener("change", () => {
 
 onTell((what) => {
   if (what === "look") drawLook();
-  if (what === "places") {
-    drawPlaces();
-    markPlace();
-  }
   if (what === "options") drawSide();
   if (what === "options" || what === "place") drawViews();
   draw(what);
   if (["place", "look", "list", "options"].includes(what) && state.path) drawHeader();
+  if (["place", "list", "options", "places"].includes(what)) drawSidebar();
   drawStatus();
   if (what === "choice" && isPeeking()) peek();
 });
@@ -480,6 +435,20 @@ await listen("files-changed", ({ payload }) => {
   const seen = payload.paths.filter((path) => listing(path));
   if (seen.length) refresh(seen);
 }, ours);
+/** Podłączony dysk zgłasza się kilka razy, po razie na każdą część, więc patrzymy raz, chwilę po ostatnim zgłoszeniu. */
+let plugged = 0;
+await listen("files-drives", () => {
+  clearTimeout(plugged);
+  plugged = setTimeout(() => {
+    readPlaces();
+    if (state.path) refresh();
+  }, 300);
+}, ours);
+await listen("files-drive", ({ payload }) => {
+  heardDrive(payload);
+  if (!payload.drive && isDrives()) refresh(); // pusty czytnik znika też z listy dysków
+}, ours);
+await listen("files-bin", ({ payload }) => heardBin(payload), ours);
 await listen("files-found", ({ payload }) => found(payload), ours);
 await listen("files-go", ({ payload }) => {
   closePeek();
@@ -490,9 +459,13 @@ await listenDrops();
 frame();
 followWallpaper();
 try {
-  const start = await invoke("files_start");
-  Object.assign(state.options, start.options);
-  state.places = start.places;
+  const started = invoke("files_start");
+  await readPlaces(async () => {
+    const { options, places } = await started;
+    Object.assign(state.options, options);
+    return places;
+  });
+  const start = await started;
   drawLook();
   const downloads = state.places.favorites.find((place) => place.id === "downloads");
   const left = sessionStorage.getItem("place"); // zmiana języka wczytuje stronę od nowa, a folder ma zostać ten sam

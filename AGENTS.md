@@ -157,6 +157,7 @@ node tools\preview\files-moves.mjs
 node tools\preview\files-late.mjs
 node tools\preview\files-found.mjs
 node tools\preview\files-bin.mjs
+node tools\preview\files-side.mjs
 ```
 
 These use a made-up program and a made-up disk, so they do not see a mismatch between a page and Rust. For Files and Launchpad there is also a trial in real
@@ -251,6 +252,7 @@ of errors at the end means trouble. A preview stops after 58 seconds; `PREVIEW_L
 - Talking to the agents of a real server: an order, its answer, a further message, an agent that needs a person, and the limits of the connection. Only a made-up server was tried. The notes by the bar on the real screen, and a picture pasted from a real screenshot.
 - OpenBot on a server: a revoked key and a server that is turned off. With a real address and key the agents were seen on the bar.
 - OpenBot: the widget and the pop-up next to a running OpenBot, the list of agents and what they are doing from its real command (only a made-up one was tried), and whether the button brings its window to the front.
+- The side panel of Files: plugging in and taking out a real USB drive, a network drive that does not answer, a card reader and a disc drive. Only made-up ones were tried.
 - Files: dragging out to other programs, dropping from outside, the questions Windows asks about conflicts, sharing, and drives other than the system one.
 - Launchpad on the real screen: the dock above it, two monitors, opening with the Windows key and with the icon.
 - The movement when the layout changes: the bar and the dock leaving and coming back, and Dockyard Center stepping aside. Checked only in the windowless browser, and the windows themselves only by tests.

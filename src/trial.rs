@@ -79,6 +79,7 @@ fn pages_work_in_real_windows() {
                     files::WINDOW.adopt(HWND(window.hwnd()?.0));
                     files::WINDOW.follow(&window);
                     files::catch_drops(&window);
+                    files::hear_drives(&window);
                 }
             }
             let app = app.handle().clone();

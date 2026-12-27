@@ -4,7 +4,7 @@ import { el, invoke } from "./common.js";
 import { t } from "./words.js";
 import { copy, open, share, trash } from "./files-acts.js";
 import { facts, icon, MEDIA, paint, PHOTOS } from "./files-art.js";
-import { choose, entriesOf, isDrives, listing, state } from "./files-state.js";
+import { choose, driveOf, entriesOf, isDrives, listing, state } from "./files-state.js";
 import { BIN, bytes, COMPUTER, ending, length, nameOf, RECENT, things, when } from "./files-words.js";
 
 /** Drugi wiersz: rodzaj i rozmiar. */
@@ -18,8 +18,11 @@ function table(rows) {
   return list;
 }
 
+const roomRows = (place) => [[t("Wolne miejsce", "Free space"), bytes(place?.free)], [t("Cały dysk", "Whole drive"), bytes(place?.total)]];
+
 function rowsOf(entry, info, side) {
   return [
+    ...(isDrives() ? roomRows(driveOf(entry.path)) : []),
     side && [t("Rozmiar", "Size"), !entry.folder && bytes(entry.size)],
     [t("Zawartość", "Contents"), info?.items != null && things(info.items)],
     [t("Wymiary", "Dimensions"), info?.dimensions && info.dimensions.join(" × ")],
@@ -59,10 +62,10 @@ export function createInfo(kind) {
   function here() {
     const place = listing();
     if (state.path === BIN || state.path === RECENT) picture.innerHTML = icon(state.path === BIN ? "bin" : "recent");
-    else paint(picture, { path: state.path, folder: true }, { large, small }, state.path === COMPUTER);
+    else paint(picture, { path: state.path, folder: true }, { large, small }, state.path === COMPUTER ? {} : driveOf(state.path));
     title.textContent = place?.name ?? nameOf(state.path);
     line.textContent = place ? things(entriesOf().length) : "";
-    rows.replaceChildren(table([[t("Wolne miejsce", "Free space"), bytes(place?.free)], [t("Cały dysk", "Whole drive"), bytes(place?.total)]]));
+    rows.replaceChildren(table(roomRows(place)));
   }
 
   function many() {
@@ -74,7 +77,7 @@ export function createInfo(kind) {
   }
 
   function one(entry) {
-    stops.push(paint(picture, entry, { large, small }, isDrives()));
+    stops.push(paint(picture, entry, { large, small }, isDrives() ? driveOf(entry.path) : null));
     title.textContent = entry.name;
     line.textContent = kind === "side" ? entry.kind : about(entry);
     const write = (info) => rows.replaceChildren(table(rowsOf(entry, info, kind === "side")));
@@ -86,7 +89,7 @@ export function createInfo(kind) {
     node,
     show(next) {
       const place = listing();
-      const now = JSON.stringify([next, next.length ? "" : [state.path, place?.name, entriesOf().length, place?.free]]);
+      const now = JSON.stringify([next, isDrives() && next.map((entry) => driveOf(entry.path)), next.length ? "" : [state.path, place?.name, entriesOf().length, place?.free]]);
       if (now === key) return;
       key = now;
       entries = next;
@@ -144,7 +147,7 @@ export async function peek() {
     const art = el("div", "picture");
     const rows = el("div", "rows");
     body.replaceChildren(art, rows);
-    const stops = [paint(art, entry, { large: 256, small: 96 }), facts(entry, (info) => rows.replaceChildren(table(rowsOf(entry, info, true))))];
+    const stops = [paint(art, entry, { large: 256, small: 96 }, isDrives() ? driveOf(entry.path) : null), facts(entry, (info) => rows.replaceChildren(table(rowsOf(entry, info, true))))];
     stop = () => stops.forEach((each) => each());
   };
   const late = () => mine !== turn;
