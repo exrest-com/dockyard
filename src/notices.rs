@@ -5,7 +5,7 @@
 mod source;
 
 use crate::{config::{lenient, Store}, dock::Dock, hide_popup, launch_on, pins, report, taskbar::{self, Taskbar}, win, Popup, Reply};
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserializer, Serialize};
 use source::{Access, App, Apps, Signal};
 use std::{
     collections::HashMap,
@@ -438,6 +438,7 @@ pub async fn notices_open(window: WebviewWindow, group: String) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde::Deserialize;
 
     fn toast(id: u32, when: i64, app: &str) -> Toast {
         Toast { id, when, app: app.into(), texts: vec![format!("tytuł {id}"), "treść".into()] }

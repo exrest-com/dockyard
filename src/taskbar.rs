@@ -239,12 +239,11 @@ fn run(app: AppHandle) {
         if round {
             // Strona padła na dobre. Oddajemy pasek systemowy i kończymy, żeby dało się program normalnie uruchomić od nowa.
             // Paski odłączonych monitorów się nie liczą, a kopiowanie plików i instalowanie mają się najpierw skończyć.
-            if panels.iter().take(natives.len()).any(|p| p.ready && p.missed > GIVE_UP) {
-                if crate::files::finished().and_then(|_| crate::install::idle(&app)).is_ok() {
-                    native::release(); // na stałe, więc dopiero teraz; pasek Windows wrócił już sam, gdy nasz zamilkł
-                    app.exit(1);
-                    return;
-                }
+            let silent = panels.iter().take(natives.len()).any(|p| p.ready && p.missed > GIVE_UP);
+            if silent && crate::files::finished().and_then(|_| crate::install::idle(&app)).is_ok() {
+                native::release(); // na stałe, więc dopiero teraz; pasek Windows wrócił już sam, gdy nasz zamilkł
+                app.exit(1);
+                return;
             }
             // Bez strażnika nie chowamy paska systemowego: awaria zostawiłaby pulpit bez niczego.
             guarded = native::guard_alive();
