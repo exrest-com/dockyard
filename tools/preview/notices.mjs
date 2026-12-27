@@ -64,7 +64,7 @@ for (const [name, extra, scheme] of [["dark", {}, "dark"], ["light", {}, "light"
   await page.run(`document.querySelectorAll(".note")[1].click(); document.querySelectorAll(".note")[2].click()`); const opened = await page.run(`return calls.filter(([n]) => n === "notices_open").map(([, a]) => a.group)`);
   ok("a click opens the program, if there is one to open", opened.join() === "Kalendarz", opened);
   const names = await page.run(`return [...document.querySelectorAll("button")].filter((n) => n.checkVisibility()).map((n) => n.ariaLabel || n.innerText.trim())`); ok("every button has a name", names.every(Boolean), names);
-  const shown = await page.run(`return document.querySelectorAll(".note").length`);
+  const shown = await page.run(`return Number(document.querySelector("#count").textContent)`); // folded ones too
   await page.run(`ahead = 1000; document.querySelector("#clear").click()`); await until(page, `document.querySelector("#state").checkVisibility()`); await settled(page); seen = await read(page);
   ok("clearing everything ends in peace", seen.title === "Nie ma nowych powiadomień" && !seen.groups.length && seen.clear === null && seen.count === null && seen.removed.length === 2 && (await page.run(`return calls.filter(([n]) => n === "notices_clear").map(([, a]) => a.ids.length)`)).join() === String(shown) && seen.main === null && seen.native === null && seen.height < 230, seen);
   await page.shot("notices-empty");
