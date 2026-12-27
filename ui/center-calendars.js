@@ -153,7 +153,7 @@ export function createCalendars({ row, option, say, turnOn, changed }) {
       const at = picks.indexOf(event.target);
       const to = { ArrowRight: at + 1, ArrowDown: at + 1, ArrowLeft: at - 1, ArrowUp: at - 1 }[event.key];
       if (event.key === "Escape") {
-        event.stopPropagation(); // zamyka nazwę i kolor, a nie całe Centrum
+        event.stopPropagation(); // zamyka tylko nazwę i kolor
         name.value = known;
         open(false);
         button.focus();

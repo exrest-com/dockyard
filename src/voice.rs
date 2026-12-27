@@ -1917,7 +1917,7 @@ pub async fn voice_state(app: AppHandle) -> Reply<Value> {
 }
 
 #[tauri::command]
-pub async fn voice_set(app: AppHandle, window: WebviewWindow, options: Options) -> Reply<()> {
+pub async fn voice_set(app: AppHandle, options: Options) -> Reply<()> {
     let options = Options {
         phrase: options.phrase.trim().into(),
         rate: options.rate.clamp(0.5, 6.0),
@@ -1925,9 +1925,7 @@ pub async fn voice_set(app: AppHandle, window: WebviewWindow, options: Options) 
         ..options
     };
     Wake::new(&options.phrase)?;
-    with(app, |voice, app| voice.change(app, |current| *current = options)).await?;
-    center::tell_other(&window, "voice-set");
-    Ok(())
+    with(app, |voice, app| voice.change(app, |current| *current = options)).await
 }
 
 /// Kończy się po instalacji albo przerwaniu. Pół gigabajta pobieramy tylko na wyraźne kliknięcie.
@@ -1945,10 +1943,8 @@ pub fn voice_cancel(app: AppHandle) {
 }
 
 #[tauri::command]
-pub async fn voice_remove(app: AppHandle, window: WebviewWindow) -> Reply<()> {
-    let done = with(app, |voice, app| voice.remove(app)).await;
-    center::tell_other(&window, "voice-set");
-    done
+pub async fn voice_remove(app: AppHandle) -> Reply<()> {
+    with(app, |voice, app| voice.remove(app)).await
 }
 
 #[tauri::command]

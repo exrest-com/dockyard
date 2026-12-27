@@ -3,6 +3,7 @@
 //! Ma własny folder na ustawienia, więc nie zagląda do ustawień człowieka. Nie słucha klawiatury i nie rusza paska.
 
 use crate::{files, *};
+use std::time::Instant;
 use tauri::{generate_handler, webview::Color, WebviewUrl, WebviewWindowBuilder};
 
 /// Asystenta tu nie ma, a okienka pytają o niego przy szukaniu.
@@ -174,7 +175,7 @@ fn unused_popups_leave_and_come_back() {
                 spare::settle(&app);
                 wait("menu", &|| ready("launchpad"));
                 for turn in 1..=2 {
-                    for label in ["weather", "calendar", "quick", "center"] {
+                    for label in ["weather", "calendar", "quick", "tray"] {
                         LOADED.lock().unwrap().clear();
                         let since = Instant::now();
                         spare::warm(&app, label).unwrap();
@@ -182,13 +183,13 @@ fn unused_popups_leave_and_come_back() {
                         wait(&format!("{turn}. {label} gotowe"), &|| here(label) && ready(label));
                     }
                     // Otwarte nie może zniknąć, choćby stało długo.
-                    *app.state::<Dock>().popup.lock().unwrap() = Some(Popup::Center);
+                    *app.state::<Dock>().popup.lock().unwrap() = Some(Popup::Tray);
                     wait(&format!("{turn}. nieużywane zniknęły"), &|| !here("weather") && !here("calendar") && !here("quick"));
                     std::thread::sleep(Duration::from_secs(4));
-                    assert_or_leave(&app, here("center") && here("launchpad"), "otwarte okienko i menu zostają");
+                    assert_or_leave(&app, here("tray") && here("launchpad"), "otwarte okienko i menu zostają");
                     *app.state::<Dock>().popup.lock().unwrap() = None;
-                    spare::put_away(&app, Popup::Center);
-                    wait(&format!("{turn}. zamknięte zniknęło"), &|| !here("center"));
+                    spare::put_away(&app, Popup::Tray);
+                    wait(&format!("{turn}. zamknięte zniknęło"), &|| !here("tray"));
                     let size = app.get_webview_window("launchpad").unwrap().outer_size().unwrap();
                     assert_or_leave(&app, size.width <= 1 && size.height <= 1, "uśpiony Launchpad jest mały");
                 }
@@ -247,6 +248,7 @@ fn pages_wait_to_be_weighed() {
                     let (page, size) = match name {
                         "bar" | "bar-1" => ("bar.html", (960.0, 188.0)),
                         "panel-0" | "panel-1" => ("panel.html", (2560.0, 32.0)),
+                        "center-window" => ("center.html", (1180.0, 800.0)),
                         _ => {
                             overlay(&app, name, name, (1.0, 1.0), true).unwrap();
                             continue;

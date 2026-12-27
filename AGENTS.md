@@ -26,7 +26,7 @@ If there is a `CLAUDE.local.md` next to this file, read it too. It holds private
   Other programs keep their buttons on the right: Windows has no setting for it, and many programs draw their own.
 - **Apple's design kits** may be used only for mock-ups of software for Apple systems, and their licence forbids putting any of it into a program. Nothing from them is in the project: no files, icons,
   measurements or colour values. The macOS style follows only the general character, and everything is drawn by us. Keep it that way.
-- **Dockyard Center menu:** Wygląd, Nakładki, Widgety, Połączenia, Wentylatory, Asystent and Program, flat, with a bar next to the current section. It looks the same in the pop-up and in the large window. In Nakładki, Widgety and Połączenia every item has its own page, chosen from a row of tiles; no long lists. The assistant's settings are there, not in the assistant's own window.
+- **Dockyard Center menu:** Wygląd, Nakładki, Widgety, Połączenia, Wentylatory, Asystent and Program, flat, with a bar next to the current section. It looks the same in both styles. Dockyard Center is always an ordinary window: its small pop-up was taken away on purpose. In Nakładki, Widgety and Połączenia every item has its own page, chosen from a row of tiles; no long lists. The assistant's settings are there, not in the assistant's own window.
 - **The dock** may stand at the bottom, left or right (`dock.side`), only in a style with a dock. The bar stays at the top or at the bottom, never at the side.
 - **Files and Launchpad:** the file window has two looks that change with the style, Dockyard (tiles) and macOS (columns). It is called “Pliki”, so that it is not confused with the
   “Eksplorator plików” of Windows. Deleting always goes to the Recycle Bin. Only from inside the bin can things be deleted for good, after a question that starts on Cancel; emptying all of it is asked about by Windows. Windows Explorer stays; Win+E opens our window only after a switch is turned on. Launchpad exists only in the macOS style.
@@ -34,7 +34,7 @@ If there is a `CLAUDE.local.md` next to this file, read it too. It holds private
 - **The Recycle Bin** stands at the right end of the shelf and the dock, after its own line, and can be hidden.
 - **The README** is short and visual: a header with containers standing on the bar, six tiles and Dockyard Center. Technical details go to docs/architecture.md.
 - **Volume over the music widget** and in its pop-up changes only the player, not the whole system. The control center has no player, because there is one on the bar, and shows a percentage next to every slider.
-- **Tooltips** are our own everywhere (`ui/tips.js`), never those of Windows. Write them in `title` as usual.
+- **Tooltips** are our own everywhere (`ui/tips.js`), never those of Windows. Write them in `title` as usual. The icons of the shelf and the dock have a label of their own (`#label` in `ui/bar.js`), so their `title` stays empty, otherwise two names show at once.
 - **Shuffle and repeat** go through Windows. Aeri does not offer them there, so for it Dockyard uses the connection that a person turns on in Aeri (Settings › Connections › Stream Deck). It is never turned on for them, and the pop-up says that other programs can use it too.
 - **Window previews** appear only when a program has at least two windows.
 - **GitHub** shows everything in our own window. The GitHub website opens only from a button.
@@ -212,7 +212,7 @@ of errors at the end means trouble. A preview stops after 58 seconds; `PREVIEW_L
   `FOF_WANTNUKEWARNING` (tried on 25 December). So `bin::refuses` counts first (kind of drive, size and limits of the bin, length of paths), and the progress sink is only the second line. Do not replace `IFileOperation` with `std::fs`.
 - Do not count on a window being there. Pop-ups, the assistant's island, its glow and the window previews are made on demand and closed when unused (`src/spare.rs`), so `get_webview_window` may give nothing and `emit_to` may reach nobody. A page asks for its state when it loads.
 - `PopupTurn` is taken before any other lock and never on the main thread: creating a window waits for that thread. Commands without `async` run on it.
-- An open context menu stops the main thread. Creating or destroying a window then waits until the menu closes, so `spare::when_free` comes before taking `PopupTurn`, and `show_menu` creates Dockyard Center before the menu appears.
+- An open context menu stops the main thread. Creating or destroying a window then waits until the menu closes, so `spare::when_free` comes before taking `PopupTurn`.
 - While the pointer is over an element its `title` is empty, because `ui/tips.js` holds it. Do not compare with `title` to find out whether something has changed.
 - Windows made in advance need `.focused(false)`. Without it WebView2 takes the keyboard from another of our windows, even when the new one is hidden.
 - CSS animations start again when an element is hidden and shown or moved in the page. `slowly` in `ui/sky.js` looks for them on every beat for this reason. Taking the list once made the weather icon redraw 279 times a second.
@@ -273,11 +273,11 @@ of errors at the end means trouble. A preview stops after 58 seconds; `PREVIEW_L
 - Notifications: the bell and the pop-up on the real screen, removing real ones, the question of Windows about the permission, and opening programs by a click. Only reading was tried on a real computer: counts, times and the signal.
 - Files: dragging out to other programs, dropping from outside, the questions Windows asks about conflicts, sharing, and drives other than the system one.
 - Launchpad on the real screen: the dock above it, two monitors, opening with the Windows key and with the icon.
-- The movement when the layout changes: the bar and the dock leaving and coming back, and Dockyard Center stepping aside. Checked only in the windowless browser, and the windows themselves only by tests.
+- The movement when the layout changes: the bar and the dock leaving and coming back. Checked only in the windowless browser, and the windows themselves only by tests.
 - Arranging widgets in the Wygląd section with a real mouse. In the windowless browser it works.
 - The Dockyard Center menu (Wygląd, Nakładki, Widgety, Połączenia, Wentylatory, Asystent, Program), and in Asystent: signing in to another account from start to end, downloading speech recognition and choosing a voice.
 - The Recycle Bin: deleting for good from the Files window, the question before emptying, its right-click menu, dropping files from the desktop, from Files and from Explorer, what Windows writes next to the cursor, and an Explorer restart. Separators: dragging them and the menus.
-- Dockyard Center as a large window: dragging, double-click, resizing, snapping to the edges, its icon on the shelf, both Centers open at once, and whether a minimised one really rests.
+- The window of Dockyard Center: opening it from the menu of the bar, Start and the gears, dragging, double-click, resizing, snapping to the edges, its icon on the shelf, and whether a minimised one really rests.
 - The new control center with real devices: joining a network, Bluetooth, choosing speakers and microphones, brightness.
 - The grid of Launchpad on two monitors of different sizes and with touch.
 - A person's own picture on the Start button, from choosing the file to seeing it after a restart.

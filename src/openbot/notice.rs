@@ -179,9 +179,7 @@ pub fn openbot_notices_state(app: AppHandle) -> bool {
 
 #[tauri::command]
 pub fn openbot_notices_set(app: AppHandle, on: bool) -> Reply<()> {
-    app.state::<Store>().update(|config| config.openbot_notices = on)?;
-    let _ = app.emit("openbot-notices", on);
-    Ok(())
+    app.state::<Store>().update(|config| config.openbot_notices = on).map(drop)
 }
 
 #[cfg(test)]

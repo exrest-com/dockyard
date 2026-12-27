@@ -1,4 +1,4 @@
-import { el, forgetIcon, iconFor, invoke, label as windowName, listen, onFiles, onLook, onShift, stands, warms, warmsMenu } from "./common.js";
+import { el, forgetIcon, iconFor, invoke, label as windowName, listen, onFiles, onLook, onShift, stands, warms } from "./common.js";
 import { trashIcon } from "./trash.js";
 import { sideOf } from "./look.js";
 import { t } from "./words.js";
@@ -336,7 +336,7 @@ async function dropFiles({ paths, x, y }) {
 /* ---- Kosz ---- */
 
 const edge = el("div", "line"); // kreska przed Koszem
-const trash = el("button", "app", { ariaLabel: t("Kosz", "Recycle Bin") });
+const trash = el("button", "app", { ariaLabel: t("Kosz", "Recycle Bin"), title: "" });
 trash.dataset.kind = "trash";
 trash.dataset.target = "shell:RecycleBinFolder";
 trash.dataset.name = t("Kosz", "Recycle Bin");
@@ -370,7 +370,7 @@ async function throwAway(paths) {
 
 /** Ikona przypiętego skrótu (`pin`) albo uruchomionego programu, który nie jest przypięty (`run`). */
 function createNode(type, { name, target }) {
-  const button = el("button", "app");
+  const button = el("button", "app", { title: "" }); // półka i dok mają własny podpis, więc bez dymka z tips.js
   button.dataset.kind = type;
   button.dataset.target = target;
   button.append(iconFor({ target, name }), el("span", "dot"));
@@ -671,7 +671,6 @@ function showItems(next) {
 hint.addEventListener("click", () => invoke("open_popup", { name: "picker" }));
 warms(hint, "picker");
 addEventListener("contextmenu", () => invoke("show_menu", { target: null }));
-warmsMenu();
 addEventListener("pointermove", (event) => {
   if (drag) return moveDragged(event);
   setNear(event.target.closest?.(".app") ?? null);

@@ -73,7 +73,7 @@ for (const [name, extra, scheme] of [["dark", {}, "dark"], ["light", top, "light
 }
 
 /* ---- pictures of agents ---- */
-{ const page = await look("theme.css", { ...answers(all), openbot_state: crew, openbot_faces: {}, openbot_notices_state: true }, "center", 748, 900); await page.send("Emulation.setFocusEmulationEnabled", { enabled: true });
+{ const page = await look("theme.css", { ...answers(all), openbot_state: crew, openbot_faces: {}, openbot_notices_state: true }, "center-window", 748, 900); await page.send("Emulation.setFocusEmulationEnabled", { enabled: true });
   await page.go(`http://127.0.0.1:${PORT}/center.html`, 400);
   let s = await page.run(`const rest = (ms) => new Promise((r) => setTimeout(r, ms)); document.querySelectorAll(".section")[2].click(); await rest(350); [...document.querySelectorAll('[role="tab"]')].find((n) => n.textContent.trim() === "OpenBot" && n.checkVisibility()).click(); await rest(350); const look = document.querySelector(".faces-look"); look.scrollIntoView({ block: "end" });
     return { seen: look.checkVisibility(), names: [...document.querySelectorAll(".face-pick")].map((n) => n.innerText.trim()).join(), chosen: document.querySelector('.face-pick[aria-checked="true"]').innerText.trim(), back: look.querySelectorAll(".faces-acts button")[1].checkVisibility(), notes: document.querySelector('[aria-label="Karteczki od agentów"]').checked }`);

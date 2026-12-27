@@ -1,4 +1,4 @@
-// Dockyard Center as an ordinary large window: both looks, three sizes, the buttons in its title bar and what differs from the pop-up.
+// The window of Dockyard Center: both looks, three sizes, the buttons in its title bar, the preview that grows with it and the wallpaper behind the glass.
 import { end, sleep } from "./preview.mjs";
 import { centre, fans, machine, seen, styles } from "./computer.mjs";
 
@@ -12,13 +12,10 @@ const size = (P, width, height) => P.send("Emulation.setDeviceMetricsOverride", 
 const said = (P, name) => P.run(`return calls.filter(([one]) => one === "${name}").map(([, args]) => args)`);
 const mouse = (P, type, x, y) => P.send("Input.dispatchMouseEvent", { type, x, y, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1 });
 
-/** The same page and the same fake as in the pop-up; only the label of the window differs. */
 async function open(base, scheme, section = 0, note = {}) {
   const rig = fans({ machine: machine({ on: true, status: "works", ...seen }) });
-  const P = await centre(rig, { scheme, look: styles({ base }), more: { own_spot: { monitor: [0, 0], x: 300, y: 200, width: 2560, height: 1440 }, center_maximized: false, left_note: { section, ...note } } });
-  await P.send("Page.addScriptToEvaluateOnNewDocument", { source: `__TAURI_INTERNALS__.metadata.currentWindow.label = "center-window";
-    window.full = false; { const { core } = __TAURI__, rest = core.invoke; core.invoke = async (name, args) => { const was = await rest(name, args); return name === "center_maximized" ? window.full : was; }; }
-    window.unseen = false; Object.defineProperty(document, "hidden", { get: () => window.unseen });` });
+  const P = await centre(rig, { scheme, look: styles({ base }), more: { left_note: { section, ...note } } });
+  await P.send("Page.addScriptToEvaluateOnNewDocument", { source: `window.full = false; { const { core } = __TAURI__, rest = core.invoke; core.invoke = async (name, args) => { const was = await rest(name, args); return name === "center_maximized" ? window.full : was; }; }` });
   await size(P, 1180, 800);
   P.log.length = 0;
   await P.go(null, 800);
@@ -65,25 +62,24 @@ for (const [base, scheme] of [["dockyard", "dark"], ["dockyard", "light"], ["mac
   ok(`${base}, ${scheme}: no errors`, !P.log.length, P.log);
 }
 
-// The menu is the same one as in the pop-up. Only the room above the logo differs, where macOS has its lights, and the header is what the window is dragged by.
+// The menu does not change with the style, apart from the colour of the mark next to the current section. Only the room above the logo differs, where macOS has its lights, and the header is what the window is dragged by.
 const menu = `const nav = document.querySelector("nav"), at = nav.getBoundingClientRect(), all = [...document.querySelectorAll(".section")], first = all[0].getBoundingClientRect().top;
   const css = (node, pseudo) => { const now = getComputedStyle(node, pseudo); return Object.fromEntries([...now].filter((key) => !/^--|app-region|window-drag/.test(key)).map((key) => [key, now.getPropertyValue(key)])); };
   const seen = { h1: css(nav.querySelector("h1")), logo: css(nav.querySelector("header > :first-child")), sections: css(document.getElementById("sections")), current: css(all[2]), mark: css(all[2], "::before"), icon: css(all[2].querySelector("svg")), other: css(all[3]), "other icon": css(all[3].querySelector("svg")) };
   const place = (node) => { const r = node.getBoundingClientRect(); return [r.left - at.left, r.top - first, r.width, r.height].map((n) => Math.round(n * 10) / 10).join(); };
   const { backgroundColor, backgroundImage, borderRight, paddingLeft, paddingRight } = getComputedStyle(nav);
   return { seen, nav: { width: at.width, backgroundColor, backgroundImage, borderRight, paddingLeft, paddingRight }, places: all.map((node) => [node, node.querySelector("svg")].map(place).join(" ")), h1: Math.round(nav.querySelector("h1").getBoundingClientRect().left - at.left), names: all.map((node) => node.textContent) };`;
-for (const base of ["dockyard", "macos"]) for (const scheme of ["dark", "light"]) {
-  const small = await centre(undefined, { scheme, look: styles({ base }) }), big = await open(base, scheme, 2);
-  await small.run(`document.querySelectorAll(".section")[2].click()`);
-  await sleep(500);
-  const [a, b] = [await small.run(menu), await big.run(menu)];
-  const differs = Object.keys(a.seen).flatMap((part) => Object.keys(a.seen[part]).filter((key) => a.seen[part][key] !== b.seen[part][key]).map((key) => `${part} ${key}: ${a.seen[part][key]} / ${b.seen[part][key]}`));
+for (const scheme of ["dark", "light"]) {
+  const found = []; // one after another: a page behind another one does not finish its transitions
+  for (const base of ["dockyard", "macos"]) { const P = await open(base, scheme, 2); await sleep(500); found.push(await P.run(menu)); }
+  const [a, b] = found;
+  const differs = Object.keys(a.seen).flatMap((part) => Object.keys(a.seen[part]).filter((key) => a.seen[part][key] !== b.seen[part][key] && !(part === "mark" && key === "background-color")).map((key) => `${part} ${key}: ${a.seen[part][key]} / ${b.seen[part][key]}`));
   for (const key of ["nav", "places", "h1", "names"]) if (JSON.stringify(a[key]) !== JSON.stringify(b[key])) differs.push(`${key}: ${JSON.stringify(a[key])} / ${JSON.stringify(b[key])}`);
-  ok(`${base}, ${scheme}: the same menu as in the pop-up`, !differs.length && a.names.length === 7, differs.slice(0, 12));
+  ok(`${scheme}: the same menu in both styles`, !differs.length && a.names.length === 7, differs.slice(0, 12));
 }
 
 const P = await open("macos", "dark", 4);
-ok("opens on the section from the pop-up", (await P.run(`return document.getElementById("title").textContent`)) === "Wentylatory");
+ok("opens on the section asked for", (await P.run(`return document.getElementById("title").textContent`)) === "Wentylatory");
 await P.run(`fire("center-section", 2)`);
 ok("an open window moves to the section asked for", (await P.run(`return document.getElementById("title").textContent`)) === "Widgety");
 
@@ -100,18 +96,19 @@ ok("the top drags the window, the buttons do not", drag.join() === "drag,no-drag
 await P.run(`window.full = true; dispatchEvent(new Event("resize"))`);
 await sleep(250);
 ok("knows it is maximised", await P.run(`return document.documentElement.classList.contains("full") && document.querySelector('[data-button="maximize"]').title === "Przywróć rozmiar"`));
+const orders = async () => (await said(P, "center_button")).length + (await said(P, "close_popup")).length, given = await orders();
 await P.run(`dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`);
-ok("Escape does not close it", !(await said(P, "close_popup")).length);
+ok("Escape does not close it", (await orders()) === given);
 
 // The fans are asked about only while somebody can see them.
 const asks = async (act) => { const before = (await said(P, "fans_state")).length; await P.run(act); await sleep(2600); return (await said(P, "fans_state")).length - before; };
-const see = (on) => `window.unseen = ${!on}; document.dispatchEvent(new Event("visibilitychange"))`;
+const see = (on) => (on ? "restore()" : "minimise()");
 const counts = { watched: await asks(`${see(true)}; fire("center-section", 4)`), hidden: await asks(see(false)), back: await asks(see(true)), elsewhere: await asks(`fire("center-section", 2)`) };
 ok("asks about the fans only when they are seen", counts.watched > 1 && !counts.hidden && counts.back > 1 && !counts.elsewhere, counts);
 
-// What happens in the pop-up reaches the window.
+// A switch turned in the menu of the bar reaches the window.
 await P.run(`const now = await __TAURI__.core.invoke("center_state"); fire("parts", { ...now, weather: false })`);
-ok("a switch from the pop-up is seen here", (await P.run(`return [...document.querySelectorAll(".page [role=switch]")].filter((node) => node.ariaChecked === "false" || node.checked === false).length`)) > 0);
+ok("a switch from the menu is seen here", (await P.run(`return [...document.querySelectorAll(".page [role=switch]")].filter((node) => node.ariaChecked === "false" || node.checked === false).length`)) > 0);
 
 // The preview keeps up with the window, and a drag follows the pointer although the preview is scaled.
 const stage = `const s = document.getElementById("stage"), a = s.getBoundingClientRect(), clock = document.getElementById("time").getBoundingClientRect(); return { width: Math.round(a.width), height: Math.round(a.height), room: s.parentNode.clientWidth - 2 * parseFloat(getComputedStyle(s.parentNode).paddingLeft), inside: clock.right <= a.right && clock.left > a.left + a.width * .7 }`;
@@ -153,7 +150,7 @@ ok("Dockyard: buttons on the right", plain.map(([name]) => name).join() === "min
 await D.run(`const { style } = await __TAURI__.core.invoke("look"); fire("look", { style: { ...style, files: "columns" }, explorer: "columns", docked: false })`);
 await sleep(100);
 ok("the look of windows can be chosen apart from the bar", (await D.run(order)).every(([, x]) => x < 80));
-// The large window stays open next to the desktop, so it has to hear about the bin, and it can be closed without our own button.
+// The window stays open next to the desktop, so it has to hear about the bin, and it can be closed without our own button.
 const binned = await D.run(`const full = () => document.querySelector("#stage .trash").classList.contains("full"), before = full(); fire("trash", { shown: true, full: true }); await new Promise((r) => setTimeout(r, 50)); return [before, full()]`);
 ok("the preview follows the bin", binned.join() === "false,true", binned);
 const kept = await D.run(`fire("center-section", 0); const rest = (ms) => new Promise((r) => setTimeout(r, ms)); await rest(200);
@@ -161,14 +158,8 @@ const kept = await D.run(`fire("center-section", 0); const rest = (ms) => new Pr
   const set = (v) => { r.value = v; r.dispatchEvent(new Event("input", { bubbles: true })); };
   set(5); await rest(40); set(9); await rest(0); const before = n(); dispatchEvent(new KeyboardEvent("keydown", { key: "Alt" })); await rest(0); return [before, n()]`);
 ok("a change still waiting is saved before Alt+F4", kept[1] === kept[0] + 1, kept);
-const G = await open("dockyard", "dark", 2, { at: "music" }), marked = `return [...document.querySelectorAll(".called")].map((n) => document.getElementById(n.closest(".tab-page").getAttribute("aria-labelledby")).textContent).join("; ")`;
-ok("the gear of a pop-up leads a new window to the music", (await G.run(marked)) === "Muzyka", await G.run(marked));
+const G = await open("dockyard", "dark", 2, { at: "music", news: true }), marked = `return [...document.querySelectorAll(".called")].map((n) => document.getElementById(n.closest(".tab-page").getAttribute("aria-labelledby")).textContent).join("; ")`;
+ok("the gear of a pop-up leads a new window to the music, also when news waits", (await G.run(marked)) === "Muzyka", await G.run(marked));
 await G.run(`await new Promise((r) => setTimeout(r, 1900)); document.querySelectorAll(".section")[0].click(); await __TAURI__.core.invoke("leave_note", { note: { at: "limits" } }); fire("center-section", 2); await new Promise((r) => setTimeout(r, 350))`);
 ok("and an open one to the limits", (await G.run(marked)) === "Limity; Limity", await G.run(marked));
-const C = await centre();
-await C.run(`document.querySelectorAll(".section")[2].click(); document.getElementById("enlarge").click()`);
-ok("the pop-up opens the window on its section", (await said(C, "center_window"))[0]?.section === 2);
-await C.run(`dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`);
-ok("Escape still closes the pop-up", (await said(C, "close_popup")).length === 1);
-ok("the pop-up has no title bar", await C.run(`return !document.getElementById("top").checkVisibility() && !document.documentElement.classList.contains("big")`));
 end();

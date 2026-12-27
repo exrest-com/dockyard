@@ -6,7 +6,7 @@ mod nurse;
 mod swap;
 mod version;
 
-use crate::{center, dock::Dock, open_soon, spare, win::{self, Cover}, Popup, Reply};
+use crate::{center_window, dock::Dock, spare, win::{self, Cover}, Reply};
 use github::{Bounds, Gh, Release, Trouble};
 use serde::Serialize;
 use std::{
@@ -155,22 +155,22 @@ impl Board {
     }
 }
 
-/// Po aktualizacji samo otwiera się Centrum z listą zmian. W trakcie gry na pełnym ekranie niczego nie zasłania:
-/// lista czeka wtedy na następne otwarcie. Liczy się ekran, na którym Centrum by stanęło, a nie to, czy pasek widać gdziekolwiek.
+/// Po aktualizacji samo otwiera się Centrum z listą zmian. W trakcie gry na pełnym ekranie, także na drugim monitorze,
+/// niczego nie zasłania i nie zabiera klawiatury: lista czeka wtedy na następne otwarcie.
 fn welcome(app: &AppHandle) {
     /// Pierwsza strona pokazuje się zwykle po sekundzie.
     const PATIENCE: Duration = Duration::from_secs(20);
-    spare::note(app, center::WINDOWS[0], serde_json::json!({ "news": true }));
+    spare::note(app, center_window::LABEL, serde_json::json!({ "news": true }));
     let app = app.clone();
     thread::spawn(move || {
         let since = Instant::now();
         while since.elapsed() < PATIENCE {
             thread::sleep(Duration::from_millis(500));
-            let free = || win::primary_screen().is_some_and(|screen| win::cover(&screen.work, &screen.monitor) != Cover::Fullscreen);
+            let free = || win::monitors().iter().all(|monitor| win::cover(monitor, monitor) != Cover::Fullscreen);
             if nurse::is_alive() && free() {
                 // Otwartego już okienka nie zamykamy.
                 if app.state::<Dock>().popup.lock().unwrap().is_none() {
-                    open_soon(&app, Popup::Center);
+                    center_window::open_soon(&app);
                 }
                 return;
             }
@@ -215,9 +215,7 @@ fn change<T>(app: &AppHandle, how: impl FnOnce(&mut Board) -> T) -> T {
 
 /// Dostaje stan spod blokady, więc wiadomości idą w kolejności zmian.
 fn tell(app: &AppHandle, board: &Board) {
-    for label in center::WINDOWS {
-        let _ = app.emit_to(label, "update", board.view());
-    }
+    let _ = app.emit_to(center_window::LABEL, "update", board.view());
 }
 
 fn look() -> Reply<Option<Found>> {

@@ -508,7 +508,7 @@ fn run(app: AppHandle, first: Shelf) {
                 Mode::Hidden
             } else if raised {
                 Mode::Open // dok ma własne miejsce, więc niczego nie zasłania
-            } else if matches!(popup, Some(Popup::Start | Popup::Search | Popup::Center | Popup::Launchpad)) {
+            } else if matches!(popup, Some(Popup::Start | Popup::Search | Popup::Launchpad)) {
                 Mode::Handle // półka zniknęłaby pod tym oknem; w Starcie są te same skróty
             } else if shelf.cover == Cover::Free || hovered || always_visible {
                 Mode::Open

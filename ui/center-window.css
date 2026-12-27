@@ -1,4 +1,4 @@
-/* Centrum w zwykłym, dużym oknie (`big` na html). Okienko bierze stąd tylko przycisk, który je otwiera.
+/* Okno Centrum: rama, belka i to, jak treść rośnie razem z nim.
    W `data-frame` jest strona, po której stoją przyciski okna: mac po lewej, plain po prawej. */
 
 /* ---- okrągłe przyciski ---- */
@@ -10,40 +10,32 @@
 .round svg { width: 18px; height: 18px; transition: scale .18s var(--ease), transform var(--spring); }
 /* Każda ikona rusza się zgodnie z tym, co przedstawia. */
 .round:is(:hover, :focus-visible) svg > [class] { animation: .6s var(--ease); transform-box: fill-box; transform-origin: center; }
-.round:is(:hover, :focus-visible) svg > .up { animation-name: go-up; }
-.round:is(:hover, :focus-visible) svg > .down { animation-name: go-down; }
 .round:is(:hover, :focus-visible) svg > .sink { animation-name: sink; }
 .round:is(:hover, :focus-visible) svg > .grow { animation-name: grow; }
 [data-button="close"]:is(:hover, :focus-visible) svg { transform: rotate(90deg); }
-@keyframes go-up { 40% { transform: translate(2.2px, -2.2px); } }
-@keyframes go-down { 40% { transform: translate(-2.2px, 2.2px); } }
 @keyframes sink { 40% { transform: translateY(4px); } }
 @keyframes grow { 40% { transform: scale(.66); } }
-#enlarge { margin: -5px -7px -5px auto; color: var(--muted); }
-#enlarge:is(:hover, :focus-visible) { color: var(--text); }
 
 /* ---- rama ---- */
 
-.big {
-  --side: 206px; /* tyle ma menu w okienku */
+:root {
+  --side: 206px; /* tyle ma menu */
   --widest: 1240px;
-  --gap: max(28px, calc((100vw - var(--side) - var(--widest)) / 2)); /* szersze okno dokłada miejsce po bokach, a nie w kartach */
+  --sides: max(28px, calc((100vw - var(--side) - var(--widest)) / 2)); /* szersze okno dokłada miejsce po bokach, a nie w kartach */
   padding: 0;
 
   body { position: relative; opacity: 1; border: 0; border-radius: 0; box-shadow: none; }
-  #enlarge { display: none; }
-  nav { border-radius: 0; }
-  main { padding: 0 var(--gap); }
+  main { padding: 0 var(--sides); }
   /* Okno nie ma belki z Windows, więc chwyta się je za górę; dwuklik je powiększa. */
   :is(nav > header, #top) { app-region: drag; }
-  #top { gap: 12px; height: 58px; margin: 0 calc(-1 * var(--gap)); padding: 0 12px 0 var(--gap); }
+  #top { gap: 12px; height: 58px; margin: 0 calc(-1 * var(--sides)); padding: 0 12px 0 var(--sides); }
   #title { flex: 1; padding: 0; overflow: hidden; font: 600 22px/1.3 "Segoe UI Variable Display", "Segoe UI", sans-serif; text-overflow: ellipsis; white-space: nowrap; color: inherit; }
   #frame { display: flex; gap: 2px; }
   #frame button { app-region: no-drag; }
   &:not(.full) [data-button="maximize"] svg:last-child, &.full [data-button="maximize"] svg:first-child { display: none; }
-  #page { margin: 0 calc(-1 * var(--gap)); padding: 2px var(--gap) 28px; scrollbar-width: auto; scrollbar-color: auto; }
+  #page { margin: 0 calc(-1 * var(--sides)); padding: 2px var(--sides) 28px; scrollbar-width: auto; scrollbar-color: auto; }
   /* Pasek przewijania mieści się w odstępie z boku, więc karty nie zmieniają szerokości, gdy się pojawia. */
-  .page { width: calc(100vw - var(--side) - 2 * var(--gap)); }
+  .page { width: calc(100vw - var(--side) - 2 * var(--sides)); }
   #page::-webkit-scrollbar { width: 10px; }
   #page::-webkit-scrollbar-thumb { border: 3px solid transparent; border-radius: 5px; background: var(--edge) content-box; }
   #page::-webkit-scrollbar-thumb:hover { background-color: var(--muted); }
@@ -54,10 +46,11 @@
 
 /* ---- treść ---- */
 
-.big {
+:root {
   :is(#caption, .size) { font-size: calc(12px / var(--scale, 1)); } /* podgląd się skaluje, a napis ma być zawsze tej samej wielkości */
   #caption { white-space: nowrap; }
   .cards { grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); }
+  .cards:has(> .card > .act) { grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); } /* na „Aktualizacji” są dwa przyciski */
   .pair { grid-template-columns: repeat(auto-fit, minmax(min(350px, 100%), 1fr)); }
   .styles { grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); }
   .thumb { height: auto; aspect-ratio: 844 / 260; }
@@ -65,13 +58,13 @@
   .pad .mesh { flex: 1 1 330px; }
 }
 /* Wykres krzywej bierze resztę wysokości okna. Nad nim są już tylko belka, liczby i przełącznik. */
-.big .curve { height: clamp(200px, 100vh - 376px, 520px); }
+:root .curve { height: clamp(200px, 100vh - 376px, 520px); }
 @media (max-width: 899px) {
-  .big { --gap: 18px; }
-  .big .entry { padding: 0 2px 0 4px; }
+  :root { --sides: 18px; }
+  :root .entry { padding: 0 2px 0 4px; }
 }
 
-/* ---- macOS: treść jak w Ustawieniach systemowych, a menu takie samo jak w okienku ---- */
+/* ---- macOS: treść jak w Ustawieniach systemowych, a menu takie samo jak w stylu Dockyard ---- */
 
 [data-frame="mac"] {
   --widest: 1000px;

@@ -102,7 +102,7 @@ export function createServer({ row, say, changed }) {
     run("openbot_disconnect");
   });
   onAway(leave, () => doubt(false));
-  listen("openbot-server", ask); // Centrum bywa otwarte w dwóch miejscach
+  listen("openbot-server", ask);
   draw();
   return { node, ask, joined: () => Boolean(host) };
 }

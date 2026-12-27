@@ -254,10 +254,16 @@ export function weathered() {
   core.invoke = (name, args) => (does[name] ? does[name](args ?? {}) : rest(name, args));
 }
 
+/** What the program answers to the window of Dockyard Center, on a desktop of 2560 by 1440. */
+export const CENTER = { own_spot: { monitor: [0, 0], x: 300, y: 200, width: 2560, height: 1440 }, center_maximized: false };
+/** `minimise()` and `restore()`: nobody sees the window, and it is back. */
+export const seenOrNot = `window.unseen = false; Object.defineProperty(document, "hidden", { get: () => window.unseen });
+  for (const [name, unseen] of [["minimise", true], ["restore", false]]) window[name] = () => { window.unseen = unseen; document.dispatchEvent(new Event("visibilitychange")); };`;
+
 /** Opens Dockyard Center with these fans. The fake has to be in place before the page, hence the second load. */
-export async function centre(rig = fans(), { scheme = "dark", parts = all, more = {}, height = 630, look: chosen = styles(), assistant = helper() } = {}) {
-  const P = await look("center.html", { ...answers(parts), ...more }, "center", 1096, height, scheme);
-  await P.send("Page.addScriptToEvaluateOnNewDocument", { source: `(${rigged})(${JSON.stringify(rig)}, ${JSON.stringify(usual)}, ${JSON.stringify(seen)}); (${styled})(${JSON.stringify({ ...chosen, parts: { ...parts }, grid: { icon: null, cols: null, rows: null } })}); (${assisted})(${JSON.stringify(assistant)}); (${weathered})()` });
+export async function centre(rig = fans(), { scheme = "dark", parts = all, more = {}, width = 1180, height = 800, look: chosen = styles(), assistant = helper() } = {}) {
+  const P = await look("center.html", { ...answers(parts), ...CENTER, ...more }, "center-window", width, height, scheme);
+  await P.send("Page.addScriptToEvaluateOnNewDocument", { source: `(${rigged})(${JSON.stringify(rig)}, ${JSON.stringify(usual)}, ${JSON.stringify(seen)}); (${styled})(${JSON.stringify({ ...chosen, parts: { ...parts }, grid: { icon: null, cols: null, rows: null } })}); (${assisted})(${JSON.stringify(assistant)}); (${weathered})(); ${seenOrNot}` });
   P.log.length = 0; // the first load had no fans
   await P.go(null, 700);
   return P;

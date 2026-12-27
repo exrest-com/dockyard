@@ -245,6 +245,12 @@ for (const docked of [true, false]) {
   check(same([empty, await full()], [[false, "0"], [true, "1"]]), `${name}: papers show up when something is in the bin`);
   await P.shot(`dock-bin-${name}-full-dark`);
 
+  // The shelf has its own label over the icon, so the tooltip for pages must not come on top of it.
+  const names = [];
+  for (const target of [targets(five)[0], BIN]) { await mouse(P, "mouseMoved", ...(await middle(P, target))); await wait(620); names.push(await P.run(`return said()`)); }
+  check(names[0] && names[1] === "Kosz" && !(await calls(P, "tip_show")).length, `${name}: one name over an icon, not two`, JSON.stringify([names, await calls(P, "tip_show")]));
+  await away(P);
+
   // Clicks.
   await tap(P, `[data-target]`, await find(P, BIN));
   check((await last(P, "launch"))?.target === BIN && (await P.run(`return said()`)) === "Kosz", `${name}: a click opens the bin`, await P.run(`return said()`));

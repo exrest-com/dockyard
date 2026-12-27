@@ -12,7 +12,7 @@ use tauri::{async_runtime::spawn_blocking, AppHandle, Emitter, Manager};
 type Faces = BTreeMap<String, String>;
 
 const MOST: usize = 200;
-/// Dwa okna Centrum mogą zapisywać naraz.
+/// Dwa szybkie wybory mogą zapisywać naraz.
 static WRITING: Mutex<()> = Mutex::new(());
 
 fn file(app: &AppHandle) -> PathBuf {

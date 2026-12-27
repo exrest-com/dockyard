@@ -237,7 +237,7 @@ export function createHeat(say) {
     if (!calm.matches) page.box.animate([{ opacity: 0, transform: `translateX(${by * 22}px)` }, { opacity: 1, transform: "none" }], { duration: 220, easing: "cubic-bezier(.22, 1, .36, 1)" });
   }
 
-  // Escape i „wstecz” na myszy cofają o jeden krok. Łapiemy je wcześniej niż Centrum, bo tam Escape zamyka całe okienko.
+  // Escape i „wstecz” na myszy cofają o jeden krok.
   const here = () => opened && box.isConnected;
   addEventListener("keydown", (event) => {
     if (event.key !== "Escape" || !here()) return;

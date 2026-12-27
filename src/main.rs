@@ -74,7 +74,7 @@ use std::{
     fs,
     path::PathBuf,
     sync::{atomic::Ordering::Relaxed, Arc, Mutex},
-    time::{Duration, Instant},
+    time::Duration,
 };
 use tauri::{
     async_runtime::spawn_blocking,
@@ -117,13 +117,12 @@ pub enum Popup {
     Limits,
     Openbot,
     Notices,
-    Center,
     Launchpad,
 }
 
 impl Popup {
-    const ALL: [Popup; 14] = [
-        Popup::Start, Popup::Search, Popup::Launchpad, Popup::Weather, Popup::Calendar, Popup::Quick, Popup::Music, Popup::Tray, Popup::Github, Popup::Limits, Popup::Openbot, Popup::Notices, Popup::Center, Popup::Picker,
+    const ALL: [Popup; 13] = [
+        Popup::Start, Popup::Search, Popup::Launchpad, Popup::Weather, Popup::Calendar, Popup::Quick, Popup::Music, Popup::Tray, Popup::Github, Popup::Limits, Popup::Openbot, Popup::Notices, Popup::Picker,
     ];
     /// Przezroczysty zapas wokół okienka na cień i zaokrąglone rogi, taki sam jak w popup.css.
     const ROOM: (f64, f64) = (8.0, 10.0);
@@ -147,7 +146,6 @@ impl Popup {
             Popup::Limits => ("limits", words::pick("Limity", "Limits"), (340.0, 560.0)),
             Popup::Openbot => ("openbot", "OpenBot", (340.0, 560.0)),
             Popup::Notices => ("notices", words::pick("Powiadomienia", "Notifications"), (384.0, 620.0)),
-            Popup::Center => ("center", "Dockyard", (1080.0, 610.0)),
             // Zajmuje cały ekran, a ile dokładnie, mówi `launchpad::area`.
             Popup::Launchpad => ("launchpad", "Launchpad", (0.0, 0.0)),
         }
@@ -167,7 +165,7 @@ impl Popup {
             Popup::Limits => Piece::Limits,
             Popup::Openbot => Piece::Openbot,
             Popup::Notices => Piece::Notices,
-            Popup::Picker | Popup::Center | Popup::Launchpad => return None,
+            Popup::Picker | Popup::Launchpad => return None,
         })
     }
 
@@ -626,38 +624,6 @@ fn reveal_popup(app: &AppHandle, popup: Popup, window: &WebviewWindow) -> tauri:
     window.set_focus()
 }
 
-/// Odsuwa otwarte centrum od paska i doku po zmianie układu. Poza tym zostaje na miejscu, żeby kafelki stylów nie
-/// uciekały spod kursora. Dok oddaje i zajmuje swój pas chwilę po pasku, więc cel sprawdzamy przez cały ruch.
-fn settle_center(app: &AppHandle) {
-    const STEP: Duration = Duration::from_millis(8);
-    let (label, _, size) = Popup::Center.shape();
-    let Some(hwnd) = app.get_webview_window(label).and_then(|window| window.hwnd().ok()).map(|hwnd| HWND(hwnd.0)) else { return };
-    let (mut since, mut told, mut at) = (Instant::now(), None, None);
-    while since.elapsed() < Duration::from_millis(700) {
-        {
-            let turn = app.state::<PopupTurn>();
-            let _turn = turn.0.lock().unwrap();
-            let open = *app.state::<Dock>().popup.lock().unwrap() == Some(Popup::Center);
-            let (true, Some(screen), Some(have)) = (open, win::screen_of(hwnd), win::rect(hwnd)) else { return };
-            let top = match bar_line(app, &screen) {
-                Line::Above(_) => screen.work.top,
-                Line::Below(ceiling) => ceiling,
-            };
-            let want = win::clear_of(&have, ((size.1 + 2.0 * Popup::ROOM.1) * screen.scale).round() as i32, top, screen.work.bottom);
-            if told != Some(want.top) {
-                (told, since) = (Some(want.top), Instant::now());
-                let _ = app.emit_to(label, "moved", f64::from(want.top - screen.monitor.top) / screen.scale);
-            }
-            // Co krok o część tego, co zostało: rusza żwawo i miękko staje, także gdy cel zmieni się po drodze.
-            let y = at.get_or_insert(f64::from(have.top));
-            *y += (f64::from(want.top) - *y) * 0.12;
-            let top = if (f64::from(want.top) - *y).abs() < 0.6 { want.top } else { y.round() as i32 };
-            win::place(hwnd, &RECT { top, bottom: top + want.bottom - want.top, ..want });
-        }
-        std::thread::sleep(STEP);
-    }
-}
-
 /// Okienko staje przy swoim przycisku. Start i szukajka są na środku ekranu, dopóki na środku jest ich przycisk.
 fn side_of(popup: Popup, spot: Option<Spot>, over: Option<i32>) -> Side {
     match (spot, over) {
@@ -673,7 +639,8 @@ fn side_of(popup: Popup, spot: Option<Spot>, over: Option<i32>) -> Side {
 /// Otwiera okienko z miejsca, które nie może na to czekać, np. z menu.
 fn open_soon(app: &AppHandle, popup: Popup) {
     let app = app.clone();
-    tauri::async_runtime::spawn(async move {
+    std::thread::spawn(move || {
+        spare::when_free(&app);
         if let Err(e) = show_popup(&app, popup, None, None) {
             eprintln!("okienko: {e}");
         }
@@ -685,8 +652,8 @@ const AUTOSTART: &str = "--autostart";
 
 /// Ponowne uruchomienie programu pokazuje centrum. To jedyna droga do niego, gdy pasek i półka są wyłączone.
 fn started_again(app: &AppHandle, args: &[String]) {
-    if !args.iter().any(|arg| arg == AUTOSTART) && *app.state::<Dock>().popup.lock().unwrap() != Some(Popup::Center) {
-        open_soon(app, Popup::Center);
+    if !args.iter().any(|arg| arg == AUTOSTART) {
+        center_window::open_soon(app);
     }
 }
 
@@ -941,8 +908,6 @@ async fn app_menu(window: WebviewWindow, target: Option<String>, item: Option<St
 
 #[tauri::command]
 async fn show_menu(window: WebviewWindow, target: Option<String>) -> Reply<()> {
-    // Stąd otwiera się centrum. Zwykle powstało już przy naciśnięciu przycisku myszy, a otwarte menu wstrzymałoby je.
-    let _ = spare::warm(window.app_handle(), Popup::Center.shape().0);
     let menu = main_menu(window.app_handle(), target, dock::is_shelf(window.label()));
     popup(&window, menu).map_err(|e| e.to_string())
 }
@@ -1030,7 +995,7 @@ fn quit(app: AppHandle) -> Reply<()> {
 fn on_menu(app: &AppHandle, event: MenuEvent) {
     let result = match event.id().as_ref() {
         "center" => {
-            open_soon(app, Popup::Center);
+            center_window::open_soon(app);
             Ok(())
         }
         "add" => {
@@ -1086,6 +1051,7 @@ fn on_app_menu(app: &AppHandle, action: &str, target: &str) -> Reply<()> {
             let (app, path) = (app.clone(), target.to_owned());
             // Okno powstaje poza wątkiem okien, bo inaczej czekałoby samo na siebie.
             std::thread::spawn(move || {
+                spare::when_free(&app);
                 if let Err(message) = files::reveal(&app, &path) {
                     report(&app, message);
                 }
@@ -1208,7 +1174,6 @@ fn main() {
             language::language_state,
             language::language_set,
             center::widget_settings,
-            center_window::center_window,
             own::own_spot,
             center_window::center_button,
             center_window::center_maximized,

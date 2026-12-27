@@ -128,7 +128,7 @@ pub struct Config {
     #[serde(deserialize_with = "crate::files::options_from_file")]
     pub files: crate::files::Options,
     pub files_frame: Option<crate::win::Frame>,
-    /// Gdzie ostatnio stało duże okno Centrum.
+    /// Gdzie ostatnio stało okno Centrum.
     #[serde(deserialize_with = "lenient")]
     pub center_frame: Option<crate::win::Frame>,
     pub items: Vec<Item>,

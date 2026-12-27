@@ -81,7 +81,8 @@ fn make(app: &AppHandle, popup: Popup) -> tauri::Result<WebviewWindow> {
 }
 
 /// Czeka, aż wątek okien jest wolny. Otwarte menu zatrzymuje go, a nikt nie może w tym czasie trzymać `PopupTurn`.
-fn when_free(app: &AppHandle) {
+/// Po wyborze z menu wraca dopiero wtedy, gdy menu oddało już pierwszy plan (`popup` w src/main.rs), więc nasze okno zostaje na wierzchu.
+pub fn when_free(app: &AppHandle) {
     let (free, wait) = channel();
     let tell = move || {
         let _ = free.send(());

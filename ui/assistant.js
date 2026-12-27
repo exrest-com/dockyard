@@ -1,6 +1,6 @@
 /** Rozmowa z asystentem. Stan trzyma program; to okno można w każdej chwili zamknąć i otworzyć. */
 import { aurora, loud, orb, roll, seconds } from "./agent.js";
-import { el, invoke, label as windowName, listen, onOpen, warms } from "./common.js";
+import { el, invoke, label as windowName, listen, onOpen } from "./common.js";
 import { format } from "./format.js";
 import { createRun } from "./run.js";
 import { moodOf, sphere } from "./sphere.js";
@@ -381,10 +381,7 @@ $("retry").addEventListener("click", () => {
   invoke("agent_reset");
   text.focus();
 });
-for (const button of [$("tune"), $("switch")]) {
-  button.addEventListener("click", () => openSettings());
-  warms(button, "center");
-}
+for (const button of [$("tune"), $("switch")]) button.addEventListener("click", () => openSettings());
 
 /* ---- zamknięte okno ---- */
 

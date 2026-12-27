@@ -27,7 +27,7 @@ const TOOLS = `const $ = (what) => document.querySelector(what), rest = (ms = 80
   const cut = () => [...document.querySelectorAll(".server :is(b, small, button, p, input)")].filter((n) => seen(n) && n.tagName !== "INPUT" && n.scrollWidth > n.clientWidth + 1).map((n) => n.textContent);
   const out = () => { const home = $(".server").getBoundingClientRect(); return [...document.querySelectorAll(".server *")].filter((n) => seen(n) && !n.closest("svg")).filter((n) => { const b = n.getBoundingClientRect(); return b.left < home.left - 1 || b.right > home.right + 1; }).map((n) => n.className || n.tagName); };`;
 async function open({ width = 748, height = 700, scheme = "dark", host = null } = {}) {
-  const page = await look("theme.css", { ...answers(all) }, "center", width, height, scheme);
+  const page = await look("theme.css", { ...answers(all) }, "center-window", width, height, scheme);
   await page.send("Page.addScriptToEvaluateOnNewDocument", { source: `(${pretend})(); rig.host = ${JSON.stringify(host)};` });
   await page.send("Emulation.setFocusEmulationEnabled", { enabled: true });
   await page.go(`http://127.0.0.1:${process.env.PREVIEW_PORT ?? 9555}/center.html`, 400);

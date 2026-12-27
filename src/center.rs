@@ -1,12 +1,11 @@
 //! Centrum Dockyard: jedno miejsce, w którym włącza się i wyłącza każdą część programu.
 //! Tych samych przełączników używają okno centrum, menu paska i asystent.
 
-use crate::{agent, autostart, center_window, config::{Config, Store}, github, keys, limits, look, notices, openbot, spare, trash, win, Dock, Popup, Reply};
+use crate::{agent, autostart, center_window, config::{Config, Store}, github, keys, limits, look, notices, openbot, report, spare, trash, Reply};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use std::sync::Mutex;
 use tauri::{async_runtime::spawn_blocking, AppHandle, Emitter, Manager, WebviewWindow};
-use windows::Win32::Foundation::HWND;
 
 /// To, co da się włączyć i wyłączyć. Nazwy zna też ui/center.js.
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
@@ -139,30 +138,16 @@ pub fn set(app: &AppHandle, part: Part, on: bool) -> Reply<()> {
     app.emit("parts", state(app)).map_err(|e| e.to_string())
 }
 
-/// Okienko i duże okno Centrum.
-pub const WINDOWS: [&str; 2] = ["center", center_window::LABEL];
 /// Które z kolei w menu są te działy. Kolejność ustala `SECTIONS` w ui/center.js.
 pub const ASSISTANT: usize = 5;
 pub const WIDGETS: usize = 2;
 pub const CONNECTIONS: usize = 3;
 
-/// Otwiera Centrum w tym dziale: w dużym oknie, jeśli stoi na ekranie, a inaczej w okienku na tym monitorze.
-/// `at` to miejsce w dziale, do którego strona ma się przewinąć.
+/// Otwiera Centrum w tym dziale. `at` to miejsce w dziale, do którego strona ma się przewinąć.
 /// Wołane poza wątkiem okien, bo na niego czeka.
-pub fn open_at(app: &AppHandle, section: usize, at: Option<&str>, screen: Option<win::Screen>) -> Reply<()> {
-    if center_window::WINDOW.is_seen() {
-        spare::note(app, center_window::LABEL, json!({ "at": at }));
-        return center_window::open(app, Some(section));
-    }
-    let (popup, label) = (Popup::Center, WINDOWS[0]);
-    spare::note(app, label, json!({ "section": section, "at": at })); // dla strony, która dopiero się wczyta
-    let _ = app.emit_to(label, "center-section", section);
-    let open = *app.state::<Dock>().popup.lock().unwrap() == Some(popup);
-    match app.get_webview_window(label).filter(|_| open) {
-        Some(window) => win::activate(HWND(window.hwnd().map_err(|e| e.to_string())?.0)), // drugi raz by je zamknęło
-        None => crate::show_popup(app, popup, screen, None).map_err(|e| e.to_string())?,
-    }
-    Ok(())
+pub fn open_at(app: &AppHandle, section: usize, at: Option<&str>) -> Reply<()> {
+    spare::note(app, center_window::LABEL, json!({ "at": at }));
+    center_window::open(app, Some(section))
 }
 
 /// To, czego okienko ma zębatkę. Nazwy znają też `gear` w ui/gear.js i `SPOTS` w ui/center.js.
@@ -196,26 +181,17 @@ impl Widget {
     }
 }
 
-/// Zębatka w okienku: od razu jego ustawienia, na tym samym monitorze.
+/// Zębatka w okienku: od razu jego ustawienia. Okienko chowa się przy tym, więc o kłopocie mówi program.
 #[tauri::command]
-pub async fn widget_settings(window: WebviewWindow, widget: Widget) -> Reply<()> {
-    let app = window.app_handle().clone();
-    let screen = window.hwnd().ok().and_then(|h| win::screen_of(HWND(h.0)));
-    spawn_blocking(move || open_at(&app, widget.section(), Some(widget.at()), screen)).await.map_err(|e| e.to_string())?
+pub async fn widget_settings(app: AppHandle, widget: Widget) -> Reply<()> {
+    let own = app.clone();
+    let opened = spawn_blocking(move || open_at(&own, widget.section(), Some(widget.at()))).await.map_err(|e| e.to_string())?;
+    opened.inspect_err(|message| report(&app, message.clone()))
 }
 
 /// Wieści o asystencie dla jego ustawień. Osobno od `agent`, bo tam lecą też słowa i głośność, po kilkanaście razy na sekundę.
 pub fn tell(app: &AppHandle, event: Value) {
-    for label in WINDOWS {
-        let _ = app.emit_to(label, "assistant", &event);
-    }
-}
-
-/// Zmiana z jednego Centrum dla tego drugiego. Samo okno wie już o niej z odpowiedzi.
-pub fn tell_other(window: &WebviewWindow, kind: &str) {
-    for label in WINDOWS.into_iter().filter(|label| *label != window.label()) {
-        let _ = window.app_handle().emit_to(label, "assistant", json!({ "kind": kind }));
-    }
+    let _ = app.emit_to(center_window::LABEL, "assistant", event);
 }
 
 /// Co się nie udało w tym oknie. Logowanie i pobieranie trwają długo, więc stronę, która je zaczęła, mogła już zastąpić nowa:

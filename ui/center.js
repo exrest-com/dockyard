@@ -1,5 +1,4 @@
-/** Centrum Dockyard: działy w menu z boku. Prawie wszystkie mają nad sobą podgląd pulpitu na żywo, a wentylatory krzywe.
- *  Ta sama strona jest w okienku i w zwykłym, dużym oknie. */
+/** Centrum Dockyard: działy w menu z boku. Prawie wszystkie mają nad sobą podgląd pulpitu na żywo, a wentylatory krzywe. */
 import { orb } from "./agent.js";
 import { GITHUB } from "./changes.js";
 import { createAccounts } from "./center-accounts.js";
@@ -8,10 +7,11 @@ import { createLinks } from "./center-links.js";
 import { createLimitsLook } from "./center-limits.js";
 import { createTabs } from "./center-tabs.js";
 import { createWeather } from "./center-weather.js";
+import { setFrame } from "./center-window.js";
 import { choice } from "./choice.js";
 import { createPad } from "./center-launchpad.js";
 import { createStyles } from "./center-look.js";
-import { el, invoke, label, listen, onAway, onOpen, warms } from "./common.js";
+import { el, invoke, label, listen, onAway, warms } from "./common.js";
 import { createHeat } from "./heat.js";
 import { CONSENT, createInstall, TERMS } from "./install.js";
 import { rings } from "./limits-ring.js";
@@ -26,9 +26,7 @@ import { locale, t } from "./words.js";
 
 const $ = (id) => document.getElementById(id);
 const stage = $("stage");
-const big = label === "center-window"; // zwykłe, duże okno
 const ours = { target: { kind: "AnyLabel", label } }; // zdarzenia tylko dla tego okna
-document.documentElement.classList.toggle("big", big);
 const draw = (path) => `<svg viewBox="0 0 20 20" aria-hidden="true">${path}</svg>`;
 
 /** Nazwy części są też w src/center.rs. `needs` to część, bez której przełącznik na razie nic nie zmienia. */
@@ -60,7 +58,7 @@ let state = {}; // nazwa części → czy włączona
 const say = (text) => ($("note").textContent = text);
 const heat = createHeat(say);
 const pad = createPad({ say, on: (part) => state[part] !== false });
-const styles = createStyles({ stage, say, on: (part) => state[part] !== false, flip, icon: (part) => PARTS[part]?.icon, grows: big, tell: () => tell() });
+const styles = createStyles({ stage, say, on: (part) => state[part] !== false, flip, icon: (part) => PARTS[part]?.icon, tell: () => tell() });
 
 /** Menu z boku. Nowy dział to nowy wpis: `page` buduje jego treść, `stage` pokazuje nad nią podgląd pulpitu,
  *  `start` i `stop` mówią, od kiedy do kiedy ktoś na niego patrzy, a `leave`, że poszedł do innego działu.
@@ -238,12 +236,10 @@ looks.append(faces.node);
 const botNotes = option(t("Karteczki od agentów", "Notes from agents"));
 const noteState = follow("openbot_notices_state", (on) => ([botNotes.disabled, botNotes.checked] = [on === null, Boolean(on)]));
 botNotes.addEventListener("change", () => noteState.change("openbot_notices_set", { on: botNotes.checked }));
-listen("openbot-notices", () => noteState.ask()); // drugie Centrum
 const noteRow = row(t("Karteczki od agentów", "Notes from agents"), t("Gdy agent odpowie, skończy pracę albo czeka na Ciebie", "When an agent answers, finishes or needs you"), '<path d="M4 5.500a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2h-3.500L7 16.500v-3H6a2 2 0 0 1-2-2z"/><path d="M7.300 7.300h5.400M7.300 10h3.400"/>', botNotes);
 const bellNumber = option(t("Liczba zamiast kropki", "A number instead of the dot"));
 const bellState = follow("notices_sign", (sign) => ([bellNumber.disabled, bellNumber.checked] = [!sign, Boolean(sign?.number)]));
 bellNumber.addEventListener("change", () => bellState.change("notices_number", { on: bellNumber.checked }));
-listen("notices-sign", ({ payload }) => bellState.tell(payload)); // drugie Centrum
 const bellRow = row(t("Liczba zamiast kropki", "A number instead of the dot"), t("Ile powiadomień przyszło, odkąd ostatnio je oglądano", "How many have come since they were last looked at"), '<circle cx="10" cy="10" r="7"/><path d="M8.300 7.800 10.200 6.500v7M8.300 13.500h3.800"/>', bellNumber);
 const botTerms = el("p", "terms", { textContent: TERMS });
 function fetching() {
@@ -542,7 +538,7 @@ function visit(section) {
   point("");
   section.load?.();
   if (open) section.start?.();
-  invoke("leave_note", { note: { section: SECTIONS.indexOf(section) } }); // nieużywane centrum znika z pamięci, a ma wrócić w to samo miejsce
+  invoke("leave_note", { note: { section: SECTIONS.indexOf(section) } }); // zamknięte okno znika z pamięci, a ma wrócić w to samo miejsce
 }
 
 /* ---- podgląd pulpitu ---- */
@@ -672,11 +668,10 @@ const pinned = (items) => styles.fill({ items: items ?? [] });
 // Bez tytułów okien: zmieniają się co chwilę, a podgląd ich nie pokazuje.
 const running = (groups) => styles.fill({ groups: (groups ?? []).map(({ target, name, active }) => ({ target, name, active })) });
 
-/** Od teraz ktoś na to patrzy: okienko się otworzyło albo duże okno wróciło na ekran. */
+/** Od teraz ktoś na to patrzy: okno się otworzyło albo wróciło na ekran. */
 function wake() {
   open = true;
-  // Strona powstaje też na zapas, więc dopiero teraz ktoś widzi listę zmian.
-  if (left?.news) invoke("leave_note", { note: { news: false } });
+  if (greets) invoke("leave_note", { note: { news: false } });
   shown.start?.();
   refresh(); // autostart można zmienić też w Menedżerze zadań
   dress();
@@ -689,21 +684,18 @@ function rest() {
   pad.flush();
 }
 
-/** To, co zmieniło się w drugim Centrum albo na pulpicie. Gdy nikt nie patrzy, szkoda pracy, bo `wake` i tak pyta o wszystko. */
+/** To, co zmieniło się na pulpicie. Gdy nikt nie patrzy, szkoda pracy, bo `wake` i tak pyta o wszystko. */
 const hear = (name, act) => listen(name, ({ payload }) => open && act(payload));
 
-addEventListener("keydown", ({ key }) => key === "Escape" && !big && invoke("close_popup"));
-$("enlarge").addEventListener("click", () => invoke("center_window", { section: SECTIONS.indexOf(shown) }).catch((reason) => say(String(reason))));
 await listen("parts", ({ payload }) => {
   state = payload;
   show();
 });
 await listen("update", ({ payload }) => release.tell(payload), ours);
 await listen("limits", ({ payload }) => limitState.tell(payload));
-await listen("close", rest, ours);
 await listen("center-section", ({ payload }) => {
   visit(SECTIONS[payload] ?? shown);
-  if (open) arrive(); // zamknięte okienko zrobi to przy otwarciu
+  if (open) arrive(); // zminimalizowane zrobi to po powrocie
 }, ours);
 await hear("landed", () => pad.ask()); // pasek i dok stoją już w nowym miejscu, więc siatka Launchpada liczy się od nowa
 await hear("place", () => {
@@ -719,18 +711,11 @@ async function refresh() {
   show();
 }
 const left = await invoke("left_note");
-if (left?.news) welcome();
+const greets = left?.news && !left.at; // kto przyszedł zębatką, trafia tam, gdzie chciał, a lista zmian poczeka na następny raz
+if (greets) welcome();
 else visit(SECTIONS[left?.section] ?? SECTIONS[0]);
 await refresh();
-if (big) await settle();
-else onOpen(() => {
-  $("note").textContent = "";
-  doubt(false);
-  point("");
-  $("page").scrollTop = 0;
-  greet();
-  wake();
-});
+await settle();
 
 /** Znak Dockyard wyrasta na powitanie. */
 function greet() {
@@ -738,9 +723,8 @@ function greet() {
   setTimeout(() => document.body.classList.remove("fresh"), 900);
 }
 
-/** Duże okno stoi otwarte długo, więc podgląd sam nadąża za pulpitem. Zminimalizowane niczego nie pyta. */
+/** Okno stoi otwarte długo, więc podgląd sam nadąża za pulpitem. Zminimalizowane niczego nie pyta. */
 async function settle() {
-  const { setFrame } = await import("./center-window.js");
   setFrame(rest);
   await hear("items", pinned);
   await hear("groups", running);

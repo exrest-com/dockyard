@@ -46,7 +46,7 @@ const [SQUARE, GAP, RIM, APART] = [36, 6, 3, 10]; // obrazek, odstęp, brzeg wys
 const GHOST = 24; // ślad po wyłączonym elemencie
 const MOST = [0.42, 0.42, 0.42]; // największa skala szerokości widgetów w każdej części
 const CORE = 170; // tyle co najmniej ma środek, gdy coś się przeciąga: w węższy trudno trafić
-const [ROOM, TALL] = [844, 206]; // podgląd w okienku
+const [ROOM, TALL] = [844, 206]; // podgląd w skali 1
 
 /** Elementy jednej części paska po kolei, liczone od zera. */
 function pack(names, islands, width) {
@@ -182,8 +182,8 @@ function sketch(style) {
 
 /* ---- dział ---- */
 
-/** `on(part)` mówi, czy część jest włączona, a `flip(part, on)` ją przełącza. `icon(part)` daje jej znak, `say(text)` pokazuje kłopot pod podglądem, a `grows` pozwala podglądowi rosnąć z oknem. */
-export function createStyles({ stage, on, flip, icon, say, tell, grows = false }) {
+/** `on(part)` mówi, czy część jest włączona, a `flip(part, on)` ją przełącza. `icon(part)` daje jej znak, a `say(text)` pokazuje kłopot pod podglądem. */
+export function createStyles({ stage, on, flip, icon, say, tell }) {
   const bar = stage.querySelector(".bar");
   const shelf = stage.querySelector(".shelf");
   const landing = bar.querySelector(".landing");
@@ -293,7 +293,7 @@ export function createStyles({ stage, on, flip, icon, say, tell, grows = false }
   const room = () => stage.clientWidth || ROOM;
   let [scale, tall] = [1, TALL];
 
-  /** W dużym oknie cały podgląd rośnie i maleje razem z miejscem, a gdy okno jest wysokie, jest też trochę wyższy. */
+  /** Cały podgląd rośnie i maleje razem z oknem, a gdy jest ono wysokie, jest też trochę wyższy. */
   function fit() {
     const main = stage.parentNode;
     const wide = main.clientWidth - 2 * parseFloat(getComputedStyle(main).paddingLeft);
@@ -304,7 +304,7 @@ export function createStyles({ stage, on, flip, icon, say, tell, grows = false }
     stage.style.setProperty("--high", `${tall}px`);
     if (!held) draw();
   }
-  if (grows) new ResizeObserver(fit).observe(stage.parentNode);
+  new ResizeObserver(fit).observe(stage.parentNode);
 
   function draw() {
     if (!style) return;
@@ -565,7 +565,7 @@ export function createStyles({ stage, on, flip, icon, say, tell, grows = false }
     tell();
   });
 
-  // Zanim Escape zamknie okno, odkłada to, co się właśnie dzieje.
+  // Escape odkłada to, co się właśnie dzieje.
   addEventListener("keydown", (event) => {
     if (event.key !== "Escape" || !(held || board.busy() || naming || box.querySelector(".asking"))) return;
     event.stopImmediatePropagation();

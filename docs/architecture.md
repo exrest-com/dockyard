@@ -28,7 +28,7 @@ The interface is in English and Polish, and the code comments are in Polish.
   over from the BIOS (Nuvoton chips). It needs the [PawnIO](https://pawnio.eu) driver.
   Assistant (Asystent) has all of the assistant's settings: the account, the model, the voice, when to ask for permission and other Claude apps.
   Program holds the rest: autostart and updates. Weather and music settings live in Widgets. A new section is one entry in `SECTIONS`
-  in `ui/center.js`. A button next to its name opens the same page in an ordinary large window, which can stay open.
+  in `ui/center.js`. It is an ordinary window, which can stay open and be made larger, not a pop-up.
 - **Assistant**: talk to the computer and control it by voice or text. It sets the sound, brightness, network and theme, manages files, windows and programs, and uses other programs the way a person does. It asks for permission before serious steps.
 
 ## Building
@@ -136,7 +136,7 @@ When the bar or the dock changes its place or what it is made of (`rebuilds` in 
 2. The page takes on the new shape out of sight, the window moves, and `src/taskbar.rs` sends `landed` with the number.
 3. The bar comes back from its new edge. It also comes back without `landed`, after 0.9 seconds, so it can never stay hidden.
 
-Other changes, such as a slider or a colour, happen in place. An open Dockyard Center moves only as far as it has to (`settle_center` in `src/main.rs`).
+Other changes, such as a slider or a colour, happen in place.
 
 With the bar at the top (`Taskbar::raised`):
 
@@ -304,7 +304,7 @@ The bell next to the clock opens our own list of what Windows keeps in its notif
 - `src/notices/source.rs` asks Windows through `UserNotificationListener`: whether reading is allowed, the list, and the removal of chosen ones. Asking for the permission may show a question of Windows, so it happens only after a click on “Allow”, and from the thread of the windows, as Windows requires. When Windows refuses, the pop-up says so and opens the right page of its settings, or the list of Windows itself.
 - The event `NotificationChanged` is only for packaged programs; ours gets the error 0x80070490. The folder with the database of notifications gave no sign when one arrived (tried on 27 December 2026). Windows writes in the registry when each program last sent something, under `Notifications\Settings`, so `Signal` sleeps until anything changes there. It reads nothing from that place. Then the list is asked for once, 0.6 s later, so that a series is one question, and not more often than every 3 seconds. One question takes about half a second. Whether every removal made elsewhere gives a sign is not known, so the list is also asked for whenever the pop-up opens.
 - All of it works only while the bell is on a visible bar or the pop-up is open. Otherwise the signal is closed and the list is forgotten.
-- What notifications say is private. It is kept in memory only, never in `config.json` or the log, and goes to the page `notices` alone. The bar and Dockyard Center get two numbers (`notices-sign`). The settings keep only `number` and `seen`, the time of the last look. No tool of the assistant gives the list, and its `dockyard` tool does not open the pop-up. A screenshot taken while the pop-up is open does show it, like anything else on the screen.
+- What notifications say is private. It is kept in memory only, never in `config.json` or the log, and goes to the page `notices` alone. The bar gets two numbers (`notices-sign`), and Dockyard Center asks for them. The settings keep only `number` and `seen`, the time of the last look. No tool of the assistant gives the list, and its `dockyard` tool does not open the pop-up. A screenshot taken while the pop-up is open does show it, like anything else on the screen.
 - The page gets at most 200 notifications, titles up to 140 characters and texts up to 800, without control characters and those that turn the direction of writing. It writes them with `textContent`.
 - “Clear all” removes, by their numbers, the notifications that the page showed and the older ones it only counted. `ClearNotifications` is not used, because it would also take one that came a moment ago and that nobody has seen. The time of the last look moves only once the page says that it is open, so what comes while it loads is still marked as new. Two seconds later the list is asked for again, and what Windows has kept comes back.
 - A click opens the program, or brings its window to the front. Windows gives other programs no way to “click” a notification, so it does not lead to a particular conversation.
@@ -325,13 +325,13 @@ and any other calendar published in this format works too. There is no signing i
 - The pop-up has a fixed window and a card as high as its content (`hug`, `quick_fit`). Choosing a day does not change the height, because the card stands by the bar and the days would move away from under the pointer. The colours of calendars are in `ui/calendar-tones.css`, and the program knows only their names.
 - The hint of the clock on the bar has a second line with the next event of today (`ui/events-next.js`).
 
-## Dockyard Center in two places
+## The window of Dockyard Center
 
-`ui/center.html` is one page for the pop-up and for the large window (label `center-window`, class `big` on `<html>`). What is different in the window is in `ui/center-window.css` and `ui/center-window.js`.
-Both can be open at once, so a change made in one has to be sent as an event that reaches the other: use `emit`, or `emit_to` for both labels. A minimised window is put to sleep, otherwise the page would keep asking about the fans.
-The menu on the left is the same in both, and `center-window.mjs` compares it down to every computed style. A section that is large and rarely visited can load its code on the first visit (`load` in `SECTIONS`), as the assistant's does (`ui/center-assistant.js`).
+Dockyard Center is one ordinary window (label `center-window`, `src/center_window.rs`, page `ui/center.html`). The menu of the bar, Start, search, the gears of pop-ups and starting the program again all open it, or bring it to the front when it is there. Its frame, title bar and the way the content grows are in `ui/center-window.css` and `ui/center-window.js`.
+It stays open next to the desktop, so whatever changes elsewhere has to reach it as an event. A minimised window is put to sleep, otherwise the page would keep asking about the fans.
+The menu on the left does not change with the style, and `center-window.mjs` compares it down to every computed style. A section that is large and rarely visited can load its code on the first visit (`load` in `SECTIONS`), as the assistant's does (`ui/center-assistant.js`).
 
-`center::open_at` in `src/center.rs` opens Dockyard Center on a chosen section: in the large window when it can be seen, otherwise in the pop-up. The number of the section is written twice, in `SECTIONS` and in `src/center.rs`, and a test compares them.
+`center::open_at` in `src/center.rs` opens Dockyard Center on a chosen section. The number of the section is written twice, in `SECTIONS` and in `src/center.rs`, and a test compares them.
 The pop-ups of music, limits, OpenBot and, once a calendar is connected, the calendar have a gear in the corner (`ui/gear.js`) and no settings of their own. It calls `widget_settings` with a name from a closed list. The name waits in the note of the window as `at`, and `arrive` in `ui/center.js` takes it once somebody looks at the page: it scrolls to the settings of that widget and marks them for a moment. The buttons in Connections lead to Widgets through the same `lead`. So it works the same for an open Center, a closed one and a page that is still loading. A new gear is one entry in `Widget` and one in `SPOTS`, and a test compares them.
 Where YouTube Music opens, what Aeri is and whether music from other programs is shown are only in the Widgets section. When a player cannot be opened, the music pop-up says so and has a button that leads there.
 
@@ -341,8 +341,8 @@ The music pop-up can also shuffle, repeat and change the volume of the player:
 - Aeri does not offer them to Windows. `src/music/remote.rs` connects to the local port that Aeri opens after a person turns on Settings › Connections › Stream Deck in it. It has no password, so other programs on the computer can use it too, and the pop-up and Dockyard Center say so. Dockyard checks that the port belongs to Aeri, sends only shuffle and repeat, and is connected only while the pop-up is open. Without the switch it asks again when the pop-up opens or gets the focus, never on a clock.
 - The volume (`src/music/loudness.rs`) belongs to the program that makes the sound, never to the whole system. Without a sound there is no slider. An order carries the number of the player whose volume the page shows, and the program ignores it when another one plays by then.
 - `ui/level.js` has the behaviour shared by the bar, the control center and the pop-up: the wheel (`onWheel`) and the slider (`slides`). One order is on its way at a time, the newest value goes next, and late news does not pull the slider back.
-News for the assistant's section goes out as the event `assistant`, only to these two windows and only when they exist. The event `agent` belongs to the assistant's own windows: it carries the loudness of the microphone and every word, so Dockyard Center does not listen to it.
-A sign-in and a download run in the program, not in the page, so they go on after the pop-up closes, and the page asks about them when it is shown again. What failed in the meantime waits in the note of the window that asked (`trouble`, `failure`).
+News for the assistant's section goes out as the event `assistant`, only to this window and only when it exists. The event `agent` belongs to the assistant's own windows: it carries the loudness of the microphone and every word, so Dockyard Center does not listen to it.
+A sign-in and a download run in the program, not in the page, so they go on after the window closes, and the page asks about them when it is shown again. What failed in the meantime waits in the note of the window that asked (`trouble`, `failure`).
 
 ## Keeping it light
 

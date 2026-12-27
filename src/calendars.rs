@@ -353,7 +353,7 @@ pub async fn calendars_add(app: AppHandle, address: String) -> Reply<u8> {
         let events = load(&link).map_err(refusal)?;
         let state = app.state::<Calendars>();
         let _turn = state.turn.lock().unwrap();
-        room(&app, &link)?; // przez ten czas drugie Centrum mogło dodać swój
+        room(&app, &link)?; // przez ten czas mógł dojść inny
         let entries = app.state::<Store>().peek(|config| config.calendars.clone());
         let board = Board::with(link.clone(), events);
         let entry = Entry { id: free_id(&entries), name: board.usual_name(), color: free_tone(&entries), on: true };

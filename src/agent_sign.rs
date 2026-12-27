@@ -141,7 +141,7 @@ pub async fn agent_sign(app: AppHandle, mark: Mark) -> Reply<()> {
 /// Zapisuje obrazek i od razu go stawia; `source` to program, z którego jest. Bez `image` usuwa obrazek człowieka.
 #[tauri::command]
 pub async fn agent_own(app: AppHandle, image: Option<String>, source: Option<String>) -> Reply<()> {
-    static WRITING: Mutex<()> = Mutex::new(()); // dwa okna Centrum mogą zapisywać naraz
+    static WRITING: Mutex<()> = Mutex::new(()); // dwa szybkie wybory mogą zapisywać naraz
     let work = move || {
         let _one = WRITING.lock().unwrap();
         let mark = if source.is_some() { Mark::App } else { Mark::Own };

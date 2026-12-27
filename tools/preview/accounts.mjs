@@ -58,7 +58,7 @@ const TOOLS = `const $ = (what) => document.querySelector(what), rest = (ms = 60
   const plus = (name) => [...document.querySelectorAll(".accounts > .panel:nth-of-type(2) > :first-child .quiet")].find((b) => b.textContent === name), tool = (kind, name) => [...document.querySelectorAll('.course[data-kind="' + kind + '"] .quiet')].find((b) => b.checkVisibility() && b.textContent === name);
   const here = () => { const n = document.activeElement; return n === document.body ? "" : n.ariaLabel || n.textContent; }, bin = (n) => rows()[n].querySelector(".extra");`;
 async function open({ width = 400, height = 560, scheme = "dark", sources = SOURCES, courses = {}, more = {} } = {}) {
-  const page = await look("theme.css", { ...answers(all), ...more }, "center", width, height, scheme);
+  const page = await look("theme.css", { ...answers(all), ...more }, "center-window", width, height, scheme);
   await page.send("Page.addScriptToEvaluateOnNewDocument", { source: `(${pretend})(); rig.view = ${JSON.stringify(limitsOf(sources))}; for (const [kind, one] of Object.entries(${JSON.stringify(courses)})) rig.set(kind, one);` });
   await page.send("Emulation.setFocusEmulationEnabled", { enabled: true }); // without it a windowless page hears no blur
   await page.go("", 200); await page.run(SETUP);

@@ -1,6 +1,6 @@
 import { orb } from "./agent.js";
 import { ago, count, face, GITHUB, sentence, SIGNS } from "./changes.js";
-import { el, iconFor, invoke, label, listen, onLook, onShift, reconcile, warms, warmsMenu } from "./common.js";
+import { el, iconFor, invoke, label, listen, onLook, onShift, reconcile, warms } from "./common.js";
 import { onWheel } from "./level.js";
 import { createNext } from "./events-next.js";
 import { createLimits, shapeOf } from "./limits-bar.js";
@@ -454,7 +454,6 @@ for (const button of document.querySelectorAll("[data-popup]")) {
   opens(button, button.dataset.popup);
 }
 addEventListener("contextmenu", () => invoke("show_menu", { target: null }));
-warmsMenu();
 
 /* ---- asystent ---- */
 

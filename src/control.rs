@@ -1,6 +1,6 @@
 //! Narzędzia asystenta: sterowanie oknami z crate `desktop` i do tego sam Dockyard.
 
-use crate::{agent::Agent, center::{self, Part}, computer, consent::{self, Weight}, file_orders, look, music, pins, publish, shell, show_popup, store_place, weather, Item, Located, Popup, Store};
+use crate::{agent::Agent, center::{self, Part}, center_window, computer, consent::{self, Weight}, file_orders, look, music, pins, publish, shell, show_popup, store_place, weather, Item, Located, Popup, Store};
 use agent_api::{Host, Output, Tool, Toolbox};
 use desktop::Desktop;
 use serde_json::{json, Value};
@@ -105,20 +105,20 @@ impl Tools {
                 Ok(self.state())
             }
             "show" => {
-                host.step(words::pick("Otwieram okienko", "Opening a pop-up"));
-                let popup = match what {
-                    "assistant" => {
+                let shown = shown(what).ok_or_else(|| format!("Use one of: {SHOWN}."))?;
+                host.step(match shown {
+                    Shown::Center => words::pick("Otwieram Centrum Dockyard", "Opening Dockyard Center"),
+                    _ => words::pick("Otwieram okienko", "Opening a pop-up"),
+                });
+                match shown {
+                    Shown::Assistant => {
                         crate::agent::awake(&self.app)?;
                         let agent = self.app.state::<Arc<Agent>>();
                         agent.show(None, false).map_err(|e| e.to_string())?;
-                        return Ok("Shown.".into());
                     }
-                    _ => serde_json::from_value::<Popup>(json!(what))
-                        .ok()
-                        .filter(|popup| *popup != Popup::Notices) // powiadomienia są prywatne, więc asystent nie ma do nich drogi
-                        .ok_or("Use start, search, weather, calendar, github, limits, openbot, center or assistant.")?,
-                };
-                show_popup(&self.app, popup, None, None).map_err(|e| e.to_string())?;
+                    Shown::Center => center_window::open(&self.app, None)?,
+                    Shown::Popup(popup) => show_popup(&self.app, popup, None, None).map_err(|e| e.to_string())?,
+                }
                 Ok("Shown.".into())
             }
             "music" => {
@@ -264,7 +264,7 @@ impl Toolbox for Tools {
                         "enum": ["state", "add", "remove", "order", "show", "music", "weather", "style", "on", "off"],
                         // Czyta to model, bez tłumaczenia od tego miejsca
                         "description": "state: list the shelf (“|” is a separator line, not an app; only the user adds or moves those) and settings; add/remove: pin or unpin `what`; \
-                            order: arrange the shelf by `names`; show: open the popup `what`; \
+                            order: arrange the shelf by `names`; show: open the popup or window `what`; \
                             music: play, pause, next, previous or open the user's YouTube Music (`what`), play with `query` finds and starts that song or video; without `what` tells what is playing; \
                             weather: town in `what`, or \"here\" for the user's location; \
                             style: switch the look of the bar to `what`, e.g. Dockyard (bar at the bottom) or macOS (thin bar at the top and a dock), or the user's own by name; \
@@ -277,7 +277,7 @@ impl Toolbox for Tools {
                     },
                     "what": {
                         "type": "string",
-                        "description": "App name or full path; popup: start, search, launchpad, weather, calendar, github, limits, openbot, center (all switches), assistant; a music command; a town; or a part to switch"
+                        "description": format!("App name or full path; to show: {SHOWN}; a music command; a town; or a part to switch")
                     },
                     "query": {
                         "type": "string",
@@ -320,9 +320,40 @@ impl Toolbox for Tools {
     }
 }
 
+/// To, co otwiera `show`. Czyta to model, a test sprawdza, czy każda z tych nazw naprawdę coś otwiera.
+const SHOWN: &str = "start, search, launchpad, weather, calendar, github, limits, openbot, center (Dockyard Center: all switches in one window), assistant";
+
+enum Shown {
+    Assistant,
+    Center,
+    Popup(Popup),
+}
+
+fn shown(what: &str) -> Option<Shown> {
+    match what {
+        "assistant" => Some(Shown::Assistant),
+        "center" => Some(Shown::Center),
+        _ => serde_json::from_value(json!(what))
+            .ok()
+            .filter(|popup| *popup != Popup::Notices) // powiadomienia są prywatne, więc asystent nie ma do nich drogi
+            .map(Shown::Popup),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn everything_the_tool_offers_to_show_can_be_shown() {
+        for name in SHOWN.split(", ").map(|name| name.split(" (").next().unwrap()) {
+            assert!(shown(name).is_some(), "{name}");
+        }
+        assert!(matches!(shown("center"), Some(Shown::Center)));
+        for name in ["notices", "", "lodówka"] {
+            assert!(shown(name).is_none(), "{name}");
+        }
+    }
 
     #[test]
     fn youtube_music_is_told_apart_from_songs_and_youtube() {

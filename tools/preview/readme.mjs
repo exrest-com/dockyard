@@ -58,9 +58,9 @@ const more = (lang) => ({ backdrop: { image: wall, stretch: true }, github_news:
 const logs = [...head.log];
 for (const [scheme, name, solid, lang] of [["dark", "center-dark", "#17181b", "en"], ["light", "center-light", "#f6f6f7", "en"], ["dark", "center-dark-pl", "#17181b", "pl"], ["light", "center-light-pl", "#f6f6f7", "pl"]]) {
   process.env.PREVIEW_LANG = lang;
-  const page = await centre(undefined, { scheme, more: more(lang) }); await size(page, 1096, 630);
+  const page = await centre(undefined, { scheme, more: more(lang) }); await size(page, 1180, 540);
   // The background on `html` keeps the window background inside; without it, it would spill over the whole page and leave a square frame.
-  const box = await page.run(`const s = document.createElement("style"); s.textContent = ":root { color-scheme: normal !important; } html { background: linear-gradient(transparent, transparent) !important; } body.glass { background: ${solid} !important; box-shadow: none !important; }"; document.head.append(s);
+  const box = await page.run(`const s = document.createElement("style"); s.textContent = ":root { color-scheme: normal !important; } html { background: linear-gradient(transparent, transparent) !important; } body.glass { background: ${solid} !important; box-shadow: none !important; border-radius: 14px; overflow: hidden; }"; document.head.append(s);
     document.querySelector("#time").textContent = "19:27";
     const tints = ["#4a8fe0", "#f2b84b", "#5fb3a3", "#e8705a", "#8a6cf0"]; document.querySelectorAll("#stage :is(.shelf, .apps) img").forEach((n, i) => (n.src = decodeURIComponent(n.src).replace(/fill="#[0-9a-f]+"/, 'fill="' + tints[i % 5] + '"').replaceAll("#", "%23")));
     await new Promise((r) => setTimeout(r, 600)); const { x, y, width, height } = document.body.getBoundingClientRect(); return { x, y, width, height };`);
