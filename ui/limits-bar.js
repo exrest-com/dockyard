@@ -84,7 +84,7 @@ export function createLimits(box, resized, opens) {
         const late = level === "hot" && resets && !options.reset;
         lines[key].className = `line ${level}`;
         tag.textContent = late ? brief(resets, now) : names[key].short;
-        number.textContent = whole === null ? "–" : `${whole}%`;
+        number.innerHTML = whole === null ? "–" : `${whole}<small>%</small>`;
         number.hidden = !options.percent;
         time.textContent = options.reset && resets ? brief(resets, now) : "";
         time.hidden = !time.textContent;

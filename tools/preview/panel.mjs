@@ -138,6 +138,7 @@ const NOW = Date.UTC(2026, 11, 25, 12, 34, 20) / 1000, soon = NOW + 7500, later 
 const usage = (session, week) => usageOf({ used: session, resets: soon }, { used: week, resets: later });
 const limits = (session, week, more = {}, options = {}) => limitsOf([{ id: "claude", who: "ania@example.com", usage: usage(session, week), seen: NOW - 100, ...more }, { id: "codex", trouble: "signedOut" }, { id: "gemini", trouble: "missing" }], options);
 const three = (options = {}, more = {}) => limitsOf([{ id: "claude", who: "ania@example.com", usage: usage(41, 9) }, { id: "claude-1", who: "praca@example.com", usage: usage(12, 80), on: true, chosen: true, ...more }, { id: "codex", who: "ania@example.com", usage: usage(2, 96) }, { id: "gemini", trouble: "missing" }], options);
+const two = (a, b, c, d) => limitsOf([{ id: "claude", who: "ania@example.com", usage: usage(a, b) }, { id: "codex", who: "ania@example.com", usage: usage(c, d) }]);
 const clockOf = (at) => new Date(at * 1000).toLocaleTimeString("pl", { hour: "numeric", minute: "2-digit" });
 // One account: the tones of both rings, then the lines next to them.
 const gauges = `const box = document.querySelector("#limits"), seen = (n) => n.getBoundingClientRect().width > 0;
@@ -165,9 +166,13 @@ for (const [name, width, height, id, change, more, scheme, expect] of [
   ["limits of three on a strip", 2560, 32, "macos", {}, { docked: true, limits: three({ brand: true }) }, "light", (s) => s.list.length === 3 && !s.out],
   ["limits as one ring", 2560, 48, "dockyard", { widths: { limits: 42 } }, { limits: three() }, "dark", (s) => has(s, "codex|2|96hot") && s.width === 42 && s.hints.join() === "Codex, ania@example.com"],
   ["limits as one ring on a strip", 1920, 32, "macos", { widths: { limits: 42 } }, { docked: true, limits: limits(70, 64) }, "light", (s) => has(s, "claude|70|64")],
-  ["narrow limits", 2560, 48, "dockyard", { widths: { limits: 130 } }, { limits: three({ apart: false }) }, "light", (s) => s.list.length === 3 && s.list[0] === "claude|41|9" && s.width === 130],
+  ["narrow limits", 2560, 48, "dockyard", { widths: { limits: 130 } }, { limits: three({ apart: false }) }, "light", (s) => s.list.length === 3 && s.list[0] === "claude|41|9" && s.width <= 130],
   ["narrow limits apart", 2560, 48, "dockyard", { widths: { limits: 130 } }, { limits: three() }, "light", (s) => s.list.length === 3 && s.list[0] === "claude|41|9" && s.width < 160],
-  ["wide limits", 2560, 32, "macos", { widths: { limits: 360 } }, { docked: true, limits: limits(12, 64) }, "dark", (s) => s.width === 360 && has(s, "claude|12|64|5 godz. 12%|Tydz. 64%")],
+  // Numbers stay next to the rings where only they fit, and spare width never pushes the rings apart.
+  ...["dark", "light"].map((scheme) => [`two limits in little width ${scheme}`, 2560, 48, "macos", { widths: { limits: 130 }, bar: { height: 48 } }, { docked: true, limits: two(4, 13, 27, 61) }, scheme, (s) => has(s, "claude|4|13|4|13", "codex|27|61|27|61") && s.width <= 130]),
+  ["two limits in little width, one used up", 2560, 48, "macos", { widths: { limits: 130 }, bar: { height: 48 } }, { docked: true, limits: two(100, 44, 27, 61) }, "dark", (s) => has(s, "claude|100hot|44|100|44", "codex|27|61|27|61") && s.width <= 130],
+  ["two limits in little width on a low strip", 2560, 32, "macos", { widths: { limits: 150 } }, { docked: true, limits: two(4, 13, 27, 61) }, "dark", (s) => s.list.length === 2 && s.width <= 150],
+  ["wide limits", 2560, 32, "macos", { widths: { limits: 360 } }, { docked: true, limits: limits(12, 64) }, "dark", (s) => s.width < 360 && has(s, "claude|12|64|5 godz. 12%|Tydz. 64%")],
   ["limits with little room", 1366, 48, "dockyard", { bar: tight }, { apps: 9, limits: three() }, "dark", (s) => s.list.length >= 1 && !s.out],
   ["limits on the lowest strip", 1920, 28, "macos", { bar: { height: 28 } }, { docked: true, limits: limits(100, 7) }, "dark", (s) => s.list[0].startsWith("claude|100hot|7|") && !s.out],
   ["limits not known", 2560, 48, "dockyard", {}, { limits: limits(0, 0, { usage: null, seen: null, trouble: "signedOut" }) }, "dark", (s) => has(s, "claude|-|-|5 godz. –|Tydz. –") && s.title.includes("czeka na logowanie")],

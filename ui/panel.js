@@ -103,8 +103,8 @@ const KIN = { start: "nav", search: "nav", assistant: "nav", apps: "nav", tray: 
 const KIN_NAMES = { nav: t("Aplikacje", "Apps"), aside: "System" };
 /** Kto pierwszy dostaje miejsce. Gdy brakuje go nawet na najmniejsze widgety, znikają od końca. */
 const ORDER = ["title", "weather", "music", "github", "limits", "openbot", "meters"];
-/** Coraz węższe zegary i limity. */
-const SHAPES = { meters: [[], ["bare"], ["bare", "few"]], limits: [[], ["short"], ["bare"], ["bare", "few"]] };
+/** Coraz węższe zegary i limity. „tight” to przy limitach same liczby obok pierścieni. */
+const SHAPES = { meters: [[], ["bare"], ["bare", "few"]], limits: [[], ["short"], ["short", "tight"], ["bare"], ["bare", "few"]] };
 const LONE = 86; // węższe limity to jedno konto, a węższy OpenBot sam znak
 const BRIEF = 110; // na krótszy napis obok znaku OpenBota szkoda miejsca
 
@@ -172,7 +172,7 @@ function meterSizes(box) {
     const before = box.className;
     box.style.width = "";
     known.list = SHAPES[box.id].map((shape) => {
-      box.classList.remove("short", "bare", "few");
+      box.classList.remove("short", "tight", "bare", "few");
       box.classList.add(...shape);
       return box.offsetWidth;
     });
@@ -191,10 +191,11 @@ function widget(node) {
     return { name, node, want: list[0], min: list.at(-1), fit: (room) => list.find((width) => width <= room) };
   }
   if (name === "limits") {
-    const [whole, short, bare, few] = meterSizes(node);
+    const list = meterSizes(node);
+    const [whole, bare, few] = [list[0], ...list.slice(-2)];
     const want = widths.limits === null ? whole : widths.limits < LONE ? few : Math.max(widths.limits, bare);
-    // Bez podanej szerokości widget jest tak szeroki jak to, co w nim widać.
-    const fit = (room) => (widths.limits !== null && want > few && room >= bare ? Math.min(want, room) : [whole, short, bare, few].find((width) => width <= Math.min(want, room)));
+    // Podana szerokość to najwyżej tyle. Widget jest tak szeroki jak to, co w nim widać, bo zapas rozsuwałby pierścienie.
+    const fit = (room) => list.find((width) => width <= Math.min(want, room));
     return { name, node, want, min: few, fair: want > few ? bare : few, fit };
   }
   if (name === "music" || name === "github") {
@@ -315,7 +316,7 @@ function place(one, free) {
   if (!width) return;
   if (name === "meters" || name === "limits") {
     const shape = SHAPES[name][sizes[name].list.findIndex((least) => least <= width)];
-    for (const look of ["short", "bare", "few"]) node.classList.toggle(look, shape.includes(look));
+    for (const look of ["short", "tight", "bare", "few"]) node.classList.toggle(look, shape.includes(look));
     if (name === "limits") node.style.width = `${width}px`;
   } else if (name === "music" || name === "github") {
     const small = width < TIGHT;

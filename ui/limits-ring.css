@@ -7,7 +7,7 @@
 .brand .rings-two { --tone: var(--own); }
 .rings-two .turn { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; fill: none; stroke-width: 4.6; stroke-linecap: round; rotate: -90deg; }
 .rings-two .logo { width: 44%; height: 44%; }
-.rings-two .track { stroke: var(--raised); }
+.rings-two .track { stroke: color-mix(in srgb, var(--text) 17%, transparent); }
 .rings-two .arc { stroke: var(--tone); stroke-dasharray: 100 100; stroke-dashoffset: calc(100 - var(--part, 0)); }
 .rings-two .arc.week { opacity: .72; }
 .rings-two .arc.warm { stroke: var(--sun); opacity: 1; }

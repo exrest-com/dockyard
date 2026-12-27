@@ -112,11 +112,12 @@ body.glass { border: 0; box-shadow: none; --at-x: 0; --at-y: 100%; }
 #limits [hidden] { display: none !important; }
 #limits .account { --ring: var(--picture); display: flex; align-items: center; gap: 7px; height: var(--cell, 34px); }
 #limits .who { max-width: 92px; overflow: hidden; text-overflow: ellipsis; font-size: 12px; font-style: normal; }
-#limits .info { display: grid; grid-template-columns: auto auto auto; align-items: baseline; column-gap: 6px; font-size: 11px; line-height: 14px; font-variant-numeric: tabular-nums; }
+#limits .info { display: grid; grid-template-columns: auto auto auto; align-items: baseline; font-size: 11px; line-height: 14px; font-variant-numeric: tabular-nums; }
 #limits .line { display: contents; }
-#limits i { grid-column: 1; }
+/* Odstęp należy do napisu, bo przerwa siatki zostaje też przy pustej kolumnie. */
+#limits i { grid-column: 1; margin-right: 6px; }
 #limits .line b { grid-column: 2; }
-#limits time { grid-column: 3; }
+#limits time { grid-column: 3; margin-left: 6px; }
 #limits :is(i, time) { font-style: normal; color: var(--muted); }
 #limits .sign { width: 20px; height: 20px; margin: 0 2px 0 9px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; }
 #limits .line b { min-width: 29px; font-weight: 600; text-align: right; }
@@ -124,6 +125,14 @@ body.glass { border: 0; box-shadow: none; --at-x: 0; --at-y: 100%; }
 #limits .line.hot :is(b, i) { color: var(--danger); }
 /* Gdy brakuje miejsca, najpierw znikają nazwy okien, potem liczby, a na końcu zostaje jedno konto. */
 #limits.short .line:not(.hot) i { display: none; }
+/* Najciaśniej z liczbami: same cyfry, za to większe. */
+#limits small { font-size: inherit; }
+#limits.tight :is(.who, i, time, small) { display: none !important; }
+#limits.tight .limits-isle { gap: 8px; padding: 0 5px 0 4px; }
+#limits.tight .account { --ring: min(30px, var(--picture)); gap: 5px; }
+#limits.tight .info { font-size: 12px; }
+#limits.tight .line b { min-width: 2ch; }
+#limits.tight .info:not(:has(b:not([hidden]))) { display: none; }
 #limits.bare .limits-isle { gap: 5px; padding: 0 5px; }
 #limits.few .limits-isle { padding: 0 4px; }
 #limits.bare :is(.who, .info), #limits.few .rest { display: none !important; }
@@ -415,7 +424,10 @@ svg { width: var(--sign); height: var(--sign); fill: none; stroke: currentColor;
 .low #limits .account { --ring: min(24px, var(--cell)); gap: 6px; }
 .low #limits .info { display: flex; gap: 8px; font-size: 12px; }
 .low #limits .line { display: flex; gap: 4px; }
+.low #limits :is(i, time) { margin: 0; }
 .low #limits .line b { min-width: 0; text-align: left; }
+.low #limits.tight .account { --ring: min(24px, var(--cell)); }
+.low #limits.tight .info { gap: 6px; }
 .low #limits.bare .limits-isle { padding: 0 4px; }
 .low #openbot { gap: 6px; padding: 0 9px 0 4px; }
 .low #openbot.small { padding: 0; }
