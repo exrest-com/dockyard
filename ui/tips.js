@@ -48,9 +48,10 @@ function speaker(from) {
 
 // Strona może zmienić podpowiedź w trakcie, na przykład na „Skopiowano”.
 const watcher = new MutationObserver(() => {
-  const next = at.getAttribute("title");
+  const next = at.getAttribute("title"), same = next === text;
   text = next ?? "";
   if (next) hush();
+  if (same) return; // zegar i widgety wpisują to samo raz za razem
   if (!text.trim()) hide();
   else if (open) show();
 });
