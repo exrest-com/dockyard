@@ -146,6 +146,8 @@ enum What {
     Updated,
     /// Była odświeżana, ale wersja jest ta sama.
     Same,
+    /// Program nie podał wersji sprzed albo po, więc nie wiadomo, czy coś się zmieniło.
+    Done,
 }
 
 #[derive(Default)]
@@ -430,9 +432,15 @@ fn version_of(tool: Tool, exe: &Path) -> Option<String> {
     }
 }
 
-/// `before`: wersja sprzed odświeżenia, a bez niej program dopiero się pojawił.
+/// `there`: program już był. `before`: jego wersja sprzed odświeżenia. Winget kończy się dobrze także wtedy, gdy nie ma nic nowszego,
+/// więc że coś się zmieniło, mówią dopiero dwie znane i różne wersje.
 fn finished(there: bool, before: Option<&String>, version: Option<String>) -> Ended {
-    let what = if !there { What::Installed } else if before.is_some() && before == version.as_ref() { What::Same } else { What::Updated };
+    let what = match (before, version.as_ref()) {
+        _ if !there => What::Installed,
+        (Some(before), Some(version)) if before == version => What::Same,
+        (Some(_), Some(_)) => What::Updated,
+        _ => What::Done,
+    };
     Ended { what, version }
 }
 
@@ -841,7 +849,8 @@ mod tests {
         assert_eq!(finished(false, None, new.clone()), Ended { what: What::Installed, version: new.clone() });
         assert_eq!(finished(true, Some(&old), new).what, What::Updated);
         assert_eq!(finished(true, Some(&old), Some(old.clone())).what, What::Same);
-        assert_eq!(finished(true, None, None), Ended { what: What::Updated, version: None });
+        assert_eq!(finished(true, None, None), Ended { what: What::Done, version: None });
+        assert_eq!((finished(true, Some(&old), None).what, finished(true, None, Some(old.clone())).what), (What::Done, What::Done));
     }
 
     #[test]

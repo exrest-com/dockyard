@@ -9,6 +9,7 @@
 - The bar takes less of the processor while music plays and when titles of windows keep changing
 - Without the internet the weather keeps the last forecast for three hours
 - One damaged setting no longer resets all of them
+- After refreshing a program Dockyard no longer says it was updated when its version is not known
 - Turning the computer off from Dockyard while it copies files or installs a program is stopped, and it says why
 - OpenBot: a new conversation no longer loses the answer an agent is still working on, disconnecting asks first, and a refused key is said plainly
 
@@ -25,5 +26,6 @@
 - Pasek mniej obciąża procesor, gdy gra muzyka i gdy ciągle zmieniają się tytuły okien
 - Bez internetu pogoda przez trzy godziny pokazuje ostatnią prognozę
 - Jedno zepsute ustawienie nie kasuje już wszystkich
+- Po odświeżeniu programu Dockyard nie pisze już, że go zaktualizował, gdy nie zna jego wersji
 - Wyłączenie komputera z Dockyard w trakcie kopiowania plików albo instalacji programu jest wstrzymywane i widać dlaczego
 - OpenBot: nowa rozmowa nie gubi już odpowiedzi, nad którą agent pracuje, rozłączenie najpierw pyta, a odrzucony klucz jest nazwany wprost

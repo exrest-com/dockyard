@@ -39,7 +39,7 @@ function amount({ done, all }) {
 }
 
 function finish({ what, version }) {
-  const words = { installed: t("Zainstalowano", "Installed"), updated: t("Zaktualizowano", "Updated"), same: t("Nie ma nic nowszego", "There is nothing newer") }[what];
+  const words = { installed: t("Zainstalowano", "Installed"), updated: t("Zaktualizowano", "Updated"), same: t("Nie ma nic nowszego", "There is nothing newer"), done: t("Gotowe", "Done") }[what];
   return version ? `${words}, ${t("wersja", "version")} ${version}` : words;
 }
 
