@@ -55,11 +55,11 @@ check("nothing is sent on opening", !(await P.sent()).length);
   const before = (await P.rig()).style, [music, meters] = [await P.at("music"), await P.at("meters")];
   await nap(350);
   const from = await P.at("music"); const to = meters.right - from.width / 2; await P.grab(from, to); await P.shot("s-area"); await P.drop(to, music.y);
-  moved("music goes from the left area to the right one", await P.sent(), before, [["weather", "github", "limits", "openbot"], dock.bar.center, ["meters", "music", "tray", "status", "clock", "desktop"]]);
+  moved("music goes from the left area to the right one", await P.sent(), before, [["weather", "github", "limits", "openbot"], dock.bar.center, ["meters", "music", "tray", "status", "notices", "clock", "desktop"]]);
   await nap(400);
   const [clock, start] = [await P.at("clock"), await P.at("start")], now = (await P.rig()).style;
   await P.grab(clock, start.left); await P.drop(start.left, clock.y); // the centre stays in the middle of the screen, so it makes room on both sides
-  moved("the clock goes to the centre", await P.sent(), now, [["weather", "github", "limits", "openbot"], ["clock", ...dock.bar.center], ["meters", "music", "tray", "status", "desktop"]]);
+  moved("the clock goes to the centre", await P.sent(), now, [["weather", "github", "limits", "openbot"], ["clock", ...dock.bar.center], ["meters", "music", "tray", "status", "notices", "desktop"]]);
   await nap(400);
 }
 { // Escape, a click and a drag back to the same place
@@ -171,7 +171,7 @@ await P.run(`document.querySelector('.use[data-id="dockyard"]').click()`); await
   const [from, to] = [await P.at("weather"), await P.at("github")]; await P.grab(from, to.x, from.y + 30); await nap(350); const goal = (await P.at("github")).right + 12; await P.mouse("mouseMoved", goal, from.y + 30); /* the sides move aside from the empty centre */ await nap(250); await P.shot("s-macos-drag"); await P.drop(goal, from.y + 30);
   moved("dragging on the strip keeps the hidden piece", await P.sent(), mac, [["start", "title", "music", "github", "weather", "limits", "openbot"], mac.bar.center, mac.bar.right]); await nap(350);
   const clock = await P.at("clock"), middle = (await P.run(`return box(document.querySelector("#stage"))`)).x - 40; await P.grab(clock, middle); await P.drop(middle, clock.y);
-  const list = await P.sent(); check("the empty centre takes a piece", list.length === 1 && same([...list[0][1].style.bar.center].sort(), ["apps", "clock"]) && list[0][1].style.bar.right.at(-1) === "status", list.map(([, a]) => bar(a.style))); await nap(300);
+  const list = await P.sent(); check("the empty centre takes a piece", list.length === 1 && same([...list[0][1].style.bar.center].sort(), ["apps", "clock"]) && list[0][1].style.bar.right.at(-1) === "notices", list.map(([, a]) => bar(a.style))); await nap(300);
   await P.run(`document.querySelectorAll(".section")[1].click()`); await nap(300); const switched = (key) => P.run(`return calls.filter(([n]) => n === "center_set").length`);
   for (const key of ["preview", "start"]) { await P.run(`document.querySelector('.bit[data-part="${key}"]').dispatchEvent(new PointerEvent("pointerenter"))`); await nap(350); await P.shot(`s-macos-${key}`); }
   const already = await switched(); await P.run(`piece("music").click()`); check("in the other sections a click switches a part", (await switched()) === already + 1 && !(await P.sent()).length);

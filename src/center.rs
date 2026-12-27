@@ -1,7 +1,7 @@
 //! Centrum Dockyard: jedno miejsce, w którym włącza się i wyłącza każdą część programu.
 //! Tych samych przełączników używają okno centrum, menu paska i asystent.
 
-use crate::{agent, autostart, center_window, config::{Config, Store}, github, keys, limits, look, openbot, spare, trash, win, Dock, Popup, Reply};
+use crate::{agent, autostart, center_window, config::{Config, Store}, github, keys, limits, look, notices, openbot, spare, trash, win, Dock, Popup, Reply};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use std::sync::Mutex;
@@ -42,14 +42,16 @@ pub enum Part {
     Limits,
     /// OpenBot i jego agenci.
     Openbot,
+    /// Dzwonek z powiadomieniami przy zegarze.
+    Notices,
     Assistant,
     Autostart,
 }
 
 impl Part {
-    pub const ALL: [Part; 21] = {
+    pub const ALL: [Part; 22] = {
         use Part::*;
-        [Bar, Shelf, Always, Trash, Start, Search, Quick, Calendar, Launchpad, Winkey, Files, Fileskey, Preview, Weather, Music, Github, Meters, Limits, Openbot, Assistant, Autostart]
+        [Bar, Shelf, Always, Trash, Start, Search, Quick, Calendar, Launchpad, Winkey, Files, Fileskey, Preview, Weather, Music, Github, Meters, Limits, Openbot, Notices, Assistant, Autostart]
     };
 
     /// Miejsce w ustawieniach. Autostart pamięta sam Windows, zobacz `autostart`.
@@ -75,6 +77,7 @@ impl Part {
             Part::Meters => &mut config.meters,
             Part::Limits => &mut parts.limits,
             Part::Openbot => &mut parts.openbot,
+            Part::Notices => &mut parts.notices,
             Part::Assistant => &mut parts.assistant,
             Part::Autostart => return None,
         })
@@ -121,6 +124,7 @@ pub fn set(app: &AppHandle, part: Part, on: bool) -> Reply<()> {
         Part::Github => github::switched(app),
         Part::Limits => limits::look(app),
         Part::Openbot => openbot::look(app),
+        Part::Notices => notices::look(app),
         Part::Assistant => agent::switched(app, on)?,
         // Od tych dwóch zależy, gdzie stoją otwarte programy i z której strony otwierają się okienka.
         Part::Bar | Part::Shelf | Part::Launchpad => look::announce(app),
@@ -167,6 +171,7 @@ pub enum Widget {
     Music,
     Limits,
     Openbot,
+    Notices,
 }
 
 impl Widget {
@@ -175,6 +180,7 @@ impl Widget {
             Widget::Music => "music",
             Widget::Limits => "limits",
             Widget::Openbot => "openbot",
+            Widget::Notices => "notices",
         }
     }
 }
@@ -255,8 +261,9 @@ mod tests {
         let page = include_str!("../ui/center.js");
         let spots = page.split_once("const SPOTS = {").unwrap().1.split_once("\n};").unwrap().0;
         let names: Vec<_> = spots.lines().filter_map(|line| line.trim().split_once(": ").map(|(name, _)| name)).collect();
-        assert_eq!(names, [Widget::Music, Widget::Limits, Widget::Openbot].map(Widget::at));
-        for widget in [Widget::Music, Widget::Limits, Widget::Openbot] {
+        let all = [Widget::Music, Widget::Limits, Widget::Openbot, Widget::Notices];
+        assert_eq!(names, all.map(Widget::at));
+        for widget in all {
             assert_eq!(json!(widget), widget.at());
         }
     }

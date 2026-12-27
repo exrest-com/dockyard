@@ -9,13 +9,13 @@ import { locale, t } from "./words.js";
 const AREAS = ["left", "center", "right"];
 const EDGES = { weather: [64, 360], music: [150, 480], github: [150, 480], limits: [130, 360], openbot: [60, 900] }; // tyle pozwala src/style.rs
 /** Te znikają z paska razem ze swoim przełącznikiem. Przełączniki pozostałych zmieniają tylko to, co się po kliknięciu otwiera. */
-const SWITCHED = ["weather", "music", "github", "meters", "limits", "openbot", "assistant"];
+const SWITCHED = ["weather", "music", "github", "meters", "limits", "openbot", "notices", "assistant"];
 /** Bez tych pasek się obejdzie, więc chowa się je, wyjmując ze stylu (`Piece::optional` w src/style.rs). */
 const OPTIONAL = ["title", "desktop"];
 const PICTURE = 42; // muzyka, GitHub, limity i OpenBot zwinięte do samego obrazka
 const NAMES = {
   start: "Start", search: t("Szukajka", "Search"), assistant: t("Asystent", "Assistant"), apps: t("Otwarte programy", "Open programs"), weather: t("Pogoda", "Weather"), music: t("Muzyka", "Music"), github: "GitHub",
-  meters: t("Obciążenie", "Load"), limits: t("Limity", "Limits"), openbot: "OpenBot", tray: t("Ukryte ikony", "Hidden icons"), status: t("Dźwięk i sieć", "Sound and network"), clock: t("Zegar", "Clock"), title: t("Nazwa programu", "Program name"), desktop: t("Pokaż pulpit", "Show desktop"),
+  meters: t("Obciążenie", "Load"), limits: t("Limity", "Limits"), openbot: "OpenBot", tray: t("Ukryte ikony", "Hidden icons"), status: t("Dźwięk i sieć", "Sound and network"), notices: t("Powiadomienia", "Notifications"), clock: t("Zegar", "Clock"), title: t("Nazwa programu", "Program name"), desktop: t("Pokaż pulpit", "Show desktop"),
 };
 /** Czego styl nie podaje. To samo jest w theme.css i look.js. */
 const PLAIN = { dark: { accent: "#4fb0fe", tint: "#141417", glass: 76 }, light: { accent: "#0f6fd0", tint: "#fafafb", glass: 80 } };
@@ -33,8 +33,8 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 /* ---- rozmieszczenie ---- */
 
 /** Rodziny z panel.js: obok siebie dzielą wyspę. Pozostałe elementy mają własne. */
-const KIN = { start: "nav", search: "nav", assistant: "nav", apps: "nav", tray: "aside", status: "aside", clock: "aside", desktop: "aside" };
-const WIDTH = { start: 30, search: 30, assistant: 30, apps: 78, meters: 92, tray: 24, status: 52, clock: 48, title: 88, desktop: 12 };
+const KIN = { start: "nav", search: "nav", assistant: "nav", apps: "nav", tray: "aside", status: "aside", notices: "aside", clock: "aside", desktop: "aside" };
+const WIDTH = { start: 30, search: 30, assistant: 30, apps: 78, meters: 92, tray: 24, status: 52, notices: 28, clock: 48, title: 88, desktop: 12 };
 const AUTO = { weather: 150, music: 232, github: 300, limits: 190, openbot: 130 }; // szerokość, gdy styl jej nie podaje
 /** Znaki elementów, które nie mają swojego przełącznika. */
 const OWN = {

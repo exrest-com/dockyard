@@ -33,6 +33,7 @@ mod music;
 mod load;
 mod look;
 mod native;
+mod notices;
 mod openbot;
 mod own;
 mod page;
@@ -114,13 +115,14 @@ pub enum Popup {
     Github,
     Limits,
     Openbot,
+    Notices,
     Center,
     Launchpad,
 }
 
 impl Popup {
-    const ALL: [Popup; 13] = [
-        Popup::Start, Popup::Search, Popup::Launchpad, Popup::Weather, Popup::Calendar, Popup::Quick, Popup::Music, Popup::Tray, Popup::Github, Popup::Limits, Popup::Openbot, Popup::Center, Popup::Picker,
+    const ALL: [Popup; 14] = [
+        Popup::Start, Popup::Search, Popup::Launchpad, Popup::Weather, Popup::Calendar, Popup::Quick, Popup::Music, Popup::Tray, Popup::Github, Popup::Limits, Popup::Openbot, Popup::Notices, Popup::Center, Popup::Picker,
     ];
     /// Przezroczysty zapas wokół okienka na cień i zaokrąglone rogi, taki sam jak w popup.css.
     const ROOM: (f64, f64) = (8.0, 10.0);
@@ -142,6 +144,7 @@ impl Popup {
             // Najwyższe, na ile pozwalamy, jak muzyka.
             Popup::Limits => ("limits", words::pick("Limity", "Limits"), (340.0, 560.0)),
             Popup::Openbot => ("openbot", "OpenBot", (340.0, 560.0)),
+            Popup::Notices => ("notices", words::pick("Powiadomienia", "Notifications"), (384.0, 620.0)),
             Popup::Center => ("center", "Dockyard", (1080.0, 610.0)),
             // Zajmuje cały ekran, a ile dokładnie, mówi `launchpad::area`.
             Popup::Launchpad => ("launchpad", "Launchpad", (0.0, 0.0)),
@@ -161,6 +164,7 @@ impl Popup {
             Popup::Github => Piece::Github,
             Popup::Limits => Piece::Limits,
             Popup::Openbot => Piece::Openbot,
+            Popup::Notices => Piece::Notices,
             Popup::Picker | Popup::Center | Popup::Launchpad => return None,
         })
     }
@@ -544,6 +548,7 @@ pub fn hide_popup(app: &AppHandle) {
     match popup {
         Popup::Limits => drop(limits::aim(app, None)),
         Popup::Openbot => drop(openbot::aim(app, None)),
+        Popup::Notices => notices::look(app), // bez dzwonka na pasku nikt już na nie nie patrzy
         _ => {}
     }
     let (label, app) = (popup.shape().0, app.clone());
@@ -1264,6 +1269,14 @@ fn main() {
             openbot::openbot_server,
             openbot::openbot_connect,
             openbot::openbot_disconnect,
+            notices::notices_state,
+            notices::notices_sign,
+            notices::notices_check,
+            notices::notices_remove,
+            notices::notices_clear,
+            notices::notices_allow,
+            notices::notices_number,
+            notices::notices_open,
             github::github_news,
             github::github_state,
             github::github_refresh,
@@ -1408,6 +1421,7 @@ fn main() {
             accounts::start(app.handle());
             limits::start(app.handle());
             openbot::start(app.handle());
+            notices::start(app.handle());
             fans::start(app.handle());
             update::start(app.handle());
             voice::start(app.handle())?;

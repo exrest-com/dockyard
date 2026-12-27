@@ -17,6 +17,7 @@ import { SIGN } from "./limits-words.js";
 import { createFaces } from "./center-faces.js";
 import { createServer } from "./center-openbot.js";
 import { HOW, SIGN as BOT } from "./openbot-words.js";
+import { BELL } from "./notices-words.js";
 import { AERI_SWITCH, NOTE, paintCover } from "./player.js";
 import { beside, degrees, describe, useUnit } from "./sky.js";
 import { locale, t } from "./words.js";
@@ -49,6 +50,7 @@ const PARTS = {
   meters: { name: t("Obciążenie", "Load"), on: t("Procesor, pamięć, dysk", "Processor, memory, disk"), off: t("W ukrytych ikonach", "In hidden icons"), needs: "bar", icon: '<path d="M4.6 15a7 7 0 1 1 10.8 0"/><path d="m10 11 3-3.4"/>' },
   limits: { name: t("Limity", "Limits"), on: t("Claude, Codex i Gemini", "Claude, Codex and Gemini"), off: t("Schowane", "Hidden"), needs: "bar", icon: SIGN },
   openbot: { name: t("OpenBot", "OpenBot"), on: t("Agenci i ich zadania", "Agents and their routines"), off: t("Schowany", "Hidden"), needs: "bar", icon: BOT },
+  notices: { name: t("Powiadomienia", "Notifications"), on: t("Dzwonek przy zegarze", "A bell next to the clock"), off: t("Bez dzwonka", "No bell"), needs: "bar", icon: BELL },
   assistant: { name: t("Asystent", "Assistant"), on: t("Rozmowa i sterowanie", "Talk and control"), off: t("Nie słucha i nie działa", "Not listening or working"), icon: '<path d="M10 3c.6 4.2 2.8 6.4 7 7-4.2.6-6.4 2.8-7 7-.6-4.2-2.8-6.4-7-7 4.2-.6 6.4-2.8 7-7Z"/>' },
   autostart: { name: t("Autostart", "Start with Windows"), on: t("Rusza razem z Windows", "Starts with Windows"), off: t("Uruchamiasz ręcznie", "You start it yourself"), icon: '<path d="M10 3v6.5"/><path d="M6 5.4a6 6 0 1 0 8 0"/>' },
 };
@@ -222,6 +224,7 @@ function lookAround() {
   people.ask();
   bots.ask();
   noteState.ask();
+  bellState.ask();
   limits.then(() => state.limits && invoke("limits_check", { now: false }));
   looked = Promise.all([programs, limits]);
 }
@@ -235,6 +238,11 @@ const noteState = follow("openbot_notices_state", (on) => ([botNotes.disabled, b
 botNotes.addEventListener("change", () => noteState.change("openbot_notices_set", { on: botNotes.checked }));
 listen("openbot-notices", () => noteState.ask()); // drugie Centrum
 const noteRow = row(t("Karteczki od agentów", "Notes from agents"), t("Gdy agent odpowie, skończy pracę albo czeka na Ciebie", "When an agent answers, finishes or needs you"), '<path d="M4 5.500a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2h-3.500L7 16.500v-3H6a2 2 0 0 1-2-2z"/><path d="M7.300 7.300h5.400M7.300 10h3.400"/>', botNotes);
+const bellNumber = option(t("Liczba zamiast kropki", "A number instead of the dot"));
+const bellState = follow("notices_sign", (sign) => ([bellNumber.disabled, bellNumber.checked] = [!sign, Boolean(sign?.number)]));
+bellNumber.addEventListener("change", () => bellState.change("notices_number", { on: bellNumber.checked }));
+listen("notices-sign", ({ payload }) => bellState.tell(payload)); // drugie Centrum
+const bellRow = row(t("Liczba zamiast kropki", "A number instead of the dot"), t("Ile powiadomień przyszło, odkąd ostatnio je oglądano", "How many have come since they were last looked at"), '<circle cx="10" cy="10" r="7"/><path d="M8.300 7.800 10.200 6.500v7M8.300 13.500h3.800"/>', bellNumber);
 const botTerms = el("p", "terms", { textContent: TERMS });
 function fetching() {
   install.dress(aeri, "aeri");
@@ -385,6 +393,7 @@ const SPOTS = {
   music: () => [sound],
   limits: () => [limitsLook.cards, limitsLook.panel],
   openbot: () => [openbotRow.hidden || bots.joined() ? bots.node.firstChild : openbotRow],
+  notices: () => [bellRow],
 };
 let sound; // ustawienia muzyki
 
@@ -442,6 +451,7 @@ function widgets() {
     tab("meters", settings(t("Które zegary widać", "Which gauges are shown"), Object.entries(GAUGES).map(([key, [name, about, icon]]) => row(name, about, icon, gauges[key])))),
     tab("github", el("p", "tip", { textContent: t("Konto, organizacje i przypięte repozytoria ustawisz w oknie GitHuba: kliknij widget, a potem powiększ okienko.", "The account, organizations and pinned repositories are set in the GitHub window: click the widget, then enlarge the pop-up.") })),
     tab("openbot", openbotRow, botTerms, group(t("Agenci z serwera", "Agents from a server"), [bots.node], "whole"), botTip, settings(t("Powiadomienia", "Notifications"), [noteRow]), looks),
+    tab("notices", settings(t("Na dzwonku", "On the bell"), [bellRow]), el("p", "tip", { textContent: t("Okienko otwiera też guzik w kalendarzu, także bez dzwonka. Treść powiadomień widać tylko w nim i Dockyard nigdzie jej nie zapisuje. Wyskakujące dymki dalej pokazuje Windows.", "The button in the calendar opens the pop-up too, even without the bell. Only the pop-up shows what notifications say, and Dockyard saves it nowhere. Windows still shows its own banners.") })),
   ], { label: t("Widgety", "Widgets"), hover: point });
   return [pieces.node];
 }
@@ -536,6 +546,7 @@ for (const [kind, session, week] of [["codex", 26, 48], ["claude", 44, 62]]) { /
   bits.get("limits").prepend(both.node);
 }
 bits.get("openbot").insertAdjacentHTML("afterbegin", draw(BOT));
+bits.get("notices").innerHTML = draw(BELL);
 $("cover").innerHTML = NOTE;
 $("hub").innerHTML = GITHUB;
 stage.querySelector(".start .squares").append(...Array.from({ length: 15 }, () => el("i")));

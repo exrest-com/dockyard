@@ -47,11 +47,13 @@ pub struct Parts {
     pub limits: bool,
     /// OpenBot na pasku. Wyłączony, bo to osobny program, którego mało kto ma.
     pub openbot: bool,
+    /// Dzwonek z powiadomieniami na pasku.
+    pub notices: bool,
 }
 
 impl Default for Parts {
     fn default() -> Self {
-        Self { shelf: true, trash: true, start: true, search: true, quick: true, calendar: true, preview: true, weather: true, music: true, assistant: true, launchpad: true, winkey: true, files: true, fileskey: false, limits: false, openbot: false }
+        Self { shelf: true, trash: true, start: true, search: true, quick: true, calendar: true, preview: true, weather: true, music: true, assistant: true, launchpad: true, winkey: true, files: true, fileskey: false, limits: false, openbot: false, notices: true }
     }
 }
 
@@ -82,6 +84,9 @@ pub struct Config {
     pub limits: crate::limits::Options,
     /// Karteczki od agentów OpenBota.
     pub openbot_notices: bool,
+    /// Dzwonek z powiadomieniami Windows. Ich treści tu nie ma i nie może być.
+    #[serde(deserialize_with = "crate::notices::options_from_file")]
+    pub notices: crate::notices::Options,
     /// Gdzie ostatnio stało duże okno GitHuba.
     pub github_frame: Option<crate::win::Frame>,
     /// Miejscowość dla pogody.
@@ -146,7 +151,7 @@ fn enough_from_file<'de, D: Deserializer<'de>>(from: D) -> Result<BTreeMap<Strin
 
 impl Default for Config {
     fn default() -> Self {
-        Self { language: Default::default(), replace_taskbar: true, always_visible: false, parts: Parts::default(), meters: true, gauges: Default::default(), github: true, github_seen: String::new(), github_more: Default::default(), limits: Default::default(), openbot_notices: true, github_frame: None, place: None, show_place: true, weather_look: Default::default(), agent: Options::default(), voice: Default::default(), music: Default::default(), curve: Default::default(), fans: Default::default(), look: Default::default(), start_sign: Default::default(), agent_sign: Default::default(), agent_picture: Default::default(), launchpad: Vec::new(), launchpad_grid: Default::default(), files: Default::default(), files_frame: None, center_frame: None, items: Vec::new(), enough_versions: BTreeMap::new(), own_tiles: false }
+        Self { language: Default::default(), replace_taskbar: true, always_visible: false, parts: Parts::default(), meters: true, gauges: Default::default(), github: true, github_seen: String::new(), github_more: Default::default(), limits: Default::default(), openbot_notices: true, notices: Default::default(), github_frame: None, place: None, show_place: true, weather_look: Default::default(), agent: Options::default(), voice: Default::default(), music: Default::default(), curve: Default::default(), fans: Default::default(), look: Default::default(), start_sign: Default::default(), agent_sign: Default::default(), agent_picture: Default::default(), launchpad: Vec::new(), launchpad_grid: Default::default(), files: Default::default(), files_frame: None, center_frame: None, items: Vec::new(), enough_versions: BTreeMap::new(), own_tiles: false }
     }
 }
 
@@ -426,7 +431,7 @@ mod tests {
         let config = Store::open(dir).get();
         assert!(config.always_visible && config.replace_taskbar && !config.music.others);
         assert!(config.parts.shelf && config.parts.trash && config.parts.start && config.parts.assistant); // nic samo nie zniknęło
-        assert!(config.parts.winkey && config.parts.files && !config.parts.fileskey && !config.parts.limits && !config.parts.openbot);
+        assert!(config.parts.winkey && config.parts.files && !config.parts.fileskey && !config.parts.limits && !config.parts.openbot && config.parts.notices);
         assert_eq!((config.items.len(), config.music.last), (1, None));
     }
 

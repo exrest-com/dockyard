@@ -114,7 +114,9 @@ impl Tools {
                         return Ok("Shown.".into());
                     }
                     _ => serde_json::from_value::<Popup>(json!(what))
-                        .map_err(|_| "Use start, search, weather, calendar, github, limits, openbot, center or assistant.")?,
+                        .ok()
+                        .filter(|popup| *popup != Popup::Notices) // powiadomienia są prywatne, więc asystent nie ma do nich drogi
+                        .ok_or("Use start, search, weather, calendar, github, limits, openbot, center or assistant.")?,
                 };
                 show_popup(&self.app, popup, None, None).map_err(|e| e.to_string())?;
                 Ok("Shown.".into())
