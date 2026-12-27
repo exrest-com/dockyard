@@ -2,6 +2,7 @@ import { orb } from "./agent.js";
 import { ago, count, face, GITHUB, sentence, SIGNS } from "./changes.js";
 import { el, iconFor, invoke, label, listen, onLook, onShift, reconcile, warms, warmsMenu } from "./common.js";
 import { onWheel } from "./level.js";
+import { createNext } from "./events-next.js";
 import { createLimits, shapeOf } from "./limits-bar.js";
 import { createMeters } from "./meters.js";
 import { createOpenbot } from "./openbot-bar.js";
@@ -419,12 +420,13 @@ const drops = Object.fromEntries(Object.entries(wheels).map(([id, send]) => [id,
 const time = new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" });
 const date = new Intl.DateTimeFormat(locale, { weekday: "short", day: "numeric", month: "short" });
 const full = new Intl.DateTimeFormat(locale, { dateStyle: "full" });
+const next = createNext(); // następne wydarzenie dzisiaj, gdy jest połączony kalendarz
 
 function tick() {
   const now = new Date();
   $("time").textContent = time.format(now);
   $("date").textContent = date.format(now);
-  $("clock").title = full.format(now);
+  $("clock").title = [full.format(now), next(now)].filter(Boolean).join("\n");
   setTimeout(tick, 1000 - now.getMilliseconds());
 }
 

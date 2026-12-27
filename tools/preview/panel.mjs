@@ -1,7 +1,7 @@
 // The bar: today's look against the last commit, the macOS style, and pieces in other places and widths. Nothing may overlap or stick out.
 // The comparison takes the old page from git: `node tools/preview/panel.mjs <commit>`, HEAD without it. After a deliberate change of the look it says BAD until the commit.
 import http from "node:http"; import fs from "node:fs"; import path from "node:path"; import { execFileSync } from "node:child_process";
-import { look, style, sleep, end } from "./preview.mjs"; import { agentOf, all, botOf, limitsOf, usageOf } from "./computer.mjs";
+import { look, style, sleep, end } from "./preview.mjs"; import { agentOf, all, botOf, calendarOf, limitsOf, usageOf } from "./computer.mjs";
 const ok = (name, good, extra = "") => console.log(good ? "ok  " : "BAD ", name, extra);
 const logs = [];
 
@@ -13,7 +13,7 @@ const answers = (more = {}) => ({
   panel_ready: { groups: groups(more.apps ?? 6, more.active), shown: true, parts: { ...all, ...more.parts }, status: { volume: 60, muted: false, network: "wifi", battery: more.battery ?? null, charging: false } },
   weather: more.offline ? null : { place: { name: more.town ?? "Przykładowo" }, show_place: true, options: { unit: "celsius", beside: "text", details: true, hours: true, days: true, ...more.sky }, data: { current: { temperature_2m: more.cold ? -12 : 3.4, apparent_temperature: 1, weather_code: 2, is_day: 1 }, daily: { temperature_2m_min: [-3], temperature_2m_max: [5.4], precipitation_probability_max: [more.dry ?? 20] } } },
   music_state: { starting: false, track: { id: "t", title: "Nocny kurs przez całe miasto", artist: "Zespół", cover: "c", playing: true, position: 60_000, duration: 200_000, rate: 0, can: { play: true, pause: true, next: true, previous: true } } },
-  music_cover: icon("#5fb3a3"), music_volume: { player: "a", level: 40, muted: false }, github_news: news, limits_state: more.limits ?? null, openbot_state: more.openbot ?? null, openbot_faces: more.openbot_faces ?? {}, icon: icon("#4a8fe0"), agent_state: null,
+  music_cover: icon("#5fb3a3"), music_volume: { player: "a", level: 40, muted: false }, github_news: news, limits_state: more.limits ?? null, openbot_state: more.openbot ?? null, openbot_faces: more.openbot_faces ?? {}, calendars_state: more.calendars ?? null, calendar_events: more.events ?? [], icon: icon("#4a8fe0"), agent_state: null,
   load_state: { cpu: 16, memory: { used: 18 * 2 ** 30, total: 32 * 2 ** 30 }, disks: [{ letter: "C", used: 5e11, total: 1e12 }], cpu_heat: more.heat ?? null, gpu: { name: "Karta", heat: 53 } },
   look: { style: more.style ?? style("dockyard"), docked: more.docked ?? false },
 });
@@ -280,6 +280,15 @@ for (const [name, width, height, id, change, more, scheme, expect] of [
   });
 }
 await Promise.all(Array.from({ length: 5 }, async () => { while (queue.length) await queue.shift()(); }));
+
+/* ---- the hint of the clock says what comes next today ---- */
+if (!process.env.ONLY) {
+  const now = Date.UTC(2026, 11, 25, 12, 34, 20), from = (title, start, more = {}) => ({ calendar: 1, title, place: null, meeting: null, start: new Date(now + start * 60000).toISOString(), end: new Date(now + (start + 30) * 60000).toISOString(), whole: false, ...more });
+  const events = [from("Trwa", -10), from("Później", 90), from("Rozmowa", 45), from("Jutro", 24 * 60), { ...from("Święto", 0), start: "2026-12-25T00:00:00", end: "2026-12-26T00:00:00", whole: true }], some = (on) => ({ calendars: [calendarOf(1, "Praca", "teal", { on })], most: 8 });
+  const page = await open(1920, 48, { calendars: some(true), events }), lines = () => page.run(`await new Promise((r) => setTimeout(r, 1200)); return document.querySelector("#clock").title.split("\\n")`), hour = new Date(now + 45 * 60000).toLocaleTimeString("pl", { hour: "2-digit", minute: "2-digit" });
+  let seen = await lines(); ok("the clock says what comes next today", seen.length === 2 && seen[0].includes("25 grudnia 2026") && seen[1] === `Następne: ${hour} Rozmowa`, JSON.stringify(seen));
+  await page.run(`fire("calendars", ${JSON.stringify(some(false))})`); seen = await lines(); ok("and only the day, when no calendar is on", seen.length === 1, JSON.stringify(seen)); await page.close();
+}
 
 /* ---- changing the style in a running bar ---- */
 if (!process.env.ONLY) {

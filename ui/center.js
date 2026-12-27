@@ -3,6 +3,8 @@
 import { orb } from "./agent.js";
 import { GITHUB } from "./changes.js";
 import { createAccounts } from "./center-accounts.js";
+import { createCalendars } from "./center-calendars.js";
+import { createLinks } from "./center-links.js";
 import { createLimitsLook } from "./center-limits.js";
 import { createTabs } from "./center-tabs.js";
 import { createWeather } from "./center-weather.js";
@@ -61,11 +63,12 @@ const styles = createStyles({ stage, say, on: (part) => state[part] !== false, f
 /** Menu z boku. Nowy dział to nowy wpis: `page` buduje jego treść, `stage` pokazuje nad nią podgląd pulpitu,
  *  `start` i `stop` mówią, od kiedy do kiedy ktoś na niego patrzy, a `leave`, że poszedł do innego działu.
  *  `load` doczytuje to, czego nie warto trzymać, zanim ktoś tu zajrzy.
- *  Miejsce działu „Asystent” zna też src/center.rs. */
+ *  Kolejność działów zna też src/center.rs. */
 const SECTIONS = [
   { name: t("Wygląd", "Look"), stage: true, keys: true, page: () => styles.nodes, stop: styles.stop, icon: '<path d="M10 3a7 7 0 1 0 0 14c1.4 0 1.9-.9 1.5-1.9-.5-1.3.2-2.4 1.6-2.4h1.5c1.5 0 2.4-1 2.4-2.6C17 6.1 13.9 3 10 3Z"/><circle class="dot" cx="6.7" cy="9.8" r="1.1"/><circle class="dot" cx="9.3" cy="6.5" r="1.1"/><circle class="dot" cx="13" cy="7.5" r="1.1"/>' },
   { name: t("Nakładki", "Overlays"), stage: true, page: overlays, start: () => pad.ask(), icon: '<rect x="2.8" y="3.5" width="14.4" height="13" rx="2.4"/><path d="M6 13.3h8"/>' },
   { name: t("Widgety", "Widgets"), stage: true, page: widgets, start: lookAround, icon: '<rect x="3" y="3" width="6" height="8" rx="1.7"/><rect x="11" y="3" width="6" height="4.6" rx="1.7"/><rect x="3" y="13" width="6" height="4" rx="1.7"/><rect x="11" y="9.6" width="6" height="7.4" rx="1.7"/>' },
+  { name: t("Połączenia", "Connections"), stage: true, page: connections, start: () => [calendars, links].forEach((part) => part.ask()), icon: '<path d="M8.400 11.600a3.300 3.300 0 0 0 4.700 0l2.500-2.500a3.300 3.300 0 0 0-4.700-4.700l-1.300 1.300"/><path d="M11.600 8.400a3.300 3.300 0 0 0-4.700 0l-2.500 2.500a3.300 3.300 0 0 0 4.700 4.700l1.300-1.300"/>' },
   { name: t("Wentylatory", "Fans"), page: () => heat.nodes, start: heat.start, stop: heat.stop, icon: '<circle cx="10" cy="10" r="1.6"/><path d="M10 8.4c-1.6-1.7-1.7-5 .6-5.3 2.500-.3 2.800 3.300.9 5.600M11.400 10.800c2.300-.5 5.100 1.100 4.200 3.200-1 2.300-4.300.8-5.300-2M8.600 10.800c-.7 2.200-3.500 3.900-4.900 2.100-1.500-2 1.400-4.100 4.300-3.500"/>' },
   { name: t("Asystent", "Assistant"), page: assistant, load: meet, start: () => meet().then((mind) => mind.start()), stop: () => mind?.then((mind) => mind.stop()), leave: () => mind?.then((mind) => mind.leave()), icon: PARTS.assistant.icon },
   { name: t("Program", "Program"), stage: true, page: program, start: () => heard(), icon: PARTS.autostart.icon },
@@ -380,8 +383,10 @@ const limitState = follow("limits_state", (view) => {
   people.show(view);
 });
 
-/** Dokąd prowadzi zębatka z okienka widgetu: kafelek i to, co podświetlić. Nazwy zna też `Widget` w src/center.rs. */
+/** Dokąd prowadzi zębatka z okienka i guzik z Połączeń: kafelek i to, co podświetlić. Nazwy zębatek zna też `Widget` w src/center.rs. */
 const SPOTS = {
+  calendar: () => [calendars.spot()],
+  github: () => [cards.get("github")],
   music: () => [sound],
   limits: () => [limitsLook.cards, limitsLook.panel],
   openbot: () => [openbotRow.hidden || bots.joined() ? bots.node.firstChild : openbotRow],
@@ -390,14 +395,21 @@ let sound; // ustawienia muzyki
 
 /** Program zostawił w notatce, czyje ustawienia pokazać. Bierze je strona, na którą ktoś już patrzy. */
 async function arrive() {
-  if (shown.page !== widgets) return;
+  if (![widgets, connections].includes(shown.page)) return;
   const at = (await invoke("left_note"))?.at;
   if (!Object.hasOwn(SPOTS, at ?? "")) return;
   invoke("leave_note", { note: { at: null } });
-  pieces.open(at);
+  lead(at);
+}
+
+/** Otwiera stronę widgetu albo kalendarza i pokazuje na niej właściwe miejsce. */
+async function lead(at) {
+  const [page, tabs] = at === "calendar" ? [connections, links] : [widgets, pieces];
+  visit(SECTIONS.find((section) => section.page === page));
+  tabs.open(at);
   // Wiersze nad tym miejscem dopiero przybywają. Szukanie programów bywa długie, więc nie czekamy bez końca.
   await Promise.race([Promise.all([looked, played]), new Promise((done) => setTimeout(done, 700))]);
-  if (!open || shown.page !== widgets) return;
+  if (!open || shown.page !== page) return;
   const nodes = SPOTS[at]();
   const box = nodes[0].closest(".tab-page");
   box.tabIndex = -1;
@@ -444,6 +456,14 @@ function widgets() {
     tab("openbot", openbotRow, botTerms, group(t("Agenci z serwera", "Agents from a server"), [bots.node], "whole"), botTip, settings(t("Powiadomienia", "Notifications"), [noteRow]), looks),
   ], { label: t("Widgety", "Widgets"), hover: point });
   return [pieces.node];
+}
+
+let calendars, links;
+
+function connections() {
+  calendars = createCalendars({ row, option, say, turnOn: (part) => flip(part, true), changed: (some) => links?.mark("calendar", some) });
+  links = createLinks({ row, icons: (part) => PARTS[part].icon, calendar: calendars.node, go: lead, hover: point });
+  return [links.node];
 }
 
 /** Zmiana wczytuje wszystkie strony od nowa, także tę. */
@@ -596,6 +616,7 @@ function show() {
   add.hidden = split.hidden = !state.shelf;
   pieces.mark(state);
   layers.mark(state);
+  calendars.lacks(["bar", "calendar"].find((part) => state[part] === false) ?? null);
   styles.refresh();
   pad.refresh();
   tell();

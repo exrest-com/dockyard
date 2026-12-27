@@ -6,6 +6,7 @@ mod agent;
 mod agent_sign;
 mod autohide;
 mod browsers;
+mod calendars;
 mod center;
 mod center_window;
 mod computer;
@@ -130,7 +131,8 @@ impl Popup {
             Popup::Start => ("start", "Start", (780.0, 660.0)),
             Popup::Search => ("search", words::pick("Szukaj", "Search"), (660.0, 620.0)),
             Popup::Weather => ("weather", words::pick("Pogoda", "Weather"), (360.0, 464.0)),
-            Popup::Calendar => ("calendar", words::pick("Kalendarz", "Calendar"), (340.0, 384.0)),
+            // Najwyższe, na ile pozwalamy, jak centrum sterowania. Bez połączonego kalendarza karta ma 384.
+            Popup::Calendar => ("calendar", words::pick("Kalendarz", "Calendar"), (340.0, 760.0)),
             // Najwyższe, na ile pozwalamy; do treści przycina je `quick::quick_fit`.
             Popup::Quick => ("quick", words::pick("Centrum sterowania", "Control center"), (360.0, 760.0)),
             // Tak samo: karta zajmuje tyle, ile trzeba.
@@ -1238,6 +1240,14 @@ fn main() {
             openbot::openbot_server,
             openbot::openbot_connect,
             openbot::openbot_disconnect,
+            calendars::calendars_state,
+            calendars::calendars_check,
+            calendars::calendars_add,
+            calendars::calendars_change,
+            calendars::calendars_remove,
+            calendars::calendars_google,
+            calendars::calendar_events,
+            calendars::calendar_join,
             github::github_news,
             github::github_state,
             github::github_refresh,
@@ -1382,6 +1392,7 @@ fn main() {
             accounts::start(app.handle());
             limits::start(app.handle());
             openbot::start(app.handle());
+            calendars::start(app.handle());
             fans::start(app.handle());
             update::start(app.handle());
             voice::start(app.handle())?;
