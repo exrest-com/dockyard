@@ -1,10 +1,8 @@
-/** OpenBot na pasku: twarze agentów i to, co robią. Gdy ich nie widać, znak z kropką, a obok nazwa i czy działa. */
+/** OpenBot na pasku: same twarze agentów, tyle, ile się zmieści. Co robią, mówi dymek. Gdy agentów nie widać, jest znak z kropką, a obok nazwa i czy działa. */
 import { el, invoke, listen } from "./common.js";
-import { faceOf, lively } from "./openbot-faces.js";
-import { about, alive, byUrgency, headline, SIGN } from "./openbot-words.js";
-
-/** Tyle twarzy naraz. Resztę liczy „+2”. */
-const SHOWN = 3;
+import { faceOf, lively, onFaces } from "./openbot-faces.js";
+import { about, alive, byUrgency, doing, line, SIGN } from "./openbot-words.js";
+import { t } from "./words.js";
 
 /** `resized` woła, gdy zmienił się napis, a z nim szerokość, a `ready`, gdy już wiadomo, czy OpenBot działa. */
 export function createOpenbot(box, resized, ready) {
@@ -18,17 +16,59 @@ export function createOpenbot(box, resized, ready) {
   const move = lively(box);
   let view = null;
   let drawn = "";
+  let unread = []; // kto odpowiedział, a nikt tego jeszcze nie widział
+  let seen = []; // agenci w kolejności twarzy
+  const nodes = [];
+  const more = el("i", "", { hidden: true });
+  const known = { key: "", list: [] };
+
+  /** Szerokości z coraz mniejszą liczbą twarzy: najpierw wszystkie, na końcu jedna i „+4”. Bez agentów `null`. `key` zmienia się z wyglądem paska. */
+  function widths(key) {
+    if (!nodes.length) return null;
+    if (known.key !== key) {
+      show(nodes.length);
+      const whole = box.getBoundingClientRect().width;
+      known.list = [whole];
+      if (nodes.length > 1) {
+        const step = nodes[1].offsetLeft - nodes[0].offsetLeft;
+        show(nodes.length - 1);
+        const count = box.getBoundingClientRect().width - whole + step + (nodes.length > 10 ? 7 : 0); // „+12” jest szersze od „+1”
+        for (let gone = 1; gone < nodes.length; gone += 1) known.list.push(Math.ceil(whole - gone * step + count));
+      }
+      known.key = key;
+    }
+    return known.list;
+  }
+
+  /** Pokazuje pierwsze `count` twarzy. Sama jedna twarz (`alone`) nie ma obok liczby. */
+  function show(count, alone = false) {
+    nodes.forEach((node, i) => (node.hidden = i >= count));
+    more.hidden = alone || count >= nodes.length;
+    more.textContent = `+${nodes.length - count}`;
+  }
 
   /** Zwraca, czy coś się zmieniło, a z tym być może szerokość. */
   function drawFaces() {
-    const list = byUrgency(view?.agents ?? []);
-    const next = list.map(({ id, status }) => `${id} ${status}`).join("\n");
-    if (next === drawn) return false;
-    drawn = next;
-    const rest = list.length - SHOWN;
-    faces.replaceChildren(...list.slice(0, SHOWN).map(faceOf), ...(rest > 0 ? [el("i", "", { textContent: `+${rest}` })] : []));
-    [faces.hidden, bot.hidden] = [!list.length, Boolean(list.length)];
-    return true;
+    const list = byUrgency(view?.agents ?? []).sort((a, b) => unread.includes(b.id) - unread.includes(a.id));
+    seen = list;
+    const now = new Date();
+    const next = list.map(({ id, status }) => `${id} ${status} ${unread.includes(id)}`).join("\n");
+    const changed = next !== drawn;
+    if (changed) {
+      drawn = next;
+      list.forEach((agent, i) => (nodes[i] = faceOf(agent)).style.setProperty("--turn", Math.min(i, 8)));
+      list.forEach(({ id }, i) => nodes[i].classList.toggle("unread", unread.includes(id)));
+      nodes.length = list.length;
+      faces.replaceChildren(...nodes, more);
+      [faces.hidden, bot.hidden, names.hidden] = [!list.length, Boolean(list.length), Boolean(list.length)];
+      known.key = "";
+    }
+    // Każdy agent ma własny dymek.
+    list.forEach((agent, i) => {
+      const title = [agent.name ?? t("Agent bez nazwy", "Unnamed agent"), doing(agent, now), unread.includes(agent.id) && t("nowa odpowiedź", "new answer")].filter(Boolean).join(", ");
+      if (nodes[i].title !== title) nodes[i].title = title;
+    });
+    return changed;
   }
 
   function draw() {
@@ -36,15 +76,20 @@ export function createOpenbot(box, resized, ready) {
     box.classList.toggle("running", alive(view));
     const title = about(view, now);
     if (box.title !== title) [box.title, box.ariaLabel] = [title, title.replaceAll("\n", ". ")];
-    const [name, what] = headline(view, now);
+    box.classList.toggle("away", Boolean(view?.trouble));
+    const [name, what] = ["OpenBot", view?.agents?.length ? "" : line(view, now)];
     const same = !drawFaces() && name === who.textContent && what === text.textContent;
     if (!same) {
       [who.textContent, text.textContent] = [name, what];
-      box.classList.toggle("busy", name !== "OpenBot");
       resized();
     }
     move();
   }
+
+  onFaces(() => {
+    drawn = "";
+    draw();
+  });
 
   let told = false; // zdarzenie jest nowsze od pierwszego odczytu
   const take = (next) => {
@@ -56,5 +101,20 @@ export function createOpenbot(box, resized, ready) {
     told = true;
     take(payload);
   }).then(() => invoke("openbot_state")).then((first) => told || take(first), (reason) => console.error(reason));
-  return { draw };
+  let heard = false;
+  const count = (list) => {
+    unread = list ?? [];
+    draw();
+  };
+  listen("openbot-unread", ({ payload }) => {
+    heard = true;
+    count(payload);
+  }).then(() => invoke("openbot_unread")).then((list) => heard || count(list), () => {});
+
+  /** Kliknięta twarz otwiera od razu rozmowę. Agenci z tego komputera poleceń stąd nie przyjmują. */
+  function agentAt({ target }) {
+    const at = view?.server ? nodes.findIndex((node) => node.contains(target)) : -1;
+    return at < 0 ? null : seen[at].id;
+  }
+  return { draw, widths, show, agentAt };
 }

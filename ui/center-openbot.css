@@ -9,3 +9,14 @@
 .server-form input::placeholder { color: var(--muted); }
 .server-form input:read-only { opacity: .6; }
 .server [aria-disabled="true"] { opacity: .55; }
+
+/* Wygląd agentów (center-faces.js). */
+.faces-look { display: grid; gap: 10px; }
+.faces-look .tip { margin: 0 6px; }
+.faces-grid { --face: 44px; display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 8px; }
+.face-pick { display: grid; justify-items: center; gap: 8px; min-width: 0; padding: 13px 8px 10px; font-size: 12px; background: var(--shade); border-radius: 16px; outline: none; transition: background .14s; }
+.face-pick span:last-child { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.face-pick:hover { background: var(--raised); }
+.face-pick[aria-checked="true"] { box-shadow: inset 0 0 0 2px var(--accent); }
+.face-pick:focus-visible { background: var(--raised); box-shadow: 0 0 0 2px var(--focus); }
+.faces-acts { display: flex; gap: 8px; }

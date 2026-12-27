@@ -44,7 +44,7 @@ fn file(app: &AppHandle) -> PathBuf {
 }
 
 /// Obrazek od strony: PNG rozsądnej wielkości, który naprawdę da się odczytać.
-fn picture(uri: &str) -> Reply<Vec<u8>> {
+pub fn picture(uri: &str) -> Reply<Vec<u8>> {
     let png = shell::from_data_uri(uri);
     let good = png.len() <= LIMIT && shell::window_icon(&png).is_some_and(|image| image.width() <= SIDE && image.height() <= SIDE);
     good.then_some(png).ok_or_else(|| words::pick("Nie udało się odczytać tego obrazka.", "This picture could not be read.").into())

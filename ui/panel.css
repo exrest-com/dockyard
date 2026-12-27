@@ -122,10 +122,11 @@ body.glass { border: 0; box-shadow: none; --at-x: 0; --at-y: 100%; }
 #openbot .faces { --face: calc(var(--sign) + 4px); flex: none; display: flex; align-items: center; gap: 4px; min-width: var(--picture); padding-left: 5px; }
 #openbot .faces i { padding-left: 1px; font-size: 11.5px; font-style: normal; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
 #openbot.small .faces { justify-content: center; padding: 0; }
-#openbot:is(.small, .tight) .faces > :not(:first-child) { display: none; }
-#openbot:hover .bot-face svg { animation: hop .45s var(--ease); }
-#openbot:hover .bot-face:nth-child(2) svg { animation-delay: .06s; }
-#openbot:hover .bot-face:nth-child(3) svg { animation-delay: .12s; }
+#openbot .faces > [hidden] { display: none; }
+#openbot:has(.faces:not([hidden])) { padding-right: 9px; }
+#openbot.small:has(.faces) { padding: 0; }
+#openbot.away .faces { opacity: .45; }
+#openbot:hover .bot-face > :is(svg, img) { animation: hop .45s calc(var(--turn, 0) * .05s) var(--ease); }
 @keyframes hop { 40% { transform: translateY(-2.5px); } }
 #openbot .names { flex: 1; min-width: 0; overflow: hidden; line-height: 15px; }
 #openbot .names > * { display: block; overflow: hidden; text-overflow: ellipsis; }
@@ -392,8 +393,5 @@ svg { width: var(--sign); height: var(--sign); fill: none; stroke: currentColor;
 .low #openbot .names { display: flex; align-items: baseline; gap: 6px; line-height: 18px; }
 .low #openbot.small .names { display: none; }
 .low #openbot b { flex: none; margin-bottom: 0; }
-/* Nazwę agenta można skrócić, tego, co robi, nie. */
-.low #openbot.busy b { flex: 0 1 auto; min-width: 0; }
-.low #openbot.busy small { flex: none; }
 .low #openbot small { min-width: 0; font-size: 12px; }
 .low #openbot.running .bot::after { right: 0; bottom: 1px; width: 6px; height: 6px; box-shadow: 0 0 0 1.5px var(--solid); }

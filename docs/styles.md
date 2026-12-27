@@ -66,7 +66,7 @@ Do not name the file `dockyard.json` or `macos.json`, because those names belong
 | `widths.weather` | 64 to 360, or `null` | width of the weather widget; `null` means automatic |
 | `widths.music`, `widths.github` | 42, 150 to 480, or `null` | the same; 42 leaves only the picture |
 | `widths.limits` | 42, 130 to 360, or `null` | the most the limits may take; with less room they show less, and spare room stays empty. 42 leaves one account, the one closest to its limit |
-| `widths.openbot` | 42, 130 to 360, or `null` | the same; 42 leaves only the picture |
+| `widths.openbot` | 42, 60 to 900, or `null` | the most the agents may take; as many faces are shown as fit, and the rest are counted. 42 leaves one, `null` shows all that fit on the bar |
 | `dock.apps` | `true`, `false` | whether running programs stand in the dock. Works only with the bar at the top |
 | `dock.side` | `bottom`, `left`, `right` | the edge of the screen where the dock stands. At the left and at the right it is a column under the bar. Works only with `dock.apps`; without it the shelf stays at the bottom |
 | `dock.icon` | 24 to 64 | size of the icons on the shelf or in the dock |

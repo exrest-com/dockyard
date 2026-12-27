@@ -80,6 +80,8 @@ pub struct Config {
     /// Czyje limity są na pasku i co przy nich widać.
     #[serde(deserialize_with = "crate::limits::options_from_file")]
     pub limits: crate::limits::Options,
+    /// Karteczki od agentów OpenBota.
+    pub openbot_notices: bool,
     /// Gdzie ostatnio stało duże okno GitHuba.
     pub github_frame: Option<crate::win::Frame>,
     /// Miejscowość dla pogody.
@@ -141,7 +143,7 @@ fn enough_from_file<'de, D: Deserializer<'de>>(from: D) -> Result<BTreeMap<Strin
 
 impl Default for Config {
     fn default() -> Self {
-        Self { language: Default::default(), replace_taskbar: true, always_visible: false, parts: Parts::default(), meters: true, gauges: Default::default(), github: true, github_seen: String::new(), github_more: Default::default(), limits: Default::default(), github_frame: None, place: None, show_place: true, weather_look: Default::default(), agent: Options::default(), voice: Default::default(), music: Default::default(), curve: Default::default(), fans: Default::default(), look: Default::default(), start_sign: Default::default(), agent_sign: Default::default(), launchpad: Vec::new(), launchpad_grid: Default::default(), files: Default::default(), files_frame: None, center_frame: None, items: Vec::new(), enough_versions: BTreeMap::new(), own_tiles: false }
+        Self { language: Default::default(), replace_taskbar: true, always_visible: false, parts: Parts::default(), meters: true, gauges: Default::default(), github: true, github_seen: String::new(), github_more: Default::default(), limits: Default::default(), openbot_notices: true, github_frame: None, place: None, show_place: true, weather_look: Default::default(), agent: Options::default(), voice: Default::default(), music: Default::default(), curve: Default::default(), fans: Default::default(), look: Default::default(), start_sign: Default::default(), agent_sign: Default::default(), launchpad: Vec::new(), launchpad_grid: Default::default(), files: Default::default(), files_frame: None, center_frame: None, items: Vec::new(), enough_versions: BTreeMap::new(), own_tiles: false }
     }
 }
 

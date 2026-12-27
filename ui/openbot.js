@@ -3,7 +3,8 @@ import { el, invoke, label, listen, onOpen } from "./common.js";
 import { gear } from "./gear.js";
 import { createInstall, TERMS } from "./install.js";
 import { moment } from "./limits-words.js";
-import { faceOf, lively } from "./openbot-faces.js";
+import { faceOf, lively, onFaces } from "./openbot-faces.js";
+import { createTalk } from "./openbot-talk.js";
 import { HOW, alive, byUrgency, crew, doing, isSure, plans, SIGN, status } from "./openbot-words.js";
 import { plural, t } from "./words.js";
 
@@ -49,9 +50,14 @@ function distant(agents, trouble) {
 
 function card(agent, first, now) {
   const { name, active, paused, unsure } = agent;
-  const box = el("article", "agent");
-  const head = el("header");
-  head.append(faceOf(agent), el("b", "", { textContent: name, title: name }), el("em", agent.status ?? "", { textContent: doing(agent, now) || (view.server && agent.status === "ready" ? t("wolny", "free") : "") }));
+  // Agent z serwera przyjmuje stąd polecenia, więc cała karta jest przyciskiem.
+  const box = view.server ? el("button", "agent", { type: "button" }) : el("article", "agent");
+  const head = el(view.server ? "span" : "header", "head");
+  const face = faceOf(agent);
+  const news = unread.includes(agent.id);
+  face.classList.toggle("unread", news);
+  box.dataset.id = agent.id;
+  head.append(face, el("b", "", { textContent: name, title: name }), el("em", agent.status ?? "", { textContent: (news ? t("nowa odpowiedź", "new answer") : doing(agent, now)) || (view.server && agent.status === "ready" ? t("wolny", "free") : "") }));
   box.append(head);
   active.forEach((routine, index) => {
     const row = el("div", first && !index && routine.next ? "first" : "");
@@ -64,9 +70,31 @@ function card(agent, first, now) {
   return box;
 }
 
+const talk = createTalk({
+  find: (id) => view?.agents?.find((agent) => agent.id === id),
+  closed(id) {
+    draw();
+    [...$("list").children].find((node) => node.dataset.id === id)?.focus({ preventScroll: true });
+  },
+});
+$("list").addEventListener("click", ({ target }) => {
+  const id = target.closest("button.agent")?.dataset.id;
+  if (id) talk.open(id);
+});
+
 const move = lively($("list"));
 let open = false;
+let unread = [];
 let drawn = "";
+let pressed = false;
+$("list").addEventListener("pointerdown", () => (pressed = true));
+for (const over of ["pointerup", "pointercancel"]) {
+  addEventListener(over, () => {
+    if (!pressed) return;
+    pressed = false;
+    setTimeout(draw); // po kliknięciu
+  });
+}
 function draw() {
   if (!view) return;
   const now = new Date();
@@ -81,9 +109,16 @@ function draw() {
   const nearest = isSure(list) ? list[0] : null;
   const cards = byUrgency(list).map((agent) => card(agent, agent === nearest, now));
   const next = cards.map(({ outerHTML }) => outerHTML).join("");
-  if (next !== drawn) $("list").replaceChildren(...cards); // inaczej lista wracałaby na początek pod palcem
-  drawn = next;
+  // Bez zmian lista zostaje, bo inaczej wracałaby na początek pod palcem. Wciśniętego przycisku też nie wymieniamy, bo kliknięcie by przepadło.
+  if (next !== drawn && !pressed) {
+    const held = $("list").contains(document.activeElement) && document.activeElement.dataset.id;
+    $("list").replaceChildren(...cards);
+    drawn = next;
+    if (held) cards.find(({ dataset }) => dataset.id === held)?.focus({ preventScroll: true });
+  }
   move(open);
+  if (!view.server) talk.close(); // rozłączono serwer
+  talk.draw();
 
   $("some").hidden = view.server || !list.length;
   $("far").hidden = !view.server || !list.length;
@@ -114,7 +149,7 @@ new ResizeObserver(fit).observe(document.body);
 $("get").addEventListener("click", () => install.start("openbot"));
 gear($("setup"), "openbot");
 $("main").addEventListener("click", () => (view?.installed ? invoke("openbot_open") : invoke("open_from_popup", { target: HOME })));
-addEventListener("keydown", ({ key }) => key === "Escape" && invoke("close_popup"));
+addEventListener("keydown", ({ key }) => key === "Escape" && !talk.escape() && invoke("close_popup"));
 
 let told = false; // zdarzenie jest nowsze od pierwszego odczytu
 await listen("openbot", ({ payload }) => {
@@ -122,7 +157,27 @@ await listen("openbot", ({ payload }) => {
   view = payload;
   draw();
 });
+let heard = false;
+await listen("openbot-unread", ({ payload }) => {
+  heard = true;
+  unread = payload;
+  draw();
+});
+onFaces(() => {
+  drawn = "";
+  draw();
+});
+/** Pasek i karteczka otwierają okienko od razu na rozmowie. */
+async function aim() {
+  const id = await invoke("openbot_about");
+  if (!open) return;
+  if (id && view?.server) talk.open(id, true);
+  else talk.close();
+}
 install.ask();
+talk.recall((await invoke("left_note"))?.drafts);
+const missed = await invoke("openbot_unread");
+if (!heard) unread = missed ?? [];
 const first = await invoke("openbot_state");
 if (!told) view = first;
 draw();
@@ -131,6 +186,7 @@ let timer = 0; // terminy mijają, ale tylko wtedy, gdy ktoś patrzy
 await listen("close", () => {
   open = false;
   move(false);
+  invoke("leave_note", { note: { drafts: talk.rest() } });
   clearInterval(timer);
 }, { target: { kind: "AnyLabel", label } });
 onOpen(() => {
@@ -139,6 +195,7 @@ onOpen(() => {
   settled = 0;
   fit();
   draw();
+  aim();
   clearInterval(timer);
   timer = setInterval(draw, 20_000);
   invoke("openbot_check");

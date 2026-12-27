@@ -31,8 +31,8 @@ export function createServer({ row, say, changed }) {
     "In OpenBot open Server Settings, go to MCP access and select New connection. Select the agents and the Tasks permission, and in Where the app runs choose On another computer or in the cloud. Copy the URL and the API key, which is shown only once, and paste them here. It needs OpenBot 0.96.6 or newer.",
   ) });
   const risk = el("p", "terms", { textContent: t(
-    "Dockyard tylko pyta o listę agentów, ale sam klucz pozwala też zlecać im zadania, więc nikomu go nie pokazuj. Leży w Menedżerze poświadczeń Windows, a nie w ustawieniach Dockyard. Pytania i odpowiedzi idą przez serwery OpenBota. Każde pytanie, zwykle jedno na minutę, trafia tam na listę „Recent activity”, a mieści się na niej 200 wpisów.",
-    "Dockyard only asks for the list of agents, but the key itself also lets others give them tasks, so show it to nobody. It is kept in Windows Credential Manager, not in the Dockyard settings. Questions and answers pass through OpenBot's servers. Each question, usually one a minute, is put on the Recent activity list there, which holds 200 entries.",
+    "Dockyard pyta nim o listę agentów i wysyła im tylko to, co wpiszesz w okienku. Klucz pozwala zlecać im zadania każdemu, więc nikomu go nie pokazuj. Leży w Menedżerze poświadczeń Windows, a nie w ustawieniach Dockyard. Pytania i odpowiedzi idą przez serwery OpenBota. Każde pytanie, zwykle jedno na minutę, a przy oczekiwaniu na odpowiedź agenta częściej, trafia tam na listę „Recent activity”, a mieści się na niej 200 wpisów.",
+    "Dockyard asks for the list of agents with it and sends them only what you write in the pop-up. The key lets anybody give them tasks, so show it to nobody. It is kept in Windows Credential Manager, not in the Dockyard settings. Questions and answers pass through OpenBot's servers. Each question, usually one a minute and more often while an agent works on your message, is put on the Recent activity list there, which holds 200 entries.",
   ) });
   node.append(panel, how, risk);
 

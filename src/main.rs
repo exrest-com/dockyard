@@ -539,8 +539,10 @@ fn prepare_popups(app: AppHandle) {
 pub fn hide_popup(app: &AppHandle) {
     let dock = app.state::<Dock>();
     let Some(popup) = dock.popup.lock().unwrap().take() else { return };
-    if popup == Popup::Limits {
-        limits::aim(app, None);
+    match popup {
+        Popup::Limits => drop(limits::aim(app, None)),
+        Popup::Openbot => drop(openbot::aim(app, None)),
+        _ => {}
     }
     let (label, app) = (popup.shape().0, app.clone());
     let _ = app.emit_to(label, "close", ());
@@ -555,13 +557,18 @@ fn show_popup(app: &AppHandle, popup: Popup, screen: Option<Screen>, over: Optio
     show_popup_about(app, popup, None, screen, over)
 }
 
-/// `about`: jedyne konto w okienku limitów.
+/// `about`: jedyne konto w okienku limitów albo agent, z którym otwiera się rozmowa.
 fn show_popup_about(app: &AppHandle, popup: Popup, about: Option<String>, screen: Option<Screen>, over: Option<i32>) -> tauri::Result<()> {
     let turn = app.state::<PopupTurn>();
     let _turn = turn.0.lock().unwrap();
     let dock = app.state::<Dock>();
-    if popup == Popup::Limits && limits::aim(app, about) {
-        // Okienko o innym koncie przesuwa się nad kliknięte pole, a nie zamyka.
+    let other = match popup {
+        Popup::Limits => limits::aim(app, about),
+        Popup::Openbot => openbot::aim(app, about),
+        _ => false,
+    };
+    if other {
+        // Okienko o kimś innym przesuwa się nad kliknięte pole, a nie zamyka.
         dock.popup.lock().unwrap().take_if(|open| *open == popup);
     }
     let before = *dock.popup.lock().unwrap();
@@ -1213,6 +1220,21 @@ fn main() {
             openbot::openbot_state,
             openbot::openbot_check,
             openbot::openbot_open,
+            openbot::openbot_about,
+            openbot::openbot_turn,
+            openbot::talks::openbot_talk,
+            openbot::talks::openbot_unread,
+            openbot::talks::openbot_say,
+            openbot::talks::openbot_say_again,
+            openbot::talks::openbot_talk_end,
+            openbot::notice::openbot_notes,
+            openbot::notice::openbot_note_gone,
+            openbot::notice::openbot_notes_shape,
+            openbot::notice::openbot_show,
+            openbot::notice::openbot_notices_state,
+            openbot::notice::openbot_notices_set,
+            openbot::faces::openbot_face,
+            openbot::faces::openbot_faces,
             openbot::openbot_server,
             openbot::openbot_connect,
             openbot::openbot_disconnect,

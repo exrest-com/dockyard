@@ -10,8 +10,22 @@
 <body class="glass">
   <header><span id="sign"></span><span><b>OpenBot</b><small id="state" role="status"></small></span><span id="version" hidden></span><button id="setup" class="gear" title="Ustawienia widgetu" data-en-title="Widget settings" aria-label="Ustawienia widgetu" data-en-aria-label="Widget settings"></button></header>
   <section id="list" hidden></section>
+  <section id="talk" hidden>
+    <header>
+      <button id="back" title="Wszyscy agenci" data-en-title="All agents" aria-label="Wszyscy agenci" data-en-aria-label="All agents"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12 4.500 6.500 10l5.500 5.500"/></svg></button>
+      <span id="face"></span>
+      <span><b id="whom"></b><small id="does" role="status"></small></span>
+      <button id="fresh" title="Zacznij nową rozmowę" data-en-title="Start a new conversation" aria-label="Zacznij nową rozmowę" data-en-aria-label="Start a new conversation" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4.500v11M4.500 10h11"/></svg></button>
+    </header>
+    <div id="log" role="log" tabindex="-1"></div>
+    <p id="wrong" role="alert"></p>
+    <form id="say">
+      <textarea id="text" rows="1" maxlength="8000" spellcheck="false" placeholder="Napisz do agenta" data-en-placeholder="Write to the agent" aria-label="Wiadomość do agenta" data-en-aria-label="Message to the agent"></textarea>
+      <button id="send" title="Wyślij (Enter)" data-en-title="Send (Enter)" aria-label="Wyślij" data-en-aria-label="Send"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 16V4.500M5.200 9.200 10 4.400l4.800 4.800"/></svg></button>
+    </form>
+  </section>
   <p id="some" data-en="Only agents with Local scripts turned on are shown here." hidden>Widać tu tylko agentów z włączonymi „Lokalnymi skryptami”.</p>
-  <p id="far" data-en="These agents are on the server. It tells only who is working, not who needs you or what is planned." hidden>Ci agenci są na serwerze. Mówi on tylko, kto pracuje, a nie kto czeka na Ciebie i co jest w planach.</p>
+  <p id="far" data-en="Click an agent to write to it. The server tells only who is working, not what is planned." hidden>Kliknij agenta, żeby do niego napisać. Serwer mówi tylko, kto pracuje, a nie co jest w planach.</p>
   <p id="older" data-en="What each of them is doing now is told by OpenBot 0.96.6 or newer." hidden>Co każdy z nich teraz robi, mówi OpenBot 0.96.6 lub nowszy.</p>
   <section id="why" hidden><b></b><p></p><p id="risk"></p></section>
   <small id="terms" role="status"></small>

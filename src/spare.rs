@@ -2,7 +2,7 @@
 //! w pamięci cały swój obraz, także na karcie graficznej, a nawet pusta i mała waży kilkanaście megabajtów.
 //! Na stałe zostaje tylko menu, które otwiera klawisz Windows: jego nie zapowiada żaden ruch myszy.
 
-use crate::{agent::{self, Agent}, center, island, launchpad, page, preview, win, Dock, Popup, PopupTurn};
+use crate::{agent::{self, Agent}, center, island, launchpad, openbot, page, preview, win, Dock, Popup, PopupTurn};
 use serde_json::Value;
 use std::{
     collections::HashMap,
@@ -46,7 +46,7 @@ fn is_open(app: &AppHandle, label: &str) -> bool {
     if let Some(wanted) = island::wanted(app, label) {
         return wanted;
     }
-    if label == preview::LABEL {
+    if [preview::LABEL, openbot::notice::LABEL].contains(&label) {
         return app.get_webview_window(label).and_then(|window| window.hwnd().ok()).is_some_and(|hwnd| win::is_visible(HWND(hwnd.0)));
     }
     if label == agent::LABEL {

@@ -1,5 +1,6 @@
 //! OpenBot na innym komputerze. Człowiek tworzy w nim połączenie („MCP access”) i wkleja jego adres i klucz.
-//! Klucz może pozwalać na więcej, ale stąd wychodzi tylko jedno pytanie: `list_agents`.
+//! Klucz może pozwalać na więcej, ale stąd wychodzi tylko pytanie o agentów, polecenie człowieka dla jednego z nich
+//! i pytanie o odpowiedź na nie. Cudzych rozmów z agentem w ten sposób nie widać.
 
 use crate::{is_plain, label, Agent, Status, Trouble, MOST};
 use serde_json::{json, Value};
@@ -77,10 +78,88 @@ impl Link {
 
 /// Agenci, których obejmuje klucz.
 pub fn agents(link: &Link, limit: Duration) -> Result<Vec<Agent>, Trouble> {
-    let question = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": "list_agents", "arguments": {} } });
+    read(&call(link, "list_agents", json!({}), limit)?)
+}
+
+/// Do kogo idzie polecenie: nowe zadanie agenta albo dalszy ciąg zadania zaczętego stąd.
+#[derive(Clone, Copy, Debug)]
+pub enum To<'a> {
+    Agent(&'a str),
+    Task(&'a str),
+}
+
+/// Co dzieje się z poleceniem.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Stage {
+    Going,
+    /// Agent pyta o coś, na co odpowiada się tylko w OpenBocie.
+    NeedsPerson,
+    /// Odpowiedź. Agent mógł też skończyć bez słowa.
+    Done(Option<String>),
+    Failed,
+}
+
+/// Dlaczego się nie udało.
+#[derive(Clone, Debug, PartialEq)]
+pub enum No {
+    /// Kłopot z połączeniem. Nie wiadomo, czy polecenie dotarło.
+    Trouble(Trouble),
+    /// OpenBot odmówił i podał powód, na przykład `rate_limited`.
+    Code(String),
+}
+
+/// Przyjęte polecenie. `receipt` służy do pytania o odpowiedź i do dalszej rozmowy.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Sent {
+    pub receipt: String,
+    pub stage: Stage,
+}
+
+/// Wysyła polecenie. `request` ma być inny dla każdego polecenia, ale ten sam przy powtórce: OpenBot nie wykona go wtedy dwa razy.
+pub fn send(link: &Link, to: To, text: &str, request: &str, limit: Duration) -> Result<Sent, No> {
+    let (tool, arguments) = match to {
+        To::Agent(id) => ("start_task", json!({ "agentId": id, "text": text, "requestId": request })),
+        To::Task(task) => ("send_task_message", json!({ "taskRef": task, "text": text, "requestId": request })),
+    };
+    let answer = content(&call(link, tool, arguments, limit).map_err(No::Trouble)?)?;
+    let receipt = answer["receipt"].as_str().filter(|receipt| is_plain(receipt)).ok_or(No::Trouble(Trouble::Unclear))?.to_owned();
+    Ok(Sent { receipt, stage: stage(&answer) })
+}
+
+/// Tyle OpenBot potrafi poczekać z odpowiedzią na `wait_for_task`.
+const PATIENCE: u64 = 25;
+
+/// Co z poleceniem. `patient`: serwer sam poczeka chwilę na odpowiedź agenta.
+pub fn answer(link: &Link, receipt: &str, patient: bool, limit: Duration) -> Result<Stage, No> {
+    let (tool, arguments) = if patient { ("wait_for_task", json!({ "receipt": receipt, "seconds": PATIENCE })) } else { ("get_task_result", json!({ "receipt": receipt })) };
+    let limit = if patient { limit + Duration::from_secs(PATIENCE) } else { limit };
+    content(&call(link, tool, arguments, limit).map_err(No::Trouble)?).map(|answer| stage(&answer))
+}
+
+fn stage(from: &Value) -> Stage {
+    match from["state"].as_str() {
+        Some("queued" | "starting" | "running") => Stage::Going,
+        Some("waiting_for_person") => Stage::NeedsPerson,
+        Some("completed") => Stage::Done(from["answer"].as_str().map(str::trim).filter(|text| !text.is_empty()).map(str::to_owned)),
+        _ => Stage::Failed,
+    }
+}
+
+/// Treść odpowiedzi narzędzia albo powód odmowy.
+fn content(answer: &Value) -> Result<Value, No> {
+    let result = &answer["result"];
+    if result["isError"] == true {
+        let code = result["content"][0]["text"].as_str().unwrap_or_default();
+        return Err(No::Code(code.chars().take(80).collect()));
+    }
+    Some(&result["structuredContent"]).filter(|content| content.is_object()).cloned().ok_or(No::Trouble(Trouble::Unclear))
+}
+
+fn call(link: &Link, tool: &str, arguments: Value, limit: Duration) -> Result<Value, Trouble> {
+    let question = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": tool, "arguments": arguments } });
     let (status, text) = post(link, &question.to_string(), Instant::now() + limit)?;
     match status {
-        200 => read(&serde_json::from_slice(&text).map_err(|_| Trouble::Unclear)?),
+        200 => serde_json::from_slice(&text).map_err(|_| Trouble::Unclear),
         401 | 403 | 404 | 410 => Err(Trouble::Refused),
         408 | 429 | 500..=599 => Err(Trouble::Away),
         _ => Err(Trouble::Unclear),
@@ -111,12 +190,14 @@ fn agent(from: &Value) -> Option<Agent> {
 macro_rules! wait {
     ($operation:expr, $until:expr) => {{
         let operation = $operation.map_err(away)?;
+        let mut nap = Duration::from_millis(10);
         while operation.Status().map_err(away)? == AsyncStatus::Started {
             if Instant::now() >= $until {
                 let _ = operation.Cancel();
                 return Err(Trouble::Away);
             }
-            thread::sleep(Duration::from_millis(10));
+            thread::sleep(nap);
+            nap = (nap * 5 / 4).min(Duration::from_millis(250)); // na odpowiedź agenta czeka się długo
         }
         operation.GetResults().map_err(away)?
     }};
@@ -218,7 +299,7 @@ mod tests {
             let (mut stream, _) = server.accept().unwrap();
             stream.set_read_timeout(Some(SECOND)).unwrap();
             let (mut text, mut piece) = (String::new(), [0; 4096]);
-            while !text.contains("list_agents\"") || !text.ends_with('}') {
+            while !text.contains("tools/call\"") || !text.ends_with("}}") {
                 let read = stream.read(&mut piece).unwrap();
                 assert!(read > 0, "{text}");
                 text.push_str(&String::from_utf8_lossy(&piece[..read]));
@@ -246,6 +327,35 @@ mod tests {
         assert!(head.contains("content-type: application/json") && head.contains("text/event-stream") && !head.contains("origin:") && !head.contains("cookie:"), "{head}");
         let question: Value = serde_json::from_str(question).unwrap();
         assert_eq!((&question["method"], &question["params"]["name"]), (&json!("tools/call"), &json!("list_agents")));
+    }
+
+    #[test]
+    fn sends_an_order_and_reads_the_answer() {
+        let reply = |content: Value| http("200 OK", &json!({ "result": { "structuredContent": content } }).to_string());
+        let params = |asked: thread::JoinHandle<String>| serde_json::from_str::<Value>(asked.join().unwrap().split_once("\r\n\r\n").unwrap().1).unwrap()["params"].clone();
+        let (link, asked) = once(reply(json!({ "taskRef": "r-1", "receipt": "r-1", "state": "queued" })));
+        assert_eq!(send(&link, To::Agent("a"), "Zrób \"to\"", "q-1", SECOND), Ok(Sent { receipt: "r-1".into(), stage: Stage::Going }));
+        assert_eq!(params(asked), json!({ "name": "start_task", "arguments": { "agentId": "a", "text": "Zrób \"to\"", "requestId": "q-1" } }));
+        let (link, asked) = once(reply(json!({ "taskRef": "r-1", "receipt": "r-2", "state": "running" })));
+        assert_eq!(send(&link, To::Task("r-1"), "Dalej", "q-2", SECOND).unwrap().receipt, "r-2");
+        assert_eq!(params(asked), json!({ "name": "send_task_message", "arguments": { "taskRef": "r-1", "text": "Dalej", "requestId": "q-2" } }));
+        let (link, asked) = once(reply(json!({ "receipt": "r-2", "state": "completed", "answer": " Gotowe.\n", "files": [] })));
+        assert_eq!(answer(&link, "r-2", true, SECOND), Ok(Stage::Done(Some("Gotowe.".into()))));
+        assert_eq!(params(asked), json!({ "name": "wait_for_task", "arguments": { "receipt": "r-2", "seconds": PATIENCE } }));
+        let (link, asked) = once(http("200 OK", &json!({ "result": { "isError": true, "content": [{ "type": "text", "text": "rate_limited" }] } }).to_string()));
+        assert_eq!(answer(&link, "r-2", false, SECOND), Err(No::Code("rate_limited".into())));
+        assert_eq!(params(asked)["name"], "get_task_result");
+        let (link, asked) = once(http("503 Service Unavailable", ""));
+        assert_eq!(send(&link, To::Agent("a"), "x", "q", SECOND), Err(No::Trouble(Trouble::Away)));
+        asked.join().unwrap();
+    }
+
+    #[test]
+    fn knows_every_stage() {
+        for (state, wanted) in [("queued", Stage::Going), ("starting", Stage::Going), ("running", Stage::Going), ("waiting_for_person", Stage::NeedsPerson), ("completed", Stage::Done(None)), ("failed", Stage::Failed), ("cancelled", Stage::Failed), ("coś nowego", Stage::Failed)] {
+            assert_eq!(stage(&json!({ "state": state, "answer": null })), wanted, "{state}");
+        }
+        assert_eq!(content(&json!({ "error": { "code": 1 } })), Err(No::Trouble(Trouble::Unclear)));
     }
 
     #[test]

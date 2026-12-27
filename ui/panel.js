@@ -224,7 +224,14 @@ function measured(node) {
   const natural = widthOf(node);
   if (name === "openbot") {
     const small = cell + 8;
-    const want = widths.openbot === null ? natural : widths.openbot < LONE ? small : widths.openbot;
+    const chosen = widths.openbot ?? Infinity;
+    const list = openbot.widths([cell, look.style.bar.height < LOW, look.style.bar.look].join());
+    if (list) {
+      // Widget jest tak szeroki jak twarze, które się w nim mieszczą, bo zapas zostawiałby puste szkło.
+      const fit = (room) => (chosen <= small ? small : (list.find((width) => width <= Math.min(chosen, room)) ?? small));
+      return { name, node, natural: Infinity, want: fit(Infinity), min: small, fit };
+    }
+    const want = widths.openbot === null ? natural : widths.openbot < LONE ? small : Math.min(widths.openbot, natural);
     const least = Math.min(natural, BRIEF);
     return { name, node, natural, want, min: small, fit: (room) => (Math.min(want, room) < least ? small : Math.min(want, room)) };
   }
@@ -350,8 +357,11 @@ function place(one, free) {
     if (width !== natural) node.style.width = `${width}px`;
     const text = $("weather-text");
     if (name === "openbot") {
-      node.classList.toggle("small", width === cell + 8);
-      node.classList.toggle("tight", width < natural); // napis jest ważniejszy od drugiej i trzeciej twarzy
+      const small = width === cell + 8;
+      node.classList.toggle("small", small);
+      const list = openbot.widths([cell, look.style.bar.height < LOW, look.style.bar.look].join());
+      const count = small || !list ? 1 : list.length - Math.max(0, list.findIndex((one) => one <= width + 0.5));
+      openbot.show(count, small);
     }
     if (name === "weather") node.classList.toggle("small", text.hidden ? width < Math.floor(natural) : text.clientWidth < Math.min(SCRAP, text.scrollWidth));
   }
@@ -423,7 +433,7 @@ for (const button of document.querySelectorAll("[data-system]")) {
 }
 /** `about`: o kim ma być okienko, które umie być o jednym koncie. */
 function opens(button, name, about = null) {
-  button.addEventListener("click", () => invoke("open_popup", { name, area: areaOf(button), about }));
+  button.addEventListener("click", (event) => invoke("open_popup", { name, area: areaOf(button), about: name === "openbot" ? openbot.agentAt(event) : about }));
   warms(button, name);
 }
 for (const button of document.querySelectorAll("[data-popup]")) {

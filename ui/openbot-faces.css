@@ -4,7 +4,9 @@
 .bot-face .body { fill: var(--skin); stroke: none; }
 .bot-face .look { fill: none; stroke: #14161c; stroke-width: 2.3; stroke-linecap: round; stroke-linejoin: round; transition: transform .14s; }
 .bot-face.working .look { transform: translateX(var(--glance, 0)); }
+.bot-face img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.bot-face.picture.working img { transform: translateX(var(--glance, 0)); transition: transform .14s; }
 /* Wolni i czekający w kolejce są spokojniejsi, żeby pracujących było widać od razu. */
 .bot-face:is(.ready, .queued) svg { opacity: .62; }
-/* Czeka na człowieka. Obwódka z koloru szkła oddziela kropkę od twarzy. */
-.bot-face.needsPerson::after { content: ""; position: absolute; right: -2px; top: -2px; width: 36%; height: 36%; background: var(--accent); border-radius: 50%; box-shadow: 0 0 0 2px var(--solid); }
+/* Czeka na człowieka albo odpowiedział i nikt tego nie widział. Obwódka z koloru szkła oddziela kropkę od twarzy. */
+.bot-face:is(.needsPerson, .unread)::after { content: ""; position: absolute; right: -2px; top: -2px; width: 36%; height: 36%; background: var(--accent); border-radius: 50%; box-shadow: 0 0 0 2px var(--solid); }

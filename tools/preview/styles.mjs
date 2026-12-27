@@ -78,7 +78,7 @@ check("back to Dockyard", same((await P.sent()).map(([n, a]) => [n, a.id]), [["s
 
 { // widths
   const width = async (name, side, by) => {
-    const k = await P.k(name), { x, y } = await P.brim(name, side), start = { music: 232, github: 300, limits: 190, openbot: 160 }[name];
+    const k = await P.k(name), { x, y } = await P.brim(name, side), start = { music: 232, github: 300, limits: 190, openbot: 130 }[name];
     await P.grab({ x, y }, x + by); const label = await P.text(".size"); if (by > 0) await P.shot("s-width");
     await P.drop(x + by, y); const sent = await P.sent(); await nap(350);
     return { sent, label, want: start === undefined ? null : Math.round(start + ((side === "after" ? 1 : -1) * by) / k) };

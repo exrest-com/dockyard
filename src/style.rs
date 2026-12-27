@@ -286,10 +286,10 @@ impl Style {
         self.widths.weather = self.widths.weather.map(|width| within(width, 64.0, 360.0));
         self.widths.music = self.widths.music.map(wide);
         self.widths.github = self.widths.github.map(wide);
-        // Limity mają jedno kółko albo tyle miejsca, żeby zmieściły się dwa, a OpenBot sam znak albo znak z napisem.
+        // Limity mają jedno kółko albo tyle miejsca, żeby zmieściły się dwa, a OpenBot jedną twarz albo tyle, ile się zmieści.
         let some = |width: f64| if width < 86.0 { 42.0 } else { within(width, 130.0, 360.0) };
         self.widths.limits = self.widths.limits.map(some);
-        self.widths.openbot = self.widths.openbot.map(some);
+        self.widths.openbot = self.widths.openbot.map(|width| if width < 60.0 { 42.0 } else { within(width, 60.0, 900.0) });
 
         self.dock.apps &= self.bar.edge == Edge::Top;
         if !self.dock.apps {
@@ -562,9 +562,13 @@ mod tests {
                 assert!(parse(&older).unwrap().looks_like(style), "{id} {new:?}");
             }
         }
+        for (width, tidy) in [(1.0, 42.0), (59.0, 42.0), (60.0, 60.0), (300.4, 300.0), (9999.0, 900.0)] {
+            let style = Style { widths: Widths { openbot: Some(width), ..Widths::default() }, ..Style::default() }.tidy();
+            assert_eq!(style.widths.openbot, Some(tidy));
+        }
         for (width, tidy) in [(1.0, 42.0), (85.0, 42.0), (90.0, 130.0), (200.4, 200.0), (999.0, 360.0)] {
-            let style = Style { widths: Widths { limits: Some(width), openbot: Some(width), ..Widths::default() }, ..Style::default() }.tidy();
-            assert_eq!((style.widths.limits, style.widths.openbot), (Some(tidy), Some(tidy)));
+            let style = Style { widths: Widths { limits: Some(width), ..Widths::default() }, ..Style::default() }.tidy();
+            assert_eq!(style.widths.limits, Some(tidy));
         }
     }
 

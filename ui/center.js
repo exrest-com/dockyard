@@ -14,6 +14,7 @@ import { createHeat } from "./heat.js";
 import { CONSENT, createInstall, TERMS } from "./install.js";
 import { rings } from "./limits-ring.js";
 import { SIGN } from "./limits-words.js";
+import { createFaces } from "./center-faces.js";
 import { createServer } from "./center-openbot.js";
 import { HOW, SIGN as BOT } from "./openbot-words.js";
 import { AERI_SWITCH, NOTE, paintCover } from "./player.js";
@@ -220,11 +221,20 @@ function lookAround() {
   const limits = limitState.ask();
   people.ask();
   bots.ask();
+  noteState.ask();
   limits.then(() => state.limits && invoke("limits_check", { now: false }));
   looked = Promise.all([programs, limits]);
 }
 const botTip = el("p", "tip", { textContent: HOW });
 const bots = createServer({ row, say, changed: (host) => (botTip.hidden = Boolean(host)) }); // z serwerem ustawienia tego komputera nic nie zmieniają
+const looks = group(t("Wygląd agentów", "How the agents look"), [], "whole");
+const faces = createFaces({ say, changed: (some) => (looks.hidden = !some) });
+looks.append(faces.node);
+const botNotes = option(t("Karteczki od agentów", "Notes from agents"));
+const noteState = follow("openbot_notices_state", (on) => ([botNotes.disabled, botNotes.checked] = [on === null, Boolean(on)]));
+botNotes.addEventListener("change", () => noteState.change("openbot_notices_set", { on: botNotes.checked }));
+listen("openbot-notices", () => noteState.ask()); // drugie Centrum
+const noteRow = row(t("Karteczki od agentów", "Notes from agents"), t("Gdy agent odpowie, skończy pracę albo czeka na Ciebie", "When an agent answers, finishes or needs you"), '<path d="M4 5.500a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2h-3.500L7 16.500v-3H6a2 2 0 0 1-2-2z"/><path d="M7.300 7.300h5.400M7.300 10h3.400"/>', botNotes);
 const botTerms = el("p", "terms", { textContent: TERMS });
 function fetching() {
   install.dress(aeri, "aeri");
@@ -431,7 +441,7 @@ function widgets() {
     tab("limits", limitsLook.sample, limitsLook.cards, pair),
     tab("meters", settings(t("Które zegary widać", "Which gauges are shown"), Object.entries(GAUGES).map(([key, [name, about, icon]]) => row(name, about, icon, gauges[key])))),
     tab("github", el("p", "tip", { textContent: t("Konto, organizacje i przypięte repozytoria ustawisz w oknie GitHuba: kliknij widget, a potem powiększ okienko.", "The account, organizations and pinned repositories are set in the GitHub window: click the widget, then enlarge the pop-up.") })),
-    tab("openbot", openbotRow, botTerms, group(t("Agenci z serwera", "Agents from a server"), [bots.node], "whole"), botTip),
+    tab("openbot", openbotRow, botTerms, group(t("Agenci z serwera", "Agents from a server"), [bots.node], "whole"), botTip, settings(t("Powiadomienia", "Notifications"), [noteRow]), looks),
   ], { label: t("Widgety", "Widgets"), hover: point });
   return [pieces.node];
 }

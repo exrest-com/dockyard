@@ -49,20 +49,6 @@ export function doing({ status, since }, now) {
   }
 }
 
-/** Dwa napisy na pasku: kto i co. Najpierw ten, kto czeka na człowieka, potem ci, co pracują. */
-export function headline(view, now = new Date()) {
-  const list = view?.agents ?? [];
-  for (const status of URGENT) {
-    const busy = list.filter((agent) => agent.status === status);
-    if (!busy.length) continue;
-    const many = busy.length > 1;
-    // Bez czasu, bo widget zmieniałby szerokość co minutę. Czas jest w dymku i w okienku.
-    const what = many && status === "needsPerson" ? t("czeka na Ciebie", "need you") : many && status === "queued" ? t("ma coś w kolejce", "have work queued") : doing({ status }, now);
-    return [many ? crew(busy.length) : (busy[0].name ?? t("Agent bez nazwy", "Unnamed agent")), what];
-  }
-  return ["OpenBot", line(view, now)];
-}
-
 /** Czy jest kogo pokazywać: działa tutaj albo odpowiada serwer. */
 export const alive = (view) => Boolean(view?.server ? view.agents && !view.trouble : view?.running);
 

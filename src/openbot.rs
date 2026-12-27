@@ -2,6 +2,10 @@
 //! proces i to, co sam mówi swoim poleceniem (`crates/openbot`). Uruchamia go wyłącznie kliknięcie człowieka.
 //! Gdy człowiek połączył Dockyard z OpenBotem na serwerze, agenci są stamtąd, a nie z tego komputera.
 
+pub mod faces;
+pub mod notice;
+pub mod talks;
+
 use crate::{config::Store, dock::Dock, hide_popup, launch_on, report, taskbar::Taskbar, win, Popup, Reply};
 use ::openbot::{
     secret,
@@ -47,6 +51,9 @@ pub struct OpenBot {
     wake: Sender<bool>,
     /// Połączenie z serwerem. To samo leży w Menedżerze poświadczeń Windows.
     link: Mutex<Option<Link>>,
+    talks: talks::Talks,
+    /// Z kim ma być otwarte okienko. `None`: lista wszystkich.
+    about: Mutex<Option<String>>,
 }
 
 /// To samo dla paska i okienka.
@@ -176,7 +183,8 @@ fn left(since: Option<Instant>, gap: Duration) -> Duration {
 
 pub fn start(app: &AppHandle) {
     let (wake, asked) = channel();
-    app.manage(OpenBot { view: Mutex::default(), wake, link: Mutex::new(secret::read(secret::NAME)) });
+    app.manage(OpenBot { view: Mutex::default(), wake, link: Mutex::new(secret::read(secret::NAME)), talks: talks::Talks::default(), about: Mutex::default() });
+    talks::resume(app);
     let app = app.clone();
     // Pyta tylko ten wątek, więc nigdy nie działają dwa polecenia naraz.
     thread::spawn(move || {
@@ -205,8 +213,10 @@ pub fn start(app: &AppHandle) {
                     if *app.state::<OpenBot>().link.lock().unwrap() != board.link {
                         continue; // połączenie zmieniło się w trakcie pytania
                     }
+                    let before = board.view.agents.clone().unwrap_or_default();
                     board.take(found, whole);
                     tell(&app, &board.view);
+                    notice::compare(&app, &before, board.view.agents.as_deref().unwrap_or_default());
                 }
             }
             // Po odczekaniu sprawdzamy od nowa, bo w tym czasie okienko mogło się zamknąć, a widget zniknąć.
@@ -241,6 +251,33 @@ fn tell(app: &AppHandle, view: &View) {
     if before.as_ref() != Some(view) {
         let _ = app.emit("openbot", view);
     }
+}
+
+/// Sekundy od 1970 roku.
+fn seconds() -> u64 {
+    SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_secs()
+}
+
+fn name_of(app: &AppHandle, agent: &str) -> Option<String> {
+    app.state::<OpenBot>().view.lock().unwrap().as_ref()?.agents.as_ref()?.iter().find(|one| one.id == agent)?.name.clone()
+}
+
+/// O kim ma być okienko. `true`: teraz o kimś innym niż przed chwilą.
+pub fn aim(app: &AppHandle, about: Option<String>) -> bool {
+    let state = app.state::<OpenBot>();
+    let mut now = state.about.lock().unwrap();
+    std::mem::replace(&mut *now, about.clone()) != about
+}
+
+/// Strona przeszła do innego agenta albo wróciła do listy.
+#[tauri::command]
+pub fn openbot_turn(app: AppHandle, agent: Option<String>) {
+    aim(&app, agent);
+}
+
+#[tauri::command]
+pub fn openbot_about(app: AppHandle) -> Option<String> {
+    app.state::<OpenBot>().about.lock().unwrap().clone()
 }
 
 fn wake(app: &AppHandle, opened: bool) {
@@ -301,6 +338,7 @@ fn change(app: &AppHandle, link: Option<Link>) {
     let state = app.state::<OpenBot>();
     let server = link.is_some();
     *state.link.lock().unwrap() = link;
+    talks::forget(app);
     // Wątek może jeszcze długo czekać na poprzednią odpowiedź, a tamci agenci mają zniknąć od razu.
     let view = state.view.lock().unwrap().as_mut().map(|view| {
         (view.agents, view.trouble, view.server) = (None, None, server);
