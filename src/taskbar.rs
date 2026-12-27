@@ -54,6 +54,7 @@ use windows::{
 const HEIGHT: f64 = 48.0; // gdy system nie rezerwuje miejsca na pasek
 const TICK: Duration = Duration::from_millis(50);
 const PING_EVERY: u32 = 20; // co sekundę
+const GREET_EVERY: u32 = 3; // nową stronę pytamy częściej, bo na nią czeka cały pasek
 const MISSED_LIMIT: u32 = 6; // po tylu sekundach ciszy wraca pasek systemowy
 const GIVE_UP: u32 = 120;
 
@@ -185,6 +186,21 @@ impl Panel {
     fn healthy(&self) -> bool {
         self.ready && self.missed < MISSED_LIMIT
     }
+
+    /// Odpowiedź na „żyjesz?” albo jej brak. `held` znaczy, że zdarzenia do stron teraz czekają i cisza nic nie mówi.
+    fn hear(&mut self, answered: bool, held: bool) {
+        if answered {
+            (self.ready, self.missed) = (true, 0);
+        } else if !held {
+            self.missed += 1;
+        }
+    }
+}
+
+/// Na których monitorach stoi nasz pasek. Każdy liczy się osobno: nowy monitor albo zawieszona strona nie zabiera pasków z pozostałych.
+fn stands(ready: impl IntoIterator<Item = bool>, natives: usize, allowed: bool) -> Vec<bool> {
+    let mut ready = ready.into_iter();
+    (0..natives).map(|_| ready.next().unwrap_or(false) && allowed).collect()
 }
 
 fn run(app: AppHandle) {
@@ -210,22 +226,24 @@ fn run(app: AppHandle) {
             }
         }
 
-        if tick % PING_EVERY == 0 {
-            for panel in &mut panels {
-                if bar.alive.lock().unwrap().remove(&panel.label) {
-                    (panel.ready, panel.missed) = (true, 0);
-                } else if !crate::files::is_dragging() {
-                    panel.missed += 1;
-                }
+        let round = tick % PING_EVERY == 0;
+        for panel in &mut panels {
+            if !(round || (!panel.ready && tick % GREET_EVERY == 0)) {
+                continue;
             }
-            for panel in &panels {
-                let _ = app.emit_to(&panel.label, "ping", ()); // tylko paski, a nie wszystkie okna
-            }
-            // Strona padła na dobre. Kończymy, żeby dało się program normalnie uruchomić od nowa.
-            if panels.iter().any(|p| p.ready && p.missed > GIVE_UP) {
+            let answered = bar.alive.lock().unwrap().remove(&panel.label);
+            panel.hear(answered, !round || crate::files::is_dragging() || crate::menu_open());
+            let _ = app.emit_to(&panel.label, "ping", ()); // tylko paski, a nie wszystkie okna
+        }
+        if round {
+            // Strona padła na dobre. Oddajemy pasek systemowy i kończymy, żeby dało się program normalnie uruchomić od nowa.
+            // Paski odłączonych monitorów się nie liczą, a kopiowanie plików i instalowanie mają się najpierw skończyć.
+            if panels.iter().take(natives.len()).any(|p| p.ready && p.missed > GIVE_UP) {
                 native::release();
-                app.exit(1);
-                return;
+                if crate::files::finished().and_then(|_| crate::install::idle(&app)).is_ok() {
+                    app.exit(1);
+                    return;
+                }
             }
             // Bez strażnika nie chowamy paska systemowego: awaria zostawiłaby pulpit bez niczego.
             guarded = native::guard_alive();
@@ -234,7 +252,6 @@ fn run(app: AppHandle) {
             }
         }
 
-        let used = panels.len().min(natives.len());
         let (wanted, layout) = store.peek(|config| {
             let bar = &config.look.style().bar;
             (config.replace_taskbar, ((bar.edge == Edge::Top).then_some(bar.height), look::stands_below(config)))
@@ -244,10 +261,8 @@ fn run(app: AppHandle) {
             stood = layout;
         }
         let (top, below) = stood;
-        let custom = wanted
-            && guarded
-            && panels.len() >= natives.len()
-            && panels[..used].iter().all(Panel::healthy);
+        let stands = stands(panels.iter().map(Panel::healthy), natives.len(), wanted && guarded);
+        let custom = stands.contains(&true);
 
         // Gdy Eksplorator nie działa, nie ma pasków systemowych, a nasz zostaje tam, gdzie był.
         if !natives.is_empty() {
@@ -255,7 +270,7 @@ fn run(app: AppHandle) {
             covers.resize(panels.len(), Cover::Free);
             for (i, panel) in panels.iter_mut().enumerate() {
                 let screen = natives.get(i).and_then(|n| win::screen_of(*n));
-                let Some(screen) = screen.filter(|_| custom) else {
+                let Some(screen) = screen.filter(|_| stands.get(i) == Some(&true)) else {
                     panel.strip.free();
                     panel.show(&app, false);
                     continue;
@@ -279,9 +294,9 @@ fn run(app: AppHandle) {
                 }
                 panel.show(&app, covers[i] != Cover::Fullscreen);
             }
-            native::set_hidden(&natives, custom);
+            native::set_hidden(&natives, &stands);
             // Gdy na dole nie stoi nic naszego, ukryty pasek Windows nie musi trzymać tam miejsca.
-            let free = custom && top.is_some() && !below;
+            let free = !stands.contains(&false) && top.is_some() && !below;
             if idle != Some(free) || ((free || !tidy) && tick % (PING_EVERY * 2) == 0) {
                 (idle, tidy) = (Some(free), autohide::tend(&natives, free));
             }
@@ -564,6 +579,30 @@ fn read_network() -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Nowy monitor albo zawieszona strona nie zdejmuje paska z pozostałych.
+    #[test]
+    fn every_monitor_counts_on_its_own() {
+        assert_eq!(stands([true, false], 2, true), [true, false]);
+        assert_eq!(stands([true], 2, true), [true, false]); // okno drugiego paska jeszcze nie powstało
+        assert_eq!(stands([true, true, true], 2, true), [true, true]); // trzeci monitor odłączono
+        assert_eq!(stands([true, true], 2, false), [false, false]);
+        assert!(stands([true], 0, true).is_empty());
+    }
+
+    /// Otwarte menu i przeciąganie plików wstrzymują zdarzenia, więc strona nie ma jak odpowiedzieć.
+    #[test]
+    fn silence_counts_only_when_the_page_could_answer() {
+        let mut panel = Panel { hwnd: HWND::default(), label: "panel-0".into(), ready: false, missed: 0, shown: false, strip: Strip::new(edge::Side::Top) };
+        assert!(!panel.healthy());
+        panel.hear(true, false);
+        (0..500).for_each(|_| panel.hear(false, true));
+        assert!(panel.healthy() && panel.missed == 0);
+        (0..MISSED_LIMIT).for_each(|_| panel.hear(false, false));
+        assert!(!panel.healthy());
+        panel.hear(true, true);
+        assert!(panel.healthy());
+    }
 
     #[test]
     fn bar_waits_until_its_page_has_left() {

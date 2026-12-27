@@ -110,3 +110,25 @@ button {
   /* Samo skrócenie `transition-duration` dałoby przejście także temu, co go nie ma, i każda zmiana rozmiaru działałaby o klatkę za późno. */
   *, *::before, *::after { transition: none !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
 }
+
+/* Dymek z podpowiedzią (ui/tips.js), w każdym oknie taki sam. */
+.tip {
+  position: fixed;
+  inset: auto;
+  width: max-content;
+  max-width: 300px;
+  margin: 0;
+  padding: 6px 10px;
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 1.4;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  color: var(--text);
+  background: var(--island);
+  border: 0;
+  border-radius: 10px;
+  box-shadow: 0 0 0 1px var(--edge), 0 4px 12px rgb(0 0 0 / 35%);
+  pointer-events: none;
+}
+.tip b { font-weight: 600; }

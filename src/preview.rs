@@ -9,6 +9,7 @@ use crate::{
     edge::Side,
     overlay, spare,
     taskbar::{self, Taskbar},
+    tip,
     win::{self, contains, Screen},
     PopupTurn,
 };
@@ -250,8 +251,15 @@ fn send(app: &AppHandle, event: Event) {
     let _ = app.state::<Preview>().0.send(event);
 }
 
+/// Chowa podgląd razem z podpowiedzią, bo jedno i drugie znika z tych samych powodów.
 pub fn hide(app: &AppHandle) {
     send(app, Event::Hide);
+    tip::hide(app);
+}
+
+/// Miejsce kafelka albo przycisku z paska, półki lub doku.
+pub fn locate(app: &AppHandle, panel: isize, area: Area) -> Option<Place> {
+    Tile { target: String::new(), area, panel }.locate(app)
 }
 
 /// Pokazuje podgląd od razu, bez czekania, aż mysz się zatrzyma.
@@ -392,6 +400,7 @@ impl Host {
     fn show(&mut self, tile: Tile) {
         self.pending = None;
         let Some(Place { area, bar, side, screen }) = tile.locate(&self.app) else { return };
+        tip::hide(&self.app); // podgląd mówi to samo i więcej
         let strip = strip(side, &bar, &screen);
         let before = self.open.take();
         if before.as_ref().is_some_and(|b| b.strip != strip) {
@@ -568,11 +577,11 @@ impl Tile {
 }
 
 /// Kafelek i cały pasek na ekranie oraz monitor, na którym leżą.
-struct Place {
-    area: RECT,
-    bar: RECT,
-    side: Side,
-    screen: Screen,
+pub struct Place {
+    pub area: RECT,
+    pub bar: RECT,
+    pub side: Side,
+    pub screen: Screen,
 }
 
 /// Pas, na którym staje panel. Nie zależy od kafelka, więc przejście na inny niczego nie przestawia.
@@ -597,7 +606,7 @@ fn bridge(side: Side, area: &RECT, frame: &RECT) -> RECT {
     }
 }
 
-fn cursor() -> Option<POINT> {
+pub fn cursor() -> Option<POINT> {
     let mut point = POINT::default();
     unsafe { GetCursorPos(&mut point) }.ok().map(|_| point)
 }

@@ -601,11 +601,10 @@ pub fn install_start(app: AppHandle, id: Tool, stale: bool) -> Reply<()> {
             change(&app, id, |state| state.busy = false);
             return tell(&app);
         }
-        let before = change(&app, id, |state| {
-            (state.step, state.sent, state.ended) = (Some(Stage::Waiting.into()), Some((Instant::now(), Stage::Waiting.into())), None);
-            state.version.clone()
-        });
+        change(&app, id, |state| (state.step, state.sent, state.ended) = (Some(Stage::Waiting.into()), Some((Instant::now(), Stage::Waiting.into())), None));
         note(&app, id, None);
+        // Pytamy teraz, bo zapamiętana wersja mogła się zmienić bez nas albo nigdy nie być znana.
+        let before = exe.as_deref().and_then(|exe| version_of(id, exe));
         let install = app.state::<Install>();
         let turn = install.turn.try_lock().unwrap_or_else(|_| {
             note(&app, id, Some(words::pick("Czeka, aż skończy się inna instalacja.", "Waiting for another installation to finish.")));

@@ -6,13 +6,19 @@ svg { flex: none; width: 20px; height: 20px; fill: none; stroke: currentColor; s
 button { outline: none; }
 button:focus-visible { box-shadow: 0 0 0 2px var(--focus); }
 
-header { flex: none; display: flex; align-items: center; gap: 9px; padding: 14px 16px 4px; }
-header b { flex: 1; font-size: 15px; font-weight: 600; }
+header { flex: none; display: flex; align-items: center; gap: 9px; padding: 14px 16px 6px; }
+body > header > span:not(#sign) { flex: 1; min-width: 0; }
+body > header b { display: block; font-size: 15px; font-weight: 600; line-height: 1.25; }
+#seen { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--muted); }
+#seen:empty { display: none; }
 #sign { display: grid; }
-.busy #sign svg { animation: turn 1.6s var(--ease) infinite; }
+#check svg { stroke-width: 1.6; stroke-linecap: round; }
+#check:hover svg { transform: rotate(70deg); }
+#check:disabled { opacity: .6; }
+.busy #check svg { transform: none; transition: none; animation: turn .9s linear infinite; }
 @keyframes turn { to { transform: rotate(360deg); } }
 
-#list { min-height: 0; padding: 0 12px 4px; overflow: hidden auto; }
+#list { min-height: 0; padding: 0 12px 6px; overflow: hidden auto; }
 .source { padding: 10px 12px 4px; margin: 8px 0; background: var(--shade); border-radius: 16px; }
 .source > header { padding: 0; gap: 10px; }
 .source > header > span:not(.plan) { flex: 1; min-width: 0; }
@@ -47,8 +53,3 @@ header b { flex: 1; font-size: 15px; font-weight: 600; }
 #terms:empty { display: none; }
 .source > button { margin: 2px 0 10px; padding: 6px 14px; font-weight: 600; background: var(--raised); border-radius: 15px; transition: background .14s, opacity .14s; }
 .source > button:not(:disabled):hover { background: var(--edge); }
-
-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 46px; padding: 8px 10px 8px 16px; }
-#check { flex: none; padding: 6px 13px; color: var(--text); background: var(--raised); border-radius: 15px; transition: background .14s, opacity .14s; }
-#check:not(:disabled):hover { background: var(--edge); }
-#check:disabled { opacity: .5; }

@@ -38,7 +38,7 @@ fn picture() -> Option<String> {
 }
 
 fn picture_path() -> Result<PathBuf> {
-    let key = HSTRING::from(format!("SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\AccountPicture\\Users\\{}", identifier()?));
+    let key = HSTRING::from(format!("SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\AccountPicture\\Users\\{}", sid()?));
     let mut text = [0u16; 512];
     let mut size = size_of_val(&text) as u32;
     // 208 pikseli wystarcza na nasze kółko nawet przy skali 250%.
@@ -51,7 +51,7 @@ fn picture_path() -> Result<PathBuf> {
 }
 
 /// Identyfikator (SID) użytkownika, na którego koncie działa program.
-fn identifier() -> Result<String> {
+pub fn sid() -> Result<String> {
     unsafe {
         let mut token = HANDLE::default();
         OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token)?;
@@ -74,7 +74,7 @@ mod tests {
 
     #[test]
     fn knows_the_account() {
-        assert!(identifier().unwrap().starts_with("S-1-5-"));
+        assert!(sid().unwrap().starts_with("S-1-5-"));
         // Zdjęcia może nie być, ale jeśli jest, to nie puste.
         assert!(picture().is_none_or(|uri| uri.len() > 200));
     }

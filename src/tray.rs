@@ -37,6 +37,8 @@ use windows::{
 
 const TIMER_MS: u32 = 250;
 const NIN_SELECT: u32 = WM_USER;
+/// Tyle najdłużej czekamy na Eksploratora. Ktoś mógł go w ogóle nie uruchamiać.
+const EXPLORER: Duration = Duration::from_secs(60);
 
 #[derive(Clone)]
 struct TrayIcon {
@@ -78,6 +80,11 @@ static APP: OnceLock<AppHandle> = OnceLock::new();
 pub fn start(app: AppHandle) {
     let _ = APP.set(app);
     thread::spawn(|| {
+        // Przy logowaniu bywamy przed Eksploratorem. Okno tej klasy ma najpierw postawić on: po nim poznaje, że pulpit już jest.
+        let since = Instant::now();
+        while native::bars().is_empty() && since.elapsed() < EXPLORER {
+            thread::sleep(Duration::from_millis(50));
+        }
         if let Err(e) = unsafe { host() } {
             eprintln!("zasobnik: {e}");
         }
@@ -147,7 +154,7 @@ unsafe fn forward(msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
 unsafe fn keep_in_front(hwnd: HWND) {
     let Some(app) = APP.get() else { return };
     let Some(system) = native::bars().first().copied() else { return };
-    let wanted = app.state::<Store>().get().replace_taskbar;
+    let wanted = app.state::<Store>().peek(|config| config.replace_taskbar);
     let in_front = FindWindowW(w!("Shell_TrayWnd"), None).is_ok_and(|first| first == hwnd);
     // Ten sam prostokąt co pasek systemowy: programy pytają o niego, żeby ustawić swoje okienka.
     let (mut theirs, mut ours) = (RECT::default(), RECT::default());

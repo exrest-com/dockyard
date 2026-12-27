@@ -535,9 +535,16 @@ async function endDrag(released) {
   if (leaving && released) {
     // Ikona znika w miejscu puszczenia, dopiero potem usuwamy ją z listy.
     const puff = [{ transform: from, opacity: 0.75 }, { transform: `${from} scale(.2)`, opacity: 0 }];
-    await icon.animate(puff, { duration: 180, easing: "ease-in", fill: "forwards" }).finished;
+    const gone = icon.animate(puff, { duration: 180, easing: "ease-in", fill: "forwards" });
+    await gone.finished;
     const item = { target: node.dataset.target, name: node.dataset.name };
-    invoke("toggle_app", { item }).catch(showProblem);
+    invoke("toggle_app", { item }).catch((problem) => {
+      showProblem(problem);
+      gone.cancel(); // została na liście, więc wraca na miejsce
+      node.classList.remove("dragged", "leaving");
+      icon.style.transform = "";
+      arrange();
+    });
     return;
   }
   node.classList.remove("dragged", "leaving");
@@ -686,9 +693,13 @@ await listen("dock", ({ payload }) => {
 }, here);
 invoke("dock_ready");
 await listen("items", ({ payload }) => showItems(payload));
+/** To, od czego zależy dok. Tytuły okien zmieniają się nieraz co chwilę, a ikony od nich nie. */
+const shapeOf = (all) => JSON.stringify(all.map(({ target, name, active }) => [target, name, active]));
+
 await listen("groups", ({ payload }) => {
+  const before = shapeOf(groups);
   groups = payload ?? [];
-  if (docked && !drag?.moved) arrange(); // w trakcie przeciągania ikony wróciłyby na stare miejsca; odświeży je `endDrag`
+  if (docked && !drag?.moved && shapeOf(groups) !== before) arrange(); // w trakcie przeciągania ikony wróciłyby na stare miejsca; odświeży je `endDrag`
 });
 await listen("problem", ({ payload }) => showProblem(payload), here);
 await listen("trash", ({ payload }) => showBin(payload), here);

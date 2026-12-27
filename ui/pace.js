@@ -5,6 +5,8 @@
 const FRAME = 60; // milisekundy
 /** Dla ruchu tak powolnego, że między klatkami przesuwa się o ułamek punktu. */
 export const LAZY = FRAME * 4;
+/** Dla drobiazgów na pasku, które ruszają się cały dzień: połowa kosztu, a ruch nadal widać. */
+export const CALM = FRAME * 2;
 
 const moves = new Map(); // ruch → { gap, last }
 let resting = false;

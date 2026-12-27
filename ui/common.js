@@ -1,5 +1,6 @@
 import { onLook, onShift } from "./look.js";
 import "./words.js"; // tłumaczy napisy z HTML, zanim strona ruszy
+import { hide as hideTip } from "./tips.js";
 
 export { onLook, onShift };
 export const { invoke } = window.__TAURI__.core;
@@ -72,6 +73,7 @@ export async function onOpen(handler, { from = () => `translateY(${away(14)}) sc
   };
   // Znika przed schowaniem okna. Inaczej następne otwarcie zaczęłoby od mignięcia starą treścią.
   await listen("close", () => {
+    hideTip();
     document.body.animate([{ opacity: 0, transform: to() }], { duration: 90, fill: "forwards" });
     sleep(true);
     dispatchEvent(new Event("popup-close"));

@@ -41,7 +41,7 @@ const QUICK: u32 = 3;
 const FAR: Duration = Duration::from_secs(60);
 /// To samo, gdy okienko jest otwarte.
 const NEAR: Duration = Duration::from_secs(15);
-/// Odpowiedź idzie przez internet, a OpenBot daje sobie na nią do 45 sekund.
+/// Odpowiedź idzie przez internet. Na przyjęcie polecenia czekamy dłużej, zobacz `talks`.
 const REPLY: Duration = Duration::from_secs(20);
 
 pub struct OpenBot {

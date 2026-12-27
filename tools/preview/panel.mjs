@@ -108,6 +108,8 @@ const shuffled = { left: ["clock", "github", "start", "apps"], center: ["music",
 const apart = { left: ["search", "weather", "start", "clock"], center: ["apps", "assistant"], right: ["music", "tray", "github", "meters", "status", "desktop"] };
 const crowd = { left: ["start", "search", "assistant", "apps", "title", "weather", "music", "github", "meters", "tray", "status", "clock", "desktop"], center: [], right: [] };
 const wide = { weather: 360, music: 480, github: 480 }, narrow = { weather: 64, music: 42, github: 42 };
+{ const page = await open(1920, 48, { style: made("dockyard", { bar: apart }) }), seen = await page.run(`fire("status", { volume: 60, muted: false, network: "wifi", battery: 15, charging: false }); ${measure}`);
+  ok("a battery that comes later gets its room at once", !seen.trouble.length, seen.trouble.join("; ")); logs.push(...page.log); await page.close(); }
 for (const [name, width, height, id, change, more, scheme, expect] of [
   ["shuffled islands", 2560, 48, "dockyard", { bar: shuffled }, {}, "dark"],
   ["shuffled islands 1366", 1366, 48, "dockyard", { bar: shuffled }, {}, "light"],

@@ -5,6 +5,7 @@ mod aeri;
 mod agent;
 mod agent_sign;
 mod autohide;
+mod autostart;
 mod browsers;
 mod center;
 mod center_window;
@@ -45,6 +46,7 @@ mod spare;
 mod start_icon;
 mod style;
 mod taskbar;
+mod tip;
 mod trash;
 mod tray;
 #[cfg(test)]
@@ -702,10 +704,18 @@ async fn recent_files() -> Reply<Vec<Found>> {
     spawn_blocking(search::recent).await.map_err(|e| e.to_string())
 }
 
+/// Wyłączenie urwałoby plik w połowie kopiowania, a ten zostałby pod właściwą nazwą. Tak samo program w trakcie instalowania.
+pub fn at_rest(app: &AppHandle, action: power::Action) -> Reply<()> {
+    match action {
+        power::Action::Lock => Ok(()),
+        _ => files::finished().and_then(|_| install::idle(app)),
+    }
+}
+
 #[tauri::command]
 async fn power(window: WebviewWindow, action: power::Action) -> Reply<()> {
     hide_popup(window.app_handle());
-    let done = power::run(action);
+    let done = at_rest(window.app_handle(), action).and_then(|_| power::run(action));
     done.inspect_err(|message| report(window.app_handle(), message.clone()))
 }
 
@@ -930,6 +940,13 @@ async fn show_menu(window: WebviewWindow, target: Option<String>) -> Reply<()> {
     popup(&window, menu).map_err(|e| e.to_string())
 }
 
+static MENU: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Otwarte menu trzyma główny wątek, więc zdarzenia do stron czekają, aż się zamknie.
+pub fn menu_open() -> bool {
+    MENU.load(Relaxed)
+}
+
 /// Pokazuje menu przy kursorze i wraca dopiero po jego zamknięciu.
 fn popup(window: &WebviewWindow, menu: tauri::Result<Menu<Wry>>) -> tauri::Result<()> {
     let menu = menu?;
@@ -938,7 +955,9 @@ fn popup(window: &WebviewWindow, menu: tauri::Result<Menu<Wry>>) -> tauri::Resul
     let from_dock = dock::is_shelf(window.label());
     let before = unsafe { GetForegroundWindow() }.0 as isize;
     dock.menu_open.store(from_dock, Relaxed);
+    MENU.store(true, Relaxed);
     let result = window.popup_menu(&menu);
+    MENU.store(false, Relaxed);
     dock.menu_open.store(false, Relaxed);
     // Menu musi na chwilę dostać fokus. Jeśli nic go potem nie przejęło, oddajemy go z powrotem.
     // Robimy to na wątku głównym, żeby najpierw wykonał się wybór z menu.
@@ -1192,6 +1211,10 @@ fn main() {
             system,
             click_app,
             preview::hover_app,
+            tip::tip_show,
+            tip::tip_state,
+            tip::tip_drawn,
+            tip::tip_hide,
             preview::place_preview,
             preview::pick_window,
             preview::close_window,
@@ -1352,8 +1375,7 @@ fn main() {
             language::start(app.handle());
             // Kopie do prób nie ruszają autostartu prawdziwego programu.
             if !cfg!(debug_assertions) {
-                center::carry_autostart(app.handle());
-                center::mend_autostart(app.handle());
+                autostart::settle(app.handle());
             }
             app.manage(Dock::default());
             app.manage(Icons::default());
@@ -1375,6 +1397,7 @@ fn main() {
             trash::settle(app.handle());
             taskbar::start(app.handle().clone());
             preview::start(app.handle().clone());
+            tip::start(app.handle().clone());
             tray::start(app.handle().clone());
             quick::start(app.handle());
             music::start(app.handle());

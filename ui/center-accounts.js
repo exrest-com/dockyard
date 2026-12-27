@@ -110,7 +110,7 @@ export function createAccounts({ row, option, say, install = null }) {
       });
     });
     button.addEventListener("blur", () => asked && doubt(false));
-    button.addEventListener("pointerleave", () => asked && doubt(false));
+    button.addEventListener("pointerleave", (event) => event.pointerType !== "touch" && asked && doubt(false)); // palec „schodzi” z guzika po każdym stuknięciu
     return button;
   }
 

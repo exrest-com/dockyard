@@ -5,19 +5,24 @@ use serde::{de::DeserializeOwned, Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 use std::{
     sync::Mutex,
+    thread,
     time::{Duration, Instant},
 };
 use windows::{
-    core::HSTRING,
+    core::{HRESULT, HSTRING},
     Devices::Geolocation::{GeolocationAccessStatus, Geolocator},
     Foundation::{TimeSpan, Uri},
     Web::Http::{Filters::HttpBaseProtocolFilter, HttpClient},
+    Win32::Foundation::ERROR_TIMEOUT,
 };
+use windows_future::AsyncStatus;
 
 const FRESH: Duration = Duration::from_secs(4 * 60); // krócej niż przerwa między pytaniami paska
 /// Zaraz po zmianie wyglądu wszystkie strony pytają o prognozę od nowa. Tak długo dostają tę, która już jest, i dopóki nie jest starsza niż `ENOUGH`.
 const REDRAW: Duration = Duration::from_secs(5);
 const ENOUGH: Duration = Duration::from_secs(10 * 60);
+/// Po tylu godzinach prognozy nie pokazujemy nawet bez internetu: jej „teraz” dawno minęło.
+const STALE: Duration = Duration::from_secs(3 * 60 * 60);
 const LOCATION_FRESH: Duration = Duration::from_secs(30 * 60);
 const LOCATION_RETRY: Duration = Duration::from_secs(4 * 60);
 
@@ -203,6 +208,9 @@ fn enough(age: Duration, redrawn: Option<Duration>) -> bool {
     age < if redrawn.is_some_and(|since| since < REDRAW) { ENOUGH } else { FRESH }
 }
 
+/// Tyle czekamy na odpowiedź serwisu.
+const PATIENCE: Duration = Duration::from_secs(20);
+
 fn get(url: &str) -> Result<Value, String> {
     let _com = Com::new();
     let fetch = || {
@@ -210,7 +218,16 @@ fn get(url: &str) -> Result<Value, String> {
         // Windows nie radzi sobie z kompresją, której używa serwer prognoz (0x80072F8F).
         let filter = HttpBaseProtocolFilter::new()?;
         filter.SetAutomaticDecompression(false)?;
-        HttpClient::Create(&filter)?.GetStringAsync(&uri)?.get()
+        // Bez granicy zawieszone połączenie trzymałoby pogodę na pasku do końca pracy programu.
+        let (asked, since) = (HttpClient::Create(&filter)?.GetStringAsync(&uri)?, Instant::now());
+        while asked.Status()? == AsyncStatus::Started {
+            if since.elapsed() > PATIENCE {
+                asked.Cancel()?;
+                return Err(HRESULT::from_win32(ERROR_TIMEOUT.0).into());
+            }
+            thread::sleep(Duration::from_millis(30));
+        }
+        asked.GetResults()
     };
     let text = fetch().map_err(|e| {
         eprintln!("pogoda: {e:?}");
@@ -266,12 +283,18 @@ pub fn forecast(cache: &Cache, place: &Place) -> Result<Value, String> {
          &forecast_days=7&timezone=auto",
         place.latitude, place.longitude
     );
-    let data = get(&url)?;
-    if !data["current"]["temperature_2m"].is_number() {
-        return Err(words::pick("Serwis pogodowy odpowiedział błędnie", "The weather service replied wrongly").into());
+    let fresh = get(&url).and_then(|data| match data["current"]["temperature_2m"].is_number() {
+        true => Ok(data),
+        false => Err(words::pick("Serwis pogodowy odpowiedział błędnie", "The weather service replied wrongly").into()),
+    });
+    match fresh {
+        Ok(data) => {
+            *cached = Some((Instant::now(), place.clone(), data.clone()));
+            Ok(data)
+        }
+        // Bez sieci lepsza prognoza sprzed godziny niż sam błąd.
+        Err(message) => cached.as_ref().filter(|(at, known, _)| known == place && at.elapsed() < STALE).map(|(_, _, data)| data.clone()).ok_or(message),
     }
-    *cached = Some((Instant::now(), place.clone(), data.clone()));
-    Ok(data)
 }
 
 #[cfg(test)]

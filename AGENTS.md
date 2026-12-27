@@ -33,7 +33,8 @@ If there is a `CLAUDE.local.md` next to this file, read it too. It holds private
   The Windows key opens our menu in every style. Tabs, network drives and coloured labels were left for later.
 - **The Recycle Bin** stands at the right end of the shelf and the dock, after its own line, and can be hidden.
 - **The README** is short and visual: a header with containers standing on the bar, six tiles and Dockyard Center. Technical details go to docs/architecture.md.
-- **Volume over the music widget** and in its pop-up changes only the player, not the whole system.
+- **Volume over the music widget** and in its pop-up changes only the player, not the whole system. The control center has no player, because there is one on the bar, and shows a percentage next to every slider.
+- **Tooltips** are our own everywhere (`ui/tips.js`), never those of Windows. Write them in `title` as usual.
 - **Shuffle and repeat** go through Windows. Aeri does not offer them there, so for it Dockyard uses the connection that a person turns on in Aeri (Settings › Connections › Stream Deck). It is never turned on for them, and the pop-up says that other programs can use it too.
 - **Window previews** appear only when a program has at least two windows.
 - **GitHub** shows everything in our own window. The GitHub website opens only from a button.
@@ -80,7 +81,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\swap.ps1
 it only says what it would do. There is also `-Folder`, which moves the program elsewhere.
 
 > **Where the program lives.** It runs from `%LOCALAPPDATA%\Programs\Dockyard`, and autostart launches it from there, so swap it without `-Folder`.
-> After moving it elsewhere, turn Autostart off and on in Dockyard Center: the program fixes the entry on its own only once the old file is gone.
+> Autostart is a task in the Task Scheduler (`Dockyard-…`), not an entry in `Run`. After moving the program elsewhere, turn Autostart off and on in Dockyard Center: it fixes the path on its own only once the old file is gone.
 > Settings are kept separately, in `%APPDATA%\app.polka.launcher`, and stay.
 
 - The person you work for may be using the program right now. Stop it by process number, not every `Dockyard.exe`: the second one is the guard that
@@ -128,6 +129,8 @@ node tools\preview\center-window.mjs
 node tools\preview\center-assistant.mjs
 node tools\preview\center-weather.mjs
 node tools\preview\center-openbot.mjs
+node tools\preview\start.mjs
+node tools\preview\tips.mjs
 node tools\preview\start-icon.mjs
 node tools\preview\agent-sign.mjs
 node tools\preview\quick.mjs tiles
@@ -201,6 +204,7 @@ of errors at the end means trouble. A preview stops after 58 seconds; `PREVIEW_L
 - Do not count on a window being there. Pop-ups, the assistant's island, its glow and the window previews are made on demand and closed when unused (`src/spare.rs`), so `get_webview_window` may give nothing and `emit_to` may reach nobody. A page asks for its state when it loads.
 - `PopupTurn` is taken before any other lock and never on the main thread: creating a window waits for that thread. Commands without `async` run on it.
 - An open context menu stops the main thread. Creating or destroying a window then waits until the menu closes, so `spare::when_free` comes before taking `PopupTurn`, and `show_menu` creates Dockyard Center before the menu appears.
+- While the pointer is over an element its `title` is empty, because `ui/tips.js` holds it. Do not compare with `title` to find out whether something has changed.
 - Windows made in advance need `.focused(false)`. Without it WebView2 takes the keyboard from another of our windows, even when the new one is hidden.
 - CSS animations start again when an element is hidden and shown or moved in the page. `slowly` in `ui/sky.js` looks for them on every beat for this reason. Taking the list once made the weather icon redraw 279 times a second.
 - A message a page posts to WebView2 has to be a string. For an object the window library returns an error, and the browser stops asking the other listeners, ours included.
@@ -241,6 +245,9 @@ of errors at the end means trouble. A preview stops after 58 seconds; `PREVIEW_L
 - The macOS style: full screen, previews over the dock and an Explorer restart.
 - The dock at the left and right edge: the space Windows gives it, maximised windows next to it, the previews and the picker beside it, moving it while the program runs, and a second monitor.
 - Giving back the empty strip of the hidden Windows taskbar (`src/autohide.rs`, switched off with `ON`): whether the taskbar flashes at the bottom edge, whether the space comes back, and whether the setting returns after a crash and an Explorer restart. It changes the person's own Windows setting, so an agent does not try it without their word.
+- Starting with Windows as a task: how soon after signing in the bar comes, and starting before Explorer. Making, finding and deleting such a task was tried, but nobody has signed in with it yet.
+- Our own tooltips by the real bar, shelf and dock, and on two monitors of different scales.
+- The Windows key pressed twice quickly, or when the computer is busy: whether ours comes instead of the Start menu of Windows.
 - The Windows key: whether our menu opens and the Windows one stays closed, Win+E, and a game on the full screen. The rules of the hook are covered by tests, but real keys were never pressed.
 - The assistant's tools `computer` and `files`, `close_all` and `minimize_all`, and saving a screenshot: all of them with a real model and on the real computer. The rules are covered by tests with a made-up computer and disk, but no volume, brightness, network, theme, power or program was really changed,
   and it was not seen whether the models choose these tools on their own. Signing out and ending somebody's program were never tried at all.

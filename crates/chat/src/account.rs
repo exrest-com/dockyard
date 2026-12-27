@@ -7,8 +7,14 @@ use std::{
     fs,
     io::{BufRead, BufReader, Read},
     path::Path,
-    process::{Child, Stdio},
+    process::{Child, Command, Output, Stdio},
+    sync::mpsc::channel,
+    thread,
+    time::Duration,
 };
+
+/// Tyle Claude Code ma na odpowiedź. Zawieszony trzymałby okno Centrum bez końca.
+const LIMIT: Duration = Duration::from_secs(30);
 
 /// To, co Claude Code mówi o koncie. `None` w miejscu katalogu to konto, którego używa samo Claude Code.
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
@@ -21,8 +27,20 @@ pub struct Account {
     pub subscription_type: Option<String>,
 }
 
+/// Uruchamia program i czeka na jego koniec, ale nie dłużej niż `limit`; potem go zamyka.
+fn ask(command: &mut Command, limit: Duration) -> Result<Output, String> {
+    let mut child = command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(failed)?;
+    let _job = Job::holding(&child, Children::Inside).map_err(|e| {
+        let _ = child.kill();
+        failed(e.message())
+    })?;
+    let (done, ended) = channel();
+    thread::spawn(move || done.send(child.wait_with_output()));
+    ended.recv_timeout(limit).map_err(|_| failed(words::pick("Claude Code nie odpowiedział.", "Claude Code did not answer.")))?.map_err(failed)
+}
+
 pub fn status(dir: Option<&Path>) -> Result<Account, String> {
-    let output = command(None, dir)?.args(["auth", "status"]).output().map_err(failed)?;
+    let output = ask(command(None, dir)?.args(["auth", "status"]), LIMIT)?;
     // Brak logowania program zgłasza też kodem wyjścia, więc liczy się tylko treść.
     serde_json::from_slice(&output.stdout).map_err(failed)
 }
@@ -74,7 +92,7 @@ pub fn login(
 
 /// Wylogowuje konto. Katalog zostaje; usunąć go może dopiero ten, kto go założył.
 pub fn sign_out(dir: &Path) -> Result<(), String> {
-    let output = command(None, Some(dir))?.args(["auth", "logout"]).output().map_err(failed)?;
+    let output = ask(command(None, Some(dir))?.args(["auth", "logout"]), LIMIT)?;
     // Liczy się to, czy konto naprawdę zniknęło. Sam kod wyjścia wystarcza tylko wtedy, gdy stanu nie da się odczytać.
     match status(Some(dir)) {
         Ok(account) if !account.logged_in => Ok(()),
@@ -95,6 +113,15 @@ fn failed(reason: impl ToString) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_program_that_hangs_is_closed() {
+        let since = std::time::Instant::now();
+        assert!(ask(Command::new("ping").args(["-n", "30", "127.0.0.1"]), Duration::from_millis(300)).unwrap_err().contains("Claude"));
+        assert!(since.elapsed() < Duration::from_secs(5));
+        let said = ask(Command::new("cmd").args(["/c", "echo gotowe"]), LIMIT).unwrap();
+        assert_eq!(String::from_utf8_lossy(&said.stdout).trim(), "gotowe");
+    }
 
     #[test]
     fn reads_status_with_and_without_an_account() {

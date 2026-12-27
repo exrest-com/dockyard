@@ -15,7 +15,7 @@ function pretend(start) {
   const does = {
     openbot_about: () => rig.about, openbot_unread: () => rig.unread, openbot_talk: ({ agent }) => { rig.unread = rig.unread.filter((id) => id !== agent); return structuredClone(mine(agent)); },
     openbot_say: ({ agent, text }) => { if (rig.refuse) throw rig.refuse; mine(agent).said.push({ request: `q${rig.next++}`, text, at: Date.now() / 1000, state: "sending" }); news(agent); },
-    openbot_say_again: ({ agent, request }) => rig.set(agent, request, { state: "going", why: null }), openbot_talk_end: ({ agent }) => { delete rig.talks[agent]; news(agent); },
+    openbot_say_again: ({ agent, request }) => rig.set(agent, request, { state: "going", why: null }), openbot_talk_end: ({ agent }) => { const talk = mine(agent); Object.assign(talk, { task: null, said: talk.said.filter(({ state }) => ['sending', 'going', 'needsPerson'].includes(state)) }); news(agent); },
   };
   __TAURI__.core.invoke = async (name, args) => { if (!does[name]) return plain(name, args); calls.push([name, args]); return does[name](args ?? {}); };
 }
@@ -44,7 +44,9 @@ async function open(start = {}, extra = {}, scheme = "dark") {
   s = await page.run(`$("#say").requestSubmit(); await rest(); rig.set("id-Ada", "q2", { state: "unsent", why: "rate_limited" }); await rest(); const limited = now(); $(".again").click(); await rest(); return { limited: limited.log.slice(-2), ...now(), again: sent("openbot_say_again") }`);
   ok("what was not taken says why and can be sent again with the same number", s.limited[0].includes("limit zadań na godzinę") && s.again.length === 1 && s.again[0].request === "q2" && s.log.at(-1).includes("pracuje nad tym"), s);
   s = await page.run(`rig.refuse = "Nie ma połączenia"; text.value = "Ważne"; text.dispatchEvent(new Event("input")); press("Enter"); await rest(); const refused = { ...now(), text: text.value }; rig.refuse = null; $("#fresh").click(); await rest(); return { refused, ...now() }`);
-  ok("a refused message comes back to the field, and a conversation can be started anew", s.refused.text === "Ważne" && s.refused.wrong === "Nie ma połączenia" && s.log.length === 1 && s.log[0].startsWith("empty"), s);
+  ok("a refused message comes back to the field, and a new conversation keeps what the agent still works on", s.refused.text === "Ważne" && s.refused.wrong === "Nie ma połączenia" && s.refused.fresh && s.log.length === 2 && s.log[0] === "mine: Jeszcze" && s.log[1].includes("pracuje nad tym") && !s.fresh, s);
+  s = await page.run(`rig.set("id-Ada", "q2", { why: "refused" }); await rest(); const lost = now().log[1]; rig.set("id-Ada", "q2", { state: "done", why: null, answer: "Tak" }); await rest(); $("#fresh").click(); await rest(); return { lost, ...now() }`);
+  ok("a refused key is not called work, and an answered conversation can be cleared", s.lost.includes("nie przyjmuje już klucza") && s.log.length === 1 && s.log[0].startsWith("empty"), s);
   s = await page.run(`fire("openbot", ${JSON.stringify(botOf())}); await rest(); return now()`); ok("without the server the conversation closes", !s.talk, s);
   await done(page); }
 const long = { "id-Ada": { task: "r", unread: true, said: Array.from({ length: 14 }, (_, i) => ({ request: `o${i}`, text: `Pytanie numer ${i}, trochę dłuższe niż jeden wiersz okienka`, at: NOW - 90000 + i, state: "done", ended: NOW, answer: i % 3 ? "Odpowiedź.\n\n1. pierwsza\n2. druga z `kodem`" : null })) } };

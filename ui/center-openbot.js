@@ -40,10 +40,19 @@ export function createServer({ row, say, changed }) {
   let busy = ""; // trwające polecenie
   let latest;
   let turn = 0;
+  let asked = 0; // kiedy padło pytanie, czy na pewno rozłączyć
+  const READ = 700; // ms; dwuklik to za mało, żeby zdążyć je przeczytać
+
+  function doubt(on) {
+    if (on === Boolean(asked)) return;
+    asked = on ? performance.now() : 0;
+    leave.textContent = on ? t("Na pewno?", "Are you sure?") : t("Rozłącz", "Disconnect");
+    draw();
+  }
 
   function draw() {
     const known = host !== undefined;
-    about.textContent = busy ? (busy === "openbot_disconnect" ? t("Rozłączam…", "Disconnecting…") : t("Sprawdzam połączenie…", "Checking the connection…")) : !known ? "" : host ? `${t("Połączono", "Connected")}: ${host}` : t("Pokaż na pasku agentów z innego komputera albo z chmury", "Show agents from another computer or the cloud on the bar");
+    about.textContent = busy ? (busy === "openbot_disconnect" ? t("Rozłączam…", "Disconnecting…") : t("Sprawdzam połączenie…", "Checking the connection…")) : !known ? "" : asked ? t("Rozmowy z agentami znikną z Dockyard, a w OpenBocie zostaną. Kliknij jeszcze raz", "The talks with agents leave Dockyard and stay in OpenBot. Click again") : host ? `${t("Połączono", "Connected")}: ${host}` : t("Pokaż na pasku agentów z innego komputera albo z chmury", "Show agents from another computer or the cloud on the bar");
     leave.hidden = !host;
     form.hidden = !known || Boolean(host);
     how.hidden = risk.hidden = form.hidden;
@@ -85,7 +94,15 @@ export function createServer({ row, say, changed }) {
     if (empty) return empty.focus();
     run("openbot_connect", { address: address.value, key: key.value });
   });
-  leave.addEventListener("click", () => run("openbot_disconnect"));
+  leave.addEventListener("click", () => {
+    if (busy) return;
+    if (!asked) return doubt(true);
+    if (performance.now() - asked < READ) return;
+    doubt(false);
+    run("openbot_disconnect");
+  });
+  leave.addEventListener("blur", () => doubt(false));
+  leave.addEventListener("pointerleave", (event) => event.pointerType !== "touch" && doubt(false)); // palec „schodzi” z guzika po każdym stuknięciu
   listen("openbot-server", ask); // Centrum bywa otwarte w dwóch miejscach
   draw();
   return { node, ask, joined: () => Boolean(host) };

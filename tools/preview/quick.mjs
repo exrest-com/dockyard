@@ -1,9 +1,8 @@
-// The control centre (ui/quick.*) in both looks: tiles, their pages, switches, sliders, music, and the height of the window.
+// The control centre (ui/quick.*) in both looks: tiles, their pages, switches, sliders with their percent, and the height of the window.
 // `node tools/preview/quick.mjs mac` looks at one of them only, so that both can run at once on different ports.
 import { look, end, style, sleep } from "./preview.mjs"; import { all } from "./computer.mjs";
 let bad = 0;
 const ok = (name, good, extra = "") => { if (!good) bad++; console.log(good ? "ok  " : "BAD ", name, good ? "" : JSON.stringify(extra)); };
-const cover = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80"><rect width="80" height="80" fill="#5b3fa8"/><circle cx="52" cy="30" r="20" fill="#f4a259"/></svg>');
 const mark = (c) => "data:image/svg+xml," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="${c}"/></svg>`);
 const app = (id, name, level, muted = false) => ({ id, name, target: id, level, muted });
 const sound = { output: { level: 62, muted: false }, input: { level: 80, muted: false }, outputs: [{ id: "a", name: "Głośniki", adapter: "Realtek", current: true }, { id: "b", name: "Słuchawki bezprzewodowe", adapter: "USB Audio", current: false }], inputs: [{ id: "m", name: "Mikrofon", adapter: "USB Audio", current: true }], apps: [app("x", "Discord", 70), app("y", "Przeglądarka", 100), app("z", "Dźwięki systemowe", 40, true)] };
@@ -12,12 +11,10 @@ const network = { kind: "wifi", name: "Dom", access: "internet", vpn: null, wifi
 const wired = { kind: "wired", name: "Sieć 2", access: "internet", vpn: null, wifi: { on: false, blocked: false, networks: [] } };
 const bluetooth = { on: true, devices: [{ name: "Słuchawki", connected: true }, { name: "Myszka", connected: false }] };
 const screens = [{ id: "1", name: "Monitor główny", level: 70 }];
-const track = { id: "t", title: "Nocny kurs przez całe miasto", artist: "Zespół", album: "", cover: "c", playing: true, position: 60_000, duration: 200_000, rate: 1, can: { play: true, pause: true, next: true, previous: true, seek: true } };
-const music = { track, player: true, starting: false, others: true, place: "own", places: [] };
 const full = { sound, network, bluetooth, screens, battery: null };
 const LOOKS = { tiles: { style: style("dockyard"), docked: false, explorer: "tiles" }, mac: { style: style("macos"), docked: true, explorer: "columns" } };
 async function open(kind, state = full, { scheme = "dark", height = 780, more = {} } = {}) {
-  const page = await look("quick.html", { current_popup: "quick", quick_state: state, popup_corner: [1000, 0], center_state: { ...all, music: true }, music_state: music, music_cover: cover, icon: mark("#5865f2"), look: LOOKS[kind], ...more }, "quick", 376, height, scheme);
+  const page = await look("quick.html", { current_popup: "quick", quick_state: state, popup_corner: [1000, 0], center_state: all, icon: mark("#5865f2"), look: LOOKS[kind], ...more }, "quick", 376, height, scheme);
   await page.run(`window.$ = (q) => document.querySelector(q); window.$$ = (q) => [...document.querySelectorAll(q)]; window.box = (n) => (typeof n === "string" ? $(n) : n).getBoundingClientRect(); window.sent = (name) => calls.filter(([n]) => n === name).map(([, a]) => a); window.wait = (ms) => new Promise((r) => setTimeout(r, ms)); window.seen = (n) => (typeof n === "string" ? $(n) : n).checkVisibility({ visibilityProperty: true })`);
   return page;
 }
@@ -83,11 +80,12 @@ async function walk(kind) {
     await P.run(`$("#${page}-page .back").click(); await wait(560)`);
     check(`${page} goes back`, await P.run(`return seen("#front") && !seen("#${page}-page") && sent("quick_fit").at(-1).height === document.body.offsetHeight`));
   }
-  // Music.
-  const tune = await P.run(`$("#toggle").click(); await wait(30); const now = $("#now").classList.contains("playing"); $("#next").click(); $("#track").click(); await wait(30); return { now, pressed: sent("music_press").map((a) => a.press), opened: sent("music_open").length, cover: Boolean($("#cover img")) }`);
-  check("music: pause, next, cover, and a click opens the player", !tune.now && tune.pressed.join() === "pause,next" && tune.opened === 1 && tune.cover, tune);
-  const quiet = await P.run(`fire("music", ${JSON.stringify({ ...music, track: null })}); await wait(50); const said = $("#track b").textContent; $("#toggle").click(); await wait(30); fire("parts", ${JSON.stringify({ ...all, music: false })}); return { said, play: sent("music_play").length, gone: !seen("#now") }`);
-  check("without a tune: play starts one, and a switched off widget hides the tile", quiet.said === "Nic nie gra" && quiet.play === 1 && quiet.gone, quiet);
+  // The player is on the bar and has its own pop-up, so it is not repeated here.
+  check("there is no player here", await P.run(`return !$("#now") && !calls.some(([n]) => n.startsWith("music"))`));
+  const told = await P.run(`fire("sound", ${JSON.stringify(sound)}); fire("screens", ${JSON.stringify(screens)}); await wait(500); return ["#volume", "#volume-too", "#talk-level", "#levels"].map((q) => $(q + " output").textContent).concat($$("#apps output").map((n) => n.textContent)).join()`);
+  check("every slider says its percent", told === "62%,62%,80%,70%,70%,100%,40%", told);
+  const plain = await P.run(`return $$("#front .strip output").filter(seen).every((n) => getComputedStyle(n).display !== "none" && box(n).right <= box(n.parentElement).right + 1)`);
+  check("and shows it inside the slider", plain);
   check("more leads to Windows, Escape closes", await P.run(`$("#windows").click(); dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); return sent("system")[0].action === "quick" && sent("close_popup").length === 1`));
   const again = await P.run(`$("#wifi .open").click(); await wait(320); fire("close"); fire("open", "quick"); await wait(100); return seen("#front") && !seen("#wifi-page")`);
   check("it always opens on the tiles", again);

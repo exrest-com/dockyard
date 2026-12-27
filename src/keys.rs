@@ -3,25 +3,33 @@
 //! Windows nie oddaje tych klawiszy zwykłym skrótom, więc trzeba posłuchać klawiatury (`WH_KEYBOARD_LL`). Słuchamy tylko
 //! wtedy, gdy któryś z przełączników jest włączony, patrzymy wyłącznie na Win i to, co wciśnięto razem z nim, i niczego
 //! nie zapisujemy. Skróty takie jak Win+D idą dalej bez zmian. W grze na pełnym ekranie nie robimy nic.
+//!
+//! Klawisza możemy nie usłyszeć: Windows nie czeka na zajęty program, a nad oknem administratora w ogóle nas nie pyta.
+//! Otwiera wtedy swoje menu, więc patrzymy też, czy nie wyszło na wierzch, i stawiamy w jego miejscu nasze.
 
-use crate::{center::{self, Part}, files, launchpad, report, show_popup, win, Popup};
+use crate::{center::{self, Part}, dock::Dock, files, launchpad, report, show_popup, taskbar, win, Popup};
 use std::{
     cell::Cell,
     sync::{
-        atomic::{AtomicU8, Ordering::Relaxed},
+        atomic::{AtomicIsize, AtomicU64, AtomicU8, Ordering::Relaxed},
         mpsc::{channel, Sender},
         Mutex, OnceLock,
     },
     thread,
 };
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 use windows::Win32::{
-    Foundation::{LPARAM, LRESULT, WPARAM},
-    System::{LibraryLoader::GetModuleHandleW, Threading::GetCurrentThreadId},
+    Foundation::{HWND, LPARAM, LRESULT, WPARAM},
+    System::{
+        LibraryLoader::GetModuleHandleW,
+        SystemInformation::GetTickCount64,
+        Threading::{GetCurrentThread, GetCurrentThreadId, SetThreadPriority, THREAD_PRIORITY_TIME_CRITICAL},
+    },
     UI::{
+        Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK},
         Input::KeyboardAndMouse::{GetAsyncKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, VIRTUAL_KEY, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT},
         WindowsAndMessaging::{
-            CallNextHookEx, GetMessageW, PostThreadMessageW, SetTimer, SetWindowsHookExW, UnhookWindowsHookEx, KBDLLHOOKSTRUCT, LLKHF_INJECTED, LLKHF_UP, MSG, WH_KEYBOARD_LL, WM_QUIT, WM_TIMER,
+            CallNextHookEx, GetMessageW, PostThreadMessageW, SetTimer, SetWindowsHookExW, UnhookWindowsHookEx, KBDLLHOOKSTRUCT, LLKHF_INJECTED, LLKHF_UP, MSG, EVENT_SYSTEM_FOREGROUND, WH_KEYBOARD_LL, WINEVENT_OUTOFCONTEXT, WM_QUIT, WM_TIMER,
         },
     },
 };
@@ -30,6 +38,12 @@ use windows::Win32::{
 const MENU: u8 = 1;
 const FILES: u8 = 2;
 const AGAIN: u32 = 60_000; // ms
+/// Tyle po klawiszu Win wysłanym przez program jego menu Windows jest zamierzone.
+const MEANT: u64 = 3_000; // ms
+/// Kiedy ostatnio jakiś program sam nacisnął Win.
+static SENT: AtomicU64 = AtomicU64::new(0);
+/// Okno człowieka, które było na wierzchu przed menu.
+static BEFORE: AtomicIsize = AtomicIsize::new(0);
 static WANTED: AtomicU8 = AtomicU8::new(0);
 /// Wątek, który słucha klawiatury.
 static LISTENER: Mutex<Option<u32>> = Mutex::new(None);
@@ -38,6 +52,8 @@ static HEARD: OnceLock<Sender<Order>> = OnceLock::new();
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Order {
     Menu,
+    /// Klawisza nie usłyszeliśmy i na wierzchu stoi menu Windows.
+    Instead,
     Files,
 }
 
@@ -126,6 +142,14 @@ fn listen(app: &AppHandle) -> Option<u32> {
                 let opened = match order {
                     // Tam, gdzie człowiek teraz pracuje.
                     Order::Menu => show_popup(&app, menu, win::screen_of(win::front()), None).map_err(|e| e.to_string()),
+                    Order::Instead => {
+                        let closing = *app.state::<Dock>().popup.lock().unwrap() == Some(menu);
+                        let done = show_popup(&app, menu, win::screen_of(win::front()), None).map_err(|e| e.to_string());
+                        if closing {
+                            win::activate_visible(HWND(BEFORE.load(Relaxed) as _)); // menu Windows znika, gdy na wierzch wychodzi co innego
+                        }
+                        done
+                    }
                     Order::Files => files::open(&app, None, None),
                 };
                 if let Err(message) = opened {
@@ -146,6 +170,9 @@ fn hook() -> Option<u32> {
         let hook = start();
         let _ = ready.send(hook.as_ref().ok().map(|_| GetCurrentThreadId()));
         let Ok(mut hook) = hook.inspect_err(|e| eprintln!("klawisz Win: {e}")) else { return };
+        // Wątek prawie zawsze śpi, a odpowiedzieć ma w ułamku sekundy także wtedy, gdy procesor jest cały zajęty.
+        let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
+        let fronts = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, None, Some(on_front), 0, 0, WINEVENT_OUTOFCONTEXT);
         let mut message = MSG::default();
         SetTimer(None, 0, AGAIN, None);
         while GetMessageW(&mut message, None, 0, 0).as_bool() {
@@ -156,6 +183,7 @@ fn hook() -> Option<u32> {
                 }
             }
         }
+        let _ = UnhookWinEvent(fronts);
         let _ = UnhookWindowsHookEx(hook);
     });
     started.recv().ok().flatten()
@@ -167,6 +195,9 @@ unsafe extern "system" fn on_key(code: i32, wparam: WPARAM, lparam: LPARAM) -> L
     let event = &*(lparam.0 as *const KBDLLHOOKSTRUCT);
     // Klawisze wysłane przez programy, także przez nas, gdy ktoś chce menu Windows, idą dalej.
     if code < 0 || event.flags.contains(LLKHF_INJECTED) {
+        if !event.flags.contains(LLKHF_UP) && [VK_LWIN, VK_RWIN].contains(&VIRTUAL_KEY(event.vkCode as u16)) {
+            SENT.store(GetTickCount64(), Relaxed);
+        }
         return CallNextHookEx(None, code, wparam, lparam);
     }
     let pressed = |key: VIRTUAL_KEY| GetAsyncKeyState(key.0.into()) < 0;
@@ -192,6 +223,32 @@ unsafe extern "system" fn on_key(code: i32, wparam: WPARAM, lparam: LPARAM) -> L
         _ => {}
     }
     LRESULT(1)
+}
+
+/// Inne okno wyszło na wierzch.
+unsafe extern "system" fn on_front(_: HWINEVENTHOOK, _: u32, hwnd: HWND, _: i32, _: i32, _: u32, _: u32) {
+    let owner = win::pid(hwnd);
+    if owner == std::process::id() && !crate::is_app_window(hwnd) {
+        return; // nasze menu albo okienko; człowiek wróci do tego, co było przed nim
+    }
+    let program = taskbar::process_path(owner).unwrap_or_default();
+    if !is_windows_menu(&program) {
+        BEFORE.store(hwnd.0 as isize, Relaxed);
+        return;
+    }
+    let before = HWND(BEFORE.load(Relaxed) as _);
+    if missed(WANTED.load(Relaxed), GetTickCount64().saturating_sub(SENT.load(Relaxed)), win::is_full(before)) {
+        tell(Order::Instead);
+    }
+}
+
+fn is_windows_menu(program: &str) -> bool {
+    program.rsplit('\\').next().is_some_and(|name| name.eq_ignore_ascii_case("StartMenuExperienceHost.exe"))
+}
+
+/// Czy menu Windows otworzyło się dlatego, że nie usłyszeliśmy klawisza. `sent`: ile milisekund temu Win nacisnął jakiś program.
+fn missed(wanted: u8, sent: u64, game: bool) -> bool {
+    wanted & MENU != 0 && sent > MEANT && !game
 }
 
 fn tell(order: Order) {
@@ -245,6 +302,16 @@ mod tests {
         assert_eq!(play(MENU, "+W +W +W -W"), [Pass, Pass, Pass, Release(VK_LWIN)]); // przytrzymany powtarza się sam
         assert_eq!(play(FILES, "+W -W"), [Pass, Pass]);
         assert_eq!(play(MENU, "+W -W +W -W"), [Pass, Release(VK_LWIN), Pass, Release(VK_LWIN)]);
+    }
+
+    #[test]
+    fn the_windows_menu_gives_way_only_when_nobody_asked_for_it() {
+        assert!(missed(MENU, MEANT + 1, false) && missed(MENU | FILES, u64::MAX, false));
+        assert!(!missed(FILES, u64::MAX, false)); // nasze menu jest wyłączone
+        assert!(!missed(MENU, 100, false)); // Win nacisnął program, na przykład asystent
+        assert!(!missed(MENU, u64::MAX, true)); // gra na pełnym ekranie
+        assert!(is_windows_menu(r"C:\Windows\SystemApps\Microsoft.Windows.StartMenuExperienceHost_cw5n1h2txyewy\StartMenuExperienceHost.exe"));
+        assert!(!is_windows_menu(r"C:\Windows\explorer.exe") && !is_windows_menu(""));
     }
 
     #[test]

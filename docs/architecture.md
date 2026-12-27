@@ -12,7 +12,7 @@ The interface is in English and Polish, and the code comments are in Polish.
   and rows are set in Launchpad itself (the button next to the search field, or a right click on an empty place) and in Dockyard Center.
 - **Files** (Pliki): our own file window, with tiles in the Dockyard style and columns in the macOS style. Windows itself copies, moves and asks about conflicts,
   and deleting always means the Recycle Bin, which can be emptied there. Windows Explorer stays, and other programs still open it.
-- **Control center** (Centrum sterowania): network, Bluetooth, volume, microphone, brightness, volume of each program and music, in two looks that change with the style. The mouse wheel over the network and sound icons changes
+- **Control center** (Centrum sterowania): network, Bluetooth, volume, microphone, brightness and volume of each program, each with its number in percent, in two looks that change with the style. The player is only on the bar. The mouse wheel over the network and sound icons changes
   the volume without opening anything, and over the music widget or the cover in its pop-up it turns down only the player.
 - **Widgets**: weather, music, changes from GitHub, system load and temperatures, and how much of the limits of Claude, Codex and Gemini is left, and what the agents of OpenBot do next (both off by default).
 - **GitHub in a pop-up**: code, pull requests with file diffs, issues, checks with logs and releases, without a browser. A button in the corner opens the same place in a large window.
@@ -164,6 +164,7 @@ With the bar at the top (`Taskbar::raised`):
 - `ui/launchpad-grid.js` works out the grid (`arrange`) for Launchpad and for its picture in Dockyard Center. A size that does not fit the screen gets smaller, down to 40 pixels, and then the number of rows or columns drops. The settings keep what the person asked for (`launchpad_grid`), always within limits.
 - Windows gives nobody the Windows key through ordinary shortcuts, so `src/keys.rs` listens to the keyboard with a low-level hook. The hook exists only while one of its switches is on, looks at the Windows key
   and at what is pressed together with it, and stores nothing. Shortcuts such as Win+D pass through untouched, and so does the key itself in a full-screen game or over a window running as administrator.
+- Windows leaves out a hook that does not answer in time, for example on a busy computer, and then opens its own Start. So the thread of the hook has the highest priority, and `on_front` watches which window comes to the front: when it is the Start menu of Windows, and no program asked for it by sending the Windows key itself, ours opens in its place. Only the rule is covered by a test; it was never tried with real keys.
 - The icons of Files and Launchpad are put on the shelf once (`own_tiles` in the settings). Removed, they do not come back, but the list of applications has them.
 
 ## What the assistant can do with the computer
@@ -315,11 +316,25 @@ All windows share one page process. On 26 December 2026 the pages of the macOS s
 - A new pop-up is added to `Popup`, and its button gets `warms(button, name)` from `ui/common.js`. A click or a shortcut without the pointer also works, only the page loads a moment later.
 - A page can be closed whenever it is hidden. Whatever a person should find there again goes through `leave_note` and `left_note`, or is asked for when the page loads.
 - The assistant's island, its glow, the click ring and the window previews are created the same way, but the island and the glow stay while the assistant waits for its wake phrase, because the answer has to be seen at once. Events from before the island's page has loaded wait in `MISSED` (`src/island.rs`).
+- Tooltips are our own (`ui/tips.js`, loaded with `ui/common.js`). A page still writes them in `title`. While the pointer is there the script takes the `title` away, so that the browser has nothing to show, and draws it itself. A button with only an icon and no `title` says its `aria-label`; an empty `title` means silence. The bar, the shelf and the dock are too low for that, so they ask for one small window (`src/tip.rs`, `ui/tip.html`), which lets clicks through, is made on demand and leaves like the other ones.
+- The titles of windows can change many times a second. The bar and the dock change the text of a button then, but share out their room again only when programs come, go or take turns.
 - Anything that moves all day goes through `ui/pace.js`. A plain endless CSS animation redraws on every screen refresh, up to 280 times a second. Weather icons on the bar go through `slowly` in `ui/sky.js`.
 - The weather is asked for at most every four minutes. A new unit or another thing next to the degrees (`weather_option`, kept as `weather_look` in the settings) redraws the pages from the forecast that is already here.
 - Events for one window are sent with `emit_to`, and the page listens under its own label. `emit` wakes up every window.
 - `node tools/preview/weigh.mjs macos panel-0,bar` weighs a chosen set of pages in real windows that are never shown, and `DEEP=14` says what takes the space.
 - The files in `ui` are not minified. They are compressed inside the program anyway, and the gain is about 27 KB out of 7 MB. Measured on 25 December 2026.
+
+## Starting with Windows
+
+`src/autostart.rs` keeps one task in the Task Scheduler for the person's own account, without an administrator. Windows runs the programs from the `Run` key one after another, some time after signing in, so Dockyard waited for all that stood before it. A task starts at the sign-in itself.
+
+- It starts with the ordinary rights of the person, also on battery, and nothing ends it after some time. An old entry in `Run` is moved to the task at the next start, and one that a person has turned off in Task Manager stays off. The list of startup apps in Windows no longer shows Dockyard; the switch is in Dockyard Center, under Program.
+- When Windows does not take the task, the entry in `Run` is used as before. There is never both.
+- So early there may be no Windows taskbar yet. `src/tray.rs` waits for it for up to a minute before it makes its own window for the icons of programs.
+
+## One bar for each monitor
+
+`src/taskbar.rs` asks every bar whether its page is alive. The Windows taskbar is hidden only on a monitor where ours stands and answers, so one broken page does not take the bar away from the other monitors. Silence does not count while a menu is open or files are being dragged, because the pages cannot answer then. When a page stays silent for too long the program starts again, but never while it copies files or installs something.
 
 ## Settings
 
@@ -327,3 +342,5 @@ They are in `%APPDATA%\app.polka.launcher\config.json`. The folder keeps the pro
 or signed-in accounts after the change to Dockyard. The `polka:muzyka` identifier in saved shortcuts stays for the same reason.
 
 What this version does not know in the file goes back into it at every save, so that nothing is lost after a return to a newer version. A broken entry looks the same, so each part is read back on trial (`with_foreign` in `src/config.rs`): when the unknown entry would change what is read, it is left out. Headers of the motherboard (`fans.sockets`) never go back this way.
+
+A value of the wrong kind loses only itself (`salvage`): the rest is read, and the file as it was is put aside.

@@ -39,7 +39,7 @@ const AFTER_RESET: Duration = Duration::from_secs(10);
 /// Pierwsza powtórka po kłopocie; każda następna czeka dwa razy dłużej, aż do `LONGEST`.
 const AGAIN: Duration = Duration::from_secs(60);
 const LONGEST: Duration = Duration::from_secs(60 * 60);
-/// Po udanej odpowiedzi „Sprawdź teraz” dopiero po takiej chwili uruchamia program jeszcze raz.
+/// Po udanej odpowiedzi „Odśwież” dopiero po takiej chwili uruchamia program jeszcze raz.
 const GAP: Duration = Duration::from_secs(10);
 
 pub struct Limits {
@@ -556,7 +556,7 @@ pub fn limits_state(app: AppHandle) -> View {
     view(&app)
 }
 
-/// Okienko się otworzyło albo (`now`) ktoś kliknął „Sprawdź teraz”.
+/// Okienko się otworzyło albo (`now`) ktoś kliknął „Odśwież”.
 #[tauri::command]
 pub fn limits_check(app: AppHandle, now: bool) {
     let about = app.state::<Limits>().about.lock().unwrap().clone();

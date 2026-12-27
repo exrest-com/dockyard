@@ -164,10 +164,12 @@ pub fn openbot_notes_shape(window: WebviewWindow, height: f64) {
 /// Otwiera okienko OpenBota od razu na rozmowie z tym agentem.
 #[tauri::command]
 pub async fn openbot_show(app: AppHandle, agent: String) -> Reply<()> {
-    if is_open(&app) && app.state::<OpenBot>().about.lock().unwrap().as_ref() == Some(&agent) {
+    // Z agentem na tym komputerze nie da się tu rozmawiać, więc okienko pokazuje listę i jest o nikim.
+    let about = app.state::<OpenBot>().link.lock().unwrap().is_some().then_some(agent);
+    if is_open(&app) && *app.state::<OpenBot>().about.lock().unwrap() == about {
         return Ok(()); // drugie otwarcie by je zamknęło
     }
-    show_popup_about(&app, Popup::Openbot, Some(agent), win::primary_screen(), None).map_err(|e| e.to_string())
+    show_popup_about(&app, Popup::Openbot, about, win::primary_screen(), None).map_err(|e| e.to_string())
 }
 
 #[tauri::command]

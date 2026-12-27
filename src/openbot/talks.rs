@@ -37,6 +37,8 @@ const RARELY: Duration = Duration::from_secs(5 * 60);
 const HOURLY: Duration = Duration::from_secs(60 * 60);
 /// Po tylu kłopotach z rzędu pytamy rzadziej.
 const QUICK: u32 = 3;
+/// Tyle czekamy, aż OpenBot przyjmie polecenie. Sam daje sobie na to do 45 sekund.
+const TAKING: Duration = Duration::from_secs(50);
 /// Serwer, który odpowiada od razu zamiast czekać, nie może być pytany bez przerwy.
 const BREATH: Duration = Duration::from_secs(5);
 const DAY: u64 = 24 * 60 * 60;
@@ -167,6 +169,12 @@ impl Talk {
         }
     }
 
+    /// Następne polecenie będzie osobnym zadaniem. To, na co jeszcze czekamy, zostaje, żeby odpowiedź miała gdzie dojść.
+    fn fresh(&mut self) {
+        self.said.retain(|said| matches!(said.state, State::Sending | State::Going | State::NeedsPerson));
+        (self.task, self.unread) = (None, false);
+    }
+
     fn is_ours(&self, now: u64) -> bool {
         self.said.iter().any(|said| matches!(said.state, State::Sending | State::Going | State::NeedsPerson) || said.ended.is_some_and(|at| at + JUST > now))
     }
@@ -293,7 +301,7 @@ fn deliver(app: &AppHandle, link: &Link, agent: &str) {
             Target::NewTask => To::Agent(agent),
             Target::Task(task) => To::Task(task),
         };
-        server::send(link, to, &text, &request, REPLY)
+        server::send(link, to, &text, &request, TAKING)
     };
     let mut sent = send(&target);
     if target != Target::NewTask && sent == Err(No::Code("not_found".into())) {
@@ -361,6 +369,11 @@ fn watch(app: &AppHandle, agent: &str, request: &str) {
         }
         let stage = match heard {
             Err(No::Code(code)) if code == "not_found" => Some(Stage::Failed),
+            // Bez klucza nie dowiemy się niczego, a okienko dalej mówiłoby, że agent pracuje.
+            Err(no @ No::Trouble(Trouble::Refused)) => {
+                change(app, agent, |talk| talk.find(request).map(|said| said.why = Some(why(&no))));
+                None
+            }
             // Sam brak odpowiedzi nic nie mówi o zadaniu, więc niczego nie uznajemy za nieudane.
             other => other.ok(),
         };
@@ -439,7 +452,7 @@ pub async fn openbot_say_again(app: AppHandle, agent: String, request: String) -
 /// Zaczyna od nowa: następne polecenie będzie osobnym zadaniem. W OpenBocie poprzednie zostaje.
 #[tauri::command]
 pub async fn openbot_talk_end(app: AppHandle, agent: String) {
-    let _ = spawn_blocking(move || change(&app, &agent, |talk| *talk = Talk::default())).await;
+    let _ = spawn_blocking(move || change(&app, &agent, Talk::fresh)).await;
 }
 
 #[cfg(test)]
@@ -450,6 +463,24 @@ mod tests {
         let mut talk = Talk::default();
         talk.add("q".into(), "Zrób to".into(), 100);
         talk
+    }
+
+    /// „Nowa rozmowa” w trakcie pracy agenta gubiła jego odpowiedź.
+    #[test]
+    fn starting_afresh_keeps_what_the_agent_still_works_on() {
+        let mut talk = asked();
+        talk.sent("q", Target::NewTask, "r1".into(), 100);
+        assert!(talk.hear("q", Stage::Done(Some("gotowe".into())), 110));
+        talk.add("w".into(), "I to".into(), 120);
+        talk.sent("w", Target::Task("r1".into()), "r2".into(), 121);
+        talk.fresh();
+        assert_eq!((talk.said.len(), talk.said[0].request.as_str(), talk.unread), (1, "w", false));
+        assert!(talk.hear("w", Stage::Done(Some("też".into())), 130) && talk.unread);
+        talk.add("e".into(), "Coś innego".into(), 140);
+        assert_eq!(talk.next().unwrap().2, Target::NewTask);
+        talk.said.retain(|said| said.request == "w");
+        talk.fresh();
+        assert_eq!(talk, Talk::default()); // pusta znika z pliku
     }
 
     #[test]

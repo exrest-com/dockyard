@@ -231,13 +231,38 @@ fn with_foreign(config: &Config, rest: &Value) -> serde_json::Result<Value> {
     Ok(all)
 }
 
+/// Ustawienia z pliku, w którym coś ma zły kształt: przepada tylko to, a nie wszystko. Oddaje też sam plik bez tych wpisów.
+fn salvage(bytes: &[u8]) -> Option<(Config, Value)> {
+    let Ok(Value::Object(file)) = serde_json::from_slice(bytes) else { return None };
+    let reads = |key: &str, value: &Value| serde_json::from_value::<Config>(Value::Object(Map::from_iter([(key.to_owned(), value.clone())]))).is_ok();
+    let sound = file.into_iter().filter_map(|(key, value)| Some((key.clone(), sift(value, &|value| reads(&key, value))?))).collect();
+    let sound = Value::Object(sound);
+    Some((serde_json::from_value(sound.clone()).ok()?, sound))
+}
+
+/// Zostawia z wartości to, co da się odczytać. Zły element listy albo grupy odpada sam, bez pozostałych.
+fn sift(value: Value, reads: &dyn Fn(&Value) -> bool) -> Option<Value> {
+    if reads(&value) {
+        return Some(value);
+    }
+    let rest = match value {
+        Value::Array(all) => Value::Array(all.into_iter().filter(|one| reads(&Value::Array(vec![one.clone()]))).collect()),
+        Value::Object(all) => Value::Object(all.into_iter().filter(|(key, one)| reads(&Value::Object(Map::from_iter([(key.clone(), one.clone())])))).collect()),
+        _ => return None,
+    };
+    reads(&rest).then_some(rest)
+}
+
 impl Store {
     pub fn open(dir: PathBuf) -> Self {
         let (data, writable, file) = match read_patiently(&dir.join("config.json")) {
             Ok(Some(bytes)) => match serde_json::from_slice(&bytes) {
                 Ok(config) => (config, true, serde_json::from_slice(&bytes).ok()),
                 // Uszkodzonego pliku nie nadpisujemy, żeby dało się go odratować.
-                Err(_) => (Config::default(), set_aside(&dir), None),
+                Err(_) => match salvage(&bytes) {
+                    Some((config, sound)) => (config, set_aside(&dir), Some(sound)),
+                    None => (Config::default(), set_aside(&dir), None),
+                },
             },
             Ok(None) => (Config::default(), true, None),
             // Plik jest, ale nie da się go odczytać. Zapis skasowałby całą półkę.
@@ -507,6 +532,30 @@ mod tests {
         }
         let names: Vec<_> = store.get().items.into_iter().map(|i| i.name).collect();
         assert_eq!(names, ["a", "b", "c", "d"]);
+    }
+
+    /// Wcześniej jedna taka wartość zabierała półkę, styl i krzywe wentylatorów.
+    #[test]
+    fn a_value_of_the_wrong_kind_takes_only_itself() {
+        let dir = temp_dir("zla-wartosc");
+        let file = r#"{ "always_visible": true, "meters": "tak", "github_frame": 7, "voice": { "engine": "gołąb", "wake": true }, "agent": { "ask_first": 3, "trust_basic": true },
+            "place": { "name": "Gdzieś" }, "parts": { "music": "nie", "weather": false }, "look": { "base": "macos" }, "later": 5,
+            "items": [{ "name": "Gra", "target": "C:\\gra.exe" }, { "name": "Bez celu" }, 4, { "name": "Druga", "target": "C:\\druga.exe" }] }"#;
+        fs::write(dir.join("config.json"), file).unwrap();
+        let store = Store::open(dir.clone());
+        let config = store.get();
+        assert!(config.always_visible && config.meters && config.github_frame.is_none() && config.place.is_none());
+        assert!(config.voice.wake && config.voice.engine == Default::default() && config.agent.ask_first && config.agent.trust_basic);
+        assert!(config.parts.music && !config.parts.weather);
+        assert_eq!(serde_json::to_value(&config.look).unwrap()["base"], "macos");
+        assert_eq!(config.items.iter().map(|item| item.name.as_str()).collect::<Vec<_>>(), ["Gra", "Druga"]);
+        // Cały plik leży obok, a po zapisie nowy ma też to, czego ta wersja nie zna.
+        store.update(|config| config.meters = false).unwrap();
+        let names: Vec<_> = fs::read_dir(&dir).unwrap().flatten().map(|one| one.file_name().to_string_lossy().into_owned()).collect();
+        let aside = names.iter().find(|name| name.starts_with("config.uszkodzony-")).expect("odłożony plik");
+        assert_eq!(fs::read(dir.join(aside)).unwrap(), file.as_bytes());
+        let saved: Value = serde_json::from_slice(&fs::read(dir.join("config.json")).unwrap()).unwrap();
+        assert_eq!((&saved["later"], &saved["meters"], saved["items"].as_array().unwrap().len()), (&5.into(), &false.into(), 2));
     }
 
     #[test]

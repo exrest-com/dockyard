@@ -63,7 +63,7 @@ export function createTalk({ find, closed }) {
     const line = (words, name = "") => nodes.push(el("p", `state ${name}`, { textContent: words }));
     switch (one.state) {
       case "sending": line(t("Wysyłam…", "Sending…"), "going"); break;
-      case "going": line(t("Agent pracuje nad tym…", "The agent is working on it…"), "going"); break;
+      case "going": one.why ? line(reason(one.why), "bad") : line(t("Agent pracuje nad tym…", "The agent is working on it…"), "going"); break;
       case "needsPerson": line(t("Agent czeka na Twoją zgodę albo odpowiedź. Dasz ją tylko w OpenBocie.", "The agent waits for your approval or answer. You can give it only in OpenBot."), "needs"); break;
       case "failed": line(t("Agent nie skończył tego zadania. Szczegóły są w OpenBocie.", "The agent did not finish this task. The details are in OpenBot."), "bad"); break;
       case "done": {
@@ -88,7 +88,8 @@ export function createTalk({ find, closed }) {
 
   function show() {
     const next = JSON.stringify([agent, said]);
-    $("fresh").hidden = !said.length || said.some(({ state }) => state === "sending");
+    // To, na co jeszcze czekamy, zostaje także w nowej rozmowie, więc bez niczego skończonego nie ma co zaczynać.
+    $("fresh").hidden = said.every(({ state }) => ["sending", "going", "needsPerson"].includes(state)) || said.some(({ state }) => state === "sending");
     if (next === drawn) return;
     const low = log.scrollHeight - log.scrollTop - log.clientHeight < 50;
     const same = drawn.startsWith(JSON.stringify([agent]).slice(0, -1));
