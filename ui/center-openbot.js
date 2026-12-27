@@ -4,7 +4,7 @@
  *  const bots = createServer({ row, say, changed });
  *  bots.ask();   // przy każdym otwarciu
  *  `changed(host)` woła, gdy już wiadomo, czy jest połączenie (`null`: nie ma) */
-import { el, invoke, listen } from "./common.js";
+import { el, invoke, listen, onAway } from "./common.js";
 import { t } from "./words.js";
 
 const LINK = '<rect x="3" y="3.500" width="14" height="5.500" rx="1.800"/><rect x="3" y="11" width="14" height="5.500" rx="1.800"/><path d="M6 6.250h.1M6 13.750h.1M9 6.250h5M9 13.750h5"/>';
@@ -101,8 +101,7 @@ export function createServer({ row, say, changed }) {
     doubt(false);
     run("openbot_disconnect");
   });
-  leave.addEventListener("blur", () => doubt(false));
-  leave.addEventListener("pointerleave", (event) => event.pointerType !== "touch" && doubt(false)); // palec „schodzi” z guzika po każdym stuknięciu
+  onAway(leave, () => doubt(false));
   listen("openbot-server", ask); // Centrum bywa otwarte w dwóch miejscach
   draw();
   return { node, ask, joined: () => Boolean(host) };

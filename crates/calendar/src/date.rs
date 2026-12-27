@@ -1,5 +1,10 @@
 //! Daty bez stref: dzień to numer liczony od 1 stycznia 1970, a czas z zegara na ścianie to sekundy od tej samej północy.
 
+use windows::Win32::{
+    Foundation::{FILETIME, SYSTEMTIME},
+    System::Time::{FileTimeToSystemTime, SystemTimeToFileTime, SystemTimeToTzSpecificLocalTimeEx},
+};
+
 pub const DAY: i64 = 86_400;
 /// Dalej kalendarz nie sięga. Rok ma w pliku cztery cyfry.
 pub const LAST_YEAR: i64 = 9999;
@@ -25,6 +30,23 @@ pub fn date_of(day: i64) -> (i64, i64, i64) {
     let date = of_year - (153 * month + 2) / 5 + 1;
     let month = if month < 10 { month + 3 } else { month - 9 };
     (year + era * 400 + i64::from(month <= 2), month, date)
+}
+
+/// Ta sama chwila na zegarze tego komputera, z czasem letnim z tamtego dnia. Gdy Windows jej nie zna, zostaje jak była.
+pub fn here(utc: i64) -> i64 {
+    /// Od 1601 roku, od którego liczy Windows, do 1970.
+    const EARLIER: i64 = 11_644_473_600;
+    let read = || {
+        let ticks = utc.checked_add(EARLIER)?.checked_mul(10_000_000).filter(|ticks| *ticks >= 0)?;
+        let (mut moment, mut local, mut file) = (SYSTEMTIME::default(), SYSTEMTIME::default(), FILETIME::default());
+        unsafe {
+            FileTimeToSystemTime(&FILETIME { dwLowDateTime: ticks as u32, dwHighDateTime: (ticks >> 32) as u32 }, &mut moment).ok()?;
+            SystemTimeToTzSpecificLocalTimeEx(None, &moment, &mut local).ok()?;
+            SystemTimeToFileTime(&local, &mut file).ok()?;
+        }
+        Some(((i64::from(file.dwHighDateTime) << 32) | i64::from(file.dwLowDateTime)) / 10_000_000 - EARLIER)
+    };
+    read().unwrap_or(utc)
 }
 
 /// Dzień tygodnia: 0 to poniedziałek.

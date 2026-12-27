@@ -5,7 +5,7 @@
  *  accounts.ask();        // przy każdym otwarciu: jak stoją logowania
  *  accounts.show(view);   // to, co mówi `limits_state` albo zdarzenie `limits`
  *  accounts.dress();      // gdy zmieniło się coś w instalowaniu programów */
-import { el, invoke, listen, reconcile } from "./common.js";
+import { el, invoke, listen, onAway, reconcile } from "./common.js";
 import { TERMS } from "./install.js";
 import { logo } from "./limits-ring.js";
 import { added, MAKERS, owner, why } from "./limits-words.js";
@@ -109,8 +109,7 @@ export function createAccounts({ row, option, say, install = null }) {
         draw();
       });
     });
-    button.addEventListener("blur", () => asked && doubt(false));
-    button.addEventListener("pointerleave", (event) => event.pointerType !== "touch" && asked && doubt(false)); // palec „schodzi” z guzika po każdym stuknięciu
+    onAway(button, () => asked && doubt(false));
     return button;
   }
 

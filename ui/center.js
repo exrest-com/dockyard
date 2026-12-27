@@ -11,7 +11,7 @@ import { createWeather } from "./center-weather.js";
 import { choice } from "./choice.js";
 import { createPad } from "./center-launchpad.js";
 import { createStyles } from "./center-look.js";
-import { el, invoke, label, listen, onOpen, warms } from "./common.js";
+import { el, invoke, label, listen, onAway, onOpen, warms } from "./common.js";
 import { createHeat } from "./heat.js";
 import { CONSENT, createInstall, TERMS } from "./install.js";
 import { rings } from "./limits-ring.js";
@@ -140,8 +140,7 @@ leave.addEventListener("click", () => {
   if (!asked) return doubt(true);
   if (performance.now() - asked > READ) invoke("quit").catch((reason) => ($("note").textContent = String(reason)));
 });
-leave.addEventListener("blur", () => doubt(false));
-leave.addEventListener("pointerleave", () => doubt(false));
+onAway(leave, () => doubt(false));
 function doubt(on) {
   asked = on ? performance.now() : 0;
   leave.classList.toggle("sure", on);

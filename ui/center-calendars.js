@@ -6,7 +6,7 @@
  *  calendars.lacks(part);    // część, bez której wydarzeń nie widać („bar” albo „calendar”), albo `null`
  *  calendars.spot();         // miejsce, do którego prowadzi zębatka z okienka
  *  `changed(some)` woła, gdy wiadomo, czy jest choć jeden kalendarz */
-import { el, invoke, listen, reconcile } from "./common.js";
+import { el, invoke, listen, onAway, reconcile } from "./common.js";
 import { moment } from "./limits-words.js";
 import { t } from "./words.js";
 
@@ -21,6 +21,7 @@ const TONES = [
   ["violet", t("Fioletowy", "Violet")],
   ["slate", t("Szary", "Grey")],
 ];
+const [EDIT, LEAVE] = [t("Zmień nazwę albo kolor", "Change the name or colour"), t("Odłącz", "Disconnect")];
 const READ = 700; // ms; dwuklik to za mało, żeby zdążyć przeczytać pytanie
 const PLUS = '<rect x="3.200" y="4.500" width="13.600" height="12" rx="2.200"/><path d="M3.200 8.500h13.600M7 3v3M13 3v3M10 10.400v4M8 12.400h4"/>';
 const draw = (path) => `<svg viewBox="0 0 20 20" aria-hidden="true">${path}</svg>`;
@@ -60,7 +61,7 @@ export function createCalendars({ row, option, say, turnOn, changed }) {
     head.firstChild.replaceWith(el("i", "tone-mark"));
     head.querySelector("small").setAttribute("role", "status");
     input.addEventListener("change", () => change(id, "on", input.checked));
-    const edit = el("button", "extra", { type: "button", innerHTML: PEN, title: t("Zmień nazwę albo kolor", "Change the name or colour"), ariaExpanded: "false" });
+    const edit = el("button", "extra", { type: "button", innerHTML: PEN, title: EDIT, ariaExpanded: "false" });
     const editor = pen(id, edit);
     input.before(edit, remover(id, head));
     box.append(head, editor.node);
@@ -78,9 +79,9 @@ export function createCalendars({ row, option, say, turnOn, changed }) {
     input.checked = wish(one, "on");
     input.disabled = leaving.has(one.id);
     input.ariaLabel = `${t("Pokazuj wydarzenia", "Show events")}: ${name}`;
-    edit.ariaLabel = `${edit.title}: ${name}`;
+    edit.ariaLabel = `${EDIT}: ${name}`; // z `title` nie da się czytać: pod myszą trzyma go ui/tips.js
     const cut = head.querySelector(".cut");
-    cut.ariaLabel = `${cut.title}: ${name}`;
+    cut.ariaLabel = `${LEAVE}: ${name}`;
     cut.ariaDisabled = String(leaving.has(one.id)); // wyłączony guzik zgubiłby klawiaturę
     editor.show(name, color);
   }
@@ -95,7 +96,7 @@ export function createCalendars({ row, option, say, turnOn, changed }) {
 
   /** Odłączanie wymaga drugiego kliknięcia, bo adres trzeba by potem wklejać od nowa. */
   function remover(id, head) {
-    const button = el("button", "extra cut", { type: "button", innerHTML: OUT, title: t("Odłącz", "Disconnect") });
+    const button = el("button", "extra cut", { type: "button", innerHTML: OUT, title: LEAVE });
     let asked = 0;
     const doubt = (on) => {
       asked = on ? performance.now() : 0;
@@ -117,8 +118,7 @@ export function createCalendars({ row, option, say, turnOn, changed }) {
       dress();
       if (good && held) (view?.calendars.length ? more : address).focus({ preventScroll: true });
     });
-    button.addEventListener("blur", () => asked && doubt(false));
-    button.addEventListener("pointerleave", () => asked && doubt(false));
+    onAway(button, () => asked && doubt(false));
     return button;
   }
 
@@ -235,6 +235,7 @@ export function createCalendars({ row, option, say, turnOn, changed }) {
     else address.focus({ preventScroll: true });
   });
   more.addEventListener("click", () => {
+    if (busy) return; // sprawdzania adresu nie da się cofnąć
     folded = !folded;
     if (folded) address.value = "";
     dress();

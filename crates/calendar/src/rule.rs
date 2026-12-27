@@ -21,6 +21,10 @@ impl Effort {
         self.0 = self.0.saturating_sub(days);
         enough
     }
+
+    fn is_over(&self) -> bool {
+        self.0 == 0
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -150,7 +154,8 @@ impl Rule {
     /// Kolejne dni reguły zaczętej w dniu `start`, rosnąco: od okresu, w którym leży `from`, do `to`. `visit` kończy, zwracając `false`.
     pub fn walk(&self, start: i64, from: i64, to: i64, effort: &mut Effort, mut visit: impl FnMut(i64) -> bool) {
         let (mut turn, mut days) = (self.turn_with(start, from), Vec::new());
-        while let Some(begin) = self.fill(start, turn, &mut days) {
+        while !effort.is_over() {
+            let Some(begin) = self.fill(start, turn, &mut days) else { return };
             let cost = match self.every {
                 Every::Day => 1,
                 Every::Week => 7,

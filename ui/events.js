@@ -134,15 +134,20 @@ export function createEvents({ changed }) {
     list.scrollTop = 0;
   }
 
+  let told = 0;
   async function ask() {
+    const before = told;
     const now = await invoke("calendars_state").catch(() => null);
-    take(now);
+    if (before === told) take(now); // zdarzenie, które przyszło w tym czasie, jest nowsze
     return shown().length > 0;
   }
 
   $("near").addEventListener("click", () => choose(null));
   gear($("setup"), "calendar");
-  listen("calendars", ({ payload }) => take(payload));
+  listen("calendars", ({ payload }) => {
+    told += 1;
+    take(payload);
+  });
   ask(); // okienko powstaje przed kliknięciem, więc otworzy się już z wydarzeniami
 
   return {

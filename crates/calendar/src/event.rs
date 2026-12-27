@@ -1,7 +1,7 @@
 //! Wydarzenia i to, kiedy naprawdę wypadają.
 
 use crate::{
-    date::{day_of, write, DAY, LAST_YEAR},
+    date::{day_of, here, write, DAY, LAST_YEAR},
     file::Draft,
     rule::{Effort, Rule},
     zone::Zone,
@@ -13,6 +13,8 @@ use std::collections::HashMap;
 pub(crate) const EFFORT: u32 = 4_000_000;
 /// Tyle powtórzeń zbieramy, zanim zostaną te najwcześniejsze.
 const MOST_FOUND: usize = 50_000;
+/// Tyle pojedynczych zmian rozdajemy wydarzeniom z całego pliku. Bez tego tysiące wpisów o tym samym UID mnożyłyby się przez siebie.
+const MOST_INSTEAD: usize = 1_000_000;
 /// O dłuższy okres nikt nie pyta: miesiąc w okienku to sześć tygodni.
 const LONGEST_RANGE: i64 = 400 * DAY;
 /// Dłuższe wydarzenie to pomyłka w pliku.
@@ -96,11 +98,14 @@ impl Calendar {
                 instead.entry(draft.id.clone()).or_default().push(stamp);
             }
         }
+        let mut left = MOST_INSTEAD;
         for mut draft in drafts.into_iter().filter(|draft| !draft.cancelled) {
             if draft.instead.is_some() {
                 (draft.rules, draft.extra, draft.skipped) = Default::default();
             } else if let Some(stamps) = instead.get(&draft.id) {
-                draft.skipped.extend(stamps);
+                let some = &stamps[..stamps.len().min(left)];
+                left -= some.len();
+                draft.skipped.extend(some);
             }
             self.events.extend(self.event(draft, effort));
         }
@@ -111,6 +116,7 @@ impl Calendar {
         let start = self.settled(draft.start?);
         let (days, seconds) = match (draft.end.map(|end| self.settled(end)), draft.length) {
             (Some(end), _) if start.clock == Clock::Day => ((end.wall - start.wall).div_euclid(DAY), 0),
+            (Some(end), _) if start.clock == Clock::Local => (0, self.seen_by(end, Clock::Local) - start.wall),
             (Some(end), _) => (0, self.moment(end) - self.moment(start)),
             (None, Some((days, seconds))) if start.clock == Clock::Day => (days + seconds / DAY, 0),
             (None, Some(length)) => length,
@@ -155,6 +161,7 @@ impl Calendar {
     fn wall(&self, utc: i64, clock: Clock) -> i64 {
         match clock {
             Clock::Zone(number) => self.zone(number).map_or(utc, |zone| zone.to_wall(utc)),
+            Clock::Local => here(utc),
             _ => utc,
         }
     }
@@ -368,6 +375,30 @@ mod tests {
         }
         assert_eq!(calendar.between(i64::MAX, i64::MIN, 9).len(), 0);
         assert_eq!(calendar.between(i64::MAX, i64::MAX, 9).len(), 2); // ostatni dzień kalendarza
+    }
+
+    /// Niektóre programy podają strefę, a nie opisują jej. Godziny są wtedy z zegara tego komputera, a koniec i wyjątki w UTC trzeba na niego przeliczyć.
+    #[test]
+    fn a_zone_without_a_description_still_ends_and_skips_well() {
+        for day in ["20260302", "20260702"] {
+            let first = moment(day) + 8 * 3600;
+            let (wall, utc) = (|moment: i64| write(moment).replace(['-', ':'], ""), |moment: i64| write(moment).replace(['-', ':'], "") + "Z");
+            let event = format!(
+                "UID:a\nDTSTART;TZID=Nowhere/Known:{}\nDTEND:{}\nRRULE:FREQ=DAILY;UNTIL={}\nEXDATE:{}",
+                wall(here(first)), utc(first + 1800), utc(first + 3 * DAY), utc(first + DAY),
+            );
+            let found: Vec<_> = calendar(&[&event]).between(first - 5 * DAY, first + 9 * DAY, 99).into_iter().map(|one| (one.start, one.end)).collect();
+            let expected: Vec<_> = [0, 2, 3].map(|day| (write(here(first + day * DAY)), write(here(first + day * DAY) + 1800))).into();
+            assert_eq!(found, expected);
+        }
+    }
+
+    #[test]
+    fn events_of_one_name_do_not_multiply() {
+        let (plain, changed) = ("BEGIN:VEVENT\nUID:a\nDTSTART:20260101T080000Z\nEND:VEVENT\n", "BEGIN:VEVENT\nUID:a\nRECURRENCE-ID:20260101T090000Z\nDTSTART:20260101T100000Z\nEND:VEVENT\n");
+        let found = Calendar::read(format!("BEGIN:VCALENDAR\n{}{}END:VCALENDAR", plain.repeat(3000), changed.repeat(3000)).as_bytes()).unwrap();
+        assert_eq!(found.events.len(), 6000);
+        assert_eq!(found.events.iter().map(|event| event.skipped.len()).sum::<usize>(), MOST_INSTEAD);
     }
 
     #[test]

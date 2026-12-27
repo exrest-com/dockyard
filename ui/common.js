@@ -187,3 +187,9 @@ paintGlass();
 
 // Menu przeglądarki (Odśwież, Zbadaj…) nie ma tu czego szukać. Faza capture, bo ikony zatrzymują to zdarzenie, zanim dotarłoby do okna.
 addEventListener("contextmenu", (event) => event.preventDefault(), { capture: true });
+
+/** Pytanie „Na pewno?” znika, gdy człowiek odchodzi od guzika. Palec „schodzi” z niego po każdym stuknięciu, więc to się nie liczy. */
+export function onAway(node, forget) {
+  node.addEventListener("blur", forget);
+  node.addEventListener("pointerleave", (event) => event.pointerType !== "touch" && forget());
+}

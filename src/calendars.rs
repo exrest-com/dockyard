@@ -94,6 +94,7 @@ struct Board {
     events: Option<Arc<Calendar>>,
     /// Kiedy przyszła ostatnia dobra odpowiedź, w sekundach od 1970 roku.
     seen: Option<u64>,
+    /// Kiedy skończyło się ostatnie pytanie, także nieudane.
     tried: Option<Instant>,
     trouble: Option<Trouble>,
     busy: bool,
@@ -102,13 +103,13 @@ struct Board {
 
 impl Board {
     fn with(link: Link, events: Calendar) -> Self {
-        let mut board = Self { link: Some(link), tried: Some(Instant::now()), ..Self::default() };
+        let mut board = Self { link: Some(link), ..Self::default() };
         board.take(Ok(events));
         board
     }
 
     fn take(&mut self, found: Result<Calendar, Trouble>) {
-        self.busy = false;
+        (self.busy, self.tried) = (false, Some(Instant::now()));
         match found {
             Ok(events) => (self.events, self.seen, self.trouble, self.failures) = (Some(Arc::new(events)), Some(seconds()), None, 0),
             // Poprzednie wydarzenia zostają: wczorajszy plan jest lepszy niż żaden.
@@ -116,9 +117,9 @@ impl Board {
         }
     }
 
-    /// Ile poczekać z następnym pytaniem. `None`: nie ma o co pytać.
+    /// Ile poczekać z następnym pytaniem. `None`: nie ma o co pytać albo pytanie trwa.
     fn until(&self, opened: bool) -> Option<Duration> {
-        self.link.as_ref()?;
+        self.link.as_ref().filter(|_| !self.busy)?;
         let gap = match self.failures {
             0 if opened => FRESH,
             0 => EVERY,
@@ -183,7 +184,13 @@ pub enum Change {
 pub fn start(app: &AppHandle) {
     let (wake, asked) = channel();
     let entries = app.state::<Store>().peek(|config| config.calendars.clone());
-    let boards = entries.iter().map(|entry| (entry.id, Board { link: secret::read(&credential(entry.id)), ..Board::default() })).collect();
+    let mut boards: BTreeMap<_, _> = entries.iter().map(|entry| (entry.id, Board { link: secret::read(&credential(entry.id)), ..Board::default() })).collect();
+    for (entry, link) in left_behind(&entries, |id| secret::read(&credential(id))) {
+        boards.insert(entry.id, Board { link: Some(link), ..Board::default() });
+        if let Err(message) = app.state::<Store>().update(|config| config.calendars.push(entry)) {
+            eprintln!("kalendarze: {message}");
+        }
+    }
     app.manage(Calendars { boards: Mutex::new(boards), wake, told: Mutex::default(), turn: Mutex::default() });
     let app = app.clone();
     // Bez włączonego kalendarza ten wątek tylko śpi.
@@ -192,8 +199,14 @@ pub fn start(app: &AppHandle) {
         loop {
             let (due, wait) = next(&app, opened);
             if !due.is_empty() {
-                // Razem, żeby jeden milczący serwer nie wstrzymał pozostałych kalendarzy.
-                thread::scope(|all| due.iter().for_each(|id| drop(all.spawn(|| ask(&app, *id)))));
+                // Każdy osobno, żeby jeden milczący serwer nie wstrzymał pozostałych kalendarzy.
+                for id in due {
+                    if let Some(link) = begin(&app, id) {
+                        let app = app.clone();
+                        thread::spawn(move || ask(&app, id, &link));
+                    }
+                }
+                tell(&app);
                 opened = false;
                 continue;
             }
@@ -220,22 +233,39 @@ fn next(app: &AppHandle, opened: bool) -> (Vec<u8>, Option<Duration>) {
     (due, on().filter_map(|(_, board)| board.until(false)).min())
 }
 
-fn ask(app: &AppHandle, id: u8) {
+fn begin(app: &AppHandle, id: u8) -> Option<Link> {
     let state = app.state::<Calendars>();
-    let link = {
-        let mut boards = state.boards.lock().unwrap();
-        let Some(board) = boards.get_mut(&id) else { return };
-        (board.busy, board.tried) = (true, Some(Instant::now()));
-        board.link.clone()
-    };
-    let Some(link) = link else { return };
-    tell(app);
-    let found = load(&link);
+    let mut boards = state.boards.lock().unwrap();
+    let board = boards.get_mut(&id)?;
+    board.busy = board.link.is_some();
+    board.link.clone()
+}
+
+fn ask(app: &AppHandle, id: u8, link: &Link) {
+    let found = load(link);
     // W tym czasie kalendarz mogli odłączyć, a pod jego numerem może już być inny.
-    if let Some(board) = state.boards.lock().unwrap().get_mut(&id).filter(|board| board.link.as_ref() == Some(&link)) {
+    if let Some(board) = app.state::<Calendars>().boards.lock().unwrap().get_mut(&id).filter(|board| board.link.as_ref() == Some(link)) {
         board.take(found);
     }
     tell(app);
+    wake(app, false); // wątek ma policzyć, kiedy zapyta następnym razem
+}
+
+/// Adresy, które zostały w Windows, chociaż ustawienia przepadły. Wracają na listę, bo inaczej nikt by o nich nie wiedział ani nie mógł ich usunąć.
+fn left_behind<T>(entries: &[Entry], read: impl Fn(u8) -> Option<T>) -> Vec<(Entry, T)> {
+    let mut list = entries.to_vec();
+    let mut found = Vec::new();
+    for id in 1..=MOST as u8 {
+        if list.len() >= MOST || entries.iter().any(|entry| entry.id == id) {
+            continue;
+        }
+        if let Some(link) = read(id) {
+            let entry = Entry { id, name: String::new(), color: free_tone(&list), on: true };
+            list.push(entry.clone());
+            found.push((entry, link));
+        }
+    }
+    found
 }
 
 fn load(link: &Link) -> Result<Calendar, Trouble> {
@@ -254,8 +284,11 @@ fn view(app: &AppHandle) -> View {
     let entries = app.state::<Store>().peek(|config| config.calendars.clone());
     let state = app.state::<Calendars>();
     let boards = state.boards.lock().unwrap();
-    let calendars = entries.into_iter().map(|entry| {
+    let calendars = entries.into_iter().map(|mut entry| {
         let board = boards.get(&entry.id);
+        if entry.name.is_empty() {
+            entry.name = board.map(Board::usual_name).unwrap_or_default();
+        }
         let link = board.and_then(|board| board.link.as_ref());
         let trouble = if link.is_none() { Some(lost()) } else { board.and_then(|board| board.trouble).map(sorry) };
         Seen { host: link.map(Link::host).unwrap_or_default(), seen: board.and_then(|board| board.seen), busy: board.is_some_and(|board| board.busy), trouble, entry }
@@ -491,6 +524,13 @@ mod tests {
         (0..40).for_each(|_| board.take(Err(Trouble::Gone)));
         assert!(board.until(false).unwrap() <= EVERY);
         assert!(board.events.is_some() && board.seen.is_some(), "ostatnie wydarzenia zostają");
+        board.busy = true;
+        assert_eq!((board.until(true), board.until(false)), (None, None), "o ten sam kalendarz nie pytamy dwa razy naraz");
+        // Serwer milczał całą minutę, a przerwa liczy się od końca.
+        board.tried = Instant::now().checked_sub(LIMIT);
+        (board.failures, board.busy) = (0, true);
+        board.take(Err(Trouble::Away));
+        assert!(board.until(false).unwrap() > AGAIN / 2);
         board.take(Ok(Calendar::read(FILE).unwrap()));
         assert_eq!((board.trouble, board.failures), (None, 0));
     }
@@ -503,6 +543,16 @@ mod tests {
         assert_eq!(Board::with(link("a"), Calendar::read(FILE).unwrap()).usual_name(), "Praca");
         assert_eq!(Board::with(link("a"), Calendar::read(b"BEGIN:VCALENDAR").unwrap()).usual_name(), "calendar.example.org");
         assert_eq!(tidy(&format!(" a\n{} ", "ż".repeat(99))).chars().count(), NAME);
+    }
+
+    #[test]
+    fn addresses_come_back_when_the_settings_are_lost() {
+        let kept = |id: u8| [2, 3, 5].contains(&id).then_some(id);
+        let found = left_behind(&[entry(3, Tone::Accent)], kept);
+        let expected = |id, color| (Entry { id, name: String::new(), color, on: true }, id);
+        assert_eq!(found, [expected(2, Tone::Teal), expected(5, Tone::Amber)]);
+        assert!(left_behind(&[], |_| None::<u8>).is_empty());
+        assert_eq!(left_behind(&(20..27).map(|id| entry(id, Tone::Pink)).collect::<Vec<_>>(), kept).len(), 1, "nie więcej, niż się mieści");
     }
 
     /// Tak wysyła to ui/center-calendars.js, a kolory zna ui/calendar-tones.css.
