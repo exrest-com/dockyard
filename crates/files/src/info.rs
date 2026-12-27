@@ -54,7 +54,7 @@ pub fn info(path: &str) -> Reply<Info> {
     })?;
     if path::is_root(&path) {
         let drive = places::drives().into_iter().find(|drive| drive.path == path);
-        let kind = drive.map_or(pick("Folder w sieci", "Network folder"), |drive| drive.kind.words()).into();
+        let kind = drive.map_or(pick("Folder w sieci", "Network folder"), |drive| drive.words()).into();
         return Ok(Info { name: list::name_of(&path), kind, items: count(&path), path, ..Default::default() });
     }
     let name = path::last(&path).to_owned();

@@ -3,7 +3,7 @@
 import { look, sleep, style } from "./preview.mjs";
 
 /** Runs in the page, after the plain fake from preview.mjs. */
-function disk({ now, maximized, start }) {
+function disk({ now, maximized, start, drives }) {
   // A fixed clock, a Thursday at noon, so that the day groups are the same on every run.
   const Real = Date, off = now - Real.now();
   window.Date = class extends Real { constructor(...a) { if (a.length) super(...a); else super(Real.now() + off); } static now() { return Real.now() + off; } };
@@ -37,6 +37,9 @@ function disk({ now, maximized, start }) {
     ])])], 20, { label: "Windows", free: 259 * 1024 ** 3, total: 930 * 1024 ** 3 }),
     folder("D:", [folder("Zapisy", many(3, (i) => `zapis ${i + 1}.zip`)), file("instalator.exe", 60 * MB)], 20, { label: "Gry", free: 1.1 * 1024 ** 4, total: 2 * 1024 ** 4 }),
   ] };
+  // `drives`: every kind of a drive. Almost full, on a cable, a stick, one in the network that does not answer, and an empty disc drive.
+  const GB = 1024 ** 3;
+  if (drives) root.children.push(folder("E:", [folder("Kopie")], 20, { label: "Kopia zapasowa", portable: true, free: 38 * GB, total: 931 * GB }), folder("F:", [file("prezentacja.pdf", 4 * MB)], 20, { label: "Pendrive", kind: "removable", free: 21.4 * GB, total: 57.6 * GB }), folder("G:", [], 20, { kind: "disc" }), folder("Z:", [folder("Wspólne")], 20, { kind: "network", silent: true }));
   const HOME = "C:\\Users\\Someone";
   const bin = [], undo = [];
   const parts = (path) => path.replace(/\\+$/, "").split("\\");
@@ -47,7 +50,7 @@ function disk({ now, maximized, start }) {
   const join = (at, name) => at.replace(/\\+$/, "") + "\\" + name;
   const ext = (name) => (name.includes(".") ? name.split(".").at(-1).toLowerCase() : "");
   const show = (node) => (node.link ? node.name.replace(/\.lnk$/i, "") : node.name);
-  const entry = (node, path, place = null) => ({ name: node.label ?? show(node), path: dir(path), folder: Boolean(node.children), size: node.children ? null : node.size, changed: Math.round(node.changed), kind: node.children ? "Folder plików" : KINDS[ext(node.name)] ?? "Plik", hidden: Boolean(node.hidden), link: Boolean(node.link), place });
+  const entry = (node, path, place = null) => ({ name: node.label ?? (path.length === 2 ? `Dysk ${path}` : show(node)), path: dir(path), folder: Boolean(node.children), size: node.children ? null : node.size, changed: Math.round(node.changed), kind: node.children ? "Folder plików" : KINDS[ext(node.name)] ?? "Plik", hidden: Boolean(node.hidden), link: Boolean(node.link), place });
   const gone = () => { throw "Tego folderu już nie ma."; };
   function free(at, name) { // like Windows: name, name (2), name (3)
     if (!child(at, name)) return name;
@@ -57,7 +60,8 @@ function disk({ now, maximized, start }) {
   const take = (path) => { const at = find(up(path)), node = find(path); if (!node) throw "Tego pliku już nie ma."; at.children.splice(at.children.indexOf(node), 1); return node; };
   const add = (node, to) => { const at = find(to) ?? gone(); node.name = free(at, node.name); at.children.push(node); return join(to, node.name); };
   const places = () => ({ favorites: [["recent", "Ostatnie", "recent:"], ["desktop", "Pulpit"], ["documents", "Dokumenty"], ["downloads", "Pobrane"], ["pictures", "Obrazy"], ["music", "Muzyka"], ["videos", "Wideo"]].map(([id, name, path]) => ({ id, name, path: path ?? join(HOME, name) })),
-    drives: root.children.map((node, i) => ({ name: node.label, path: node.name + "\\", kind: node.usb ? "removable" : "fixed", free: node.free, total: node.total })) });
+    drives: root.children.map(drive), binned: window.quiet ? null : bin.length });
+  const drive = (node) => ({ name: node.label ?? `Dysk ${node.name}`, path: node.name + "\\", kind: node.kind ?? "fixed", portable: Boolean(node.portable), free: node.free ?? null, total: node.total ?? null, asked: Boolean(node.silent) });
   const list = (path) => {
     const special = { "recent:": "Ostatnie", "bin:": "Kosz", "computer:": "Ten komputer" }[path];
     if (special) {
@@ -69,7 +73,7 @@ function disk({ now, maximized, start }) {
     if (node.closed) throw "Nie masz dostępu do tego folderu.";
     const names = parts(path).map((_, i, all) => find(all.slice(0, i + 1).join("\\")).name), drive = find(names[0]); // long names, even when asked with short ones
     const crumbs = names.map((_, i) => { const at = dir(names.slice(0, i + 1).join("\\")), it = find(at); return { name: it.label ?? it.name, path: at }; });
-    return { path: crumbs.at(-1).path, name: crumbs.at(-1).name, crumbs, up: names.length > 1 ? dir(up(path)) : "computer:", entries: node.children.map((each) => entry(each, join(names.join("\\"), each.name))), free: drive.free, total: drive.total, writable: true };
+    return { path: crumbs.at(-1).path, name: crumbs.at(-1).name, crumbs, up: names.length > 1 ? dir(up(path)) : "computer:", entries: node.children.map((each) => entry(each, join(names.join("\\"), each.name))), free: drive.free ?? null, total: drive.total ?? null, writable: true };
   };
   const info = (path) => {
     const binned = bin.find(({ id }) => path.includes(id));
@@ -78,7 +82,7 @@ function disk({ now, maximized, start }) {
     return { name, path, kind, size, created: Math.round(node.changed) - 2 * day * (node.pic === 4), changed, dimensions: node.dimensions ?? null, duration: node.duration ?? null, items: node.children?.length ?? null, target: node.link ? "C:\\Programy\\Edytor\\edytor.exe" : null };
   };
   const ACTS = {
-    copy({ paths, to }) { const made = paths.map((path) => add(structuredClone(find(path)), to)); undo.push(() => (made.forEach(take), [])); return [made, `Skopiowano: ${made.length}`]; },
+    copy({ paths, to }) { const there = find(parts(to)[0]); for (const path of paths) there.free -= find(path).size ?? 0; const made = paths.map((path) => add(structuredClone(find(path)), to)); undo.push(() => (made.forEach(take), [])); return [made, `Skopiowano: ${made.length}`]; },
     move({ paths, to }) { const from = paths.map(up), made = paths.map((path) => add(take(path), to)); undo.push(() => made.map((path, i) => add(take(path), from[i]))); return [made, `Przeniesiono: ${made.length}`]; },
     delete({ paths }) { const ids = paths.map((was) => { const id = "R" + ++count; bin.push({ id, was, node: take(was) }); return id; }); undo.push(() => restore(ids)); return [[], `Przeniesiono do Kosza: ${ids.length}`]; },
     rename({ path, name }) { const node = find(path), old = node.name, at = up(path); if (child(find(at), name) && child(find(at), name) !== node) throw "Plik o tej nazwie już tu jest."; node.name = node.link ? name + ".lnk" : name; undo.push(() => { node.name = old; return [join(at, old)]; }); return [[join(at, node.name)], "Zmieniono nazwę"]; },
@@ -125,7 +129,7 @@ function disk({ now, maximized, start }) {
       const gone = ids.slice(0, ids.length - (window.keeps ?? 0)); for (const id of gone) bin.splice(bin.findIndex((each) => each.id === id), 1);
       return { gone: gone.length, stopped: gone.length < ids.length };
     },
-    files_empty: () => { if (!window.refused) bin.length = 0; return null; },
+    files_empty: () => { if (!window.refused) { find("C:").free += bin.reduce((sum, { node }) => sum + (node.size ?? 0), 0); bin.length = 0; } return null; },
     files_copy({ paths, cut }) { clip = { paths, cut }; return null; }, files_clipboard: () => clip,
     files_drag: () => new Promise((done) => (drag = done)),
     files_run({ path }) { const node = find(path); return node?.children ? path : null; },
@@ -135,7 +139,10 @@ function disk({ now, maximized, start }) {
   window.__TAURI__.core.invoke = async (name, args) => { if (!(name in answers)) return old(name, args); calls.push([name, args]); return answers[name](args ?? {}); };
   window.outside = [join("D:", "instalator.exe")];
   (window.chrome ??= {}).webview = { postMessageWithAdditionalObjects: (message, files) => { const turn = Number(/^files-drop (\d+)$/.exec(message)[1]); calls.push(["post", { turn, files: files.length }]); setTimeout(() => fire("files-dropped", { turn, paths: outside }), 30); } };
-  window.disk = { find, HOME, bin, list, take, add, file, folder, release: (how = "move") => { drag?.(how); drag = null; }, dragging: () => Boolean(drag), names: (path) => find(path).children.map((node) => node.name), clip: () => clip, change: (path) => fire("files-changed", { paths: [path] }) };
+  window.disk = { find, HOME, bin, list, take, add, file, folder, release: (how = "move") => { drag?.(how); drag = null; }, dragging: () => Boolean(drag), names: (path) => find(path).children.map((node) => node.name), clip: () => clip, change: (path) => fire("files-changed", { paths: [path] }),
+    /** A drive that answers late: with a name and numbers, or without them. */
+    answer: (name, about = {}) => { const node = find(name); Object.assign(node, { silent: false }, about); fire("files-drive", { path: name + "\\", drive: drive(node) }); },
+    plug: (name, about) => { root.children.push(folder(name, [], 0, about)); fire("files-drives", null); }, unplug: (name) => { root.children.splice(root.children.indexOf(find(name)), 1); fire("files-drives", null); } };
 }
 
 export const HOME = "C:\\Users\\Someone";
@@ -149,12 +156,12 @@ const KEYS = { " ": ["Space", 32], Enter: ["Enter", 13], Escape: ["Escape", 27],
 export const [ALT, CTRL, SHIFT] = [1, 2, 8];
 
 /** Opens the window in one of the looks. The mouse and the keys go through the browser protocol. */
-export async function files({ look: id = "tiles", w = 1200, h = 726, scheme = "dark", start = {}, maximized = false } = {}) {
+export async function files({ look: id = "tiles", w = 1200, h = 726, scheme = "dark", start = {}, maximized = false, drives = false } = {}) {
   const styled = (explorer) => { const own = style(explorer === "columns" ? "macos" : "dockyard"); return { style: own, docked: explorer === "columns", launchpad: explorer === "columns", explorer }; };
   const P = await look("theme.css", { look: styled(id) }, "files", w, h, scheme);
   logs.push(P.log);
   await P.send("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: 1, mobile: false, screenWidth: 1600, screenHeight: 1000 });
-  await P.send("Page.addScriptToEvaluateOnNewDocument", { source: `(${disk})(${JSON.stringify({ now: NOON, maximized, start })})` });
+  await P.send("Page.addScriptToEvaluateOnNewDocument", { source: `(${disk})(${JSON.stringify({ now: NOON, maximized, start, drives })})` });
   await P.go((await P.run("return location.href")).replace("theme.css", "files.html"), 700);
   await P.run(`window.$$ = (what) => [...document.querySelectorAll(what)]; window.$1 = (what) => document.querySelector(what);
     window.item = (name, root = document) => [...root.querySelectorAll(".it")].find((n) => n.entry.name === name);

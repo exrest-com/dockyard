@@ -5,7 +5,7 @@ use crate::{
     center::{self, Part},
     config::{lenient, Store},
     own::{self, Button, Own},
-    pins, shell, win, Reply,
+    pins, shell, trash, win, Reply,
 };
 use ::files::{Act, Acts, Clip, Done, Effect, Entry, Erased, Info, Listing, Places, Text, Watch};
 use serde::{Deserialize, Deserializer, Serialize};
@@ -30,7 +30,13 @@ use windows::{
     ApplicationModel::DataTransfer::{DataRequestedEventArgs, DataTransferManager},
     Foundation::TypedEventHandler,
     Storage::{IStorageItem, StorageFile, StorageFolder},
-    Win32::{Foundation::HWND, UI::Shell::IDataTransferManagerInterop},
+    Win32::{
+        Foundation::{HWND, LPARAM, LRESULT, WPARAM},
+        UI::{
+            Shell::{DefSubclassProc, IDataTransferManagerInterop, SetWindowSubclass},
+            WindowsAndMessaging::{DBT_DEVICEARRIVAL, DBT_DEVICEREMOVECOMPLETE, DBT_DEVTYP_VOLUME, DEV_BROADCAST_HDR, WM_DEVICECHANGE, WM_NCDESTROY},
+        },
+    },
 };
 
 pub static WINDOW: Own = Own::new(
@@ -57,12 +63,22 @@ pub struct Options {
     hidden: bool,
     /// Czy widać panel ze szczegółami.
     side: bool,
+    /// Zwinięte grupy w panelu bocznym.
+    folded: Vec<Group>,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Self { tiles: InTiles::Grid, columns: InColumns::Columns, sort: Sort::Name, down: false, hidden: false, side: true }
+        Self { tiles: InTiles::Grid, columns: InColumns::Columns, sort: Sort::Name, down: false, hidden: false, side: true, folded: Vec::new() }
     }
+}
+
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Group {
+    Places,
+    Drives,
+    Other,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
@@ -173,6 +189,7 @@ pub fn open(app: &AppHandle, place: Option<String>, select: Option<String>) -> R
     };
     WINDOW.open(app, before, |window| window.disable_drag_drop_handler(), |window| {
         catch_drops(window);
+        hear_drives(window);
         let app = app.clone();
         window.on_window_event(move |event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
@@ -230,6 +247,48 @@ pub fn catch_drops(window: &WebviewWindow) {
     });
 }
 
+/// Mówi stronie o dyskach to, czego sama nie zobaczy: spóźnioną odpowiedź oraz to, że dysk podłączono albo odłączono.
+/// O tym drugim Windows zawiadamia każde duże okno, więc nikt nie musi co chwilę sprawdzać.
+pub fn hear_drives(window: &WebviewWindow) {
+    let app = window.app_handle().clone();
+    ::files::on_drive(move |path, drive| {
+        if WINDOW.exists() {
+            let _ = app.emit_to(WINDOW.label, "files-drive", json!({ "path": path, "drive": drive }));
+        }
+    });
+    let app = window.app_handle().clone();
+    let hwnd = owner(window);
+    let _ = window.run_on_main_thread(move || unsafe { // wolno tylko z wątku okna
+        let app = Box::into_raw(Box::new(app));
+        if !SetWindowSubclass(HWND(hwnd as _), Some(on_device), 2, app as usize).as_bool() {
+            drop(Box::from_raw(app));
+        }
+    });
+}
+
+unsafe extern "system" fn on_device(hwnd: HWND, message: u32, w: WPARAM, l: LPARAM, _: usize, app: usize) -> LRESULT {
+    let app = app as *mut AppHandle;
+    match message {
+        WM_DEVICECHANGE if is_drive(w, l) => drop((*app).emit_to(WINDOW.label, "files-drives", ())),
+        WM_NCDESTROY => drop(Box::from_raw(app)), // ostatnia wiadomość okna
+        _ => {}
+    }
+    DefSubclassProc(hwnd, message, w, l)
+}
+
+/// Tylko dyski, także sieciowe i płyta włożona do napędu. O myszy albo słuchawkach Windows mówi tą samą drogą.
+unsafe fn is_drive(w: WPARAM, l: LPARAM) -> bool {
+    let news = [DBT_DEVICEARRIVAL, DBT_DEVICEREMOVECOMPLETE].contains(&(w.0 as u32));
+    news && (l.0 as *const DEV_BROADCAST_HDR).as_ref().is_some_and(|about| about.dbch_devicetype == DBT_DEVTYP_VOLUME)
+}
+
+/// W Koszu przybyło albo ubyło. Woła to `src/trash.rs`, gdy i tak już to policzył.
+pub fn tell_bin(app: &AppHandle) {
+    if WINDOW.exists() {
+        let _ = app.emit_to(WINDOW.label, "files-bin", json!({ "count": trash::known(app) }));
+    }
+}
+
 /// Wiadomość musi być napisem: przy każdej innej biblioteka okien zgłasza błąd i przeglądarka nie pyta już nas.
 fn dropped(args: &ICoreWebView2WebMessageReceivedEventArgs) -> Option<Value> {
     let text = |raw: PWSTR| unsafe {
@@ -263,19 +322,32 @@ fn owner(window: &WebviewWindow) -> isize {
     window.hwnd().map_or(0, |hwnd| hwnd.0 as isize)
 }
 
+/// Panel boczny. `binned` to liczba rzeczy w Koszu, gdy program ją zna.
+#[derive(Serialize)]
+pub struct Side {
+    #[serde(flatten)]
+    places: Places,
+    binned: Option<i64>,
+}
+
+async fn side(app: &AppHandle) -> Reply<Side> {
+    let places = away(::files::places).await?;
+    Ok(Side { places, binned: trash::known(app) })
+}
+
 #[derive(Serialize)]
 pub struct Start {
     #[serde(flatten)]
     want: Want,
     options: Options,
-    places: Places,
+    places: Side,
 }
 
 #[tauri::command]
 pub async fn files_start(app: AppHandle) -> Reply<Start> {
     let want = std::mem::take(&mut *app.state::<Files>().want.lock().unwrap());
     let options = app.state::<Store>().peek(|config| config.files.clone());
-    Ok(Start { want, options, places: away(::files::places).await? })
+    Ok(Start { want, options, places: side(&app).await? })
 }
 
 #[tauri::command]
@@ -284,8 +356,8 @@ pub async fn files_options(app: AppHandle, options: Options) -> Reply<()> {
 }
 
 #[tauri::command]
-pub async fn files_places() -> Reply<Places> {
-    away(::files::places).await
+pub async fn files_places(app: AppHandle) -> Reply<Side> {
+    side(&app).await
 }
 
 #[tauri::command]
@@ -573,9 +645,20 @@ mod tests {
         struct File(#[serde(deserialize_with = "options_from_file")] Options);
         let read = |value: Value| serde_json::from_value::<File>(value).unwrap().0;
         assert_eq!(read(json!({ "columns": "gallery", "down": true })), Options { columns: InColumns::Gallery, down: true, ..Options::default() });
+        assert_eq!(read(json!({ "folded": ["drives"] })), Options { folded: vec![Group::Drives], ..Options::default() });
         assert_eq!(read(json!({ "sort": "kolor" })), Options::default());
         assert_eq!(read(json!([1])), Options::default());
-        assert_eq!(serde_json::to_value(Options::default()).unwrap(), json!({ "tiles": "grid", "columns": "columns", "sort": "name", "down": false, "hidden": false, "side": true }));
+        assert_eq!(serde_json::to_value(Options::default()).unwrap(), json!({ "tiles": "grid", "columns": "columns", "sort": "name", "down": false, "hidden": false, "side": true, "folded": [] }));
+    }
+
+    #[test]
+    fn only_drives_matter_among_new_devices() {
+        let about = |kind| DEV_BROADCAST_HDR { dbch_devicetype: kind, ..Default::default() };
+        let (drive, mouse) = (about(DBT_DEVTYP_VOLUME), about(windows::Win32::UI::WindowsAndMessaging::DBT_DEVTYP_DEVICEINTERFACE));
+        let heard = |event: u32, about: Option<&DEV_BROADCAST_HDR>| unsafe { is_drive(WPARAM(event as _), LPARAM(about.map_or(0, |about| about as *const _ as _))) };
+        assert!(heard(DBT_DEVICEARRIVAL, Some(&drive)) && heard(DBT_DEVICEREMOVECOMPLETE, Some(&drive)));
+        assert!(!heard(DBT_DEVICEARRIVAL, Some(&mouse)) && !heard(DBT_DEVICEARRIVAL, None));
+        assert!(!heard(7, Some(&drive))); // „coś się zmieniło”, bez wskaźnika na opis
     }
 
     /// Te nazwy wysyła strona.

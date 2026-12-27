@@ -243,7 +243,7 @@ pub fn kind(name: &str, folder: bool) -> String {
 /// Dyski jako foldery.
 fn computer() -> Vec<Entry> {
     let entry = |drive: places::Drive| Entry {
-        kind: drive.kind.words().to_owned(),
+        kind: drive.words().to_owned(),
         name: drive.name,
         path: drive.path,
         folder: true,

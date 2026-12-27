@@ -6,7 +6,7 @@ use ::files::{Act, Done};
 use serde::Serialize;
 use std::{
     sync::{
-        atomic::{AtomicBool, AtomicU32, Ordering::SeqCst},
+        atomic::{AtomicBool, AtomicI64, AtomicU32, Ordering::SeqCst},
         mpsc::{channel, Sender},
         Mutex,
     },
@@ -43,6 +43,8 @@ const PLACE: &str = "shell:RecycleBinFolder";
 #[derive(Default)]
 pub struct Trash {
     full: AtomicBool,
+    /// Ile rzeczy było w nim ostatnio.
+    count: AtomicI64,
     /// Okno, które słucha zmian w Koszu (HWND). Jest tylko wtedy, gdy Kosz stoi na półce.
     ear: Mutex<Option<isize>>,
 }
@@ -80,11 +82,22 @@ fn count() -> Option<i64> {
 /// Zagląda do Kosza, a półkom mówi tylko o zmianie.
 fn look(app: &AppHandle) -> bool {
     let trash = app.state::<Trash>();
-    let Some(full) = count().map(|count| count > 0) else { return trash.full.load(SeqCst) };
+    let Some(count) = count() else { return trash.full.load(SeqCst) };
+    let full = count > 0;
+    if trash.count.swap(count, SeqCst) != count {
+        files::tell_bin(app);
+    }
     if trash.full.swap(full, SeqCst) != full {
         tell(app);
     }
     full
+}
+
+/// Ile rzeczy jest w Koszu, o ile program to wie, bo słucha zmian. Nikogo o to nie pyta.
+pub fn known(app: &AppHandle) -> Option<i64> {
+    let trash = app.try_state::<Trash>()?;
+    let heard = trash.ear.try_lock().is_ok_and(|ear| ear.is_some());
+    heard.then(|| trash.count.load(SeqCst))
 }
 
 /// Po starcie i po przełączeniu w centrum: słucha zmian w Koszu tylko wtedy, gdy ktoś go widzi.
@@ -102,6 +115,7 @@ pub fn settle(app: &AppHandle) {
     }
     drop(ear);
     tell(app);
+    files::tell_bin(app);
 }
 
 /* ---- co da się z nim zrobić ---- */
