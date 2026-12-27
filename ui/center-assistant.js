@@ -1,6 +1,7 @@
 /** Dział „Asystent” w Centrum: konto, model, głos i zgody. Wszystko pamięta program, a strona tylko pyta i zapisuje,
  *  więc logowanie i pobieranie trwają dalej za zamkniętym oknem i widać je też w drugim Centrum. */
 import { el, invoke, listen } from "./common.js";
+import { createInstall, TERMS } from "./install.js";
 import { locale, t } from "./words.js";
 
 const ICONS = {
@@ -246,13 +247,38 @@ export async function createAssistant({ row, group, say, ours, on }) {
   const outside = group(t("Sterowanie z innych aplikacji (MCP)", "Control from other apps (MCP)"), [allow], "panel");
   outside.append(el("p", "tip", { textContent: t("To nie jest logowanie. Podłączona aplikacja działa na swoim koncie i dostaje tylko narzędzia do klikania na tym komputerze.", "This is not sign-in. A connected app works on its own account and gets only the tools to click on this computer.") }));
 
+  // Claude Code można zainstalować stąd; gdy się pojawi, wiersz sam zmieni się w „Połącz”.
+  const get = el("span", "get");
+  const terms = el("p", "tip", { textContent: TERMS, hidden: true });
+  outside.append(terms);
+  const install = createInstall(() => {
+    install.dress(getCode, "claude", { brief: true });
+    getCode.hidden ||= install.step("claude") !== "install";
+    showCode();
+    if (get.isConnected && getCode.hidden) askLinks();
+  });
+  const getCode = install.button("claude");
+  get.append(getCode);
+
+  /** Wiersze powstają od nowa, a kłopot z instalacją zna tylko `install`; gdy minie, wraca zwykły opis. */
+  function showCode() {
+    const text = get.closest(".card")?.querySelector("small");
+    terms.hidden = !text || getCode.hidden;
+    const now = text && (install.trouble("claude") || text.dataset.about);
+    if (text && text.textContent !== now) text.textContent = now;
+  }
+
   const askLinks = latest(async () => {
     try {
       return await invoke("agent_connections");
     } catch (reason) {
       complain(reason);
     }
-  }, (all) => all && allow.parentNode.replaceChildren(allow, ...all.map(connection)));
+  }, (all) => {
+    if (!all) return;
+    allow.parentNode.replaceChildren(allow, ...all.map(connection));
+    showCode();
+  });
 
   function connection({ app, name, installed, connected, detail }) {
     const button = quiet(connected ? t("Rozłącz", "Disconnect") : t("Połącz", "Connect"), async () => {
@@ -267,7 +293,11 @@ export async function createAssistant({ row, group, say, ours, on }) {
       askLinks();
     }, { ariaLabel: `${connected ? t("Rozłącz", "Disconnect") : t("Połącz", "Connect")} ${name}` });
     const state = !installed ? t("Nie ma na tym komputerze", "Not on this computer") : connected ? t("Połączono", "Connected") : t("Nie połączono", "Not connected");
-    return row(app === "code" && shared ? `${name} (${shared})` : name, detail || state, app === "code" ? ICONS.code : ICONS.desktop, installed ? button : el("i"));
+    const box = row(app === "code" && shared ? `${name} (${shared})` : name, detail || state, app === "code" ? ICONS.code : ICONS.desktop, installed ? button : app === "code" ? get : el("i"));
+    const text = box.querySelector("small");
+    text.dataset.about = text.textContent;
+    text.setAttribute("role", "status");
+    return box;
   }
 
   /* ---- głos ---- */
@@ -522,6 +552,7 @@ export async function createAssistant({ row, group, say, ours, on }) {
     askOptions();
     askVoice();
     recall();
+    install.ask();
     askAccounts().then(askLinks);
   }
   refresh();

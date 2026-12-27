@@ -6,10 +6,11 @@ import { createPad } from "./center-launchpad.js";
 import { createStyles } from "./center-look.js";
 import { el, invoke, label, listen, onOpen, warms } from "./common.js";
 import { createHeat } from "./heat.js";
+import { CONSENT, createInstall, TERMS } from "./install.js";
 import { rings, logo } from "./limits-ring.js";
 import { MAKERS, owner, SIGN, why } from "./limits-words.js";
 import { SIGN as BOT } from "./openbot-words.js";
-import { NOTE, paintCover } from "./player.js";
+import { AERI_SWITCH, NOTE, paintCover } from "./player.js";
 import { degrees, describe } from "./sky.js";
 import { locale, t } from "./words.js";
 
@@ -23,7 +24,7 @@ const draw = (path) => `<svg viewBox="0 0 20 20" aria-hidden="true">${path}</svg
 /** Nazwy części są też w src/center.rs. `needs` to część, bez której przełącznik na razie nic nie zmienia. */
 const PARTS = {
   bar: { name: t("Pasek", "Bar"), on: t("Zamiast paska Windows", "Instead of the Windows bar"), off: t("Działa pasek Windows", "The Windows bar works"), icon: '<rect x="2.5" y="4" width="15" height="12" rx="2.2"/><path d="M5.5 13h2M9 13h2M12.5 13h2"/>' },
-  shelf: { name: t("Półka", "Shelf"), on: t("Skróty na dole ekranu", "Shortcuts at the bottom of the screen"), off: t("Schowana", "Hidden"), icon: '<path d="M3 15.5h14"/><rect x="4" y="8.5" width="4.4" height="4.4" rx="1.2"/><rect x="11.6" y="8.5" width="4.4" height="4.4" rx="1.2"/>' },
+  shelf: { name: t("Półka", "Shelf"), on: t("Skróty zawsze pod ręką", "Shortcuts always at hand"), off: t("Schowana", "Hidden"), icon: '<path d="M3 15.5h14"/><rect x="4" y="8.5" width="4.4" height="4.4" rx="1.2"/><rect x="11.6" y="8.5" width="4.4" height="4.4" rx="1.2"/>' },
   always: { name: t("Półka na wierzchu", "Shelf on top"), on: t("Nie chowa się pod oknami", "Stays above windows"), off: t("Chowa się pod oknami", "Hides under windows"), needs: "shelf", icon: '<rect x="3" y="3.5" width="11" height="8.5" rx="1.8"/><rect x="6.5" y="9.5" width="10.5" height="7" rx="1.8" fill="currentColor" stroke="none"/>' },
   trash: { name: t("Kosz", "Recycle Bin"), on: t("Na prawym końcu półki", "At the right end of the shelf"), off: t("Nie ma go na półce", "Not on the shelf"), needs: "shelf", icon: '<path d="M4 5.8h12M8 5.6V4.2c0-.6.4-1 1-1h2c.6 0 1 .4 1 1v1.4M5.6 6l.7 9.3c.1.9.7 1.5 1.6 1.5h4.2c.9 0 1.5-.6 1.6-1.5l.7-9.3M8.5 8.8l.2 5M11.5 8.8l-.2 5"/>' },
   start: { name: t("Start", "Start"), on: t("Menu od Dockyard", "Dockyard's menu"), off: t("Menu z Windows", "Windows menu"), needs: "bar", icon: '<rect x="3.5" y="3.5" width="5.4" height="5.4" rx="1.5"/><rect x="11.1" y="3.5" width="5.4" height="5.4" rx="1.5"/><rect x="3.5" y="11.1" width="5.4" height="5.4" rx="1.5"/><rect x="11.1" y="11.1" width="5.4" height="5.4" rx="1.5"/>' },
@@ -48,7 +49,7 @@ let state = {}; // nazwa części → czy włączona
 const say = (text) => ($("note").textContent = text);
 const heat = createHeat(say);
 const pad = createPad({ say, on: (part) => state[part] !== false });
-const styles = createStyles({ stage, say, on: (part) => state[part] !== false, grows: big, tell: () => tell() });
+const styles = createStyles({ stage, say, on: (part) => state[part] !== false, flip, icon: (part) => PARTS[part]?.icon, grows: big, tell: () => tell() });
 
 /** Menu z boku. Nowy dział to nowy wpis: `page` buduje jego treść, `stage` pokazuje nad nią podgląd pulpitu,
  *  `start` i `stop` mówią, od kiedy do kiedy ktoś na niego patrzy, a `leave`, że poszedł do innego działu.
@@ -57,7 +58,7 @@ const styles = createStyles({ stage, say, on: (part) => state[part] !== false, g
 const SECTIONS = [
   { name: t("Wygląd", "Look"), stage: true, keys: true, page: () => styles.nodes, stop: styles.stop, icon: '<path d="M10 3a7 7 0 1 0 0 14c1.4 0 1.9-.9 1.5-1.9-.5-1.3.2-2.4 1.6-2.4h1.5c1.5 0 2.4-1 2.4-2.6C17 6.1 13.9 3 10 3Z"/><circle class="dot" cx="6.7" cy="9.8" r="1.1"/><circle class="dot" cx="9.3" cy="6.5" r="1.1"/><circle class="dot" cx="13" cy="7.5" r="1.1"/>' },
   { name: t("Nakładki", "Overlays"), stage: true, page: overlays, start: () => pad.ask(), icon: '<rect x="2.8" y="3.5" width="14.4" height="13" rx="2.4"/><path d="M6 13.3h8"/>' },
-  { name: t("Widgety", "Widgets"), stage: true, page: widgets, start: () => limitState.ask().then(() => state.limits && invoke("limits_check", { now: false })), icon: '<rect x="3" y="3" width="6" height="8" rx="1.7"/><rect x="11" y="3" width="6" height="4.6" rx="1.7"/><rect x="3" y="13" width="6" height="4" rx="1.7"/><rect x="11" y="9.6" width="6" height="7.4" rx="1.7"/>' },
+  { name: t("Widgety", "Widgets"), stage: true, page: widgets, start: lookAround, icon: '<rect x="3" y="3" width="6" height="8" rx="1.7"/><rect x="11" y="3" width="6" height="4.6" rx="1.7"/><rect x="3" y="13" width="6" height="4" rx="1.7"/><rect x="11" y="9.6" width="6" height="7.4" rx="1.7"/>' },
   { name: t("Wentylatory", "Fans"), page: () => heat.nodes, start: heat.start, stop: heat.stop, icon: '<circle cx="10" cy="10" r="1.6"/><path d="M10 8.4c-1.6-1.7-1.7-5 .6-5.3 2.500-.3 2.800 3.300.9 5.600M11.400 10.800c2.300-.5 5.100 1.100 4.200 3.200-1 2.300-4.300.8-5.300-2M8.600 10.800c-.7 2.200-3.500 3.900-4.900 2.100-1.500-2 1.400-4.100 4.300-3.500"/>' },
   { name: t("Asystent", "Assistant"), page: assistant, load: meet, start: () => meet().then((mind) => mind.start()), stop: () => mind?.then((mind) => mind.stop()), leave: () => mind?.then((mind) => mind.leave()), icon: PARTS.assistant.icon },
   { name: t("Program", "Program"), stage: true, page: program, start: () => heard(), icon: PARTS.autostart.icon },
@@ -69,6 +70,13 @@ let hot = ""; // część, na którą wskazuje mysz
 
 const cards = new Map();
 
+/** Etykieta klika pierwszy guzik, jaki w sobie znajdzie, a w wierszu bywa ich więcej. Ma przestawiać przełącznik. */
+let switches = 0;
+function names(box, input) {
+  input.id ||= `switch-${(switches += 1)}`;
+  box.htmlFor = input.id;
+}
+
 function card(key) {
   const { name, icon } = PARTS[key];
   const box = el("label", "card");
@@ -79,6 +87,7 @@ function card(key) {
   text.append(el("b", "", { textContent: name }), el("small"));
   box.innerHTML = draw(icon);
   box.append(text, input);
+  names(box, input);
   watch(box, key);
   cards.set(key, box);
   return box;
@@ -86,11 +95,13 @@ function card(key) {
 
 /** Wiersz ustawień. `control` to przełącznik, lista albo przycisk; bez niego klika się cały wiersz. */
 function row(name, about, icon, control) {
-  const box = el(!control ? "button" : control.type === "checkbox" ? "label" : "div", "card");
+  const flips = control?.type === "checkbox";
+  const box = el(!control ? "button" : flips ? "label" : "div", "card");
   box.innerHTML = draw(icon);
   const text = el("span");
   text.append(el("b", "", { textContent: name }), el("small", "", { textContent: about }));
   box.append(text, ...(control ? [control] : []));
+  if (flips) names(box, control);
   return box;
 }
 
@@ -163,6 +174,54 @@ const townRow = row(t("Miejscowość", "Place"), "", '<path d="M10 17s5.2-4.7 5.
 const playerRow = row("YouTube Music", t("Gdzie ma się otwierać", "Where it opens"), '<rect x="2.8" y="4.5" width="14.4" height="11" rx="2.6"/><path d="m8.5 7.8 3.8 2.2-3.8 2.2Z"/>', player);
 
 playerRow.hidden = true;
+/** Gdzie zalogować się na konto, jeśli to nieoczywiste. */
+const HINTS = {
+  aeri: `${t("Do konta zalogujesz się w ustawieniach Aeri.", "Sign in to your account in the Aeri settings.")} ${AERI_SWITCH}`,
+  own: t("Do konta Google zalogujesz się tylko w przeglądarce.", "Sign in to your Google account only in the browser."),
+};
+const playerHint = el("p", "terms");
+const aeriHint = el("p", "terms", { textContent: `${t("Aeri to lekki, darmowy odtwarzacz YouTube Music. Pobierzemy go z GitHuba jego autorów.", "Aeri is a light, free YouTube Music player. It comes from its makers' GitHub.")} ${CONSENT}` });
+
+/** Brakujące i starsze programy: guziki stoją przy kontach, przy odtwarzaczu i przy OpenBocie. */
+const install = createInstall(() => fetching());
+const aeri = install.button("aeri");
+player.before(aeri);
+const openbotRow = row("OpenBot", "", PARTS.openbot.icon, install.button("openbot"));
+for (const box of [playerRow, openbotRow]) box.querySelector("small").setAttribute("role", "status"); // tu widać też, co się nie udało
+/** Czytnik ekranu powtarza każdą zmianę, więc tego samego nie piszemy drugi raz. */
+const write = (node, text) => node.textContent !== text && (node.textContent = text);
+let looked = null; // kiedy wiadomo, ile wierszy tu będzie
+let played = null;
+function lookAround() {
+  const programs = install.ask();
+  programs.then(install.check);
+  const people = limitState.ask();
+  people.then(() => state.limits && invoke("limits_check", { now: false }));
+  looked = Promise.all([programs, people]);
+}
+const terms = el("p", "terms", { textContent: TERMS });
+function fetching() {
+  install.dress(aeri, "aeri");
+  playerRow.hidden = player.options.length < 2 && aeri.hidden;
+  player.hidden = player.options.length < 2;
+  write(playerRow.querySelector("small"), install.trouble("aeri") || (player.hidden && player.options.length ? `${t("Teraz", "Now")}: ${player.options[0].text}` : t("Gdzie ma się otwierać", "Where it opens")));
+  playerHint.textContent = HINTS[player.value] ?? "";
+  playerHint.hidden = playerRow.hidden || !playerHint.textContent;
+  aeriHint.hidden = aeri.hidden;
+  const seen = new Set();
+  for (const box of accounts.children) {
+    const [kind, button, text] = [box.dataset.kind, box.querySelector("button"), box.querySelector("small")];
+    install.dress(button, kind, { brief: true, stale: box.dataset.trouble === "unclear" });
+    button.hidden ||= seen.has(kind); // jeden program ma kilka kont
+    if (!button.hidden) seen.add(kind);
+    write(text, (!button.hidden && install.trouble(kind)) || box.dataset.about);
+  }
+  const get = openbotRow.querySelector("button");
+  install.dress(get, "openbot", { brief: true });
+  openbotRow.hidden = get.hidden;
+  write(openbotRow.querySelector("small"), install.trouble("openbot") || t("Nie ma na tym komputerze", "Not on this computer"));
+  terms.hidden = ![...accounts.children].some((box) => install.step(box.dataset.kind) === "install") && get.hidden;
+}
 
 /** Przełącznik, który czeka na prawdziwy stan. */
 function option(name) {
@@ -204,12 +263,12 @@ const musicState = follow("music_state", (music) => {
   others.disabled = !music;
   others.checked = Boolean(music?.others);
   const places = music?.places ?? [];
-  playerRow.hidden = places.length < 2;
   // Lista może być właśnie rozwinięta, więc bez potrzeby jej nie ruszamy.
   if (places.map(({ id }) => id).join() !== [...player.options].map(({ value }) => value).join()) {
     player.replaceChildren(...places.map(({ id, name }) => el("option", "", { value: id, textContent: name })));
   }
   player.value = music?.place ?? "";
+  fetching();
 });
 naming.addEventListener("change", () => townState.change("show_place", { on: naming.checked }));
 others.addEventListener("change", () => musicState.change("music_others", { on: others.checked }));
@@ -298,7 +357,7 @@ const accounts = el("div", "panel");
 const accountRows = new Map();
 const DETAILS = {
   apart: [t("Osobno", "Separately"), t("Każde konto we własnym polu", "Each account in its own field"), '<rect x="2.5" y="5" width="6.500" height="10" rx="2.500"/><rect x="11" y="5" width="6.500" height="10" rx="2.500"/>'],
-  percent: [t("Procenty", "Percentages"), t("Ile już poszło", "How much is used"), '<path d="m5 15 10-10"/><circle cx="6" cy="6.5" r="2"/><circle cx="14" cy="13.5" r="2"/>'],
+  percent: [t("Procenty", "Percentages"), t("Ile zostało", "How much is left"), '<path d="m5 15 10-10"/><circle cx="6" cy="6.5" r="2"/><circle cx="14" cy="13.5" r="2"/>'],
   reset: [t("Odnowienie", "Renewal"), t("O której limit wróci", "When the limit is back"), '<circle cx="10" cy="10" r="6.8"/><path d="M10 6v4.200l2.700 1.600"/>'],
   name: [t("Nazwa konta", "Account name"), t("Obok pierścieni", "Next to the rings"), '<circle cx="10" cy="7" r="3"/><path d="M4.500 16.500c.6-3 2.700-4.500 5.500-4.500s4.900 1.500 5.500 4.500"/>'],
   brand: [t("Kolor z logo", "Colour of the logo"), t("Zamiast koloru ze stylu", "Instead of the style's colour"), SECTIONS[0].icon],
@@ -318,28 +377,62 @@ const limitState = follow("limits_state", (view) => {
       const box = row(MAKERS[source.kind][0], "", "", input);
       box.firstChild.outerHTML = logo(source.kind);
       input.addEventListener("change", () => limitState.change("limits_show", { id: source.id, on: input.checked }));
+      input.before(install.button(source.kind));
+      box.dataset.kind = source.kind;
+      box.querySelector("small").setAttribute("role", "status");
       accountRows.set(source.id, box);
     }
     const box = accountRows.get(source.id);
-    const [text, input] = [box.querySelector("small"), box.querySelector("input")];
-    text.textContent = source.trouble && !source.usage ? why(source)[0] : owner(source);
+    const input = box.querySelector("input");
+    box.dataset.trouble = source.trouble ?? "";
+    box.dataset.about = source.trouble && !source.usage ? why(source)[0] : owner(source);
     [input.disabled, input.checked] = [false, source.on];
     input.ariaLabel = `${t("Pokazuj na pasku", "Show on the bar")}: ${MAKERS[source.kind][0]}, ${owner(source)}`;
     return box;
   });
   if (list.length !== accounts.childElementCount || list.some((box, index) => accounts.children[index] !== box)) accounts.replaceChildren(...list);
+  fetching();
 });
+
+/** Dokąd prowadzi zębatka z okienka widgetu. Nazwy zna też `Widget` w src/center.rs. */
+const SPOTS = {
+  music: () => [sound.querySelector(".panel")],
+  limits: () => [accounts, shape.querySelector(".panel")],
+  openbot: () => [openbotRow.hidden ? cards.get("openbot") : openbotRow],
+};
+let sound, shape; // grupy ustawień muzyki i wyglądu limitów
+
+/** Program zostawił w notatce, czyje ustawienia pokazać. Bierze je strona, na którą ktoś już patrzy. */
+async function arrive() {
+  if (shown.page !== widgets) return;
+  const at = (await invoke("left_note"))?.at;
+  if (!Object.hasOwn(SPOTS, at ?? "")) return;
+  invoke("leave_note", { note: { at: null } });
+  // Wiersze nad tym miejscem dopiero przybywają. Szukanie programów bywa długie, więc nie czekamy bez końca.
+  await Promise.race([Promise.all([looked, played]), new Promise((done) => setTimeout(done, 700))]);
+  if (!open || shown.page !== widgets) return;
+  const nodes = SPOTS[at]();
+  const box = nodes[0].closest(".group");
+  box.tabIndex = -1;
+  box.focus({ preventScroll: true });
+  nodes[0].scrollIntoView({ block: "center" });
+  for (const node of nodes) node.classList.add("called");
+  setTimeout(() => nodes.forEach((node) => node.classList.remove("called")), 1800);
+}
 
 /** Przełączniki widgetów, a pod nimi ustawienia tych, które je mają. */
 function widgets() {
   const people = el("section", "group");
-  people.append(el("h2", "", { textContent: t("Limity: konta na pasku", "Limits: accounts on the bar") }), accounts);
+  people.append(el("h2", "", { textContent: t("Limity: konta na pasku", "Limits: accounts on the bar") }), accounts, openbotRow, terms);
   const pair = el("div", "pair");
+  shape = group(t("Limity: co widać", "Limits: what is shown"), Object.entries(DETAILS).map(([key, [name, about, icon]]) => row(name, about, icon, details[key])), "panel");
+  sound = group(t("Muzyka", "Music"), [playerRow, row(t("Inne aplikacje", "Other apps"), t("Muzyka też z przeglądarek", "Music from browsers too"), PARTS.music.icon, others)], "panel");
+  sound.append(playerHint, aeriHint);
   pair.append(
     people,
-    group(t("Limity: co widać", "Limits: what is shown"), Object.entries(DETAILS).map(([key, [name, about, icon]]) => row(name, about, icon, details[key])), "panel"),
+    shape,
     group(t("Pogoda", "Weather"), [townRow, row(t("Nazwa miejscowości", "Place name"), t("Widoczna w okienku pogody", "Shown in the weather pop-up"), '<path d="M4 6V4.5h12V6M10 4.5v11M7.5 15.5h5"/>', naming)], "panel"),
-    group(t("Muzyka", "Music"), [playerRow, row(t("Inne aplikacje", "Other apps"), t("Muzyka też z przeglądarek", "Music from browsers too"), PARTS.music.icon, others)], "panel"),
+    sound,
   );
   return [group(t("Na pasku", "On the bar"), ["weather", "music", "github", "meters", "limits", "openbot"].map(card)), pair];
 }
@@ -505,7 +598,7 @@ function dress() {
   townState.ask();
   release.ask();
   outside();
-  musicState.ask().then(play);
+  played = musicState.ask().then(play);
   ask("github_news").then(news);
   ask("items").then(pinned);
   ask("groups").then(running);
@@ -544,6 +637,7 @@ function wake() {
   refresh(); // autostart można zmienić też w Menedżerze zadań
   dress();
   styles.ask(); // do folderu ze stylami mogło coś trafić
+  arrive();
 }
 function rest() {
   open = false;
@@ -563,7 +657,10 @@ await listen("parts", ({ payload }) => {
 await listen("update", ({ payload }) => release.tell(payload), ours);
 await listen("limits", ({ payload }) => limitState.tell(payload));
 await listen("close", rest, ours);
-await listen("center-section", ({ payload }) => visit(SECTIONS[payload] ?? shown), ours);
+await listen("center-section", ({ payload }) => {
+  visit(SECTIONS[payload] ?? shown);
+  if (open) arrive(); // zamknięte okienko zrobi to przy otwarciu
+}, ours);
 await hear("landed", () => pad.ask()); // pasek i dok stoją już w nowym miejscu, więc siatka Launchpada liczy się od nowa
 await hear("place", () => {
   townState.ask();

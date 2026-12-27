@@ -35,10 +35,12 @@
 .pad .absent { margin: 0; padding: 4px 2px; color: var(--muted); }
 .monitor { position: relative; flex: none; width: 264px; overflow: hidden; border-radius: 10px; background: linear-gradient(rgb(12 11 20 / 42%), rgb(12 11 20 / 42%)), var(--wall, none) 50% 50% / cover no-repeat, #23242b; }
 .monitor i { display: block; background: rgb(255 255 255 / 82%); }
-.monitor .field { position: absolute; top: 4%; left: 50%; width: 12%; height: 3.4%; border-radius: 3px; translate: -50% 0; opacity: .4; }
+.monitor .field { position: absolute; top: 4%; left: var(--middle); width: 12%; height: 3.4%; border-radius: 3px; translate: -50% 0; opacity: .4; }
 .monitor .icons { position: absolute; display: grid; place-items: center; transition: left .3s var(--ease), top .3s var(--ease), width .3s var(--ease), height .3s var(--ease); }
 .monitor .icons i { width: var(--size); aspect-ratio: 1; border-radius: 24%; transition: width .3s var(--ease); }
-.monitor .dots { position: absolute; bottom: calc(var(--dock) + 2.5%); left: 50%; display: flex; gap: 3px; translate: -50% 0; }
+.monitor .dots { position: absolute; bottom: calc(var(--low) + 2.5%); left: var(--middle); display: flex; gap: 3px; translate: -50% 0; }
 .monitor .dots i { width: 2.5px; height: 2.5px; border-radius: 50%; opacity: .45; }
 .monitor .dots i:first-child { opacity: 1; }
 .monitor .dock { position: absolute; bottom: 1.5%; left: 50%; width: 34%; height: calc(var(--dock) - 2.5%); border-radius: 4px; translate: -50% 0; opacity: .3; }
+.monitor:is([data-dock="left"], [data-dock="right"]) .dock { top: 50%; bottom: auto; left: .85%; width: calc(var(--dock) - 1.4%); height: 60%; translate: 0 -50%; }
+.monitor[data-dock="right"] .dock { right: .85%; left: auto; }

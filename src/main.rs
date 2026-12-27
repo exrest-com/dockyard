@@ -2,6 +2,7 @@
 
 mod aeri;
 mod agent;
+mod autohide;
 mod browsers;
 mod center;
 mod center_window;
@@ -18,6 +19,7 @@ mod files;
 mod github;
 mod github_window;
 mod glass;
+mod install;
 mod island;
 mod keys;
 mod language;
@@ -579,17 +581,16 @@ fn show_popup_about(app: &AppHandle, popup: Popup, about: Option<String>, screen
         }
         return reveal_popup(app, popup, &window);
     }
-    let (screen, line) = if popup == Popup::Picker {
-        let (shelf, screen) = dock::bar_rect(app).ok_or(tauri::Error::WindowNotFound)?;
-        (screen, Line::Above(shelf.top))
+    let (_, title, size) = popup.shape();
+    let (screen, side, line) = if popup == Popup::Picker {
+        dock::picker_place(app, size).ok_or(tauri::Error::WindowNotFound)?
     } else {
         let screen = screen.or_else(win::primary_screen).ok_or(tauri::Error::WindowNotFound)?;
         let line = bar_line(app, &screen);
-        (screen, line)
+        let spot = popup.piece().and_then(|piece| app.state::<Store>().peek(|config| config.look.style().holds(piece)));
+        (screen, side_of(popup, spot, over), line)
     };
-    let (_, title, size) = popup.shape();
-    let spot = popup.piece().and_then(|piece| app.state::<Store>().peek(|config| config.look.style().holds(piece)));
-    place_popup(&window, &screen, size, side_of(popup, spot, over), line)?;
+    place_popup(&window, &screen, size, side, line)?;
     window.set_title(title)?;
     reveal_popup(app, popup, &window)
 }
@@ -1157,6 +1158,7 @@ fn main() {
             center::center_set,
             language::language_state,
             language::language_set,
+            center::widget_settings,
             center_window::center_window,
             own::own_spot,
             center_window::center_button,
@@ -1187,11 +1189,13 @@ fn main() {
             update::update_history,
             update::update_check,
             update::update_install,
+            install::install_state,
+            install::install_check,
+            install::install_start,
             limits::limits_state,
             limits::limits_check,
             limits::limits_show,
             limits::limits_option,
-            limits::limits_settings,
             openbot::openbot_state,
             openbot::openbot_check,
             openbot::openbot_open,
@@ -1292,6 +1296,9 @@ fn main() {
             music::music_press,
             music::loudness::music_volume,
             music::loudness::music_turn,
+            music::loudness::music_level,
+            music::loudness::music_mute,
+            music::modes::music_modes,
             music::music_play,
             music::music_open,
             music::music_quit,
@@ -1316,6 +1323,7 @@ fn main() {
             app.manage(Tray::default());
             app.manage(load::Meter::default());
             app.manage(Cache::default());
+            app.manage(install::Install::default());
             app.manage(Located::default());
             app.manage(PopupTurn::default());
             app.manage(spare::Spare::default());

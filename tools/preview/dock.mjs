@@ -1,52 +1,10 @@
 // Checks the shelf page (ui/bar.html) in both looks: today's shelf, and the macOS dock with running programs.
 // Clicks and drags are real mouse events sent to the page, so they take the same path as the owner's mouse.
-// Run it from the project folder with PREVIEW_PORT=9821. It takes about a minute and a half, so it gives itself more time than the other scripts.
-process.env.PREVIEW_LIMIT ??= "170";
-const { look, end, style, sleep } = await import("./preview.mjs");
-
-const bad = [];
-const check = (ok, name, detail = "") => {
-  console.log(ok ? "ok  " : "BAD ", name, detail);
-  if (!ok) bad.push(name);
-};
-const logs = [];
-const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+// Run it from the project folder with PREVIEW_PORT=9821. It takes more than a minute. The dock at the side of the screen is in dock-side.mjs.
+import { BIN, away, calls, center, check, find, finish, ga, gb, groups, last, logs, look, middle, mouse, open, pins, rects, same, style, tap, wait } from "./dock-rig.mjs";
 
 // Today's look: five pinned programs, nothing running on the dock.
 const plain = ["Notatnik", "Kalkulator", "Przeglądarka", "Ustawienia", "Poczta"].map((name, i) => ({ name, target: `C:\\app${i}.exe`, also: [] }));
-// The dock: two pinned programs are running (one of them in use), one pinned is closed on the other side, a running one is not pinned.
-const pins = [
-  { name: "Browser", target: "C:\\browser.exe", also: ["c:\\browser.exe"] },
-  { name: "Terminal", target: "C:\\term.exe", also: ["c:\\ter\\wt.exe"] },
-  { name: "Calc", target: "C:\\calc.exe", also: [] },
-  { name: "Mail", target: "C:\\mail.exe", also: [] },
-];
-const groups = [
-  { target: "C:\\browser.exe", name: "Browser", windows: [{ id: 1, title: "Docs" }], active: true },
-  { target: "C:\\ter\\WT.exe", name: "Terminal", windows: [{ id: 2, title: "sh" }], active: false },
-  { target: "D:\\Game.exe", name: "Game", windows: [{ id: 3, title: "Game" }], active: false },
-  { target: "D:\\Music.exe", name: "Music", windows: [{ id: 4, title: "a" }, { id: 5, title: "b" }], active: false },
-];
-
-const rects = (P, selector) => P.run(`return [...document.querySelectorAll(${JSON.stringify(selector)})].map((n) => { const r = n.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height, r: r.right, b: r.bottom }; })`);
-const calls = (P, name) => P.run(`return calls.filter(([n]) => n === ${JSON.stringify(name)}).map(([, a]) => a)`);
-const last = async (P, name) => (await calls(P, name)).at(-1);
-const mouse = (P, type, x, y, button = "none", buttons = 0) => P.send("Input.dispatchMouseEvent", { type, x, y, button, buttons, clickCount: 1 });
-const center = (P, selector, index) => P.run(`const r = document.querySelectorAll(${JSON.stringify(selector)})[${index}].getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]`);
-const wait = (ms = 380) => sleep(ms);
-
-/** Moves onto an icon, waits for the magnification to settle, then presses where the icon is now. */
-async function tap(P, selector, index, button = "left") {
-  const [x, y] = await center(P, selector, index);
-  await mouse(P, "mouseMoved", x, y);
-  await wait();
-  const [px, py] = await center(P, selector, index);
-  await mouse(P, "mousePressed", px, py, button, button === "right" ? 2 : 1);
-  await mouse(P, "mouseReleased", px, py, button, 0);
-  await wait(200);
-}
-
-const open = `fire("dock", { mode: "open", over: true }); await new Promise((r) => setTimeout(r, 300))`;
 
 // 1. Today's look: the same pictures and positions as before the change (before.mjs took them from the committed page).
 for (const scheme of ["dark", "light"]) {
@@ -225,10 +183,7 @@ for (const scheme of ["dark", "light"]) {
 }
 
 // 5. Separators and the Recycle Bin, in both looks.
-const gap = (n) => ({ name: "Separator", target: `dockyard:gap:${n}`, also: [] });
-const [ga, gb] = [gap(1), gap(2)];
 const targets = (list) => list.map(({ target }) => target);
-const BIN = "shell:RecycleBinFolder";
 /** The shelf on a screen 1920 px wide. `window.refusal` is what the program answers instead of taking the files. */
 async function shelfOf({ docked, items, trash = { shown: true, full: false }, scheme = "dark", width = 1100 }) {
   const answers = { items, groups: docked ? groups.slice(2) : [], look: { style: style(docked ? "macos" : "dockyard"), docked }, trash_state: trash, trash_take: { made: [], undo: "Przeniesiono do Kosza: 1", stopped: false, skipped: false }, add_paths: [] };
@@ -243,9 +198,6 @@ async function shelfOf({ docked, items, trash = { shown: true, full: false }, sc
   return P;
 }
 const row = (P) => P.run(`return row()`);
-const away = async (P) => { await mouse(P, "mouseMoved", 5, 5); await P.run(`fire("dock", { mode: "open", over: false })`); await wait(450); };
-const find = async (P, target) => (await P.run(`return [...document.querySelectorAll("[data-target]")].findIndex((n) => n.dataset.target === ${JSON.stringify(target)})`));
-const middle = async (P, target) => center(P, "[data-target]", await find(P, target));
 /** Presses at rest, moves through the points in small steps, and reports how many times the order changed on the way. */
 async function pull(P, target, points, release = true) {
   const [x0, y0] = await middle(P, target);
@@ -447,7 +399,4 @@ for (const docked of [true, false]) {
   await L.shot(`dock-bin-${name}-light`);
 }
 
-console.log(bad.length ? `BAD: ${bad.length} checks failed` : "all checks passed");
-const errors = logs.flat().filter((line) => line && !line.includes("favicon") && !line.includes("404"));
-console.log("errors", JSON.stringify(errors));
-end();
+finish();

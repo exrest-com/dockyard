@@ -586,9 +586,22 @@ mod tests {
         .unwrap();
         assert_eq!((style.bar.height, style.corners, style.glass), (48.0, 20.0, Some(0.0)));
         assert_eq!(style.widths, Widths { weather: Some(64.0), music: Some(42.0), github: Some(480.0), limits: Some(130.0), openbot: None });
-        assert_eq!(style.dock, Dock { apps: false, icon: 24.0, zoom: 2.0 }); // z paskiem na dole programy są na nim
+        assert_eq!(style.dock, Dock { apps: false, side: Side::Bottom, icon: 24.0, zoom: 2.0 }); // z paskiem na dole programy są na nim
         assert_eq!(style.colors.dark, Theme { accent: Some("#aabbcc".into()), tint: None });
         assert_eq!((style.colors.light.accent, style.name.as_str()), (None, "a b"));
+    }
+
+    /// Bok dotyczy tylko doku; zwykła półka zawsze stoi nad paskiem.
+    #[test]
+    fn only_a_dock_stands_at_the_side() {
+        let side = |text: &str| parse(text).map(|style| style.dock.side);
+        for (name, wanted) in [("left", Side::Left), ("right", Side::Right), ("bottom", Side::Bottom)] {
+            assert_eq!(side(&format!(r#"{{ "bar": {{ "edge": "top" }}, "dock": {{ "apps": true, "side": "{name}" }} }}"#)), Ok(wanted));
+            assert_eq!(side(&format!(r#"{{ "bar": {{ "edge": "top" }}, "dock": {{ "side": "{name}" }} }}"#)), Ok(Side::Bottom));
+            assert_eq!(side(&format!(r#"{{ "dock": {{ "apps": true, "side": "{name}" }} }}"#)), Ok(Side::Bottom)); // pasek na dole sam trzyma programy
+        }
+        assert_eq!(side(r#"{ "bar": { "edge": "top" }, "dock": { "apps": true } }"#), Ok(Side::Bottom)); // plik sprzed tego pola
+        assert!(side(r#"{ "dock": { "side": "top" } }"#).is_err());
     }
 
     #[test]

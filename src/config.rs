@@ -4,6 +4,7 @@ use crate::{agent::Options, weather::Place};
 use serde::{de::DeserializeOwned, Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value};
 use std::{
+    collections::BTreeMap,
     fs,
     io::{ErrorKind, Write},
     path::{Path, PathBuf},
@@ -109,6 +110,9 @@ pub struct Config {
     #[serde(deserialize_with = "lenient")]
     pub center_frame: Option<crate::win::Frame>,
     pub items: Vec<Item>,
+    /// Wersje programów, o które już się nie dopominamy: pakiet winget i numer (src/install.rs).
+    #[serde(deserialize_with = "enough_from_file")]
+    pub enough_versions: BTreeMap<String, String>,
     /// Ikony Pliki i Launchpad trafiły już na półkę. Raz: usunięte mają nie wracać.
     pub own_tiles: bool,
 }
@@ -122,9 +126,13 @@ fn language_from_file<'de, D: Deserializer<'de>>(from: D) -> Result<words::Langu
     Ok(lenient(from)?.unwrap_or_default())
 }
 
+fn enough_from_file<'de, D: Deserializer<'de>>(from: D) -> Result<BTreeMap<String, String>, D::Error> {
+    Ok(lenient(from)?.unwrap_or_default())
+}
+
 impl Default for Config {
     fn default() -> Self {
-        Self { language: Default::default(), replace_taskbar: true, always_visible: false, parts: Parts::default(), meters: true, github: true, github_seen: String::new(), github_more: Default::default(), limits: Default::default(), github_frame: None, place: None, show_place: true, agent: Options::default(), voice: Default::default(), music: Default::default(), curve: Default::default(), fans: Default::default(), look: Default::default(), start_sign: Default::default(), launchpad: Vec::new(), launchpad_grid: Default::default(), files: Default::default(), files_frame: None, center_frame: None, items: Vec::new(), own_tiles: false }
+        Self { language: Default::default(), replace_taskbar: true, always_visible: false, parts: Parts::default(), meters: true, github: true, github_seen: String::new(), github_more: Default::default(), limits: Default::default(), github_frame: None, place: None, show_place: true, agent: Options::default(), voice: Default::default(), music: Default::default(), curve: Default::default(), fans: Default::default(), look: Default::default(), start_sign: Default::default(), launchpad: Vec::new(), launchpad_grid: Default::default(), files: Default::default(), files_frame: None, center_frame: None, items: Vec::new(), enough_versions: BTreeMap::new(), own_tiles: false }
     }
 }
 
@@ -183,6 +191,35 @@ fn give_back(into: &mut Value, rest: &Value) {
     }
 }
 
+/// Co z pliku odłożyć na później.
+fn worth_keeping(file: &Value, data: &Config) -> Option<Value> {
+    let mut rest = foreign(file, &serde_json::to_value(data).ok()?)?;
+    // Gniazdo bez krzywej odrzucamy celowo. Oddane do pliku przejęłoby wentylator, gdy tylko krzywa się pojawi.
+    if let Some(Value::Object(fans)) = rest.get_mut("fans") {
+        fans.remove("sockets");
+    }
+    Some(rest)
+}
+
+/// Ustawienia razem z tym, co odłożyła `foreign`. Ona nie odróżnia nieznanego od zepsutego, a zepsuty wpis w pliku kasowałby
+/// przy każdym starcie całą swoją część. Dlatego każdą część czytamy na próbę i dopisujemy tylko to, z czym nic się nie zmienia.
+fn with_foreign(config: &Config, rest: &Value) -> serde_json::Result<Value> {
+    let mut all = serde_json::to_value(config)?;
+    for (key, value) in rest.as_object().into_iter().flatten() {
+        let Some(own) = all.get(key) else {
+            all[key] = value.clone();
+            continue;
+        };
+        let mut whole = own.clone();
+        give_back(&mut whole, value);
+        let read = serde_json::from_value::<Config>(Value::Object(Map::from_iter([(key.clone(), whole.clone())])));
+        if read.and_then(serde_json::to_value).is_ok_and(|read| read.get(key) == Some(own)) {
+            all[key] = whole;
+        }
+    }
+    Ok(all)
+}
+
 impl Store {
     pub fn open(dir: PathBuf) -> Self {
         let (data, writable, file) = match read_patiently(&dir.join("config.json")) {
@@ -195,7 +232,7 @@ impl Store {
             // Plik jest, ale nie da się go odczytać. Zapis skasowałby całą półkę.
             Err(_) => (Config::default(), false, None),
         };
-        let foreign = file.and_then(|file: Value| foreign(&file, &serde_json::to_value(&data).ok()?));
+        let foreign = file.and_then(|file: Value| worth_keeping(&file, &data));
         Self { dir, writable, foreign, data: Mutex::new(data) }
     }
 
@@ -223,10 +260,7 @@ impl Store {
 
     fn write(&self, config: &Config) -> std::io::Result<()> {
         fs::create_dir_all(&self.dir)?;
-        let mut config = serde_json::to_value(config)?;
-        if let Some(foreign) = &self.foreign {
-            give_back(&mut config, foreign);
-        }
+        let config = with_foreign(config, self.foreign.as_ref().unwrap_or(&Value::Null))?;
         let tmp = self.dir.join("config.json.tmp");
         let mut file = fs::File::create(&tmp)?;
         file.write_all(&serde_json::to_vec_pretty(&config)?)?;
@@ -378,6 +412,28 @@ mod tests {
         store.update(|config| config.look = Default::default()).unwrap();
         let saved: Value = serde_json::from_slice(&fs::read(dir.join("config.json")).unwrap()).unwrap();
         assert!(saved["look"]["style"].is_null());
+    }
+
+    /// Zepsuty wpis ma przepaść przy pierwszym zapisie, a nie kasować ustawienie przy każdym starcie.
+    #[test]
+    fn a_broken_entry_does_not_come_back() {
+        let dir = temp_dir("zly-wpis");
+        let file = r#"{ "later": 1, "parts": { "radio": true }, "limits": { "show": { "claude": "tak" }, "brand": true }, "enough_versions": { "a": 7 },
+            "fans": { "on": true, "sockets": ["board/x/fan1"], "later": 2 } }"#;
+        fs::write(dir.join("config.json"), file).unwrap();
+        let read = || serde_json::from_slice::<Value>(&fs::read(dir.join("config.json")).unwrap()).unwrap();
+        let mut limits = serde_json::to_value(crate::limits::Options::default()).unwrap();
+        limits["show"]["codex"] = false.into();
+        let limits: crate::limits::Options = serde_json::from_value(limits).unwrap();
+        Store::open(dir.clone()).update(|config| config.limits = limits.clone()).unwrap();
+        assert_eq!(read()["limits"]["show"], serde_json::json!({ "codex": false }));
+        assert!(Store::open(dir.clone()).get().limits == limits, "wybór zostaje po ponownym uruchomieniu");
+        let saved = read();
+        assert_eq!((&saved["later"], &saved["parts"]["radio"], &saved["fans"]["later"]), (&1.into(), &true.into(), &2.into()), "nieznane zostaje");
+        assert_eq!(saved["fans"]["sockets"], serde_json::json!([]));
+        // Zły wpis przy ustawieniu, którego nikt nie zmienił, niczego nie psuje i znika przy pierwszej zmianie.
+        Store::open(dir.clone()).update(|config| drop(config.enough_versions.insert("b".into(), "1.2".into()))).unwrap();
+        assert_eq!(read()["enough_versions"], serde_json::json!({ "b": "1.2" }));
     }
 
     #[test]

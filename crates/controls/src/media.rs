@@ -30,6 +30,7 @@ use windows::{
         GlobalSystemMediaTransportControlsSessionManager as Manager,
         GlobalSystemMediaTransportControlsSessionPlaybackStatus as PlaybackStatus,
     },
+    Media::MediaPlaybackAutoRepeatMode as RepeatMode,
     Storage::Streams::{DataReader, IRandomAccessStream, IRandomAccessStreamReference, InMemoryRandomAccessStream},
     Win32::Foundation::{ERROR_INVALID_DATA, ERROR_TIMEOUT},
 };
@@ -77,6 +78,7 @@ pub struct Session {
     pub duration: u64,
     pub rate: f64,
     pub can: Can,
+    pub modes: Modes,
     /// Im większa liczba, tym później coś się tu zmieniło.
     pub changed: u64,
     /// Miejsce w utworze w chwili `read`; bieżące podaje `position()`.
@@ -100,7 +102,7 @@ impl Session {
     fn differs(&self, other: &Session) -> bool {
         let key = |s: &Session| (s.id.clone(), s.title.clone(), s.artist.clone(), s.album.clone(), s.duration);
         key(self) != key(other)
-            || (self.playing, self.can, self.rate) != (other.playing, other.can, other.rate)
+            || (self.playing, self.can, self.modes, self.rate) != (other.playing, other.can, other.modes, other.rate)
             || self.cover != other.cover
             || self.position_at(other.read).abs_diff(other.position) > DRIFT
     }
@@ -127,6 +129,56 @@ pub struct Can {
     pub next: bool,
     pub previous: bool,
     pub seek: bool,
+    /// Stronom mówi o tym osobno `music_modes`, bo nie każdy odtwarzacz ma to w Windows.
+    #[serde(skip)]
+    pub shuffle: bool,
+    #[serde(skip)]
+    pub repeat: bool,
+}
+
+/// Losowa kolejność i powtarzanie. Puste pole: odtwarzacz tego nie mówi.
+#[derive(Clone, Copy, PartialEq, Debug, Default, serde::Serialize)]
+pub struct Modes {
+    pub shuffle: Option<bool>,
+    pub repeat: Option<Repeat>,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Repeat {
+    Off,
+    /// Cała lista od nowa.
+    All,
+    /// Ciągle ten sam utwór.
+    One,
+}
+
+impl Repeat {
+    /// Kolejne naciśnięcia jednego przycisku.
+    pub fn next(self) -> Self {
+        match self {
+            Repeat::Off => Repeat::All,
+            Repeat::All => Repeat::One,
+            Repeat::One => Repeat::Off,
+        }
+    }
+
+    fn of(mode: RepeatMode) -> Option<Self> {
+        match mode {
+            RepeatMode::None => Some(Repeat::Off),
+            RepeatMode::List => Some(Repeat::All),
+            RepeatMode::Track => Some(Repeat::One),
+            _ => None,
+        }
+    }
+
+    fn mode(self) -> RepeatMode {
+        match self {
+            Repeat::Off => RepeatMode::None,
+            Repeat::All => RepeatMode::List,
+            Repeat::One => RepeatMode::Track,
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -137,6 +189,8 @@ pub enum Action {
     Previous,
     /// Miejsce w milisekundach.
     Seek(u64),
+    Shuffle(bool),
+    Repeat(Repeat),
 }
 
 enum Event {
@@ -310,6 +364,8 @@ impl Board {
                 Action::Next => remote.TrySkipNextAsync(),
                 Action::Previous => remote.TrySkipPreviousAsync(),
                 Action::Seek(at) => remote.TryChangePlaybackPositionAsync(i64::try_from(at).unwrap_or(0).saturating_mul(10_000)),
+                Action::Shuffle(on) => remote.TryChangeShuffleActiveAsync(on),
+                Action::Repeat(repeat) => remote.TryChangeAutoRepeatModeAsync(repeat.mode()),
             }?)
         };
         match order().map_err(explain(refused()))? {
@@ -344,6 +400,7 @@ struct Track {
 struct State {
     playing: bool,
     can: Can,
+    modes: Modes,
     rate: f64,
     position: u64,
     duration: u64,
@@ -412,6 +469,12 @@ impl Player {
                 next: buttons.IsNextEnabled()?,
                 previous: buttons.IsPreviousEnabled()?,
                 seek: buttons.IsPlaybackPositionEnabled()? && duration > 0,
+                shuffle: buttons.IsShuffleEnabled().unwrap_or(false),
+                repeat: buttons.IsRepeatEnabled().unwrap_or(false),
+            },
+            modes: Modes {
+                shuffle: info.IsShuffleActive().and_then(|on| on.Value()).ok(),
+                repeat: info.AutoRepeatMode().and_then(|mode| mode.Value()).ok().and_then(Repeat::of),
             },
             rate,
             position: if duration > 0 { position.min(duration) } else { position },
@@ -466,6 +529,7 @@ impl Player {
             duration: state.duration,
             rate: state.rate,
             can: state.can,
+            modes: state.modes,
             changed: self.changed,
             position: state.position,
             read: state.read,
@@ -601,6 +665,7 @@ mod tests {
             duration: 200_000,
             rate: 1.0,
             can: Can::default(),
+            modes: Modes::default(),
             changed: 1,
             position: 10_000,
             read: Instant::now(),
@@ -625,8 +690,20 @@ mod tests {
         assert!(!one.differs(&same));
         assert!(one.differs(&Session { position: 90_000, ..same.clone() }), "przewinięcie");
         assert!(one.differs(&Session { playing: false, ..same.clone() }));
+        let modes = Modes { shuffle: Some(true), repeat: None };
+        assert!(one.differs(&Session { modes, ..same.clone() }), "włączono losową kolejność");
         let cover = Some(Cover { id: "x".into(), jpeg: Vec::new().into() });
         assert!(one.differs(&Session { cover, ..same }));
+    }
+
+    #[test]
+    fn one_button_goes_through_all_kinds_of_repeat() {
+        let pressed = |times| (0..times).fold(Repeat::Off, |now, _| now.next());
+        assert_eq!([1, 2, 3].map(pressed), [Repeat::All, Repeat::One, Repeat::Off]);
+        for repeat in [Repeat::Off, Repeat::All, Repeat::One] {
+            assert_eq!(Repeat::of(repeat.mode()), Some(repeat));
+        }
+        assert_eq!(Repeat::of(RepeatMode(7)), None, "czego nie znamy, tego nie udajemy");
     }
 
     #[test]

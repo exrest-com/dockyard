@@ -1,5 +1,7 @@
 /** Okienko OpenBota: czy działa, co planują jego agenci i co zrobić, gdy ich nie widać. */
 import { el, invoke, label, listen, onOpen } from "./common.js";
+import { gear } from "./gear.js";
+import { createInstall, TERMS } from "./install.js";
 import { moment } from "./limits-words.js";
 import { faceOf, lively } from "./openbot-faces.js";
 import { byUrgency, crew, doing, isSure, plans, SIGN, status } from "./openbot-words.js";
@@ -10,6 +12,7 @@ const HOME = "https://github.com/openbot-hub/openbot";
 $("sign").innerHTML = `<svg viewBox="0 0 20 20" aria-hidden="true">${SIGN}</svg>`;
 
 let view = null;
+const install = createInstall(() => draw());
 
 /** Nazwy ustawień są takie jak w OpenBocie; on też ma polską wersję. */
 const HOW = t(
@@ -79,6 +82,9 @@ function draw() {
   $("why").hidden = !reason;
   const [title, text] = $("why").children;
   [title.textContent, text.textContent, $("risk").textContent] = [reason?.[0] ?? "", reason?.[1] ?? "", reason?.[2] ?? ""];
+  if (view.installed) $("get").hidden = true;
+  else install.dress($("get"), "openbot");
+  $("terms").textContent = install.trouble("openbot") || ($("get").hidden ? "" : TERMS);
   $("main").hidden = false;
   $("main").textContent = view.installed ? t("Otwórz OpenBota", "Open OpenBot") : t("Zobacz OpenBota na GitHubie", "See OpenBot on GitHub");
 }
@@ -95,6 +101,8 @@ function fit() {
 }
 new ResizeObserver(fit).observe(document.body);
 
+$("get").addEventListener("click", () => install.start("openbot"));
+gear($("setup"), "openbot");
 $("main").addEventListener("click", () => (view?.installed ? invoke("openbot_open") : invoke("open_from_popup", { target: HOME })));
 addEventListener("keydown", ({ key }) => key === "Escape" && invoke("close_popup"));
 
@@ -104,6 +112,7 @@ await listen("openbot", ({ payload }) => {
   view = payload;
   draw();
 });
+install.ask();
 const first = await invoke("openbot_state");
 if (!told) view = first;
 draw();
@@ -123,4 +132,5 @@ onOpen(() => {
   clearInterval(timer);
   timer = setInterval(draw, 20_000);
   invoke("openbot_check");
+  install.ask();
 });

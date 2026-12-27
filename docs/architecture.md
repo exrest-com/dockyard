@@ -13,8 +13,8 @@ The interface is in English and Polish, and the code comments are in Polish.
 - **Files** (Pliki): our own file window, with tiles in the Dockyard style and columns in the macOS style. Windows itself copies, moves and asks about conflicts,
   and deleting always means the Recycle Bin, which can be emptied there. Windows Explorer stays, and other programs still open it.
 - **Control center** (Centrum sterowania): network, Bluetooth, volume, microphone, brightness, volume of each program and music, in two looks that change with the style. The mouse wheel over the network and sound icons changes
-  the volume without opening anything, and over the music widget it turns down only the player.
-- **Widgets**: weather, music, changes from GitHub, system load and temperatures, and how much of the limits of Claude, Codex and Gemini is used, and what the agents of OpenBot do next (both off by default).
+  the volume without opening anything, and over the music widget or the cover in its pop-up it turns down only the player.
+- **Widgets**: weather, music, changes from GitHub, system load and temperatures, and how much of the limits of Claude, Codex and Gemini is left, and what the agents of OpenBot do next (both off by default).
 - **GitHub in a pop-up**: code, pull requests with file diffs, issues, checks with logs and releases, without a browser. A button in the corner opens the same place in a large window.
   On the left there is every organization of the account, others can be added, and each has its pinned repositories under it. The order of both is changed by dragging or with Alt and the arrow keys (`ui/github-order.js`), and an organization can be folded. The account at the bottom can be changed, and a new one signs in with a code.
 - **Styles**: the bar at the bottom with a shelf, or a thin bar at the top with a dock, as in macOS. Order, widths and colours can be changed on the preview,
@@ -119,7 +119,7 @@ A style goes one way: a file, `src/style.rs`, `src/look.rs`, `ui/look.js`, the p
 - `src/style.rs` reads a file and brings every value within limits (`tidy`), so pages never have to check anything. It knows nothing about windows.
 - `src/look.rs` keeps the choice, answers Dockyard Center and sends the `look` event. A built-in style is not copied to the settings until someone changes it,
   so corrections to it reach everyone.
-- `ui/look.js` turns the style into CSS variables and attributes on `<html>` (`data-edge`, `data-look`, `data-docked`, `data-windows`).
+- `ui/look.js` turns the style into CSS variables and attributes on `<html>` (`data-edge`, `data-look`, `data-docked`, `data-windows`, and `data-side` for a dock at the left or right edge).
 - The field `files` chooses the look of all our own windows, not only of Files: the control center (`data-quick` in `ui/quick.js`), Dockyard Center and the small parts all pages share (switches, sliders, choices, the glint on the glass) read it too, as `data-windows` with `mac` or `own`. The coloured window buttons are shared, in `ui/lights.css` and `ui/lights.js`.
 - The picture on the Start button belongs to the person, not to the style, so it is in the settings (`start_sign`, `src/start_icon.rs`) and travels in the same `look` event. `ui/start-icon.js` draws it on the bar and on the preview.
   A person's own picture is made smaller by the page to 96 pixels and saved as `start.png` in the settings folder. The program checks that it is a readable PNG and never uses the original file again. We do not ship the Apple logo; the apple among our pictures is our own drawing.
@@ -137,7 +137,12 @@ With the bar at the top (`Taskbar::raised`):
 - `src/edge.rs` asks Windows to reserve the space (the same request as `SHAppBarMessage`, but sent straight to the Windows taskbar), so that maximised windows end below the bar and above the dock. Windows gives the space back
   on its own when the program ends, also after a crash. Checked on 25 December 2026.
 - The hidden Windows taskbar keeps its 48 pixels at the bottom. The dock stands there, on every monitor that has a Windows taskbar, and asks only for what is missing.
-  With the shelf turned off these 48 pixels stay empty, because Windows gives no way to take them back without changing its settings.
+  With the shelf turned off or the dock at the side these 48 pixels stay empty, because Windows gives no way to take them back without changing its settings.
+- The dock can also stand at the left or right edge (`dock.side` in the style). It asks Windows for its whole thickness there, between the bar and the bottom of the screen, on every monitor. Only a real dock moves: `side` in `src/look.rs` answers “bottom” for the ordinary shelf, and `ui/look.js` counts the same way.
+  `src/dock.rs` works out every place from the edge inwards (`Rim`), so the window previews, the picker of applications and Launchpad open beside the dock. The page has one layout for all edges: `ui/bar.css` turns the directions with variables under `data-side`, and `ui/bar.js` measures along the dock (`along`).
+- `src/autohide.rs` can give these 48 pixels back when nothing of ours stands at the bottom, by letting the Windows taskbar hide itself. **It is switched off (`ON`)** until someone sees on a real screen that the hidden taskbar does not flash when the pointer touches the bottom edge: Microsoft's documentation says nothing about it.
+  It is a setting of the person, so the program notes in `taskbar-autohide.txt`, before the change, that it was us, and gives it back when the layout changes, when it ends, from the guard after a crash, and at the next start. Turned on by the person, it is never touched; turned off by them, it is not turned on again until the program starts anew.
+  A monitor below another one rules it out, because the taskbar would slide onto it.
 - The dock shows shortcuts and running programs together. `src/pins.rs` finds out which program a shortcut leads to. It ignores arguments that choose nothing in the program and accepts a program that runs from a folder with its version in the name, as Discord does.
 - A separator is a shelf item like any other, `dockyard:gap:N`. It is never launched, no icon is looked up for it, and the assistant's reordering leaves it in place (`around_gaps` in `src/pins.rs`). Without a chosen place it goes between the last two icons,
   because at the very end it would stand next to the fixed line before the programs or the bin.
@@ -222,6 +227,26 @@ Dockyard sees no token, opens no file of theirs and does not talk to anyone's se
   The bar says whose pop-up to open (`about` in `open_popup`), and `aim` in `src/limits.rs` remembers it until the pop-up closes. A click on another account moves the open pop-up there instead of closing it.
 - `ui/limits-ring.js` draws both windows as two joined rings, the five hours outside and the week inside, with the logo in the middle. `ui/limits-words.js` has the texts shared by the bar, the pop-up and Dockyard Center. Claude Code gives the levels for the colours (`warning`, `critical`); for the others they are 75 and 90.
 
+## Programs Dockyard can install
+
+Some widgets need a program that may not be there. Each of them then has a button (`ui/install.js`), and `src/install.rs` does the rest. Nothing is ever installed or updated without a click.
+
+| Program | Installed by | Updated by |
+|---|---|---|
+| Claude Code, Codex, Antigravity CLI | `winget install`, exact package, only from the `winget` source | `winget upgrade` when winget put it there, otherwise its own `update` command |
+| OpenBot | `winget install` | itself |
+| Aeri | the installer from the [releases of its makers](https://github.com/grapedjuice/ytm-rs/releases), checked against the size and SHA-256 that GitHub gives | itself |
+
+- The list is closed. A page sends only the name from the table, never a package or an address. An order with nothing to do is ignored: the program has to be missing or known to be older than the newest one, or the page has to say (`stale`) that the limits cannot be read with it.
+- Codex that belongs to the ChatGPT app (`%LOCALAPPDATA%\OpenAI\Codex\bin`) has no update button, because the app replaces it.
+- Whether something is newer is asked at most once a day for each program, and only when the limits pop-up or the Widgets section opens. A question that failed can be asked again after ten minutes. Winget says what is newest, and the program says its own version. If a program stays older after an update, for example because it follows a slower channel, that version is not offered again, also after a restart (`enough_versions` in `config.json`).
+- Installing means accepting the terms of the maker, so the note next to the button says it before the click. Windows may ask for permission on its own; Dockyard does not answer it.
+- One installer runs at a time, and the next one waits for its turn. After 20 minutes the page says that it takes long, but the installer is never killed halfway and is waited for to its end, so a second one does not start next to it. Downloading Aeri has 15 minutes.
+- The saved installer of Aeri is checked again and stays open for reading only until it ends, so nothing can put another file in its place in between.
+- Some codes of winget are not failures: nothing newer, already installed, and a restart needed to finish. They are described in its own `returnCodes.md`.
+- A program that is already running has the `PATH` from before the installation, so `crates/agent-api/src/winget.rs` looks for new programs where winget puts them.
+- A debug build installs nothing. Nothing was ever really installed by a test: they check only the orders, the choice of the file and its sum.
+
 ## OpenBot
 
 [OpenBot](https://github.com/openbot-hub/openbot) is a separate program with a team of AI agents. The widget shows the agents that allow Local scripts, who of them needs a person or is working, and when their next routine starts. Other agents are not on OpenBot's list, and the pop-up says so. It only shows: it never gives an agent anything to do.
@@ -245,6 +270,15 @@ Both can be open at once, so a change made in one has to be sent as an event tha
 The menu on the left is the same in both, and `center-window.mjs` compares it down to every computed style. A section that is large and rarely visited can load its code on the first visit (`load` in `SECTIONS`), as the assistant's does (`ui/center-assistant.js`).
 
 `center::open_at` in `src/center.rs` opens Dockyard Center on a chosen section: in the large window when it can be seen, otherwise in the pop-up. The number of the section is written twice, in `SECTIONS` and in `src/center.rs`, and a test compares them.
+The pop-ups of music, limits and OpenBot have a gear in the corner (`ui/gear.js`) and no settings of their own. It calls `widget_settings` with a name from a closed list. The name waits in the note of the window as `at`, and `arrive` in `ui/center.js` takes it once somebody looks at the page: it scrolls to the settings of that widget and marks them for a moment. So it works the same for an open Center, a closed one and a page that is still loading. A new gear is one entry in `Widget` and one in `SPOTS`, and a test compares them.
+Where YouTube Music opens, what Aeri is and whether music from other programs is shown are only in the Widgets section. When a player cannot be opened, the music pop-up says so and has a button that leads there.
+
+The music pop-up can also shuffle, repeat and change the volume of the player:
+
+- Shuffle and repeat go through Windows (`src/music/modes.rs`), and a button is there only when the player says it can do it. The answer is what the player really shows, not what was asked for.
+- Aeri does not offer them to Windows. `src/music/remote.rs` connects to the local port that Aeri opens after a person turns on Settings › Connections › Stream Deck in it. It has no password, so other programs on the computer can use it too, and the pop-up and Dockyard Center say so. Dockyard checks that the port belongs to Aeri, sends only shuffle and repeat, and is connected only while the pop-up is open. Without the switch it asks again when the pop-up opens or gets the focus, never on a clock.
+- The volume (`src/music/loudness.rs`) belongs to the program that makes the sound, never to the whole system. Without a sound there is no slider. An order carries the number of the player whose volume the page shows, and the program ignores it when another one plays by then.
+- `ui/level.js` has the behaviour shared by the bar, the control center and the pop-up: the wheel (`onWheel`) and the slider (`slides`). One order is on its way at a time, the newest value goes next, and late news does not pull the slider back.
 News for the assistant's section goes out as the event `assistant`, only to these two windows and only when they exist. The event `agent` belongs to the assistant's own windows: it carries the loudness of the microphone and every word, so Dockyard Center does not listen to it.
 A sign-in and a download run in the program, not in the page, so they go on after the pop-up closes, and the page asks about them when it is shown again. What failed in the meantime waits in the note of the window that asked (`trouble`, `failure`).
 
@@ -266,3 +300,5 @@ All windows share one page process. On 26 December 2026 the pages of the macOS s
 
 They are in `%APPDATA%\app.polka.launcher\config.json`. The folder keeps the program's former name so that nobody lost their settings
 or signed-in accounts after the change to Dockyard. The `polka:muzyka` identifier in saved shortcuts stays for the same reason.
+
+What this version does not know in the file goes back into it at every save, so that nothing is lost after a return to a newer version. A broken entry looks the same, so each part is read back on trial (`with_foreign` in `src/config.rs`): when the unknown entry would change what is read, it is left out. Headers of the motherboard (`fans.sockets`) never go back this way.

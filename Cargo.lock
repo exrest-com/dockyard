@@ -512,6 +512,7 @@ dependencies = [
 name = "codex"
 version = "0.1.0"
 dependencies = [
+ "agent-api",
  "serde",
  "serde_json",
  "windows 0.61.3",

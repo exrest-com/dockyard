@@ -12,6 +12,8 @@ use tauri::{AppHandle, Emitter, Manager};
 
 #[derive(Clone, PartialEq, Debug, Serialize)]
 pub struct Loudness {
+    /// Czyja to głośność, tak jak `track.id`. Z tym numerem wracają polecenia ze stron.
+    player: String,
     /// Numer programu w sterowaniu dźwiękiem.
     #[serde(skip)]
     id: String,
@@ -49,16 +51,35 @@ fn same_file(file: &str, app: &str) -> bool {
     last.eq_ignore_ascii_case(file) || (!stem.is_empty() && [last, ending].iter().any(|name| plain(name) == stem))
 }
 
+/// Komu zmienić głośność. Ruch suwaka albo kółka mógł wyjść ze strony tuż przed zmianą odtwarzacza,
+/// a następny nie może za to oberwać, więc polecenie dla kogoś innego przepada po cichu.
+fn target(id: &str, now: Option<(String, Option<Loudness>)>) -> Reply<Option<String>> {
+    match now {
+        Some((player, sound)) if player == id => {
+            let silent = || words::pick("Ten odtwarzacz nie otworzył jeszcze dźwięku.", "This player has not opened its sound yet.");
+            Ok(Some(sound.ok_or_else(silent)?.id))
+        }
+        _ => Ok(None),
+    }
+}
+
 impl Shared {
     fn loudness(&self) -> Option<Loudness> {
+        self.playing()?.1
+    }
+
+    /// Obecny odtwarzacz i jego głośność, jeśli otworzył już dźwięk.
+    fn playing(&self) -> Option<(String, Option<Loudness>)> {
         let apps = self.app.try_state::<Quick>()?.known();
         let ours = std::env::current_exe().unwrap_or_default();
         let others = self.others();
         let board = self.board.lock().unwrap();
         let own = board.own.as_deref();
         let session = pick(&board.sessions, own, others)?;
-        let app = find(session, own, &apps, &ours.to_string_lossy())?;
-        Some(Loudness { id: app.id.clone(), volume: app.volume })
+        let player = session.id.clone();
+        let sound = find(session, own, &apps, &ours.to_string_lossy())
+            .map(|app| Loudness { player: player.clone(), id: app.id.clone(), volume: app.volume });
+        Some((player, sound))
     }
 
     /// Mówi paskom, gdy zmieniła się głośność albo sam odtwarzacz.
@@ -79,6 +100,15 @@ pub fn changed(app: &AppHandle) {
     }
 }
 
+/// Zmienia głośność programu, z którego słychać odtwarzacz `id`, o ile to wciąż on gra.
+async fn change(app: AppHandle, id: String, work: impl FnOnce(&Quick, String) -> Reply<()> + Send + 'static) -> Reply<()> {
+    super::off_thread(move || match target(&id, app.state::<Music>().shared.playing())? {
+        Some(program) => work(&app.state::<Quick>(), program),
+        None => Ok(()),
+    })
+    .await
+}
+
 #[tauri::command]
 pub async fn music_volume(app: AppHandle) -> Option<Loudness> {
     app.state::<Music>().shared.loudness()
@@ -86,12 +116,20 @@ pub async fn music_volume(app: AppHandle) -> Option<Loudness> {
 
 /// Kółko myszy nad widgetem muzyki: ciszej gra tylko odtwarzacz, reszta komputera bez zmian.
 #[tauri::command]
-pub async fn music_turn(app: AppHandle, by: i8) -> Reply<()> {
-    super::off_thread(move || {
-        let id = app.state::<Music>().shared.loudness().ok_or_else(|| words::pick("Ten odtwarzacz nie otworzył jeszcze dźwięku.", "This player has not opened its sound yet."))?.id;
-        app.state::<Quick>().turn_app(id, by)
-    })
-    .await
+pub async fn music_turn(app: AppHandle, id: String, by: i8) -> Reply<()> {
+    change(app, id, move |quick, program| quick.turn_app(program, by)).await
+}
+
+/// Suwak głośności odtwarzacza w okienku: dokładny poziom w procentach. Podniesienie zdejmuje wyciszenie.
+#[tauri::command]
+pub async fn music_level(app: AppHandle, id: String, level: u8) -> Reply<()> {
+    change(app, id, move |quick, program| quick.set_app(program, level.min(100))).await
+}
+
+/// Głośnik przy suwaku: milknie tylko odtwarzacz.
+#[tauri::command]
+pub async fn music_mute(app: AppHandle, id: String, muted: bool) -> Reply<()> {
+    change(app, id, move |quick, program| quick.mute_app(program, muted)).await
 }
 
 #[cfg(test)]
@@ -106,6 +144,21 @@ mod tests {
         };
         let system = App { id: "system".into(), program: None, volume: Volume { level: 100, muted: false } };
         [system].into_iter().chain(list.iter().map(app)).collect()
+    }
+
+    #[test]
+    fn an_order_for_another_player_is_ignored() {
+        let loud = |player: &str| Loudness { player: player.into(), id: "dźwięk".into(), volume: Volume { level: 40, muted: false } };
+        let now = |sound| Some(("ytm-rs.exe".to_string(), sound));
+        assert_eq!(target("ytm-rs.exe", now(Some(loud("ytm-rs.exe")))), Ok(Some("dźwięk".into())));
+        assert_eq!(target("Spotify.exe", now(Some(loud("ytm-rs.exe")))), Ok(None));
+        assert_eq!(target("Spotify.exe", now(None)), Ok(None), "także wtedy, gdy nowy jeszcze milczy");
+        assert_eq!(target("Spotify.exe", None), Ok(None));
+        assert!(target("ytm-rs.exe", now(None)).is_err());
+        assert_eq!(
+            serde_json::to_value(loud("ytm-rs.exe")).unwrap(),
+            serde_json::json!({ "player": "ytm-rs.exe", "level": 40, "muted": false })
+        );
     }
 
     #[test]

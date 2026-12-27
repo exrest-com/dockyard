@@ -1,11 +1,12 @@
 //! Systemowy pasek zadań: ukrywanie i — co ważniejsze — pewne przywracanie.
 
-use crate::win;
+use crate::{autohide, win};
 use std::{
     env,
     os::windows::process::CommandExt,
     process::{self, Command},
     sync::atomic::{AtomicBool, Ordering::SeqCst},
+    time::Duration,
 };
 use windows::{
     core::{w, HSTRING, PCWSTR},
@@ -51,6 +52,7 @@ pub fn set_hidden(bars: &[HWND], hidden: bool) {
 pub fn release() {
     RELEASED.store(true, SeqCst);
     set_hidden(&bars(), false);
+    autohide::release(process::id(), Duration::from_secs(1));
 }
 
 /// Strażnik to drugi, malutki proces, który czeka na nasz koniec i oddaje pasek systemowy —
@@ -104,6 +106,7 @@ pub fn run_as_guard() -> bool {
                 }
             }
             release();
+            autohide::release(pid, Duration::from_secs(60)); // po awarii Eksploratora jego paska chwilę nie ma
             true
         }
         _ => false,

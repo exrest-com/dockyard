@@ -26,15 +26,19 @@ If there is a `CLAUDE.local.md` next to this file, read it too. It holds private
 - **Apple's design kits** may be used only for mock-ups of software for Apple systems, and their licence forbids putting any of it into a program. Nothing from them is in the project: no files, icons,
   measurements or colour values. The macOS style follows only the general character, and everything is drawn by us. Keep it that way.
 - **Dockyard Center menu:** Wygląd, Nakładki, Widgety, Wentylatory, Asystent and Program, flat, with a bar next to the current section. It looks the same in the pop-up and in the large window. The assistant's settings are there, not in the assistant's own window.
+- **The dock** may stand at the bottom, left or right (`dock.side`), only in a style with a dock. The bar stays at the top or at the bottom, never at the side.
 - **Files and Launchpad:** the file window has two looks that change with the style, Dockyard (tiles) and macOS (columns). It is called “Pliki”, so that it is not confused with the
   “Eksplorator plików” of Windows. Deleting always goes to the Recycle Bin. Only from inside the bin can things be deleted for good, after a question that starts on Cancel; emptying all of it is asked about by Windows. Windows Explorer stays; Win+E opens our window only after a switch is turned on. Launchpad exists only in the macOS style.
   The Windows key opens our menu in every style. Tabs, network drives and coloured labels were left for later.
 - **The Recycle Bin** stands at the right end of the shelf and the dock, after its own line, and can be hidden.
 - **The README** is short and visual: a header with containers standing on the bar, six tiles and Dockyard Center. Technical details go to docs/architecture.md.
-- **Volume over the music widget** changes only the player, not the whole system.
+- **Volume over the music widget** and in its pop-up changes only the player, not the whole system.
+- **Shuffle and repeat** go through Windows. Aeri does not offer them there, so for it Dockyard uses the connection that a person turns on in Aeri (Settings › Connections › Stream Deck). It is never turned on for them, and the pop-up says that other programs can use it too.
 - **Window previews** appear only when a program has at least two windows.
 - **GitHub** shows everything in our own window. The GitHub website opens only from a button.
 - **Limits:** a widget on the bar, off by default, for every Claude account, Codex and Gemini. The numbers come from the installed programs (Claude Code, Codex, Antigravity CLI), for the accounts they are signed in to. Dockyard never touches a token, the files of those programs or anyone's servers. Both windows are two joined rings with the logo in the middle, without an hourglass. The rings have the colour of the style; the colour of the logo is a switch. Every account has a field of its own on the bar, with its own hint and pop-up; one field for all is a switch.
+- **Limits show what is left**, in numbers, rings and texts, not what is used. The programs give what is used, and `remaining` in `ui/limits-words.js` is the only place that turns it around.
+- **Installing other programs:** only from the closed list in `src/install.rs`, only after a click, from winget or, for Aeri, from its makers' releases with the sum checked. An agent never really installs anything while testing.
 - **OpenBot:** a widget on the bar, off by default, that only shows: whether it is running, its agents with what each is doing now, and their next routines. OpenBot does not say how its agents look, so their faces are our own (`ui/openbot-faces.js`). Only its official command is run, and only `list` and `routine list`. Dockyard never opens `%APPDATA%\OpenBot\automation`, where its token is, never turns on Local scripts and starts OpenBot only after a click.
   Nothing is copied from it, neither code nor texts nor the logo (PolyForm Noncommercial).
 - **Assistant:** does ordinary things on its own and asks about serious ones (such as those needing an administrator). The voice is from OpenAI, through Codex.
@@ -129,8 +133,12 @@ node tools\preview\openbot.mjs
 node tools\preview\github.mjs
 node tools\preview\panel.mjs
 node tools\preview\dock.mjs
+node tools\preview\dock-side.mjs
 node tools\preview\styles.mjs
+node tools\preview\board.mjs
 node tools\preview\popups.mjs
+node tools\preview\music.mjs looks
+node tools\preview\music.mjs clicks
 node tools\preview\shift.mjs
 node tools\preview\launchpad.mjs
 node tools\preview\files.mjs
@@ -218,10 +226,14 @@ of errors at the end means trouble. A preview stops after 58 seconds; `PREVIEW_L
 - Accounts of GitHub: signing in with a code from start to end, changing between two real accounts, and the same while the pop-up is closed. An agent never does it, because it changes the person's own `gh`.
 - Windows made on demand: a very quick click right after the pointer enters a button, the first window preview after a break, the right-click menu, and typing in one of our windows while the pointer passes over the bar.
 - The macOS style: full screen, previews over the dock and an Explorer restart.
+- The dock at the left and right edge: the space Windows gives it, maximised windows next to it, the previews and the picker beside it, moving it while the program runs, and a second monitor.
+- Giving back the empty strip of the hidden Windows taskbar (`src/autohide.rs`, switched off with `ON`): whether the taskbar flashes at the bottom edge, whether the space comes back, and whether the setting returns after a crash and an Explorer restart. It changes the person's own Windows setting, so an agent does not try it without their word.
 - The Windows key: whether our menu opens and the Windows one stays closed, Win+E, and a game on the full screen. The rules of the hook are covered by tests, but real keys were never pressed.
 - The assistant's tools `computer` and `files`, `close_all` and `minimize_all`, and saving a screenshot: all of them with a real model and on the real computer. The rules are covered by tests with a made-up computer and disk, but no volume, brightness, network, theme, power or program was really changed,
   and it was not seen whether the models choose these tools on their own. Signing out and ending somebody's program were never tried at all.
 - The limits: the widget and the pop-up in the running program, a used up limit, an account with an API key, and Gemini at all: nobody has tried `agy usage --json` with a real account.
+- Shuffle, repeat and the volume of the player in the music pop-up: Aeri with its switch really on, Spotify, and changing the level of a real player. Only made-up players were tried.
+- Installing and updating programs from Dockyard: only questions about the newest versions went to the real winget and GitHub.
 - OpenBot: the widget and the pop-up next to a running OpenBot, the list of agents and what they are doing from its real command (only a made-up one was tried), and whether the button brings its window to the front.
 - Files: dragging out to other programs, dropping from outside, the questions Windows asks about conflicts, sharing, and drives other than the system one.
 - Launchpad on the real screen: the dock above it, two monitors, opening with the Windows key and with the icon.

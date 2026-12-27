@@ -17,9 +17,10 @@ export function rings(kind) {
   node.dataset.kind = kind;
   return {
     node,
-    /** `value` to procent albo `null`, gdy nie wiadomo. */
+    /** `value` to procent, który został, albo `null`, gdy nie wiadomo. Pusty pierścień też ma mówić, że limit się skończył. */
     set(name, value, tone = "") {
       const line = node.querySelector(`.arc.${name}`);
+      line.previousElementSibling.setAttribute("class", `track ${value === null ? "" : tone}`);
       line.setAttribute("class", `arc ${name} ${tone} ${(value ?? 0) < 1 ? "none" : ""}`);
       line.style.setProperty("--part", Math.min(100, value ?? 0).toFixed(1));
     },

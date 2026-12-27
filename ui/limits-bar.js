@@ -4,7 +4,7 @@
  */
 import { el, invoke, listen } from "./common.js";
 import { rings } from "./limits-ring.js";
-import { brief, MAKERS, renewal, SIGN, spans, tone, used, why } from "./limits-words.js";
+import { brief, MAKERS, remaining, renewal, SIGN, spans, tone, why } from "./limits-words.js";
 import { t } from "./words.js";
 
 const WINDOWS = ["session", "week"];
@@ -65,19 +65,19 @@ export function createLimits(box, resized, opens, ready) {
     box.classList.toggle("brand", options.brand);
 
     const title = [t("Limity", "Limits")];
-    let [first, most] = [null, -1];
+    let [first, least] = [null, 101];
     for (const source of list) {
       const { id, kind, usage, trouble, busy } = source;
       const { node, ring, name, lines, info } = gauges.get(id);
       const names = spans(usage);
-      let peak = 0;
+      let low = 100;
       const about = [`${MAKERS[kind][0]}${source.who ? `, ${source.who}` : ""}`];
       for (const key of WINDOWS) {
-        const value = used(usage?.[key], now);
+        const value = remaining(usage?.[key], now);
         const level = tone(value, usage);
         const whole = value === null ? null : Math.round(value);
         ring.set(key, value, level);
-        peak = Math.max(peak, value ?? 0);
+        low = Math.min(low, value ?? 100);
         const [tag, number, time] = lines[key].children;
         // Przy wyczerpanym limicie najważniejsze jest to, kiedy wróci, więc termin stoi zamiast nazwy.
         const resets = value !== null && usage[key].resets;
@@ -90,7 +90,7 @@ export function createLimits(box, resized, opens, ready) {
         time.hidden = !time.textContent;
         // Okno, którego plan nie ma, nie zajmuje wiersza.
         lines[key].hidden = Boolean(usage && kind !== "claude" && !usage[key]);
-        if (usage && !lines[key].hidden) about.push(`${names[key].full}: ${whole === null ? t("nie wiadomo", "unknown") : `${whole}%`}. ${renewal(usage[key], now)}`);
+        if (usage && !lines[key].hidden) about.push(`${names[key].full}: ${whole === null ? t("nie wiadomo", "unknown") : t(`zostało ${whole}%`, `${whole}% left`)}. ${renewal(usage[key], now)}`);
       }
       // Bez programu nie będzie też liczb, więc nie trzymamy na nie miejsca.
       info.hidden = trouble === "missing" || (!options.percent && !options.reset);
@@ -101,7 +101,7 @@ export function createLimits(box, resized, opens, ready) {
       else if (!usage) about.push(busy ? t("Sprawdzam…", "Checking…") : t("Jeszcze nie sprawdzone", "Not checked yet"));
       if (apart) say(gauges.get(id).isle, about);
       else title.push("", ...about);
-      if (peak > most) [first, most] = [id, peak];
+      if (low < least) [first, least] = [id, low];
     }
     // Gdy miejsca starcza na jedno konto, zostaje to, którego limit skończy się najwcześniej.
     for (const { id } of list) {

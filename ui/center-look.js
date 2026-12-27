@@ -1,5 +1,6 @@
 /** Podgląd pulpitu rysowany według stylu i dział „Wygląd”: style, kolory i szkło, układ.
  *  Podgląd jest jeden i nad każdym działem działa tak samo: kliknięcie włącza i wyłącza, przeciągnięcie przestawia. */
+import { createBoard } from "./center-board.js";
 import { createStart } from "./center-start.js";
 import { el, iconFor, invoke, onLook, stands } from "./common.js";
 import { trashIcon } from "./trash.js";
@@ -7,6 +8,10 @@ import { locale, t } from "./words.js";
 
 const AREAS = ["left", "center", "right"];
 const EDGES = { weather: [64, 360], music: [150, 480], github: [150, 480], limits: [130, 360], openbot: [130, 360] }; // tyle pozwala src/style.rs
+/** Te znikają z paska razem ze swoim przełącznikiem. Przełączniki pozostałych zmieniają tylko to, co się po kliknięciu otwiera. */
+const SWITCHED = ["weather", "music", "github", "meters", "limits", "openbot", "assistant"];
+/** Bez tych pasek się obejdzie, więc chowa się je, wyjmując ze stylu (`Piece::optional` w src/style.rs). */
+const OPTIONAL = ["title", "desktop"];
 const PICTURE = 42; // muzyka, GitHub, limity i OpenBot zwinięte do samego obrazka
 const NAMES = {
   start: "Start", search: t("Szukajka", "Search"), assistant: t("Asystent", "Assistant"), apps: t("Otwarte programy", "Open programs"), weather: t("Pogoda", "Weather"), music: t("Muzyka", "Music"), github: "GitHub",
@@ -31,8 +36,16 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const KIN = { start: "nav", search: "nav", assistant: "nav", apps: "nav", tray: "aside", status: "aside", clock: "aside", desktop: "aside" };
 const WIDTH = { start: 30, search: 30, assistant: 30, apps: 78, meters: 92, tray: 24, status: 52, clock: 48, title: 88, desktop: 12 };
 const AUTO = { weather: 150, music: 232, github: 300, limits: 190, openbot: 160 }; // szerokość, gdy styl jej nie podaje
+/** Znaki elementów, które nie mają swojego przełącznika. */
+const OWN = {
+  tray: '<path d="m5.5 12 4.5-4.5 4.5 4.5"/>',
+  title: '<path d="M4.500 6V4.500h11V6M10 4.500v11M7.500 15.500h5"/>',
+  desktop: '<rect x="2.800" y="4" width="14.400" height="12" rx="2.200"/><path d="M14 7.500v5"/>',
+};
 const [SQUARE, GAP, RIM, APART] = [36, 6, 3, 10]; // obrazek, odstęp, brzeg wyspy, odstęp między częściami paska
-const MOST = 0.34; // największa skala szerokości widgetów
+const GHOST = 24; // ślad po wyłączonym elemencie
+const MOST = [0.42, 0.42, 0.42]; // największa skala szerokości widgetów w każdej części
+const CORE = 170; // tyle co najmniej ma środek, gdy coś się przeciąga: w węższy trudno trafić
 const [ROOM, TALL] = [844, 206]; // podgląd w okienku
 
 /** Elementy jednej części paska po kolei, liczone od zera. */
@@ -60,38 +73,61 @@ function pack(names, islands, width) {
   return { w: x, at, runs };
 }
 
-/** Gdzie na podglądzie stoi każdy element i szkło pod nimi. Widgety są w skali, a gdy się nie mieszczą, maleje dla wszystkich. */
-function plan({ bar, widths }, { room = ROOM, gone = [], auto, most = MOST }) {
+/** Gdzie na podglądzie stoi każdy element i szkło pod nimi. Miejsce dzieli się tak, jak robi to `lay` w panel.js: środek stoi
+ *  na środku ekranu, dopóki boki mają dość miejsca, a widgety maleją w każdej części osobno. `off` to elementy wyłączone,
+ *  `most` największa skala w każdej części, a `core` najmniejszy środek. */
+function plan({ bar, widths }, { room = ROOM, gone = [], off = [], auto, most = MOST, core = 0 }) {
   const islands = bar.look === "islands";
   const pad = islands ? 10 : 8;
   const areas = AREAS.map((area) => bar[area].filter((name) => !gone.includes(name)));
-  const real = (name) => (widths[name] ?? auto[name]) - PICTURE;
-  const rows = (k) => areas.map((names) => pack(names, islands, (name) => (name in EDGES ? SQUARE + real(name) * k : WIDTH[name])));
-  const spare = room - 2 * (pad + APART) - rows(0).reduce((all, { w }) => all + w, 0);
-  const wide = areas.flat().filter((name) => name in EDGES).reduce((all, name) => all + real(name), 0);
-  const k = clamp(spare / (wide || 1), 0.05, most);
-  const [left, center, right] = rows(k);
-  const end = room - pad - right.w;
-  const middle = Math.max(Math.min((room - center.w) / 2, end - APART - center.w), pad + left.w + APART);
-  const [at, runs] = [new Map(), []];
-  [[left, pad], [center, middle], [right, end]].forEach(([row, from], index) => {
-    for (const { name, x, w } of row.at) at.set(name, { x: from + x, w, area: AREAS[index] });
-    for (const { x, w } of row.runs) runs.push({ x: from + x, w });
+  const grows = (name) => (name in EDGES && !off.includes(name) ? (widths[name] ?? auto[name]) - PICTURE : 0);
+  const sum = (names) => names.reduce((all, name) => all + grows(name), 0);
+  const row = (index, k) => pack(areas[index], islands, (name) => (off.includes(name) ? GHOST : name in EDGES ? SQUARE + grows(name) * k : (auto[name] ?? WIDTH[name])));
+  const [left, center, right] = [0, 1, 2].map((index) => row(index, 0).w); // bez tego, co może schudnąć
+  const inner = room - 2 * (pad + APART);
+  const scale = (names, free, index) => clamp(free / (sum(names) || 1), 0, most[index]);
+  let k;
+  let [share, middle] = [0, 0]; // szerokość lewej strony i środka
+  if (!areas[1].length && !core) {
+    k = [0, 1, 2].map((index) => scale(areas.flat(), inner - left - right, index)); // przy pustym środku boki dzielą się całym paskiem
+  } else {
+    const heart = scale(areas[1], inner - 2 * Math.max(left, right) - center, 1);
+    middle = Math.max(row(1, heart).w, core);
+    share = Math.min(Math.max((inner - middle) / 2, left), inner - middle - right);
+    k = [scale(areas[0], share - left, 0), heart, scale(areas[2], inner - middle - share - right, 2)];
+  }
+  const rows = k.map((one, index) => row(index, one));
+  // Na środku ekranu stoi środek tego, co naprawdę widać; śladów po wyłączonych na pasku nie ma.
+  const plain = rows[1].at.filter(({ name }) => !off.includes(name));
+  const heart = plain.length ? (plain[0].x + plain.at(-1).x + plain.at(-1).w) / 2 : rows[1].w / 2;
+  const end = room - pad - rows[2].w;
+  const from = pad + APART + share;
+  const at = new Map();
+  const runs = [];
+  [pad, clamp(from + middle / 2 - heart, Math.min(pad + rows[0].w + APART, from), Math.max(end - APART - rows[1].w, from)), end].forEach((start, index) => {
+    for (const { name, x, w } of rows[index].at) at.set(name, { x: start + x, w, area: AREAS[index] });
+    for (const { x, w } of rows[index].runs) runs.push({ x: start + x, w });
   });
-  return { at, runs: islands ? runs : [{ x: 0, w: room }], k };
+  return { at, runs: islands ? runs : [{ x: 0, w: room }], k, core: [from, from + middle] };
+}
+
+/** Styl bez elementu. */
+function without(style, name) {
+  const bar = { ...style.bar };
+  for (const area of AREAS) bar[area] = bar[area].filter((other) => other !== name);
+  return { ...style, bar };
 }
 
 /** Styl z elementem przestawionym przed `next`, a bez niego na koniec części `area`. */
 function put(style, name, area, next) {
-  const bar = { ...style.bar };
-  for (const one of AREAS) bar[one] = bar[one].filter((other) => other !== name);
+  const { bar } = without(style, name);
   bar[area].splice(next ? bar[area].indexOf(next) : bar[area].length, 0, name);
   return { ...style, bar };
 }
 
-/** Wszystkie miejsca, w których element może stanąć, od lewej. */
-function places(style, name, gone) {
-  return AREAS.flatMap((area) => [...style.bar[area].filter((other) => other !== name && !gone.includes(other)), null].map((next) => put(style, name, area, next)));
+/** Wszystkie miejsca, w których element może stanąć, od lewej. `unseen` to te, których tam nie widać. */
+function places(style, name, unseen) {
+  return AREAS.flatMap((area) => [...style.bar[area].filter((other) => other !== name && !unseen.includes(other)), null].map((next) => ({ area, next: put(style, name, area, next) })));
 }
 
 const sized = (style, name, width) => ({ ...style, widths: { ...style.widths, [name]: width } });
@@ -130,28 +166,43 @@ function sketch(style) {
     const wide = Math.min(w - 8, w * 0.7);
     return w < 40 ? box(x + (w - size) / 2, middle - size / 2, size, size, size / 2, "mark") : box(x + (w - wide) / 2, middle - tall * 0.1, wide, tall * 0.2, 9, "mark");
   });
-  const [icon, count] = [dock.icon * 1.05, docked ? 8 : 5];
-  const width = count * (icon + 8) + 12;
-  const [left, low] = [(ROOM - width) / 2, bar.edge === "top" ? high - icon - 32 : y - icon - 28];
-  return `<svg viewBox="0 0 ${ROOM} ${high}" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${glass.map(({ x, w }) => box(x, y, w, tall, islands ? corners * 1.2 : 0, "pane")).join("")}${marks.join("")}${
-    box(left, low, width, icon + 20, corners * 1.5, "pane")}${Array.from({ length: count }, (_, i) => box(left + 10 + i * (icon + 8), low + 10, icon, icon, icon * 0.26, i ? "mark" : "main")).join("")}</svg>`;
+  const count = docked ? 8 : 5;
+  const side = docked && dock.side !== "bottom" ? dock.side : "";
+  const under = y + tall;
+  const icon = side ? Math.min(dock.icon * 1.05, (high - under - 32) / count - 8) : dock.icon * 1.05;
+  const long = count * (icon + 8) + 12;
+  // Z boku miniatura jest przycięta, więc pokazuje tę stronę, po której stoi dok.
+  const [left, low] = side ? [side === "left" ? 12 : ROOM - icon - 32, (under + high - long) / 2] : [(ROOM - long) / 2, bar.edge === "top" ? high - icon - 32 : y - icon - 28];
+  const [wide, deep] = side ? [icon + 20, long] : [long, icon + 20];
+  const crop = { left: "xMinYMid", right: "xMaxYMid" }[side] ?? "xMidYMid";
+  const spot = (i) => (side ? [left + 10, low + 10 + i * (icon + 8)] : [left + 10 + i * (icon + 8), low + 10]);
+  return `<svg viewBox="0 0 ${ROOM} ${high}" preserveAspectRatio="${crop} slice" aria-hidden="true">${glass.map(({ x, w }) => box(x, y, w, tall, islands ? corners * 1.2 : 0, "pane")).join("")}${marks.join("")}${
+    box(left, low, wide, deep, corners * 1.5, "pane")}${Array.from({ length: count }, (_, i) => box(...spot(i), icon, icon, icon * 0.26, i ? "mark" : "main")).join("")}</svg>`;
 }
 
 /* ---- dział ---- */
 
-/** `on(part)` mówi, czy część jest włączona, `say(text)` pokazuje kłopot pod podglądem, a `grows` pozwala podglądowi rosnąć z oknem. */
-export function createStyles({ stage, on, say, tell, grows = false }) {
+/** `on(part)` mówi, czy część jest włączona, a `flip(part, on)` ją przełącza. `icon(part)` daje jej znak, `say(text)` pokazuje kłopot pod podglądem, a `grows` pozwala podglądowi rosnąć z oknem. */
+export function createStyles({ stage, on, flip, icon, say, tell, grows = false }) {
   const bar = stage.querySelector(".bar");
   const shelf = stage.querySelector(".shelf");
   const landing = bar.querySelector(".landing");
   const size = stage.querySelector(".size");
   const pieces = new Map([...bar.querySelectorAll("[data-piece]")].map((node) => [node.dataset.piece, node]));
-  const auto = { ...AUTO }; // pogodę dopasowuje `fill`
+  const auto = { ...AUTO }; // pogodę dopasowuje `fill`, a nazwę programu `stock`
   for (const name of Object.keys(EDGES)) pieces.get(name).append(el("i", "brim before"), el("i", "brim after"));
   for (const [name, node] of pieces) {
     node.ariaLabel = NAMES[name];
     node.classList.toggle("lone", !KIN[name]);
   }
+
+  // Trzy części paska, widoczne tylko wtedy, gdy coś się przeciąga.
+  const zones = [t("Z lewej", "Left"), t("Na środku", "Middle"), t("Z prawej", "Right")].map((text) => {
+    const zone = el("i", "zone", { ariaHidden: "true" });
+    zone.append(el("b", "", { textContent: text }));
+    return zone;
+  });
+  bar.before(...zones);
 
   let style = null; // to, co widać: obecny styl razem ze zmianami, o których program jeszcze nie wie
   let known = null; // ostatnia odpowiedź programu
@@ -235,6 +286,10 @@ export function createStyles({ stage, on, say, tell, grows = false }) {
 
   const docked = () => style.dock.apps && style.bar.edge === "top" && on("bar") && on("shelf");
   const gone = () => (docked() ? ["apps"] : []);
+  const side = () => (docked() && style.dock.side !== "bottom" && style.dock.side) || "";
+  let peeked = null; // układ pokazany na czas przeciągania na tablicy
+  let steady = ""; // wyłączony kliknięciem maleje dopiero, gdy kursor z niego zejdzie, żeby drugie kliknięcie trafiło w to samo
+  const off = () => SWITCHED.filter((name) => name !== steady && (peeked?.name === name ? !peeked.shown : !on(name)));
   const room = () => stage.clientWidth || ROOM;
   let [scale, tall] = [1, TALL];
 
@@ -256,17 +311,19 @@ export function createStyles({ stage, on, say, tell, grows = false }) {
     const { edge, look, height } = style.bar;
     const top = edge === "top";
     const h = Math.round(height * 0.9);
-    const off = look === "islands" ? 9 : 0;
+    const rim = look === "islands" ? 9 : 0;
     Object.assign(stage.dataset, { edge, look });
     stage.toggleAttribute("data-docked", docked());
+    stage.dataset.side = side();
     bar.inert = !on("bar"); // niewidocznego paska nie da się układać także z klawiatury
     paint(stage, style);
-    const low = !on("bar") ? 44 : top ? 9 : off + h + 8;
-    for (const [name, value] of Object.entries({ h, top: top ? off : tall - off - h, low, icon: style.dock.icon * 0.75 })) stage.style.setProperty(`--${name}`, `${value}px`);
+    const low = !on("bar") ? 44 : top ? 9 : rim + h + 8;
+    for (const [name, value] of Object.entries({ h, top: top ? rim : tall - rim - h, low, icon: style.dock.icon * 0.75 })) stage.style.setProperty(`--${name}`, `${value}px`);
     stage.style.setProperty("--zoom", style.dock.zoom);
     stock();
-    arrange(style);
-    if (held) return;
+    if (side()) stack(rim + h);
+    arrange(peeked?.style ?? style);
+    if (held || peeked) return;
     // Tabulator chodzi po elementach tak, jak stoją. `moveBefore` nie gubi przy tym skupienia ani ruchu.
     let next = landing;
     for (const name of [...layout.at.keys()].reverse()) {
@@ -276,14 +333,24 @@ export function createStyles({ stage, on, say, tell, grows = false }) {
     }
   }
 
+  /** Dok z boku ma na podglądzie mniej miejsca niż na ekranie, więc jego ikony maleją tak, żeby zmieściły się wszystkie. */
+  function stack(under) {
+    const icons = shelf.querySelectorAll(".icon, .trash").length || 1;
+    const room = tall - under - 34 - 9 * shelf.querySelectorAll(".gap").length;
+    stage.style.setProperty("--icon", `${Math.min(style.dock.icon * 0.75, room / icons - 5).toFixed(1)}px`);
+    stage.style.setProperty("--beside", `${(under + tall) / 2}px`);
+  }
+
   /** Ustawia elementy na pasku; trzymany idzie za kursorem, a w jego miejscu zostaje obrys. */
   function arrange(shown) {
-    layout = plan(shown, { room: room(), gone: gone(), auto, most: held ? held.k : MOST });
-    stage.style.setProperty("--k", layout.k.toFixed(4));
+    const lost = off();
+    layout = plan(shown, { room: room(), gone: gone(), off: lost, auto, ...(held && { most: held.k, core: held.core }) });
     for (const [name, node] of pieces) {
       const place = layout.at.get(name);
       node.hidden = !place && !(name === "apps" && docked());
       if (!place) continue;
+      node.classList.toggle("ghost", lost.includes(name));
+      node.style.setProperty("--k", layout.k[AREAS.indexOf(place.area)].toFixed(4)); // ile piksel widgetu ma na podglądzie
       if (held?.name !== name || held.side) {
         node.style.setProperty("--x", `${place.x.toFixed(1)}px`);
         node.style.setProperty("--w", `${place.w.toFixed(1)}px`);
@@ -329,7 +396,9 @@ export function createStyles({ stage, on, say, tell, grows = false }) {
     if (together) shelf.append(apps);
     else if (apps.parentNode !== bar) bar.insertBefore(apps, landing);
     if (bin) shelf.append(el("i", "gap"), trashIcon(content.full));
-    pieces.get("title").querySelector("b").textContent = groups.find(({ active }) => active)?.name ?? t("Program", "Program");
+    const now = groups.find(({ active }) => active)?.name ?? t("Program", "Program");
+    pieces.get("title").querySelector("b").textContent = now;
+    auto.title = clamp(Math.round(14 + spread(now, 600)), 40, 110);
   }
 
   /** Okienko na podglądzie otwiera się przy swoim elemencie, tak jak na pulpicie. */
@@ -342,9 +411,11 @@ export function createStyles({ stage, on, say, tell, grows = false }) {
     const place = layout.at.get(anchor);
     const left = !place || place.area === "center" ? (wide - width) / 2 : clamp(place.x + (place.w - width) / 2, 10, wide - width - 10);
     pop.style.left = `${left}px`;
-    const [from, to] = [shelf.offsetLeft - shelf.offsetWidth / 2, shelf.offsetLeft + shelf.offsetWidth / 2];
+    const from = shelf.offsetLeft - (side() ? 0 : shelf.offsetWidth / 2);
+    const to = from + shelf.offsetWidth;
+    if (side() && key === "preview") return (pop.style.left = `${side() === "left" ? to + 8 : from - width - 8}px`);
     const beside = left > to || left + width < from;
-    const above = style.bar.edge === "top" && bar.offsetTop + bar.offsetHeight + 8 + pop.offsetHeight < shelf.offsetTop;
+    const above = !side() && style.bar.edge === "top" && bar.offsetTop + bar.offsetHeight + 8 + pop.offsetHeight < shelf.offsetTop;
     stage.classList.toggle("covered", !beside && !above && !(key === "preview" && docked()));
   }
 
@@ -360,7 +431,7 @@ export function createStyles({ stage, on, say, tell, grows = false }) {
   function hint() {
     const name = pointed || pieces.get(document.activeElement?.dataset?.piece)?.dataset.piece;
     if (!on("bar") || !name || gone().includes(name)) return null;
-    const wide = name in EDGES;
+    const wide = name in EDGES && !off().includes(name);
     const keys = keyed && !pointed;
     const text = keys ? `${t("strzałki przesuwają", "arrow keys move")}${wide ? t(", a z Shiftem zmieniają szerokość", ", and Shift changes the width") : ""}` : `${t("złap i przesuń", "grab and drag")}${wide ? t(", a za brzeg zmień szerokość", ", and the edge changes the width") : ""}`;
     return { name: NAMES[name], text, keys };
@@ -374,7 +445,7 @@ export function createStyles({ stage, on, say, tell, grows = false }) {
     keyed = false;
     const name = node.dataset.piece;
     const brim = event.target.closest(".brim");
-    held = { node, name, side: !brim ? 0 : brim.classList.contains("before") ? -1 : 1, from: [event.clientX, event.clientY], k: layout.k, start: layout.at.get(name), id: event.pointerId, next: style };
+    held = { node, name, side: !brim ? 0 : brim.classList.contains("before") ? -1 : 1, from: [event.clientX, event.clientY], k: layout.k, core: 0, start: layout.at.get(name), id: event.pointerId, next: style };
     // Brzeg trzyma wskaźnik sam, bo inaczej dwuklik trafiłby w cały element.
     (brim ?? node).setPointerCapture(event.pointerId);
   });
@@ -386,7 +457,7 @@ export function createStyles({ stage, on, say, tell, grows = false }) {
       if (Math.hypot(...by) < (held.side ? 2 : 4)) return;
       lift();
     }
-    held.side ? stretch(by[0]) : carry(by);
+    held.side ? stretch(by[0]) : carry(by, (event.clientX - stage.getBoundingClientRect().left) / scale);
   });
 
   function lift() {
@@ -396,15 +467,27 @@ export function createStyles({ stage, on, say, tell, grows = false }) {
     stage.classList.remove("covered");
     node.classList.add("held");
     if (side) return (held.width = width(name));
-    // Dla każdego miejsca środek elementu, gdyby tam stał. Wygrywa najbliższe, więc nic nie miga na granicy.
-    held.spots = places(style, name, gone()).map((next) => {
-      const { x, w } = plan(next, { room: room(), gone: gone(), auto, most: held.k }).at.get(name);
-      return { next, middle: x + w / 2 };
+    // Nawet pusty środek dostaje na ten czas trochę miejsca, a boki się przed nim rozsuwają, tak jak na pasku.
+    held.core = CORE;
+    const rules = { room: room(), gone: gone(), off: off(), auto, most: held.k, core: CORE };
+    held.borders = plan(without(style, name), rules).core;
+    const [from, to] = held.borders;
+    [[0, from], [from, to], [to, room()]].forEach(([left, right], index) => {
+      zones[index].style.setProperty("--x", `${left + 5}px`);
+      zones[index].style.setProperty("--w", `${right - left - 10}px`);
+    });
+    // Dla każdego miejsca środek elementu, gdyby tam stał. Wygrywa najbliższe w części pod kursorem, więc nic nie miga na granicy.
+    held.spots = places(style, name, gone()).map(({ area, next }) => {
+      const { x, w } = plan(next, rules).at.get(name);
+      return { area, next, middle: x + w / 2 };
     });
   }
 
-  function carry([dx, dy]) {
-    const { node, start, spots } = held;
+  function carry([dx, dy], pointer) {
+    const { node, start } = held;
+    const over = AREAS[held.borders.filter((border) => pointer >= border).length];
+    zones.forEach((zone, index) => zone.classList.toggle("over", AREAS[index] === over));
+    const spots = held.spots.filter(({ area }) => area === over);
     const x = clamp(start.x + dx, 4, room() - start.w - 4);
     const [top, high] = [bar.offsetTop, bar.offsetHeight];
     node.style.setProperty("--x", `${x}px`);
@@ -415,8 +498,8 @@ export function createStyles({ stage, on, say, tell, grows = false }) {
   }
 
   function stretch(dx) {
-    const { name, side, k } = held;
-    held.next = sized(style, name, fitting(name, held.width + (side * dx) / k));
+    const { name, side, k, start } = held;
+    held.next = sized(style, name, fitting(name, held.width + (side * dx) / Math.max(k[AREAS.indexOf(start.area)], 0.05)));
     arrange(held.next);
     measure(name, held.next.widths[name]);
   }
@@ -456,39 +539,53 @@ export function createStyles({ stage, on, say, tell, grows = false }) {
     measure(name, null, true);
   });
 
-  bar.addEventListener("keydown", (event) => {
-    const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
-    const name = event.target.dataset.piece;
-    if (!arranging || !step || !name || held || event.ctrlKey || event.altKey) return;
-    event.preventDefault();
-    keyed = true;
-    if (!event.shiftKey) {
-      const spots = places(style, name, gone());
-      const now = spots.findIndex(({ bar: spot }) => AREAS.every((area) => same(spot[area].filter(seen), style.bar[area].filter(seen))));
-      if (spots[now + step]) change(spots[now + step]);
-    } else if (name in EDGES) {
+  /** Przesuwa element o jedno miejsce, także do sąsiedniej części, a z `size` zmienia jego szerokość. `unseen` to te, których tam nie widać. */
+  function step(name, way, size, unseen = gone()) {
+    if (!size) {
+      const shown = ({ bar }) => AREAS.map((area) => bar[area].filter((other) => !unseen.includes(other)));
+      const spots = places(style, name, unseen);
+      const now = spots.findIndex(({ next }) => same(shown(next), shown(style)));
+      if (spots[now + way]) change(spots[now + way].next);
+    } else if (name in EDGES && !off().includes(name)) {
       const [now, low] = [width(name), EDGES[name][0]];
-      const narrow = name !== "weather" && now + step * 10 < low;
-      const next = !narrow ? fitting(name, now + step * 10) : step < 0 && now <= low ? PICTURE : low;
+      const narrow = name !== "weather" && now + way * 10 < low;
+      const next = !narrow ? fitting(name, now + way * 10) : way < 0 && now <= low ? PICTURE : low;
       change(sized(style, name, next));
       measure(name, next, true);
     }
+  }
+
+  bar.addEventListener("keydown", (event) => {
+    const way = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
+    const name = event.target.dataset.piece;
+    if (!arranging || !way || !name || held || event.ctrlKey || event.altKey) return;
+    event.preventDefault();
+    keyed = true;
+    step(name, way, event.shiftKey);
     tell();
   });
-  const seen = (name) => !gone().includes(name);
 
   // Zanim Escape zamknie okno, odkłada to, co się właśnie dzieje.
   addEventListener("keydown", (event) => {
-    if (event.key !== "Escape" || !(held || naming || box.querySelector(".asking"))) return;
+    if (event.key !== "Escape" || !(held || board.busy() || naming || box.querySelector(".asking"))) return;
     event.stopImmediatePropagation();
     if (held) return settle(false);
+    if (board.busy()) return board.cancel();
     if (naming) return label(false);
     for (const tile of box.querySelectorAll(".asking")) doubt(tile, false);
   }, { capture: true });
 
   for (const [name, node] of pieces) {
-    node.addEventListener("pointerenter", () => ((pointed = name), tell()));
-    node.addEventListener("pointerleave", () => ((pointed = ""), tell()));
+    node.addEventListener("pointerenter", () => {
+      pointed = name;
+      if (on(name)) steady = name;
+      tell();
+    });
+    node.addEventListener("pointerleave", () => {
+      pointed = steady = "";
+      if (!held) draw();
+      tell();
+    });
     node.addEventListener("focus", () => ((keyed ||= node.matches(":focus-visible")), tell()));
     node.addEventListener("blur", tell);
   }
@@ -502,6 +599,46 @@ export function createStyles({ stage, on, say, tell, grows = false }) {
     stage.ariaHidden = yes ? null : "true";
     for (const node of pieces.values()) node.tabIndex = yes ? 0 : -1;
   }
+
+  /* ---- tablica ---- */
+
+  /** Schowane: wyłączone przełącznikiem i te, których styl w ogóle nie stawia. */
+  const hidden = () => [...OPTIONAL.filter((name) => !AREAS.some((area) => style.bar[area].includes(name))), ...AREAS.flatMap((area) => style.bar[area]).filter((name) => SWITCHED.includes(name) && !on(name))];
+  const board = createBoard({
+    names: NAMES,
+    icon: (name) => icon(pieces.get(name).dataset.part) ?? OWN[name],
+    edges: EDGES,
+    picture: PICTURE,
+    see() {
+      const away = hidden();
+      const seen = (name) => !away.includes(name) && !gone().includes(name);
+      return { ...Object.fromEntries(AREAS.map((area) => [area, style.bar[area].filter(seen)])), hidden: away };
+    },
+    hides: (name) => SWITCHED.includes(name) || OPTIONAL.includes(name),
+    width: (name) => ({ value: width(name), auto: style.widths[name] == null }),
+    move(name, area, next) {
+      change(put(style, name, area, next));
+      if (SWITCHED.includes(name) && !on(name)) flip(name, true);
+    },
+    step: (name, way, size) => step(name, way, size, [...gone(), ...hidden()]),
+    hide: (name) => (OPTIONAL.includes(name) ? change(without(style, name)) : flip(name, false)),
+    /** Wraca tam, gdzie stał, a taki, którego styl nie stawia, tam, gdzie stawiają go wbudowane style. */
+    show(name) {
+      if (!OPTIONAL.includes(name)) return flip(name, true);
+      change(name === "title" ? put(style, name, "left", style.bar.left.find((other) => other !== "start")) : put(style, name, "right"));
+    },
+    resize(name, value) {
+      change(sized(style, name, value === null ? null : fitting(name, value)));
+    },
+    peek(name, area, next) {
+      const shown = area !== "hidden";
+      peeked = name ? { name, shown, style: shown ? put(style, name, area, next) : OPTIONAL.includes(name) ? without(style, name) : style } : null;
+      arrange(peeked?.style ?? style);
+    },
+    pick(name) {
+      for (const [one, node] of pieces) node.classList.toggle("picked", one === name);
+    },
+  });
 
   /* ---- wybór stylu ---- */
 
@@ -634,6 +771,8 @@ export function createStyles({ stage, on, say, tell, grows = false }) {
 
   const onBar = (more) => ({ ...style, bar: { ...style.bar, ...more } });
   const onDock = (more) => ({ ...style, dock: { ...style.dock, ...more } });
+  /** Bez programów to zwykła półka nad paskiem, a ta stoi zawsze na dole (`tidy` w src/style.rs). */
+  const undocked = () => ({ ...style.dock, apps: false, ...("side" in style.dock && { side: "bottom" }) });
   const percent = (value) => `${value}%`;
   const px = (value) => `${value} px`;
 
@@ -664,7 +803,7 @@ export function createStyles({ stage, on, say, tell, grows = false }) {
     group.append(el("h2", "", { textContent: text }), list);
     return group;
   };
-  const [paints, layouts, rest] = [el("div", "pair"), el("div", "pair"), el("div")];
+  const [paints, layouts, settings, rest] = [el("div", "pair"), el("div"), el("div", "pair"), el("div")];
   paints.append(
     panel(t("Kolor", "Colour"), [accents]),
     panel(t("Szkło i rogi", "Glass and corners"), [
@@ -672,9 +811,11 @@ export function createStyles({ stage, on, say, tell, grows = false }) {
       slide(t("Zaokrąglenia", "Rounding"), [0, 20, 1], px, ({ corners }) => corners, (corners) => ({ ...style, corners })),
     ]),
   );
+  const pinnedTo = choice(t("Dok", "Dock"), [["bottom", t("Na dole", "Bottom")], ["left", t("Z lewej", "Left")], ["right", t("Z prawej", "Right")]], ({ dock }) => dock.side ?? "bottom", (side) => onDock({ side }), docked);
   const zoomRow = slide(t("Powiększenie", "Zoom"), [1, 2, 0.05], (zoom) => `${zoom.toLocaleString(locale)}×`, ({ dock: { zoom } }) => zoom, (zoom) => onDock({ zoom }), () => on("shelf"));
   rest.append(
     panel(t("Półka", "Shelf"), [
+      pinnedTo,
       slide(t("Ikony na półce", "Icons on the shelf"), [24, 64, 1], px, ({ dock: { icon } }) => icon, (icon) => onDock({ icon }), () => on("shelf")),
       zoomRow,
     ]),
@@ -683,11 +824,17 @@ export function createStyles({ stage, on, say, tell, grows = false }) {
       choice(t("Wygląd okien", "Window look"), [["tiles", "Dockyard"], ["columns", "macOS"]], ({ files }) => files, (files) => ({ ...style, files })), // Pliki, Centrum sterowania i Centrum Dockyard
     ]),
   );
-  layouts.append(
+  const table = panel(t("Elementy paska", "Pieces of the bar"), [board.node]);
+  knobs.push(() => {
+    table.hidden = !on("bar");
+    if (!table.hidden) board.read();
+  });
+  layouts.append(table, settings);
+  settings.append(
     panel(t("Pasek", "Bar"), [
-      choice(t("Miejsce", "Position"), [["bottom", t("Na dole", "At the bottom")], ["top", t("U góry", "At the top")]], ({ bar: { edge } }) => edge, (edge) => ({ ...onBar({ edge }), dock: { ...style.dock, apps: style.dock.apps && edge === "top" } })),
+      choice(t("Miejsce", "Position"), [["bottom", t("Na dole", "At the bottom")], ["top", t("U góry", "At the top")]], ({ bar: { edge } }) => edge, (edge) => ({ ...onBar({ edge }), ...(edge === "bottom" && { dock: undocked() }) })),
       choice(t("Szkło paska", "Bar glass"), [["islands", t("Wyspy", "Islands")], ["strip", t("Jeden pas", "One strip")]], ({ bar: { look } }) => look, (look) => onBar({ look })),
-      choice(t("Otwarte programy", "Open programs"), [[false, t("Na pasku", "On the bar")], [true, t("Na półce", "On the shelf")]], ({ dock: { apps } }) => apps, (apps) => onDock({ apps }), () => style.bar.edge === "top" && on("shelf")),
+      choice(t("Otwarte programy", "Open programs"), [[false, t("Na pasku", "On the bar")], [true, t("Na półce", "On the shelf")]], ({ dock: { apps } }) => apps, (apps) => (apps ? onDock({ apps }) : { ...style, dock: undocked() }), () => style.bar.edge === "top" && on("shelf")),
       slide(t("Wysokość paska", "Bar height"), [28, 48, 1], px, ({ bar: { height } }) => height, (height) => onBar({ height })),
       knob(t("Przycisk Start", "Start button"), createStart({ bit: pieces.get("start"), say }), () => on("bar")),
     ]),
@@ -715,6 +862,7 @@ export function createStyles({ stage, on, say, tell, grows = false }) {
       node.hidden = node !== now;
       tab.ariaPressed = String(node === now);
     }
+    if (now !== layouts) board.stop();
     if (title.isConnected) title.parentNode.parentNode.scrollTop = 0;
   }
   face(looks);
@@ -751,6 +899,7 @@ export function createStyles({ stage, on, say, tell, grows = false }) {
     } else if (!timer && !alike(told) && ![...flying].some((ours) => alike(told, ours))) {
       // Zmienił go ktoś inny, na przykład asystent.
       if (held) held.outrun = true;
+      board.cancel();
       send("styles_state");
     }
   });
@@ -771,6 +920,7 @@ export function createStyles({ stage, on, say, tell, grows = false }) {
     flush,
     stop() {
       if (held) settle(false);
+      board.stop();
       flush();
       if (naming) label(false);
       for (const tile of box.querySelectorAll(".asking")) doubt(tile, false, false);
@@ -784,13 +934,18 @@ export function createStyles({ stage, on, say, tell, grows = false }) {
       const { weather, ...rest } = more;
       content = { ...content, ...rest };
       if (weather) {
-        const pen = document.createElement("canvas").getContext("2d");
-        pen.font = '13px "Segoe UI Variable Text", "Segoe UI", sans-serif';
-        auto.weather = clamp(Math.round(92 + pen.measureText(weather).width), ...EDGES.weather);
+        auto.weather = clamp(Math.round(92 + spread(weather)), ...EDGES.weather);
       }
       if (!held) draw();
     },
   };
+}
+
+/** Szerokość napisu na pasku. */
+function spread(text, weight = 400) {
+  const pen = document.createElement("canvas").getContext("2d");
+  pen.font = `${weight} 13px "Segoe UI Variable Text", "Segoe UI", sans-serif`;
+  return pen.measureText(text).width;
 }
 
 /** Ten sam kolor, ale czytelny na oknach drugiego motywu. */

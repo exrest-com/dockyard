@@ -3,11 +3,11 @@
 //! uruchomienie kosztuje chwilę pracy procesora, pytamy rzadko, po kolei i tylko o to, co ktoś chce widzieć.
 
 use crate::{
-    agent, center,
+    agent,
     config::{lenient, Store},
     dock::Dock,
     taskbar::Taskbar,
-    win, Popup, Reply,
+    Popup, Reply,
 };
 use chat::{
     gemini,
@@ -25,11 +25,8 @@ use std::{
     thread,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
-use tauri::{async_runtime::spawn_blocking, AppHandle, Emitter, Manager, WebviewWindow};
-use windows::{
-    Networking::Connectivity::{NetworkConnectivityLevel, NetworkInformation},
-    Win32::Foundation::HWND,
-};
+use tauri::{AppHandle, Emitter, Manager};
+use windows::Networking::Connectivity::{NetworkConnectivityLevel, NetworkInformation};
 
 const EVERY: Duration = Duration::from_secs(5 * 60);
 /// Gdy paska nie widać (gra, blokada ekranu), nikt na te liczby nie patrzy.
@@ -497,14 +494,6 @@ pub fn limits_show(app: AppHandle, id: String, on: bool) -> Reply<()> {
 #[tauri::command]
 pub fn limits_option(app: AppHandle, option: Detail, on: bool) -> Reply<()> {
     change(&app, |options| options.set(option, on))
-}
-
-/// Konta i to, co widać na pasku, ustawia się w Centrum.
-#[tauri::command]
-pub async fn limits_settings(window: WebviewWindow) -> Reply<()> {
-    let app = window.app_handle().clone();
-    let screen = window.hwnd().ok().and_then(|h| win::screen_of(HWND(h.0)));
-    spawn_blocking(move || center::open_at(&app, center::WIDGETS, None, screen)).await.map_err(|e| e.to_string())?
 }
 
 fn change(app: &AppHandle, change: impl FnOnce(&mut Options)) -> Reply<()> {

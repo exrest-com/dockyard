@@ -42,7 +42,7 @@ Do not name the file `dockyard.json` or `macos.json`, because those names belong
     "right": ["meters", "tray", "search", "assistant", "status", "clock"]
   },
   "widths": { "weather": null, "music": 220, "github": 260, "limits": null, "openbot": null },
-  "dock": { "apps": true, "icon": 44, "zoom": 1.5 },
+  "dock": { "apps": true, "side": "bottom", "icon": 44, "zoom": 1.5 },
   "launcher": "launchpad",
   "files": "columns",
   "glass": 58,
@@ -68,6 +68,7 @@ Do not name the file `dockyard.json` or `macos.json`, because those names belong
 | `widths.limits` | 42, 130 to 360, or `null` | the most the limits may take; with less room they show less, and spare room stays empty. 42 leaves one account, the one closest to its limit |
 | `widths.openbot` | 42, 130 to 360, or `null` | the same; 42 leaves only the picture |
 | `dock.apps` | `true`, `false` | whether running programs stand in the dock. Works only with the bar at the top |
+| `dock.side` | `bottom`, `left`, `right` | the edge of the screen where the dock stands. At the left and at the right it is a column under the bar. Works only with `dock.apps`; without it the shelf stays at the bottom |
 | `dock.icon` | 24 to 64 | size of the icons on the shelf or in the dock |
 | `dock.zoom` | 1 to 2 | how much an icon grows under the mouse |
 | `launcher` | `menu`, `launchpad` | what the Windows key opens: the Start menu, or Launchpad with every program on the whole screen. Left out, it is `launchpad` when `dock.apps` is on |
@@ -88,7 +89,7 @@ Do not name the file `dockyard.json` or `macos.json`, because those names belong
 | `apps` | running programs. With `dock.apps` they move to the dock and this place stays empty |
 | `weather`, `music`, `github` | widgets |
 | `meters` | system load |
-| `limits` | how much of the limits of Claude, Codex and Gemini is used. Each person switches it on, and an older Dockyard skips it |
+| `limits` | how much of the limits of Claude, Codex and Gemini is left. Each person switches it on, and an older Dockyard skips it |
 | `openbot` | the agents of OpenBot, what they are doing and what they do next. Switched on and skipped in the same way |
 | `tray` | hidden icons |
 | `status` | network, sound and battery |

@@ -35,6 +35,7 @@ pub fn find_codex() -> Option<PathBuf> {
     let path = env::var_os("PATH").unwrap_or_default();
     newest(installed.map(|entry| entry.path().join("codex.exe")))
         .or_else(|| env::split_paths(&path).map(|dir| dir.join("codex.exe")).find(|exe| exe.is_file()))
+        .or_else(|| agent_api::winget::find("OpenAI.Codex", "codex"))
 }
 
 /// Obok katalogów z programem bywają takie, które mają tylko jego dodatki.

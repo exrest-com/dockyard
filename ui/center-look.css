@@ -11,7 +11,7 @@
 /* Cienki brzeg pulpitu trudno złapać, więc łapie się też miejsce obok. */
 #stage .bit[data-piece="desktop"]::before { content: ""; position: absolute; inset: -12px -6px; }
 #stage[data-edge="top"]:not(.no-bar) #caption { left: 50%; top: 45%; translate: -50% 0; }
-#stage:is(.moving, .sizing) .pop { opacity: 0; }
+#stage:is(.moving, .sizing) .pop { opacity: 0 !important; }
 
 /* Trzymany element idzie za kursorem bez opóźnienia, a obrys pokazuje, gdzie stanie. */
 #stage .bit.held { z-index: 4; transition: scale .2s var(--ease), box-shadow .15s; }
@@ -20,8 +20,18 @@
 #stage.moving .bit:not(.held) { box-shadow: none; }
 .landing { top: 3px; bottom: 3px; background: color-mix(in srgb, var(--accent) 20%, transparent); border: 1.5px dashed var(--accent); border-radius: calc(var(--round, 10px) * .85); backdrop-filter: none; opacity: 0; transition: translate .18s var(--ease), opacity .12s; pointer-events: none; }
 .moving .landing { opacity: 1; }
+/* Trzy części paska, gdy coś się przeciąga: podpis stoi nad paskiem, a przy pasku u góry pod nim. */
+.zone { position: absolute; left: 0; top: calc(var(--top) - 27px); width: var(--w); height: calc(var(--h) + 32px); translate: var(--x, 0); display: flex; justify-content: center; align-items: flex-start; padding: 4px; font-style: normal; background: color-mix(in srgb, var(--tint) 55%, transparent); border-radius: 14px; opacity: 0; transition: opacity .16s; pointer-events: none; }
+#stage[data-edge="top"] .zone { top: calc(var(--top) - 5px); align-items: flex-end; }
+.zone b { padding: 1px 9px; font-size: 11.5px; font-weight: 600; line-height: 17px; border-radius: 9px; background: var(--tint); }
+.moving .zone { opacity: .8; }
+.moving .zone.over { opacity: 1; background: color-mix(in srgb, var(--accent) 34%, var(--tint)); }
+.moving .zone.over b { color: var(--on-accent); background: var(--accent); }
+#stage.moving .shelf { opacity: .3; }
 .sizing, .sizing .bit { cursor: ew-resize !important; }
 #stage.sizing .bar > * { transition: none; }
+
+#stage .bit.picked { box-shadow: 0 0 0 2.5px var(--accent); }
 
 .brim { display: none; position: absolute; z-index: 1; top: 0; bottom: 0; width: 13px; cursor: ew-resize; touch-action: none; }
 .brim::before { content: ""; position: absolute; left: 4.5px; top: 50%; width: 4px; height: min(18px, 62%); border-radius: 2px; background: var(--accent); translate: 0 -50%; transition: height .2s var(--ease), box-shadow .2s; }
@@ -29,7 +39,7 @@
 .brim.before { left: -7px; }
 .brim.after { right: -7px; }
 #stage .bit:is(:hover, :focus, .held) .brim { display: block; }
-#stage.moving .brim { display: none !important; }
+#stage.moving .brim, #stage .ghost .brim { display: none !important; }
 .size { position: absolute; left: 0; top: calc(var(--top) - 34px); translate: calc(var(--x, 0px) - 50%) 4px; padding: 4px 10px; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; border-radius: 9px; opacity: 0; transition: opacity .15s; pointer-events: none; }
 #stage[data-edge="top"] .size { top: calc(var(--top) + var(--h) + 6px); }
 .size.shown { opacity: 1; }
@@ -90,13 +100,13 @@
 .knob > b { flex: 1; font-weight: 600; white-space: nowrap; }
 .knob output { flex: none; width: 40px; text-align: right; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--muted); }
 .knob .quiet { height: 28px; }
-.knob [type="range"] { appearance: none; flex: none; width: 178px; height: 22px; margin: 0; background: none; outline: none; --thumb: 16px; }
-[data-windows="mac"] .knob [type="range"] { --thumb: 24px; }
-.knob [type="range"]::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: linear-gradient(var(--accent), var(--accent)) 0 0 / calc(var(--thumb) / 2 + (100% - var(--thumb)) * var(--at, 0)) 100% no-repeat, var(--edge); }
-.knob [type="range"]::-webkit-slider-thumb { appearance: none; width: var(--thumb); height: 16px; margin-top: -5px; border-radius: 8px; background: #fff; box-shadow: 0 1px 3px rgb(0 0 0 / 45%); transition: scale .22s var(--ease), box-shadow .16s; }
-.knob [type="range"]:hover::-webkit-slider-thumb { scale: 1.12; }
-.knob [type="range"]:active::-webkit-slider-thumb { scale: 1.22; }
-.knob [type="range"]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px var(--focus); }
+:is(.knob, .tune) [type="range"] { appearance: none; flex: none; width: 178px; height: 22px; margin: 0; background: none; outline: none; --thumb: 16px; }
+[data-windows="mac"] :is(.knob, .tune) [type="range"] { --thumb: 24px; }
+:is(.knob, .tune) [type="range"]::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: linear-gradient(var(--accent), var(--accent)) 0 0 / calc(var(--thumb) / 2 + (100% - var(--thumb)) * var(--at, 0)) 100% no-repeat, var(--edge); }
+:is(.knob, .tune) [type="range"]::-webkit-slider-thumb { appearance: none; width: var(--thumb); height: 16px; margin-top: -5px; border-radius: 8px; background: #fff; box-shadow: 0 1px 3px rgb(0 0 0 / 45%); transition: scale .22s var(--ease), box-shadow .16s; }
+:is(.knob, .tune) [type="range"]:hover::-webkit-slider-thumb { scale: 1.12; }
+:is(.knob, .tune) [type="range"]:active::-webkit-slider-thumb { scale: 1.22; }
+:is(.knob, .tune) [type="range"]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px var(--focus); }
 
 .group:has(.knob):not(:has(.knob:not([hidden]))) { display: none; } /* przy wyłączonej półce nie ma czego ustawiać */
 .signs { display: flex; align-items: center; gap: 2px; }

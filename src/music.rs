@@ -6,6 +6,8 @@
 //! ani naszych plików. Sterujemy nim z zewnątrz, przez Windows, tak jak każdym innym odtwarzaczem.
 
 pub mod loudness;
+pub mod modes;
+mod remote;
 mod search;
 pub mod wish;
 
@@ -16,7 +18,7 @@ use crate::{
     shell, taskbar, win, Reply,
 };
 use base64::{engine::general_purpose::STANDARD, Engine};
-use controls::media::{Action, Can, Media, Session};
+use controls::media::{Action, Can, Media, Repeat, Session};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use std::{
     borrow::Cow,
@@ -149,6 +151,8 @@ struct Shared {
     /// Co i kiedy ostatnio usłyszały strony.
     told: Mutex<Option<(Instant, View)>>,
     loud: Mutex<Option<loudness::Loudness>>,
+    told_modes: Mutex<modes::View>,
+    remote: Arc<remote::Remote>,
 }
 
 #[derive(Default)]
@@ -345,6 +349,8 @@ pub enum Press {
     Next,
     Previous,
     Seek,
+    Shuffle,
+    Repeat,
 }
 
 pub fn start(app: &AppHandle) {
@@ -355,7 +361,10 @@ pub fn start(app: &AppHandle) {
         turn: Mutex::default(),
         told: Mutex::default(),
         loud: Mutex::default(),
+        told_modes: Mutex::default(),
+        remote: Arc::new(remote::Remote::new(remote::PORT, aeri::is_program)),
     });
+    modes::start(&shared);
     let media = Media::start({
         let shared = shared.clone();
         move |sessions| shared.changed(sessions)
@@ -451,23 +460,25 @@ impl Shared {
         Some((Track::of(session, board.own.as_deref()), Some(&session.id) == board.asked.as_ref()))
     }
 
-    fn tell(&self) {
+    fn tell(self: &Arc<Self>) {
         self.say(self.view());
     }
 
-    fn tell_news(&self) {
+    fn tell_news(self: &Arc<Self>) {
         let view = self.view();
         let known = self.told.lock().unwrap().as_ref().is_some_and(|(at, before)| view.follows(before, at.elapsed()));
         if !known {
             self.say(view);
         }
         self.tell_loudness(); // głośność mogła się otworzyć później niż sam utwór
+        self.tell_modes();
     }
 
-    fn say(&self, view: View) {
+    fn say(self: &Arc<Self>, view: View) {
         *self.told.lock().unwrap() = Some((Instant::now(), view.clone()));
         let _ = self.app.emit("music", view);
         self.tell_loudness();
+        self.tell_modes();
     }
 
     /// Windows zgłosił zmianę. Wołane z wątku odtwarzaczy.
@@ -806,7 +817,7 @@ impl Shared {
         }
     }
 
-    fn show_in(&self, browser: &Browser) -> Reply<()> {
+    fn show_in(self: &Arc<Self>, browser: &Browser) -> Reply<()> {
         if let Some(window) = browser.window() {
             win::activate(window);
             return Ok(());
@@ -879,7 +890,7 @@ impl Shared {
     }
 
     /// Zamyka to, co gra, a gdy nic nie gra, wszystkie okna z YouTube Music.
-    fn end(&self, media: &Media) -> Reply<()> {
+    fn end(self: &Arc<Self>, media: &Media) -> Reply<()> {
         let others = self.others();
         let seat = {
             let board = self.board.lock().unwrap();
@@ -1078,6 +1089,7 @@ pub fn order(app: &AppHandle, press: Press, stopped: &dyn Fn() -> bool) -> Reply
         (Press::Next, _) => Action::Next,
         (Press::Previous, _) => Action::Previous,
         (Press::Seek, _) => return Err("Seeking is not supported here.".into()),
+        (Press::Shuffle | Press::Repeat, _) => return Err("Shuffle and repeat are not supported here.".into()),
     };
     let done = |track: &Track| match action {
         Action::Play => track.playing,
@@ -1145,17 +1157,22 @@ pub async fn music_cover(app: AppHandle, id: String) -> Option<String> {
     Some(format!("data:image/jpeg;base64,{}", STANDARD.encode(jpeg)))
 }
 
+/// `at` dotyczy przewijania, `on` losowej kolejności, a `mode` powtarzania. Bez dwóch ostatnich przycisk
+/// przechodzi do następnej wartości. Odpowiedź `false` znaczy, że odtwarzacz nie pokazał jeszcze zmiany.
 #[tauri::command]
-pub async fn music_press(app: AppHandle, id: String, press: Press, at: Option<u64>) -> Reply<()> {
+pub async fn music_press(app: AppHandle, id: String, press: Press, at: Option<u64>, on: Option<bool>, mode: Option<Repeat>) -> Reply<bool> {
+    let media = app.state::<Music>().media.clone();
+    let shared = app.state::<Music>().shared.clone();
     let action = match press {
+        Press::Shuffle => return off_thread(move || shared.change(&media, &id, modes::Change::Shuffle(on))).await,
+        Press::Repeat => return off_thread(move || shared.change(&media, &id, modes::Change::Repeat(mode))).await,
         Press::Play => Action::Play,
         Press::Pause => Action::Pause,
         Press::Next => Action::Next,
         Press::Previous => Action::Previous,
         Press::Seek => Action::Seek(at.unwrap_or(0)),
     };
-    let media = app.state::<Music>().media.clone();
-    off_thread(move || media.order(&id, action)).await
+    off_thread(move || media.order(&id, action).map(|()| true)).await
 }
 
 /// „Puść muzykę”.
@@ -1247,6 +1264,7 @@ mod tests {
             duration: 0,
             rate: 1.0,
             can: Can::default(),
+            modes: Default::default(),
             changed,
             position: 0,
             read: Instant::now(),

@@ -75,9 +75,7 @@ button.lead:active svg { scale: .86; }
 .strip:has(:focus-visible) { box-shadow: 0 0 0 2px var(--focus); }
 .strip :focus-visible { box-shadow: none; }
 
-/* Fale głośnika jak na pasku. */
-.speaker :is(.low, .high, .mute) { display: none; }
-.speaker[data-level="low"] .low, .speaker[data-level="high"] :is(.low, .high), .speaker[data-level="mute"] .mute { display: inline; }
+/* Fale głośnika jak na pasku; które widać, mówi player.css. */
 .strip:hover .speaker .low { animation: wave .5s ease-out; }
 .strip:hover .speaker .high { animation: wave .5s ease-out .1s; }
 

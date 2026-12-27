@@ -1,6 +1,6 @@
 // The OpenBot pop-up: agents and their next routines, what it says without them, the one button, both edges of the screen and both themes.
 import { look, end, style, sleep } from "./preview.mjs";
-import { agentOf, botOf } from "./computer.mjs";
+import { agentOf, botOf, programs } from "./computer.mjs";
 let bad = 0;
 const ok = (what, right, seen) => { if (!right) bad++; console.log(right ? "ok  " : "BAD ", what, JSON.stringify(seen)); };
 const top = { look: { style: style("macos"), docked: true, explorer: "columns" } };
@@ -16,7 +16,7 @@ const crew = botOf({ scripts: true, agents: [
 const pages = [];
 
 async function open(state, extra = {}, scheme = "dark") {
-  const page = await look("theme.css", { current_popup: "openbot", popup_corner: [300, 0], openbot_state: state, ...extra }, "openbot", 356, 580, scheme);
+  const page = await look("theme.css", { current_popup: "openbot", popup_corner: [300, 0], openbot_state: state, install_state: programs(!state || state.installed ? {} : { openbot: { there: false } }), ...extra }, "openbot", 356, 580, scheme);
   await page.send("Page.addScriptToEvaluateOnNewDocument", { source: still });
   await page.go(`http://127.0.0.1:${process.env.PREVIEW_PORT ?? 9555}/openbot.html`, 300);
   await until(page, `getComputedStyle(document.body).opacity === "1" && calls.some(([n, a]) => n === "quick_fit" && a.height)`);
@@ -67,7 +67,11 @@ for (const [name, state, extra, scheme, expect] of [
   await sleep(300); await page.shot(`openbot-${name}`);
 }
 
-/* ---- the button ---- */
+/* ---- the buttons ---- */
+{ const page = await open(botOf()), seen = await page.run(`const n = document.querySelector("#setup"), [a, b] = [n, document.querySelector("#version")].map((x) => x.getBoundingClientRect()); n.click(); return [n.title, n.ariaLabel, a.width > 20 && a.right <= innerWidth - 8 && a.left >= b.right, calls.filter(([n]) => n === "widget_settings").map(([, a]) => a.widget).join()]`);
+  ok("the gear leads to the settings of OpenBot", seen.join() === "Ustawienia widgetu,Ustawienia widgetu,true,openbot", seen); }
+{ const page = await open(botOf({ installed: false, version: null, running: false })); await page.run(`document.querySelector("#get").click()`); const seen = await page.run(`return [document.querySelector("#get").textContent, document.querySelector("#terms").textContent.length > 20, calls.filter(([n]) => n === "install_start").map(([, a]) => a.id).join()]`);
+  ok("a missing OpenBot can be installed", seen.join() === "Zainstaluj OpenBot,true,openbot", seen); }
 for (const [state, name, sent] of [[botOf({ running: false }), "openbot_open", undefined], [botOf({ installed: false, version: null, running: false }), "open_from_popup", "https://github.com/openbot-hub/openbot"]]) {
   const page = await open(state); await page.run(`document.querySelector("#main").click()`);
   const calls = await page.run(`return calls.filter(([n]) => n.includes("open_from") || n === "openbot_open").map(([n, a]) => [n, a?.target])`);

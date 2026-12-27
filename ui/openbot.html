@@ -7,12 +7,13 @@
 <link rel="stylesheet" href="openbot-faces.css">
 <link rel="stylesheet" href="openbot.css">
 <body class="glass">
-  <header><span id="sign"></span><span><b>OpenBot</b><small id="state" role="status"></small></span><span id="version" hidden></span></header>
+  <header><span id="sign"></span><span><b>OpenBot</b><small id="state" role="status"></small></span><span id="version" hidden></span><button id="setup" class="gear" title="Ustawienia widgetu" data-en-title="Widget settings" aria-label="Ustawienia widgetu" data-en-aria-label="Widget settings"></button></header>
   <section id="list" hidden></section>
   <p id="some" data-en="Only agents with Local scripts turned on are shown here." hidden>Widać tu tylko agentów z włączonymi „Lokalnymi skryptami”.</p>
   <p id="older" data-en="What each of them is doing now is told by OpenBot 0.96.6 or newer." hidden>Co każdy z nich teraz robi, mówi OpenBot 0.96.6 lub nowszy.</p>
   <section id="why" hidden><b></b><p></p><p id="risk"></p></section>
-  <footer><button id="main" hidden></button></footer>
+  <small id="terms" role="status"></small>
+  <footer><button id="get" hidden></button><button id="main" hidden></button></footer>
   <script type="module" src="openbot.js"></script>
 </body>
 </html>

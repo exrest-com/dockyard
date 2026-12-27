@@ -52,7 +52,13 @@ async function walk(kind) {
   check("the wheel works over brightness", spun.what === "brightness" && spun.id === "1", spun);
   await P.run(`fire("sound", ${JSON.stringify({ ...sound, output: { level: 62, muted: true }, input: { level: 80, muted: true } })}); await wait(700)`); await P.shot(`quick-${kind}-muted`);
   check("muted sound and microphone show it", await P.run(`return $("#volume .strip").classList.contains("muted") && $("#volume .lead").ariaPressed === "true" && $("#talk small").textContent === "Wyciszony" && !$("#talk").classList.contains("on")`));
+  check("the name of the speaker does not change with its state", await P.run(`return $("#volume .lead").ariaLabel === "Wycisz dźwięk" && $("#volume .lead").title === "Włącz dźwięk"`));
   await P.run(`fire("sound", ${JSON.stringify(sound)}); await wait(100)`);
+  // A right press that ends somewhere else is not a hand on the slider.
+  const [x, y] = await P.run(`await wait(450); const r = box($("#volume input")); return [r.left + r.width / 2, r.top + r.height / 2]`);
+  for (const [type, down, buttons] of [["mousePressed", 0, 2], ["mouseMoved", 150, 2], ["mouseReleased", 150, 0]]) await P.send("Input.dispatchMouseEvent", { type, x, y: y + down, button: "right", buttons, clickCount: 1 });
+  const freed = await P.run(`fire("sound", ${JSON.stringify({ ...sound, output: { level: 21, muted: false } })}); await wait(900); const at = +$("#volume input").value; fire("sound", ${JSON.stringify(sound)}); await wait(100); return at`);
+  check("a right press let go elsewhere does not hold the slider", freed === 21, freed);
   // Pages.
   for (const [tile, page] of [["#wifi .open", "wifi"], ["#bluetooth .open", "bluetooth"], ["#talk .open", "talk"], ["#mixer", "mixer"], [kind === "mac" ? ".round" : ".to", "sound"]]) {
     await P.run(`$("${tile}").click(); await wait(560)`); await P.shot(`quick-${kind}-${page}`);

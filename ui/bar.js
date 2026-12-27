@@ -1,5 +1,6 @@
 import { el, forgetIcon, iconFor, invoke, label as windowName, listen, onFiles, onLook, onShift, stands, warms, warmsMenu } from "./common.js";
 import { trashIcon } from "./trash.js";
+import { sideOf } from "./look.js";
 import { t } from "./words.js";
 
 const root = document.documentElement;
@@ -28,12 +29,27 @@ let frame = 0;
 let bin = { shown: false, full: false }; // Kosz: czy stoi na półce i czy coś w nim leży
 let held = null; // pliki trzymane nad półką
 let feeding = false; // trzymane nad samym Koszem
-let extra = 0; // dodatkowy margines po bokach, bo powiększone ikony wychodzą poza listę
+let extra = 0; // dodatkowy margines na obu końcach, bo powiększone ikony wychodzą poza listę
+let side = "bottom"; // krawędź ekranu, przy której stoi półka
 
-const SIDE = 90; // margines okna po bokach (src/dock.rs)
+/* Kolejność ikon biegnie wzdłuż krawędzi: na dole w prawo, a z boku w dół. Nazwy tego, co się wtedy mierzy, są w `along`. */
+const LYING = { cursor: "x", start: "left", end: "right", size: "width", from: "offsetLeft", long: "offsetWidth", rim: "clientLeft", pad: "paddingInline", screen: "availWidth", push: (px) => `${px}px 0` };
+const UPRIGHT = { cursor: "y", start: "top", end: "bottom", size: "height", from: "offsetTop", long: "offsetHeight", rim: "clientTop", pad: "paddingBlock", screen: "availHeight", push: (px) => `0 ${px}px` };
+let along = LYING;
+
+/* W głąb ekranu, czyli w stronę od krawędzi: jak daleko od pudełka jest kursor, dokąd cofnąć go nad półkę i kierunek ruchu. */
+const INWARD = {
+  bottom: { far: (box, { y }) => box.top - y, onto: (box, { x, y }) => ({ x, y: Math.max(y, box.top) }), step: [0, -1] },
+  left: { far: (box, { x }) => x - box.right, onto: (box, { x, y }) => ({ x: Math.min(x, box.right), y }), step: [1, 0] },
+  right: { far: (box, { x }) => box.left - x, onto: (box, { x, y }) => ({ x: Math.max(x, box.left), y }), step: [-1, 0] },
+};
+let inward = INWARD.bottom;
+
+const SIDE = 90; // margines okna na obu końcach półki (src/dock.rs)
+const SMALLEST = { bottom: 24, left: 16, right: 16 }; // do tylu piksel maleje ikona, żeby dok się zmieścił; w pionie jest mniej miejsca
 const PULL = 26; // o ile pikseli nad półkę trzeba wyciągnąć ikonę, żeby ją zdjąć
 const SPREAD = 2; // od ilu odstępów ikon w bok powiększenie gaśnie
-const CAP = 170; // najwięcej, o ile półka urośnie łącznie; po połowie z każdej strony mieści się w bocznym marginesie
+const CAP = 170; // najwięcej, o ile półka urośnie łącznie; po połowie z każdej strony mieści się w marginesie okna
 
 /** Separator to pozycja na liście skrótów, tyle że bez programu (src/pins.rs). */
 const isGap = ({ target }) => target.startsWith("dockyard:gap:");
@@ -55,9 +71,19 @@ function showLabel(text, anchor) {
   placeLabel(anchor);
 }
 
-/** Podpis stoi nad ikoną; w doku ikona może być powiększona, więc liczymy od jej obecnego miejsca. */
+/** Podpis stoi nad ikoną, a przy doku z boku obok niej; w doku ikona może być powiększona, więc liczymy od jej obecnego miejsca. */
 function placeLabel(anchor) {
   const box = anchor.getBoundingClientRect();
+  if (side !== "bottom") {
+    const room = (side === "left" ? innerWidth - box.right : box.left) - 8;
+    label.style.maxWidth = room < 300 ? `${Math.round(room)}px` : ""; // największe ikony zabierają podpisowi trochę miejsca
+    const { offsetWidth: width, offsetHeight: height } = label;
+    const left = Math.round(side === "left" ? box.right + 6 : box.left - 6 - width);
+    label.style.left = `${left}px`;
+    label.style.top = `${Math.round(Math.min(Math.max(box.top + (box.height - height) / 2, 2), innerHeight - height - 2))}px`;
+    label.style.setProperty("--at-x", side === "left" ? `${-left}px` : `calc(100% + ${innerWidth - left - width}px)`);
+    return;
+  }
   const half = label.offsetWidth / 2;
   const center = Math.min(Math.max(box.left + box.width / 2, half + 2), innerWidth - half - 2);
   label.style.left = `${Math.round(center - half)}px`;
@@ -84,10 +110,10 @@ function showProblem(text) {
 
 /* ---- powiększanie w doku ---- */
 
-/** Kursor nad półką; x liczymy od lewej krawędzi listy, bo tam leżą ikony w spoczynku. */
-function aim(x) {
+/** Kursor nad półką albo nic. Liczymy od początku listy, bo tam leżą ikony w spoczynku. */
+function aim(point) {
   if (!docked && cursor === null) return;
-  cursor = docked && x !== null && !still.matches ? x : null;
+  cursor = docked && point && !still.matches ? point[along.cursor] - list.getBoundingClientRect()[along.start] : null;
   if (!frame) frame = requestAnimationFrame(tick);
 }
 
@@ -97,13 +123,14 @@ function tick() {
   const row = apps();
   const zoom = style?.dock.zoom ?? 1;
   // Pozycje w spoczynku: przesunięcia transformacjami nie zmieniają offsetLeft, a margines półki przesuwa wszystko razem.
-  const rest = row.map((node) => ({ left: node.offsetLeft - list.offsetLeft, width: node.offsetWidth }));
-  const goal = rest.map(({ left, width }) => {
+  const { from, long, push: moved } = along;
+  const rest = row.map((node) => ({ start: node[from] - list[from], size: node[long] }));
+  const goal = rest.map(({ start, size }) => {
     if (cursor === null) return 1;
-    const distance = Math.abs(left + width / 2 - cursor) / (width + 2);
+    const distance = Math.abs(start + size / 2 - cursor) / (size + 2);
     return 1 + ((zoom - 1) * (1 + Math.cos((Math.PI * Math.min(distance, SPREAD)) / SPREAD))) / 2;
   });
-  const wanted = goal.reduce((sum, size, i) => sum + rest[i].width * (size - 1), 0);
+  const wanted = goal.reduce((sum, size, i) => sum + rest[i].size * (size - 1), 0);
   if (wanted > CAP) goal.forEach((size, i) => (goal[i] = 1 + ((size - 1) * CAP) / wanted));
 
   let moving = false;
@@ -115,33 +142,33 @@ function tick() {
     node.size = next;
   });
 
-  const grown = row.reduce((sum, node, i) => sum + rest[i].width * (node.size - 1), 0);
-  let at = row.length ? rest[0].left - grown / 2 : 0; // lewa krawędź widocznego rzędu
-  let before = 0; // szerokość poprzedniej ikony po powiększeniu
+  const grown = row.reduce((sum, node, i) => sum + rest[i].size * (node.size - 1), 0);
+  let at = row.length ? rest[0].start - grown / 2 : 0; // początek widocznego rzędu
+  let before = 0; // długość poprzedniej ikony po powiększeniu
   const pushed = new Map(); // o ile odsuwa się to, co stoi tuż przed ikoną
   row.forEach((node, i) => {
-    const width = rest[i].width * node.size;
+    const size = rest[i].size * node.size;
     if (i) {
       const end = at + before; // koniec poprzedniej ikony po powiększeniu
-      at = end + rest[i].left - (rest[i - 1].left + rest[i - 1].width);
+      at = end + rest[i].start - (rest[i - 1].start + rest[i - 1].size);
     }
-    pushed.set(node, at - rest[i].left);
-    const shift = at + width / 2 - (rest[i].left + rest[i].width / 2);
-    node.style.translate = shift ? `${shift}px 0` : "";
+    pushed.set(node, at - rest[i].start);
+    const shift = at + size / 2 - (rest[i].start + rest[i].size / 2);
+    node.style.translate = shift ? moved(shift) : "";
     node.style.scale = node.size === 1 ? "" : `${node.size}`;
-    before = width;
+    before = size;
   });
   // Odstępy między ikonami nie rosną, więc kreska jedzie razem z tym, w którym stoi. Za ostatnią ikoną idzie jej koniec.
-  let push = row.length ? at + before - (rest.at(-1).left + rest.at(-1).width) : 0;
+  let push = row.length ? at + before - (rest.at(-1).start + rest.at(-1).size) : 0;
   for (const node of [...list.children].reverse()) {
     if (pushed.has(node)) push = pushed.get(node);
-    else if (node.matches(".line, .gap")) node.style.translate = push ? `${push}px 0` : "";
+    else if (node.matches(".line, .gap")) node.style.translate = push ? moved(push) : "";
   }
 
   const pad = grown / 2;
   if (Math.abs(pad - extra) > 0.01) {
     extra = pad;
-    shelf.style.paddingInline = pad ? `${5 + pad}px` : "";
+    shelf.style[along.pad] = pad ? `${5 + pad}px` : "";
   }
   if (near && label.classList.contains("shown") && !label.classList.contains("problem")) placeLabel(near);
   if (moving) frame = requestAnimationFrame(tick);
@@ -158,7 +185,7 @@ function play(node, name) {
 }
 
 /** Położenie ikony w spoczynku, bez transformacji. */
-const spot = (node) => (docked ? { left: node.offsetLeft - list.offsetLeft, top: node.offsetTop } : node.getBoundingClientRect());
+const spot = (node) => (docked ? { left: node.offsetLeft - list.offsetLeft, top: node.offsetTop - list.offsetTop } : node.getBoundingClientRect());
 
 /** Zmienia układ ikon tak, żeby przesunęły się płynnie, zamiast przeskoczyć (technika FLIP). */
 function glide(change) {
@@ -179,37 +206,41 @@ function glide(change) {
 /** Sąsiedzi podskakują od miejsca lądowania na boki, jak fala po wrzuceniu kamienia. */
 function ripple(from) {
   const row = apps();
+  const [x, y] = inward.step;
   const start = row.indexOf(from);
   row.forEach((node, index) => {
     const far = Math.abs(index - start);
     if (!far || far > 5) return;
-    node.animate([{ transform: "none" }, { transform: `translateY(${-9 / far}px)` }, { transform: "none" }],
+    node.animate([{ transform: "none" }, { transform: `translate(${(9 * x) / far}px, ${(9 * y) / far}px)` }, { transform: "none" }],
       { duration: 320, delay: 230 + far * 45, easing: "ease-out" });
   });
 }
 
 /* ---- pliki przeciągane z pulpitu ---- */
 
-/** Położenie ikony w układzie. Pomija trwające animacje, przez które ikony zamieniałyby się w kółko. */
+/** Położenie ikony wzdłuż półki w układzie. Pomija trwające animacje, przez które ikony zamieniałyby się w kółko. */
 function place(node) {
   const box = shelf.getBoundingClientRect();
-  const scale = box.width / shelf.offsetWidth || 1; // uniesiona półka jest trochę większa
-  const left = box.left + (shelf.clientLeft + node.offsetLeft) * scale;
-  return { left, right: left + node.offsetWidth * scale, middle: left + (node.offsetWidth * scale) / 2 };
+  const { start, size, from, long, rim } = along;
+  const scale = box[size] / shelf[long] || 1; // uniesiona półka jest trochę większa
+  const first = box[start] + (shelf[rim] + node[from]) * scale;
+  return { start: first, end: first + node[long] * scale, middle: first + (node[long] * scale) / 2 };
 }
 
 /** Czy kursor jest nad Koszem. Okno, które łapie pliki, sięga wysoko nad półkę i zasłania cudze okna, a tam nikt nie celuje w Kosz.
- *  Gdy kursor już nad nim jest (`already`), granica z prawej się odsuwa: luka na ikonę się zamyka i Kosz
- *  przesuwa się w lewo o połowę jej szerokości, a bez tego wracałby i uciekał w kółko. */
-function overBin(x, y, already) {
+ *  Gdy kursor już nad nim jest (`already`), granica na końcu półki się odsuwa: luka na ikonę się zamyka i Kosz
+ *  cofa się o połowę jej długości, a bez tego wracałby i uciekał w kółko. */
+function overBin(point, already) {
   if (!bin.shown) return false;
-  const { left, right } = place(trash);
+  const { start, end } = place(trash);
   const [glass, own] = [shelf, trash].map((node) => node.getBoundingClientRect());
-  if (y < Math.min(glass.top, own.top) - (already ? 14 : 4)) return false;
+  if (Math.min(inward.far(glass, point), inward.far(own, point)) > (already ? 14 : 4)) return false;
+  const y = point.y;
   if (!docked && y > glass.bottom + 8) return false; // pod półką leży pasek, a pod dokiem jest już tylko krawędź ekranu
   // Długa półka ma kilka rzędów, a Kosz stoi w ostatnim.
   if (!docked && list.offsetHeight > 2 * trash.offsetHeight && y < own.top - 2) return false;
-  return x >= left - 2 && x <= right + (already ? trash.offsetWidth / 2 + 14 : 6);
+  const at = point[along.cursor];
+  return at >= start - 2 && at <= end + (already ? trash[along.long] / 2 + 14 : 6);
 }
 
 /** Trzymane pliki trafią albo do Kosza, albo w lukę między ikonami. */
@@ -217,9 +248,9 @@ function hold({ paths, x, y }) {
   clearTimeout(leaveTimer);
   held = paths ?? held;
   if (!held) return;
-  feed(overBin(x, y, feeding));
+  feed(overBin({ x, y }, feeding));
   if (feeding) shutSlot(); // uniesiona półka zostaje uniesiona, żeby Kosz nie uciekał spod kursora
-  else openSlot({ paths: held, x });
+  else openSlot(held, { x, y });
 }
 
 function feed(on) {
@@ -241,21 +272,21 @@ function letGo() {
 }
 
 /** Pozycja wśród przypiętych skrótów, na którą wskazuje kursor. */
-function dropIndex(x) {
+function dropIndex(point) {
   const nodes = pinNodes();
-  const index = nodes.findIndex((node) => x < place(node).middle);
+  const index = nodes.findIndex((node) => point[along.cursor] < place(node).middle);
   return index < 0 ? nodes.length : index;
 }
 
-function moveSlot({ x }) {
+function moveSlot(point) {
   if (!slot) return;
-  const next = pinNodes()[dropIndex(x)] ?? divider;
+  const next = pinNodes()[dropIndex(point)] ?? divider;
   if (slot.nextElementSibling === next && slot.isConnected) return;
   glide(() => list.insertBefore(slot, next));
 }
 
-function openSlot({ paths, x }) {
-  if (slot?.dataset.path === paths[0]) return moveSlot({ x }); // plik tylko na chwilę wyszedł poza pole
+function openSlot(paths, point) {
+  if (slot?.dataset.path === paths[0]) return moveSlot(point); // plik tylko na chwilę wyszedł poza pole
   closeSlot();
   setNear(null);
   root.classList.add("dropping");
@@ -263,7 +294,7 @@ function openSlot({ paths, x }) {
   slot = el("div", "slot");
   slot.dataset.path = paths[0];
   slot.append(iconFor({ target: paths[0], name: paths[0].split("\\").at(-1) }));
-  moveSlot({ x });
+  moveSlot(point);
   void slot.offsetWidth;
   // Luka otwiera się dopiero w następnej klatce. Po przeciąganiu z naszego okna zdarzenia przychodzą wszystkie naraz,
   // a człowiek celował w Kosz tam, gdzie stał przed jej otwarciem.
@@ -286,11 +317,11 @@ function shutSlot() {
 
 async function dropFiles({ paths, x, y }) {
   clearTimeout(leaveTimer);
-  const eaten = overBin(x, y, feeding);
+  const eaten = overBin({ x, y }, feeding);
   held = null;
   feed(false);
   if (eaten) return throwAway(paths);
-  const index = dropIndex(x);
+  const index = dropIndex({ x, y });
   root.classList.remove("dropping");
   try {
     // Te pozycje już tu były, więc zamiast dodawać, podskakują.
@@ -434,8 +465,10 @@ function moveDragged(event) {
 
   const pinnedOne = node.dataset.kind === "pin";
   const gap = node.matches(".gap");
-  const binned = pinnedOne && y >= shelf.getBoundingClientRect().top - PULL && overBin(x, Math.max(y, shelf.getBoundingClientRect().top), drag.leaving);
-  const leaving = pinnedOne && (binned || y < shelf.getBoundingClientRect().top - PULL);
+  const glass = shelf.getBoundingClientRect();
+  const pulled = inward.far(glass, { x, y }) > PULL;
+  const binned = pinnedOne && !pulled && overBin(inward.onto(glass, { x, y }), drag.leaving);
+  const leaving = pinnedOne && (binned || pulled);
   trash.classList.toggle("taking", binned);
   if (leaving !== drag.leaving) {
     drag.leaving = leaving;
@@ -445,11 +478,12 @@ function moveDragged(event) {
   }
   if (pinnedOne && !leaving) {
     const over = pinNodes().find((other) => {
-      const { left, right, middle } = place(other);
-      if (other === node || x <= left || x >= right) return false;
+      const { start, end, middle } = place(other);
+      const at = event[along.cursor];
+      if (other === node || at <= start || at >= end) return false;
       if (!gap) return true;
       // Wąska kreska po zamianie z ikoną dalej jest nad nią, więc zamienia się dopiero za jej środkiem.
-      return node.compareDocumentPosition(other) & Node.DOCUMENT_POSITION_FOLLOWING ? x > middle : x < middle;
+      return node.compareDocumentPosition(other) & Node.DOCUMENT_POSITION_FOLLOWING ? at > middle : at < middle;
     });
     if (over) {
       const forward = node.compareDocumentPosition(over) & Node.DOCUMENT_POSITION_FOLLOWING;
@@ -461,18 +495,18 @@ function moveDragged(event) {
   icon.style.transform = `translate(${dx}px, ${dy}px) scale(1.12)`;
 }
 
-/** Uruchomiony program upuszczony przed ostatnim przypiętym skrótem (albo wyciągnięty w górę, gdy nic nie jest przypięte). */
-function pinSpot(x, y) {
+/** Uruchomiony program upuszczony przed ostatnim przypiętym skrótem (albo wyciągnięty z półki, gdy nic nie jest przypięte). */
+function pinSpot(point) {
   const last = pinNodes().at(-1);
-  return last ? x < place(last).right + 8 : y < shelf.getBoundingClientRect().top - PULL;
+  return last ? point[along.cursor] < place(last).end + 8 : inward.far(shelf.getBoundingClientRect(), point) > PULL;
 }
 
-async function pinRun(node, x) {
+async function pinRun(node, point) {
   const { group } = node;
   node.classList.remove("dragged");
   node.querySelector(".icon").style.transform = "";
   const order = pinNodes().map((child) => child.dataset.target);
-  order.splice(dropIndex(x), 0, group.target);
+  order.splice(dropIndex(point), 0, group.target);
   try {
     await invoke("toggle_app", { item: { name: group.name, target: group.target } });
     await invoke("reorder", { targets: order });
@@ -491,7 +525,7 @@ async function endDrag(released) {
     return;
   }
   if (node.dataset.kind === "run") {
-    if (released && pinSpot(x, y)) return pinRun(node, x);
+    if (released && pinSpot({ x, y })) return pinRun(node, { x, y });
     node.classList.remove("dragged");
     icon.style.transform = "";
     return arrange();
@@ -572,7 +606,7 @@ function arrange(fresh = []) {
   if (loaded) reportLayout();
 }
 
-/** W doku ikony nie zawijają się do drugiego rzędu, tylko się kurczą, aż wszystkie zmieszczą się na ekranie (najmniej 24 px). */
+/** W doku ikony nie zawijają się do drugiego rzędu, tylko się kurczą, aż wszystkie zmieszczą się na ekranie, ale do pewnej granicy. */
 function fit() {
   list.style.maxWidth = docked ? "" : `${screen.availWidth - 320}px`;
   let icon = style?.dock.icon ?? 32;
@@ -580,16 +614,40 @@ function fit() {
   const count = pinned.size - gaps + running.size + bin.shown;
   if (docked && count) {
     const lines = 9 + 11 * (gaps + bin.shown); // kreska z marginesami, a przy kolejnych także odstęp od sąsiada
-    const room = screen.availWidth - 2 * SIDE - 20 - lines; // 20: padding półki
+    const room = screen[along.screen] - 2 * SIDE - 20 - lines; // 20: padding półki
     const fitting = Math.floor((room - 2 * (count - 1)) / count) - 14;
-    icon = Math.max(24, Math.min(icon, fitting));
+    icon = Math.max(SMALLEST[side], Math.min(icon, fitting));
   }
   shelf.style.setProperty("--icon", `${icon}px`);
 }
 
 /** Rozmiar półki w spoczynku, bez powiększenia. */
 function reportLayout() {
-  invoke("set_layout", { width: shelf.offsetWidth - 2 * extra, height: shelf.offsetHeight });
+  const size = { width: shelf.offsetWidth, height: shelf.offsetHeight };
+  size[along.size] -= 2 * extra;
+  invoke("set_layout", size);
+}
+
+/* Po zmianie wielkości ikony rosną przez chwilę, więc to, co zgłosiło `arrange`, było jeszcze w drodze. */
+list.addEventListener("transitionend", ({ target, propertyName }) => {
+  if (propertyName === along.size && target === apps().at(-1) && !drag) reportLayout();
+});
+
+/** Półka staje przy innej krawędzi. To, co ustawiono wzdłuż poprzedniej, znika bez śladu. */
+function stand(at) {
+  if (at === side) return;
+  cancelAnimationFrame(frame);
+  [cursor, frame, extra] = [null, 0, 0];
+  shelf.style[along.pad] = "";
+  label.classList.remove("shown", "problem");
+  label.removeAttribute("style");
+  for (const node of list.children) {
+    node.style.translate = node.style.scale = "";
+    delete node.size;
+  }
+  side = at;
+  along = at === "bottom" ? LYING : UPRIGHT;
+  inward = INWARD[at];
 }
 
 function showItems(next) {
@@ -610,7 +668,7 @@ warmsMenu();
 addEventListener("pointermove", (event) => {
   if (drag) return moveDragged(event);
   setNear(event.target.closest?.(".app") ?? null);
-  aim(event.clientX - list.getBoundingClientRect().left);
+  aim(event);
 });
 addEventListener("pointerup", () => endDrag(true));
 addEventListener("pointercancel", () => endDrag(false));
@@ -635,9 +693,11 @@ await listen("groups", ({ payload }) => {
 await listen("problem", ({ payload }) => showProblem(payload), here);
 await listen("trash", ({ payload }) => showBin(payload), here);
 await onFiles({ enter: hold, over: hold, leave: () => (leaveTimer = setTimeout(letGo, 140)), drop: dropFiles });
-onLook(({ style: next, docked: on }) => {
+onLook((look) => {
+  const { style: next, docked: on } = look;
   style = next;
   docked = on;
+  stand(sideOf(look) ?? "bottom");
   shelf.style.setProperty("--zoom", next.dock.zoom);
   arrange();
 });
@@ -645,6 +705,8 @@ onLook(({ style: next, docked: on }) => {
 onShift(() => {
   const nodes = apps();
   nodes.forEach((node, index) => node.style.setProperty("--late", `${Math.round(60 + Math.abs(index - (nodes.length - 1) / 2) * 28)}ms`));
+  fit(); // dok oddał miejsce przy jednej krawędzi i zajął przy innej, więc może się zmieścić inaczej
+  if (loaded) reportLayout();
 }, 70);
 showBin((await invoke("trash_state").catch(() => null)) ?? bin);
 showItems(await invoke("items"));

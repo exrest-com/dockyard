@@ -9,6 +9,7 @@
 .choose > input:focus-visible { box-shadow: none; }
 
 .wait { margin: 0; padding: 22px 14px; color: var(--muted); }
+.card > .get { flex: none; }
 .wraps { flex-wrap: wrap; }
 .card.wraps:not(:has(> svg)) { gap: 8px; }
 .beside { flex: 1 0 100%; display: flex; gap: 8px; padding: 2px 0 5px 31px; }
@@ -19,4 +20,3 @@
 .card > .fault:empty, .tip:empty { display: none; }
 .tip.fault, .wrong { color: var(--danger) !important; overflow-wrap: anywhere; }
 .gauge { position: absolute; width: 1px; height: 1px; } /* postęp rysuje sam wiersz, a to dla czytnika ekranu */
-.group:focus { outline: none; }

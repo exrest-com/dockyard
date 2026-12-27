@@ -1,6 +1,8 @@
 //! Wspólny kontrakt części agenta. Silnik (`desktop`) wykonuje narzędzia, `link` wystawia je
 //! przez MCP, a `chat` prowadzi rozmowę z Claude. Spina je program główny.
 
+pub mod winget;
+
 use serde_json::Value;
 
 /// Opis narzędzia widoczny dla modelu.

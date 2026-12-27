@@ -5,7 +5,7 @@ use crate::{
     config::{Config, Store},
     files, keys, launchpad, pins, shell, spare,
     start_icon::Sign,
-    style::{Choice, Edge, Files, Shelf, State, Style},
+    style::{Choice, Edge, Files, Shelf, Side, State, Style},
     taskbar::Taskbar,
     Reply,
 };
@@ -38,9 +38,19 @@ pub struct Look {
 /// Tyle pasek i dok zjeżdżają z ekranu, zanim ruszą ich okna. Tyle samo jest w ui/look.js.
 pub const LEAVE: Duration = Duration::from_millis(180);
 
-/// Czy dok na dole naprawdę trzyma otwarte programy. Bez własnego paska zostają na windowsowym.
+/// Czy dok naprawdę trzyma otwarte programy. Bez własnego paska zostają na windowsowym.
 fn docked(config: &Config) -> bool {
     config.replace_taskbar && config.parts.shelf && config.look.style().dock.apps
+}
+
+/// Przy której krawędzi stoi dok. Zwykła półka jest zawsze na dole, cokolwiek mówi styl; tak samo liczy ui/look.js.
+pub fn side(config: &Config) -> Side {
+    if docked(config) { config.look.style().dock.side } else { Side::Bottom }
+}
+
+/// Czy na dole ekranu stoi coś naszego, gdy pasek jest u góry: dok albo zwykła półka.
+pub fn stands_below(config: &Config) -> bool {
+    config.parts.shelf && side(config) == Side::Bottom
 }
 
 #[tauri::command]
@@ -74,7 +84,7 @@ fn tell(app: &AppHandle, shift: u32) {
 
 /// Czy pasek albo dok staje gdzie indziej lub z czego innego się składa. Takiej zmiany nie da się pokazać w miejscu.
 fn rebuilds(config: &Config, next: &Choice) -> bool {
-    let shape = |config: &Config| (config.look.style().bar.edge, config.look.style().bar.look, docked(config));
+    let shape = |config: &Config| (config.look.style().bar.edge, config.look.style().bar.look, docked(config), side(config));
     config.replace_taskbar && shape(config) != shape(&Config { look: next.clone(), ..config.clone() })
 }
 
@@ -181,6 +191,22 @@ mod tests {
         assert!(!rebuilds(&config, &with(|style| style.bar.height = 40.0))); // suwak ma działać od razu
         assert!(rebuilds(&config, &with(|style| style.bar.edge = Edge::Top)));
         assert!(rebuilds(&config, &with(|style| style.bar.look = Glass::Strip)));
+
+        let dock = |side: Side| {
+            let mut style = Choice::default().style().clone();
+            (style.bar.edge, style.dock.apps, style.dock.side) = (Edge::Top, true, side);
+            Choice::default().changed(style)
+        };
+        let docks = |side| Config { look: dock(side), ..Config::default() };
+        assert!(rebuilds(&docks(Side::Bottom), &dock(Side::Left)));
+        assert!(rebuilds(&docks(Side::Left), &dock(Side::Right)));
+        assert!(!rebuilds(&docks(Side::Right), &dock(Side::Right)));
+        // Bez półki doku nie ma, więc nie ma też co przenosić, a komunikaty pokazuje zwykła półka na dole.
+        let mut hidden = docks(Side::Right);
+        hidden.parts.shelf = false;
+        assert!(stands_below(&docks(Side::Bottom)) && stands_below(&Config::default()) && !stands_below(&docks(Side::Left)) && !stands_below(&hidden));
+        assert!(side(&docks(Side::Right)) == Side::Right && side(&hidden) == Side::Bottom && !rebuilds(&hidden, &dock(Side::Left)));
+
         config.replace_taskbar = false; // naszego paska nie ma, więc nie ma co zjeżdżać
         assert!(!rebuilds(&config, &with(|style| style.bar.edge = Edge::Top)));
     }

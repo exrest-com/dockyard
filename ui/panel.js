@@ -1,6 +1,7 @@
 import { orb } from "./agent.js";
 import { ago, count, face, GITHUB, sentence, SIGNS } from "./changes.js";
 import { el, iconFor, invoke, label, listen, onLook, onShift, reconcile, warms, warmsMenu } from "./common.js";
+import { onWheel } from "./level.js";
 import { createLimits, shapeOf } from "./limits-bar.js";
 import { createMeters } from "./meters.js";
 import { createOpenbot } from "./openbot-bar.js";
@@ -86,6 +87,8 @@ function showStatus(next) {
 
 /** Głośność samego odtwarzacza; kreska, gdy nie ma czego ściszać. */
 function showLoudness(now) {
+  if (player !== (now?.player ?? null)) drops.music(); // ruch był dla poprzedniego
+  player = now?.player ?? null;
   const level = !now || now.muted ? 0 : now.level;
   $("music-volume").lastElementChild.textContent = now ? level : "–";
   $("music-volume").style.setProperty("--at", level / 100);
@@ -382,10 +385,10 @@ function align(left, center, right, { gap, whole, start }) {
 
 /* ---- głośność kółkiem myszy ---- */
 
-const LINGER = 1200; // tyle po ostatnim ruchu widać głośność zamiast zwykłej treści
 /* Nad muzyką kółko ścisza sam odtwarzacz, a nad ikonami dźwięku cały komputer. */
+let player = null; // czyją głośność widać
 const wheels = {
-  music: (by) => invoke("music_turn", { by }),
+  music: async (by) => player && invoke("music_turn", { id: player, by }),
   status: (by) => invoke("quick_set", { change: { what: "turn", by } }),
 };
 let aboutStatus = "";
@@ -396,43 +399,7 @@ function drawHint() {
   box.title = box.classList.contains("turning") ? "" : aboutStatus;
 }
 
-for (const [id, send] of Object.entries(wheels)) {
-  const box = $(id);
-  let turn = 0; // ruch, który jeszcze nie poszedł
-  let sending = false;
-  /** W drodze jest najwyżej jedno polecenie, a ruchy z tego czasu idą razem jako następne. */
-  const sendTurn = async () => {
-    if (sending) return;
-    sending = true;
-    while (turn) {
-      const by = Math.max(-100, Math.min(100, turn));
-      turn = 0;
-      await send(by).catch((reason) => console.error(reason));
-    }
-    sending = false;
-  };
-  let rest = 0;
-  let timer = 0;
-  const settle = () => {
-    clearTimeout(timer);
-    box.classList.remove("turning");
-    drawHint();
-  };
-  box.addEventListener("pointerdown", settle); // kto klika, chce już przycisków, a nie głośności
-  box.addEventListener("wheel", (event) => {
-    event.preventDefault();
-    rest += event.wheelDeltaY / 60; // ząbek myszy to zawsze 120, czyli 2%; gładzik daje drobniejsze ruchy
-    const by = Math.trunc(rest);
-    if (!by) return;
-    rest -= by;
-    turn += by;
-    box.classList.add("turning");
-    clearTimeout(timer);
-    timer = setTimeout(settle, LINGER);
-    drawHint();
-    sendTurn();
-  }, { passive: false });
-}
+const drops = Object.fromEntries(Object.entries(wheels).map(([id, send]) => [id, onWheel($(id), send, drawHint)]));
 
 /* ---- zegar ---- */
 

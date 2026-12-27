@@ -59,6 +59,7 @@ features = [
   "Storage_Streams",
   "Web_Http",
   "Web_Http_Filters",
+  "Web_Http_Headers",
   "Win32_Foundation",
   "Win32_Graphics_Dwm",
   "Win32_Graphics_Gdi",

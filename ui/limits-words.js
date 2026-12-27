@@ -19,8 +19,8 @@ export function spans(usage) {
   };
 }
 
-/** Poziom, od którego kółko zmienia kolor. */
-export const tone = (value, usage) => (value === null || !usage || value < usage.warning ? "" : value < usage.critical ? "warm" : "hot");
+/** Poziom, od którego kółko zmienia kolor. `value` to tyle, ile zostało, a progi programy podają od drugiej strony. */
+export const tone = (value, usage) => (value === null || !usage || value > 100 - usage.warning ? "" : value > 100 - usage.critical ? "warm" : "hot");
 
 const clock = new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit" });
 const date = new Intl.DateTimeFormat(locale, { day: "numeric", month: "long" });
@@ -52,8 +52,8 @@ function left(seconds, now) {
   return minutes <= 1 ? t("za chwilę", "in a moment") : `${t("za", "in")} ${[hours && t(`${hours} godz.`, `${hours} h`), rest && `${rest} min`].filter(Boolean).join(" ")}`;
 }
 
-/** Ile poszło; `null`, gdy nie wiadomo. Po odnowieniu stara liczba jest już nieprawdą. */
-export const used = (window, now = Date.now()) => (!window || (window.resets && window.resets * 1000 <= now) ? null : window.used);
+/** Ile procent zostało; `null`, gdy nie wiadomo. Po odnowieniu stara liczba jest już nieprawdą. */
+export const remaining = (window, now = Date.now()) => (!window || window.used === null || (window.resets && window.resets * 1000 <= now) ? null : Math.min(100, Math.max(0, 100 - window.used)));
 
 /** Kiedy limit się odnowi, całym zdaniem. */
 export function renewal(window, now = new Date()) {
