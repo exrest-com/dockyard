@@ -284,6 +284,23 @@ svg { width: var(--sign); height: var(--sign); fill: none; stroke: currentColor;
 /* Mikrofon jest włączony. */
 .mic::after { content: ""; position: absolute; top: 4px; right: 6px; width: 8px; height: 8px; background: var(--good); border-radius: 50%; box-shadow: 0 0 0 2px var(--solid); }
 
+/* Dzwonek z powiadomieniami. Znaczek leży na nim i nie zmienia szerokości paska. */
+#notices { width: 32px; }
+#notices svg { width: min(18px, var(--sign)); height: min(18px, var(--sign)); overflow: visible; }
+#notices i { position: absolute; top: calc(50% - 9px); left: calc(50% + 2px); width: 7px; height: 7px; font-style: normal; font-variant-numeric: tabular-nums; color: var(--on-accent); background: var(--accent); border-radius: 50%; transform: scale(0); opacity: 0; transition: transform var(--spring), opacity .15s; }
+#notices.fresh i { transform: none; opacity: 1; }
+/* Dzwonek ma wycięte miejsce na kropkę, więc ta nie potrzebuje obwódki, która na szkle byłaby plamą. */
+#notices.fresh:not(.number) svg { mask: radial-gradient(circle at calc(50% + 5.5px) calc(50% - 5.5px), transparent 5px, #000 5.6px); }
+/* Liczba potrzebuje więcej miejsca, więc dzwonek jej ustępuje. */
+#notices.number { width: 38px; }
+#notices.number.fresh svg { transform: translateX(-6px); }
+#notices.number i { top: calc(50% - 12px); right: 2px; left: auto; width: auto; min-width: 14px; height: 14px; padding: 0 3px; font-size: 9.5px; font-weight: 700; line-height: 14px; text-align: center; border-radius: 7px; box-shadow: 0 0 0 1.5px var(--solid); }
+#notices :is(.bell, .clapper) { transform-origin: 10px 3px; }
+#notices:is(:hover, .rings) .bell { animation: bell-rings .9s ease-in-out; }
+#notices:is(:hover, .rings) .clapper { animation: clapper .9s ease-in-out; }
+@keyframes bell-rings { 15% { rotate: 14deg; } 35% { rotate: -12deg; } 55% { rotate: 8deg; } 75% { rotate: -4deg; } }
+@keyframes clapper { 15% { rotate: 5deg; } 35% { rotate: -22deg; } 55% { rotate: 16deg; } 75% { rotate: -8deg; } }
+
 /* Kreska pod ikoną: krótka = otwarta, długa = aktywna, podwójna = kilka okien. */
 .tile .mark {
   position: absolute;
@@ -353,6 +370,7 @@ svg { width: var(--sign); height: var(--sign); fill: none; stroke: currentColor;
 
 .low .tile { width: 32px; }
 .low .tile.slim { width: 24px; }
+.low #notices:not(.number) { width: 28px; }
 .low .tile .mark { bottom: 0; }
 .low .tile .mark::before, .low .tile.many .mark::after { height: 2px; }
 .low .mic::after { top: 0; right: 4px; width: 7px; height: 7px; }

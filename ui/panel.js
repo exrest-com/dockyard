@@ -4,6 +4,7 @@ import { el, iconFor, invoke, label, listen, onLook, onShift, reconcile, warms, 
 import { onWheel } from "./level.js";
 import { createLimits, shapeOf } from "./limits-bar.js";
 import { createMeters } from "./meters.js";
+import { createBell } from "./notices-bar.js";
 import { createOpenbot } from "./openbot-bar.js";
 import { pace, rest } from "./pace.js";
 import { createMemory } from "./panel-memory.js";
@@ -103,7 +104,7 @@ const TIGHT = 150; // węższa muzyka i GitHub pokazywałyby strzępki tekstu, w
 const SCRAP = 30; // na krótszy skrawek tekstu szkoda miejsca
 const LOUD = 420; // tyle zajmuje nowość z GitHuba, o ile jest miejsce
 /** Elementy z jednej rodziny dzielą wyspę, gdy stoją obok siebie. Pozostałe są wyspami same. */
-const KIN = { start: "nav", search: "nav", assistant: "nav", apps: "nav", tray: "aside", status: "aside", clock: "aside", desktop: "aside" };
+const KIN = { start: "nav", search: "nav", assistant: "nav", apps: "nav", tray: "aside", status: "aside", notices: "aside", clock: "aside", desktop: "aside" };
 const KIN_NAMES = { nav: t("Aplikacje", "Apps"), aside: "System" };
 /** Kto pierwszy dostaje miejsce. Gdy brakuje go nawet na najmniejsze widgety, znikają od końca. */
 const ORDER = ["title", "weather", "music", "github", "limits", "openbot", "meters"];
@@ -743,6 +744,10 @@ setInterval(() => visible && parts.limits && limits.draw(), 30_000);
 const openbot = createOpenbot($("openbot"), () => lay(), () => memory.settle("openbot"));
 setInterval(() => visible && parts.openbot && openbot.draw(), 30_000);
 
+/* ---- powiadomienia ---- */
+
+createBell($("notices")).catch((reason) => console.error(reason));
+
 /* ---- zegary ---- */
 
 const meters = createMeters(["CPU", "RAM", t("Dysk", "Disk"), "CPU °C", "GPU °C"], {
@@ -768,7 +773,7 @@ function runMeters() {
   else meters.stop();
 }
 const watch = new ResizeObserver(lay);
-for (const node of [document.body, pieces.tray, pieces.status, pieces.clock]) watch.observe(node);
+for (const node of [document.body, pieces.tray, pieces.status, pieces.notices, pieces.clock]) watch.observe(node);
 
 // Dopiero tutaj, bo układ sięga po wszystko, co powyżej.
 onLook((next) => {
@@ -828,6 +833,7 @@ function showParts(next) {
   $("music").hidden = !parts.music;
   $("limits").hidden = !parts.limits;
   $("openbot").hidden = !parts.openbot;
+  $("notices").hidden = !parts.notices;
   showAssistant();
   showMeters(parts.meters);
   showGroups();

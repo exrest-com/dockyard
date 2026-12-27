@@ -13,7 +13,7 @@ const answers = (more = {}) => ({
   panel_ready: { groups: groups(more.apps ?? 6, more.active), shown: true, parts: { ...all, ...more.parts }, status: { volume: 60, muted: false, network: "wifi", battery: more.battery ?? null, charging: false } },
   weather: more.offline ? null : { place: { name: more.town ?? "Przykładowo" }, show_place: true, options: { unit: "celsius", beside: "text", details: true, hours: true, days: true, ...more.sky }, data: { current: { temperature_2m: more.cold ? -12 : 3.4, apparent_temperature: 1, weather_code: 2, is_day: 1 }, daily: { temperature_2m_min: [-3], temperature_2m_max: [5.4], precipitation_probability_max: [more.dry ?? 20] } } },
   music_state: { starting: false, track: { id: "t", title: "Nocny kurs przez całe miasto", artist: "Zespół", cover: "c", playing: true, position: 60_000, duration: 200_000, rate: 0, can: { play: true, pause: true, next: true, previous: true } } },
-  music_cover: icon("#5fb3a3"), music_volume: { player: "a", level: 40, muted: false }, github_news: news, limits_state: more.limits ?? null, openbot_state: more.openbot ?? null, openbot_faces: more.openbot_faces ?? {}, icon: icon("#4a8fe0"), agent_state: null,
+  music_cover: icon("#5fb3a3"), music_volume: { player: "a", level: 40, muted: false }, github_news: news, limits_state: more.limits ?? null, openbot_state: more.openbot ?? null, openbot_faces: more.openbot_faces ?? {}, notices_sign: more.notices ?? { fresh: 0, total: 0, number: false }, icon: icon("#4a8fe0"), agent_state: null,
   load_state: { cpu: 16, memory: { used: 18 * 2 ** 30, total: 32 * 2 ** 30 }, disks: [{ letter: "C", used: 5e11, total: 1e12 }], cpu_heat: more.heat ?? null, gpu: { name: "Karta", heat: 53 } },
   look: { style: more.style ?? style("dockyard"), docked: more.docked ?? false },
 });
@@ -57,7 +57,8 @@ async function check(name, page, expect = () => true) {
 function made(id, change = {}) {
   const one = structuredClone(style(id)); Object.assign(one.bar, change.bar); Object.assign(one.widths, change.widths); if (change.corners !== undefined) one.corners = change.corners;
   const usual = style("dockyard").bar, placed = [...one.bar.left, ...one.bar.center, ...one.bar.right];
-  for (const side of ["left", "center", "right"]) one.bar[side].push(...usual[side].filter((piece) => piece !== "desktop" && !placed.includes(piece)));
+  for (const side of ["left", "center", "right"]) one.bar[side].push(...usual[side].filter((piece) => !["desktop", "notices"].includes(piece) && !placed.includes(piece)));
+  if (!placed.includes("notices")) for (const side of ["left", "center", "right"]) if (one.bar[side].includes("clock")) one.bar[side].splice(one.bar[side].indexOf("clock"), 0, "notices");
   return one;
 }
 
@@ -126,7 +127,12 @@ for (const [name, width, height, id, change, more, scheme, expect] of [
   ["everything on the left 1366", 1366, 48, "dockyard", { bar: crowd }, { apps: 12 }, "dark"],
   ["everything on the left in a strip 1366", 1366, 32, "macos", { bar: crowd }, { apps: 12 }, "light"],
   ["too many programs 1366", 1366, 48, "dockyard", {}, { apps: 40 }, "dark"],
-  ["almost nothing on", 1366, 32, "macos", {}, { docked: true, active: -1, parts: { weather: false, music: false, meters: false, assistant: false } }, "dark", ({ order }) => order === "start github tray+search status+clock" || order === "start github tray search status+clock"],
+  ["new notifications", 2560, 48, "dockyard", {}, { notices: { fresh: 3, total: 7, number: false } }, "dark", ({ order }) => order.endsWith("tray+status+notices+clock+desktop")],
+  ["new notifications on a strip", 1920, 32, "macos", {}, { docked: true, notices: { fresh: 3, total: 7, number: false } }, "light", ({ order }) => order.endsWith("status+notices+clock")],
+  ["counted notifications", 2560, 48, "dockyard", {}, { notices: { fresh: 12, total: 40, number: true } }, "light"],
+  ["counted notifications on the lowest strip", 1920, 28, "macos", { bar: { height: 28 } }, { docked: true, notices: { fresh: 340, total: 400, number: true } }, "dark"],
+  ["no bell", 2560, 48, "dockyard", {}, { parts: { notices: false } }, "dark", ({ order }) => order.endsWith("tray+status+clock+desktop")],
+  ["almost nothing on", 1366, 32, "macos", {}, { docked: true, active: -1, parts: { weather: false, music: false, meters: false, assistant: false } }, "dark", ({ order }) => order === "start github tray+search status+notices+clock" || order === "start github tray search status+notices+clock"],
 ]) {
   if (process.env.ONLY && !name.includes(process.env.ONLY)) continue;
   queue.push(async () => { const page = await open(width, height, { style: made(id, change), ...more }, scheme); await check(name, page, expect); await page.close(); });
@@ -298,7 +304,11 @@ if (!process.env.ONLY) {
   const sky = `[...document.querySelector("#weather-icon").getAnimations({ subtree: true })]`;
   const at = await page.run(`return ${sky}.map((m) => m.currentTime)`); await sleep(600);
   ok("the weather icon moves, but only in the slow rhythm", await page.run(`const before = ${JSON.stringify(at)}, now = ${sky}; return now.length > 0 && now.every((m) => m.playState === "paused") && now.some((m, i) => m.currentTime !== before[i])`), JSON.stringify(await page.run(`const now = ${sky}; return now.map((m, i) => [m.animationName, m.playState, ${JSON.stringify(at)}[i], m.currentTime])`)));
-  ok("back to today's order", (await page.run(measure)).order === "weather music github start+search+assistant+|+apps meters tray+status+clock+desktop");
+  ok("back to today's order", (await page.run(measure)).order === "weather music github start+search+assistant+|+apps meters tray+status+notices+clock+desktop");
+  // The bell: its hint, the dot and the number, the ringing only when something new comes, and the same width all the time.
+  { const bell = (sign) => page.run(`${sign ? `fire("notices-sign", ${JSON.stringify(sign)}); ` : ""}const n = document.querySelector("#notices"), i = n.querySelector("i"), rings = n.classList.contains("rings"); await new Promise((r) => setTimeout(r, 1100)); return { title: n.title, name: n.ariaLabel, dot: getComputedStyle(i).opacity > 0.9, text: i.textContent, rings, width: n.offsetWidth }`);
+    const seen = []; for (const sign of [null, { fresh: 0, total: 4, number: false }, { fresh: 2, total: 6, number: false }, { fresh: 2, total: 6, number: true }, { fresh: 130, total: 140, number: true }, { fresh: 0, total: 140, number: true }]) seen.push(await bell(sign));
+    ok("the bell says how many, rings for new ones, and only a number makes it wider", seen.map(({ title, dot, text, rings }) => [title, dot, text, rings].join("|")).join("; ") === "Nie ma nowych powiadomień|false||false; Powiadomienia: 4|false||false; Powiadomienia: 2 nowe|true||true; Powiadomienia: 2 nowe|true|2|false; Powiadomienia: 130 nowych|true|99+|true; Powiadomienia: 140|false|99+|false" && seen.every((s, i) => s.width === (i > 2 ? 38 : 32) && s.name === s.title), JSON.stringify(seen)); }
   // Limits: switched on while running, new numbers, a click; then off again, so that the rest stays as it was.
   const parts = (limits) => page.run(`fire("parts", ${JSON.stringify({ ...all, limits })}); await new Promise((r) => setTimeout(r, 60))`);
   ok("limits are off until switched on", !(await page.run(measure)).order.includes("limits")); await parts(true);
@@ -314,7 +324,7 @@ if (!process.env.ONLY) {
   await click("#openbot"); ok("click opens: openbot", (await last("open_popup"))?.name === "openbot"); await show(false);
   await put("macos", {}, true); await page.send("Emulation.setDeviceMetricsOverride", { width: 1920, height: 32, screenWidth: 1920, screenHeight: 1440, deviceScaleFactor: 1, mobile: false }); await sleep(150);
   await check("switched to macos while running", page, ({ order }) => !order.includes("apps"));
-  for (const [selector, name] of [["#weather", "weather"], ["#music-cover", "music"], ["#github", "github"], ["#toggle", "tray"], ["#status", "quick"], ["#clock", "calendar"], ['[data-popup="start"]', "start"], ['[data-popup="search"]', "search"]]) {
+  for (const [selector, name] of [["#weather", "weather"], ["#music-cover", "music"], ["#github", "github"], ["#toggle", "tray"], ["#status", "quick"], ["#notices", "notices"], ["#clock", "calendar"], ['[data-popup="start"]', "start"], ['[data-popup="search"]', "search"]]) {
     await click(selector); const sent = await last("open_popup");
     const inside = await page.run(`const n = document.querySelector('[data-popup="${name}"]').getBoundingClientRect(); return ${sent?.area?.x ?? -1} >= n.x - 1 && ${(sent?.area?.x ?? 0) + (sent?.area?.width ?? 0)} <= n.right + 1`);
     ok(`click opens: ${name}`, sent?.name === name && inside, JSON.stringify(sent?.area));

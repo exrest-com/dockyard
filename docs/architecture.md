@@ -7,7 +7,7 @@ The interface is in English and Polish, and the code comments are in Polish.
 ## What it does
 
 - **Bar and shelf**: open programs with window previews, and shortcuts dragged straight from the desktop. Separators split the shelf into groups, and the Recycle Bin stands at its right end.
-- **Pop-ups**: Start, search, calendar, hidden icons. The Windows key opens our Start, or Launchpad where the style has it.
+- **Pop-ups**: Start, search, calendar, notifications, hidden icons. The Windows key opens our Start, or Launchpad where the style has it.
 - **Launchpad**: every program on the whole screen, in pages and folders. It belongs to styles like macOS; the dock stays above it. The size of the icons and the number of columns
   and rows are set in Launchpad itself (the button next to the search field, or a right click on an empty place) and in Dockyard Center.
 - **Files** (Pliki): our own file window, with tiles in the Dockyard style and columns in the macOS style. Windows itself copies, moves and asks about conflicts,
@@ -286,6 +286,19 @@ Its licence is PolyForm Noncommercial, so nothing of it is here, neither code no
 - `crates/openbot/src/secret.rs` keeps both in Windows Credential Manager as “Dockyard: OpenBot”. They are saved only after the server has answered. A page gets the name of the server and nothing more, and `Link` does not print the key. “Disconnect” removes them here; the key itself is revoked in OpenBot.
 - The server is asked every minute, and every 15 seconds while the pop-up is open, only when the widget is on a visible bar or the pop-up is open. Not more often, because OpenBot writes every question on its Recent activity list and keeps only the newest 200 entries, so Dockyard slowly pushes the others out. Dockyard Center says so. After more than three failures it is asked every 5 minutes, or every 30 seconds with the pop-up open. A break in the network keeps the list, but nobody is shown as working. A refused key takes the list away.
 - The server says only whether an agent is busy, so nobody is shown as waiting for a person, and there are no routines. The pop-up says so.
+
+## Notifications
+
+The bell next to the clock opens our own list of what Windows keeps in its notification centre, by program. The button in the calendar opens it too, also when the bell is off. Banners are still shown by Windows, and nobody's notification settings are changed.
+
+- `src/notices/source.rs` asks Windows through `UserNotificationListener`: whether reading is allowed, the list, and the removal of chosen ones. Asking for the permission may show a question of Windows, so it happens only after a click on “Allow”. When Windows refuses, the pop-up says so and opens the right page of its settings, or the list of Windows itself.
+- The event `NotificationChanged` is only for packaged programs; ours gets the error 0x80070490. The folder with the database of notifications gave no sign when one arrived (tried on 27 December 2026). Windows writes in the registry when each program last sent something, under `Notifications\Settings`, so `Signal` sleeps until anything changes there. It reads nothing from that place. Then the list is asked for once, 0.6 s later, so that a series is one question, and not more often than every 3 seconds. One question takes about half a second. Whether every removal made elsewhere gives a sign is not known, so the list is also asked for whenever the pop-up opens.
+- All of it works only while the bell is on a visible bar or the pop-up is open. Otherwise the signal is closed and the list is forgotten.
+- What notifications say is private. It is kept in memory only, never in `config.json` or the log, and goes to the page `notices` alone. The bar and Dockyard Center get two numbers (`notices-sign`). The settings keep only `number` and `seen`, the time of the last look. No tool of the assistant gives the list, and its `dockyard` tool does not open the pop-up. A screenshot taken while the pop-up is open does show it, like anything else on the screen.
+- The page gets at most 200 notifications, titles up to 140 characters and texts up to 800, without control characters and those that turn the direction of writing. It writes them with `textContent`.
+- “Clear all” removes the notifications by their numbers, not with `ClearNotifications`, which would also take one that came a moment ago and that nobody has seen. Two seconds later the list is asked for again, and what Windows has kept comes back.
+- A click opens the program, or brings its window to the front. Windows gives other programs no way to “click” a notification, so it does not lead to a particular conversation.
+- `ui/notices-words.js` has the bell and the texts shared by the bar, the pop-up and Dockyard Center, `ui/notices-bar.js` the bell on the bar.
 
 ## Dockyard Center in two places
 

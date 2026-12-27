@@ -9,7 +9,7 @@
     "height": 32,
     "left": ["start", "title", "weather", "music", "github", "limits", "openbot"],
     "center": ["apps"],
-    "right": ["meters", "tray", "search", "assistant", "status", "clock"]
+    "right": ["meters", "tray", "search", "assistant", "status", "notices", "clock"]
   },
   "widths": { "weather": null, "music": 220, "github": 260, "limits": null, "openbot": null },
   "dock": { "apps": true, "icon": 44, "zoom": 1.5 },

@@ -36,7 +36,7 @@ $("back").addEventListener("click", () => turn(-1));
 $("forward").addEventListener("click", () => turn(1));
 $("month").addEventListener("click", () => turn(0));
 $("dates").addEventListener("wheel", ({ deltaY }) => turn(Math.sign(deltaY) || 1), { passive: true });
-$("notifications").addEventListener("click", () => invoke("system", { action: "notifications" }));
+$("notifications").addEventListener("click", () => invoke("open_popup", { name: "notices", area: { x: 0, y: 0, width: innerWidth, height: innerHeight } }));
 addEventListener("keydown", ({ key }) => {
   if (key === "Escape") invoke("close_popup");
   else if (key === "ArrowLeft") turn(-1);

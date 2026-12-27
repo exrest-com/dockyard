@@ -5,7 +5,7 @@ use crate::{
     autohide, browsers,
     config::{Item, Store},
     edge::{self, Strip},
-    glass, limits, look, music, native, openbot, own, page,
+    glass, limits, look, music, native, notices, openbot, own, page,
     shell::{self, Com},
     style::Edge,
     win::{self, Cover, Screen},
@@ -179,6 +179,7 @@ impl Panel {
             let _ = app.emit_to(&self.label, "shown", on);
             limits::look(app);
             openbot::look(app);
+            notices::look(app);
         }
     }
 

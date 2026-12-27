@@ -49,6 +49,7 @@ tauri = { version = "2", features = ["test"] } # udawane okno do sprawdzenia, co
 [dependencies.windows]
 version = "0.61"
 features = [
+  "ApplicationModel",
   "ApplicationModel_DataTransfer",
   "Devices_Geolocation",
   "Foundation",
@@ -58,6 +59,8 @@ features = [
   "Storage_FileProperties",
   "Storage_Search",
   "Storage_Streams",
+  "UI_Notifications",
+  "UI_Notifications_Management",
   "Web_Http",
   "Web_Http_Filters",
   "Web_Http_Headers",

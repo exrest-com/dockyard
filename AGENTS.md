@@ -44,6 +44,8 @@ If there is a `CLAUDE.local.md` next to this file, read it too. It holds private
   Agents from another computer come through a connection that the person makes in OpenBot (MCP access) and pastes once in Dockyard Center. This key is the only one of OpenBot that Dockyard keeps: in Windows Credential Manager, never in `config.json`, a log or a page. With it Dockyard asks for the list of agents, and sends an agent only what a person has written in the pop-up and sent with a click or Enter, then asks for the answer. Nothing else is asked, although the key may allow more. The assistant and other programs have no way to it, and a question for consent is answered only in OpenBot. An agent never asks a person for the key and never sends a real order while testing.
   Small notes by the bar say that an agent has answered, needs a person or has finished. They are on by default with a switch, and stay away during games and on a full screen.
   Nothing is copied from it, neither code nor texts nor the logo (PolyForm Noncommercial).
+- **Notifications:** a pop-up of our own, separate from the calendar, with the list that Windows keeps, by program. A bell next to the clock opens it, on by default with a switch, and so does the button in the calendar. A dot in the colour of the style, or a number, says that something has come since the last look. Windows still shows the banners, and nobody's notification settings are changed.
+  What notifications say is private: in memory only, never in a log, in `config.json` or on the disk, and no tool of the assistant gives it. A trial on a real computer prints only counts and error codes, never removes anything and never asks Windows for the permission.
 - **Assistant:** does ordinary things on its own and asks about serious ones (such as those needing an administrator). The voice is from OpenAI, through Codex.
   For managing the computer it has two tools with a closed list of orders, `computer` and `files`. These two ask before turning off the network or the computer, ending a program and touching files outside the person's own folders even when questions are turned off.
   It is not true of `act` and `open`: with questions turned off, the same done by clicking or typing in other programs is not asked about. Do not promise more than that anywhere.
@@ -139,6 +141,7 @@ node tools\preview\limits.mjs
 node tools\preview\accounts.mjs
 node tools\preview\openbot.mjs
 node tools\preview\openbot-talk.mjs
+node tools\preview\notices.mjs
 node tools\preview\github.mjs
 node tools\preview\panel.mjs
 node tools\preview\dock.mjs
@@ -218,6 +221,7 @@ of errors at the end means trouble. A preview stops after 58 seconds; `PREVIEW_L
 - A list of shelf items can hold Launchpad in a style that does not show it. Indexes and orders that come from a page count only what is seen, so they go through `pins::place` and `pins::arrange`.
 - Winget 1.30 and newer shows how much it has downloaded only when it sees a console, so it runs in a hidden one (`src/install/terminal.rs`). In a pipe it writes only plain lines, and the page would have nothing to show but the stage.
   `Reader` in `crates/agent-api/src/winget.rs` looks for no words, because those depend on the language. What it cannot read stays without a number: do not make one up.
+- Windows tells an unpackaged program nothing about new notifications, and the folder with their database stays silent. `Signal` in `src/notices/source.rs` waits for a write in the registry instead. Do not replace it with asking in a loop, and never open the files of that folder.
 - No native `<select>`: its list is drawn by Windows in its own style. Use `choice` from `ui/choice.js`.
 - Windows are created with `page::window`, so that all pages share one process.
 - The GitHub window's own title bar is `decorations(false)` and CSS `app-region: drag`. Buttons in it need `no-drag`.
@@ -251,6 +255,7 @@ of errors at the end means trouble. A preview stops after 58 seconds; `PREVIEW_L
 - Talking to the agents of a real server: an order, its answer, a further message, an agent that needs a person, and the limits of the connection. Only a made-up server was tried. The notes by the bar on the real screen, and a picture pasted from a real screenshot.
 - OpenBot on a server: a revoked key and a server that is turned off. With a real address and key the agents were seen on the bar.
 - OpenBot: the widget and the pop-up next to a running OpenBot, the list of agents and what they are doing from its real command (only a made-up one was tried), and whether the button brings its window to the front.
+- Notifications: the bell and the pop-up on the real screen, removing real ones, the question of Windows about the permission, and opening programs by a click. Only reading was tried on a real computer: counts, times and the signal.
 - Files: dragging out to other programs, dropping from outside, the questions Windows asks about conflicts, sharing, and drives other than the system one.
 - Launchpad on the real screen: the dock above it, two monitors, opening with the Windows key and with the icon.
 - The movement when the layout changes: the bar and the dock leaving and coming back, and Dockyard Center stepping aside. Checked only in the windowless browser, and the windows themselves only by tests.

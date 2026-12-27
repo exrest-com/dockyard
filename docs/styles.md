@@ -39,7 +39,7 @@ Do not name the file `dockyard.json` or `macos.json`, because those names belong
     "height": 32,
     "left": ["start", "title", "weather", "music", "github", "limits", "openbot"],
     "center": ["apps"],
-    "right": ["meters", "tray", "search", "assistant", "status", "clock"]
+    "right": ["meters", "tray", "search", "assistant", "status", "notices", "clock"]
   },
   "widths": { "weather": null, "music": 220, "github": 260, "limits": null, "openbot": null },
   "dock": { "apps": true, "side": "bottom", "icon": 44, "zoom": 1.5 },
@@ -93,11 +93,12 @@ Do not name the file `dockyard.json` or `macos.json`, because those names belong
 | `openbot` | the agents of OpenBot, what they are doing and what they do next. Switched on and skipped in the same way |
 | `tray` | hidden icons |
 | `status` | network, sound and battery |
+| `notices` | a bell with the notifications of Windows. Each person can switch it off, and an older Dockyard skips it |
 | `clock` | time and date |
 | `title` | name of the program in use |
 | `desktop` | a thin edge that shows the desktop |
 
-Everything except `title` and `desktop` always has a place: a piece you leave out is added at the end of its usual area. Those two appear only when you list them.
+Everything except `title` and `desktop` always has a place: a piece you leave out is added at the end of its usual area, and `notices` right before the clock, wherever that stands. Those two appear only when you list them.
 Whether a piece is visible is not part of a style. Each person turns pieces on and off in Dockyard Center. The same goes for the picture on the Start button and the grid of Launchpad.
 
 After editing a file by hand, click its card in Dockyard Center to load it again.
