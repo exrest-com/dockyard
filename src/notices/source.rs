@@ -85,12 +85,14 @@ pub fn access() -> Access {
     UserNotificationListener::Current().and_then(|listener| listener.GetAccessStatus()).map_or(Access::Denied, named)
 }
 
-/// Prosi Windows o zgodę. Może pokazać pytanie, więc tylko po kliknięciu człowieka.
-pub fn ask() -> Access {
-    if cfg!(test) {
-        return access(); // próba nie może niczego pokazać na ekranie
-    }
-    UserNotificationListener::Current().and_then(|listener| wait(listener.RequestAccessAsync()?, PATIENCE)).map_or_else(|_| access(), named)
+/// Prosi Windows o zgodę. Może pokazać pytanie, więc tylko po kliknięciu człowieka i tylko z wątku okien, bo tego wymaga Windows.
+pub fn ask() -> Result<IAsyncOperation<UserNotificationListenerAccessStatus>> {
+    UserNotificationListener::Current()?.RequestAccessAsync()
+}
+
+/// Czeka, aż człowiek odpowie na pytanie Windows.
+pub fn answer(asked: Result<IAsyncOperation<UserNotificationListenerAccessStatus>>) -> Access {
+    asked.and_then(|asked| wait(asked, PATIENCE)).map_or_else(|_| access(), named)
 }
 
 /// Program, od którego jest powiadomienie. Pytamy o niego raz.

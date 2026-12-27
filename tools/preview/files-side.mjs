@@ -42,7 +42,12 @@ for (const look of ["tiles", "columns"]) {
   const once = await asked(); await T.run(`disk.plug("H:", { label: "Aparat", kind: "removable", free: 1024 ** 3, total: 64 * 1024 ** 3 }); fire("files-drives", null); fire("files-drives", null)`); await T.nap(500);
   same("a plugged drive appears after one question", [(await drives()).at(-1), (await asked()) - once], ["Aparat|H:|1 GB wolne z 64 GB|Mało miejsca", 1]);
   await T.run(`disk.unplug("H:")`); await T.nap(500); same("and goes away", (await drives()).length, 6);
-  await T.run(`fire("files-drive", { path: "F:\\\\", drive: null })`); same("so does a reader that turned out to be empty", (await drives()).length, 5); await T.run(`const { readPlaces } = await import("/files-state.js"); await readPlaces()`);
+  await T.run(`fire("files-drive", { path: "F:\\\\", drive: null })`); same("so does a reader that turned out to be empty", (await drives()).length, 5);
+  await T.run(`disk.answer("F:")`); same("a card put into it comes back to its place, although it answers late", [(await drives()).length, (await drives())[3].split("|")[1]], [6, "F:"]); await T.run(`const { readPlaces } = await import("/files-state.js"); await readPlaces()`);
+  await T.go("computer:"); await T.run(`const { setOptions, state } = await import("/files-state.js"); window.was = { ...state.options }; setOptions({ columns: "icons" }); window.counting = 250`);
+  await T.run(`disk.plug("H:", { label: "Aparat", kind: "removable", free: 1024 ** 3, total: 64 * 1024 ** 3 })`); await T.nap(900);
+  same("a drive plugged in while all drives are shown comes to both lists, whichever is first", [(await drives()).at(-1), await T.run(`const node = $$(".it").find((n) => n.title.includes("H:") || n.textContent.includes("Aparat")); return Boolean(node?.querySelector(".meter") && node.querySelector("small")?.textContent)`)], ["Aparat|H:|1 GB wolne z 64 GB|Mało miejsca", true]);
+  await T.run(`window.counting = 0; disk.unplug("H:"); const { setOptions } = await import("/files-state.js"); setOptions(window.was)`); await T.nap(500); await T.go(at("Pobrane"));
 
   // ---- the bin ----
   const count = () => T.run(`const n = $1(".count"); return n.hidden ? "" : n.textContent`);

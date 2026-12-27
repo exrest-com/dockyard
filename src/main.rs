@@ -550,7 +550,7 @@ pub fn hide_popup(app: &AppHandle) {
     match popup {
         Popup::Limits => drop(limits::aim(app, None)),
         Popup::Openbot => drop(openbot::aim(app, None)),
-        Popup::Notices => notices::look(app), // bez dzwonka na pasku nikt już na nie nie patrzy
+        Popup::Notices => notices::closed(app),
         _ => {}
     }
     let (label, app) = (popup.shape().0, app.clone());

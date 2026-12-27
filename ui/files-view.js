@@ -103,9 +103,10 @@ const driveAt = (entry) => (entry.folder && entry.path.length === 3 ? driveOf(en
 function fillRoom(node, drive, kind) {
   const { words, low } = roomOf(drive);
   let bar = node.querySelector(".meter");
-  if (!bar) node.querySelector("small").before((bar = meter(drive)));
+  const small = node.querySelector("small") ?? node.appendChild(el("small", "")); // lista bywa szybsza od wiadomości, że to dysk
+  if (!bar) small.before((bar = meter(drive)));
   fillMeter(bar, drive);
-  node.querySelector("small").textContent = low ? [t("Mało miejsca", "Low on space"), words].join(kind === "tile" ? ", " : "\n") : words;
+  small.textContent = low ? [t("Mało miejsca", "Low on space"), words].join(kind === "tile" ? ", " : "\n") : words;
 }
 
 /** Czego lista nie wie, dopisuje się samo: ile rzeczy jest w folderze i jak długie jest nagranie. */

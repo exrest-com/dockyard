@@ -228,7 +228,7 @@ function remove(ids, from = null, all = false) {
   const box = from && [...groups.values()].find(({ node }) => node.contains(from));
   for (const id of ids) gone.set(id, Date.now());
   take(all ? { ...view, total: ids.length } : view); // razem ze starszymi, których tu nie widać
-  if (all) invoke("notices_clear");
+  if (all) invoke("notices_clear", { ids });
   else invoke("notices_remove", { ids });
   const heir = box && !box.wide && [...groups.values()].includes(box) ? box.cards.querySelector(".note:not(.leaving)") : next;
   heir?.focus();

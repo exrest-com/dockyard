@@ -4,7 +4,7 @@
 
 mod source;
 
-use crate::{config::{lenient, Store}, dock::Dock, hide_popup, launch_on, report, taskbar::{self, Taskbar}, win, Popup, Reply};
+use crate::{config::{lenient, Store}, dock::Dock, hide_popup, launch_on, pins, report, taskbar::{self, Taskbar}, win, Popup, Reply};
 use serde::{Deserialize, Deserializer, Serialize};
 use source::{Access, App, Apps, Signal};
 use std::{
@@ -105,8 +105,9 @@ enum Order {
     /// Windows zapisał, że coś przyszło.
     Changed,
     Remove(Vec<u32>),
-    /// Wszystkie, o których wiadomo, także te, które nie zmieściły się na stronie.
-    Clear,
+    /// Te, które człowiek widział, i starsze od nich, które nie zmieściły się na stronie.
+    Clear(Vec<u32>),
+    Closed,
 }
 
 pub struct Notices {
@@ -165,6 +166,8 @@ struct Board {
     seen: i64,
     /// To samo sprzed tego otwarcia, żeby okienko mogło pokazać, co jest nowe.
     marked: i64,
+    /// Strona okienka zgłosiła, że jest otwarta. Wcześniej nikt jeszcze niczego nie zobaczył.
+    open: bool,
     asked: Option<Instant>,
 }
 
@@ -194,12 +197,21 @@ impl Board {
     }
 
     fn opened(&mut self) {
-        self.marked = self.seen;
+        if !std::mem::replace(&mut self.open, true) {
+            self.marked = self.seen;
+        }
+    }
+
+    /// Co znika razem z tymi, które były na stronie: starsze, o których mówiła tylko liczba. Nowsze przyszło już po kliknięciu.
+    fn up_to(&self, seen: &[u32]) -> Vec<u32> {
+        let at = |toast: &Toast| (toast.when, toast.id);
+        let oldest = self.left().filter(|toast| seen.contains(&toast.id)).map(at).min();
+        self.left().filter(|toast| seen.contains(&toast.id) || oldest.is_some_and(|oldest| at(toast) < oldest)).map(|toast| toast.id).collect()
     }
 
     /// Człowiek patrzy, więc od teraz nic nie jest nowe. `true`: coś było.
     fn look_at_all(&mut self, now: i64) -> bool {
-        let some = self.fresh() > 0;
+        let some = self.open && self.fresh() > 0;
         if some {
             // Zegar mógł się cofnąć, a powiadomienie z przyszłości nie może być nowe w nieskończoność.
             self.seen = self.toasts.iter().map(|toast| toast.when).fold(now, i64::max);
@@ -256,11 +268,12 @@ pub fn start(app: &AppHandle) {
             };
             let order = order.map(|order| match order {
                 // Po numerach, a nie jednym poleceniem Windows, bo ono zabrałoby też to, co przyszło przed ułamkiem sekundy.
-                Order::Clear => Order::Remove(board.left().map(|toast| toast.id).collect()),
+                Order::Clear(seen) => Order::Remove(board.up_to(&seen)),
                 other => other,
             });
             match order {
-                Ok(Order::Look | Order::Clear) | Err(RecvTimeoutError::Timeout) => {}
+                Ok(Order::Look | Order::Clear(_)) | Err(RecvTimeoutError::Timeout) => {}
+                Ok(Order::Closed) => board.open = false,
                 Ok(Order::Opened) => {
                     board.opened();
                     if board.asked.is_some() {
@@ -340,6 +353,11 @@ pub fn look(app: &AppHandle) {
     send(app, Order::Look);
 }
 
+/// Okienko się zamknęło, a bez dzwonka na pasku nikt już na powiadomienia nie patrzy.
+pub fn closed(app: &AppHandle) {
+    send(app, Order::Closed);
+}
+
 /// Lista dla świeżo wczytanego okienka. Inne okno jej nie dostanie.
 #[tauri::command]
 pub fn notices_state(window: WebviewWindow) -> Option<View> {
@@ -365,18 +383,23 @@ pub fn notices_remove(window: WebviewWindow, ids: Vec<u32>) {
 }
 
 #[tauri::command]
-pub fn notices_clear(window: WebviewWindow) {
+pub fn notices_clear(window: WebviewWindow, ids: Vec<u32>) {
     if window.label() == LABEL {
-        send(window.app_handle(), Order::Clear);
+        send(window.app_handle(), Order::Clear(ids));
     }
 }
 
 /// Windows zapyta człowieka o zgodę. Czekanie na nią nie może zatrzymać niczego innego.
 #[tauri::command]
 pub async fn notices_allow(app: AppHandle) -> Reply<()> {
+    let (sender, asked) = channel();
+    app.run_on_main_thread(move || drop(sender.send(source::ask()))).map_err(|e| e.to_string())?;
     spawn_blocking(move || {
         let _apartment = source::Apartment::new();
-        source::ask();
+        let Ok(asked) = asked.recv() else { return };
+        if source::answer(asked) == Access::Unasked {
+            report(&app, words::pick("Windows nie dał zgody. Włącz „Dostęp do powiadomień” w ustawieniach prywatności Windows.", "Windows did not give permission. Turn on “Notification access” in the privacy settings of Windows.").into());
+        }
         send(&app, Order::Opened);
     })
     .await
@@ -400,7 +423,11 @@ pub async fn notices_open(window: WebviewWindow, group: String) {
     let Some(target) = target else { return };
     let screen = window.hwnd().ok().and_then(|h| win::screen_of(HWND(h.0)));
     hide_popup(app);
-    if let Some(running) = app.state::<Taskbar>().group(&target) {
+    let running = spawn_blocking({
+        let (app, target) = (app.clone(), target.clone());
+        move || pins::running(&app, &target)
+    });
+    if let Ok(Some(running)) = running.await {
         return win::activate(taskbar::front_most(&running));
     }
     if let Err(message) = launch_on(app, target, screen).await {
@@ -459,11 +486,15 @@ mod tests {
         let mut board = board(&[toast(1, 10, "a"), toast(2, 30, "a")]);
         board.seen = 20;
         assert_eq!(board.fresh(), 1);
+        assert!(!board.look_at_all(50) && board.fresh() == 1, "okienko dopiero się wczytuje, więc nikt tego nie widział");
         board.opened();
         assert!(board.look_at_all(100) && board.seen == 100 && board.fresh() == 0);
         let marks = |board: &Board| board.view().groups[0].notes.iter().map(|note| note.fresh).collect::<Vec<_>>();
         assert_eq!(marks(&board), [true, false], "otwarte okienko dalej pokazuje, co przyszło");
         assert!(!board.look_at_all(200) && board.seen == 100, "nic nowego, więc nie ma czego zapisywać");
+        board.opened();
+        assert_eq!(marks(&board), [true, false], "„Spróbuj ponownie” to nie nowe otwarcie");
+        board.open = false;
         board.opened();
         assert_eq!(marks(&board), [false, false]);
     }
@@ -472,8 +503,21 @@ mod tests {
     #[test]
     fn a_note_from_the_future_is_not_new_forever() {
         let mut board = board(&[toast(1, 5000, "a")]);
+        board.opened();
         assert!(board.look_at_all(100));
         assert_eq!((board.fresh(), board.seen), (0, 5000));
+    }
+
+    #[test]
+    fn clearing_takes_only_what_was_seen_and_older() {
+        let all: Vec<_> = (1..=MOST as u32 + 5).map(|i| toast(i, i64::from(i), "a")).collect();
+        let mut board = board(&all);
+        let seen: Vec<u32> = board.view().groups[0].notes.iter().map(|note| note.id).collect();
+        let late = MOST as u32 + 6;
+        board.take(Access::Allowed, Some(all.into_iter().chain([toast(late, i64::from(late), "a")]).collect())); // przyszło, zanim doszło kliknięcie
+        board.remove(&board.up_to(&seen));
+        assert_eq!(shape(&board.view()), [("a", vec![late])]);
+        assert!(board.up_to(&[]).is_empty() && board.up_to(&[1]).is_empty());
     }
 
     #[test]

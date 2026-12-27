@@ -328,8 +328,12 @@ export async function readPlaces(ask = () => invoke("files_places")) {
   late.clear();
   const places = await ask().catch(() => null);
   if (!places || turn !== readings) return;
-  setPlaces({ ...places, drives: places.drives.flatMap((drive) => (drive.asked && late.has(drive.path) ? late.get(drive.path) ?? [] : [drive])) });
+  const drives = places.drives.flatMap((drive) => (drive.asked && late.has(drive.path) ? late.get(drive.path) ?? [] : [drive]));
+  setPlaces({ ...places, drives: [...late.values()].reduce(joined, drives) });
 }
+
+/** Czytnik, który przed chwilą był pusty, nie ma go na liście, dopóki karta się nie odezwie. */
+const joined = (drives, drive) => (!drive || drive.total === null || drives.some(({ path }) => path === drive.path) ? drives : [...drives, drive].sort((a, b) => a.path.localeCompare(b.path)));
 
 function setPlaces(places) {
   if (JSON.stringify(places) === JSON.stringify(state.places)) return;
@@ -339,11 +343,14 @@ function setPlaces(places) {
 
 const swap = (old, drive) => setPlaces({ ...state.places, drives: state.places.drives.flatMap((each) => (each === old ? drive ?? [] : [each])) });
 
-/** Spóźniona odpowiedź. Bez dysku znaczy: to czytnik, w którym nic nie ma. */
+/** Spóźniona odpowiedź. Bez dysku znaczy: to czytnik, w którym nic nie ma. `true`: przybył dysk, którego nie było na liście. */
 export function heardDrive({ path, drive }) {
   late.set(path, drive);
   const old = state.places.drives.find((each) => each.path === path);
-  if (old) swap(old, drive);
+  if (old) return void swap(old, drive);
+  const drives = joined(state.places.drives, drive), more = drives !== state.places.drives;
+  if (more) setPlaces({ ...state.places, drives });
+  return more;
 }
 
 export const heardBin = ({ count }) => setPlaces({ ...state.places, binned: count });

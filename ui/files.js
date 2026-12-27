@@ -445,8 +445,8 @@ await listen("files-drives", () => {
   }, 300);
 }, ours);
 await listen("files-drive", ({ payload }) => {
-  heardDrive(payload);
-  if (!payload.drive && isDrives()) refresh(); // pusty czytnik znika też z listy dysków
+  const more = heardDrive(payload);
+  if ((more || !payload.drive) && isDrives()) refresh(); // włożona karta przybywa, a pusty czytnik znika też z listy dysków
 }, ours);
 await listen("files-bin", ({ payload }) => heardBin(payload), ours);
 await listen("files-found", ({ payload }) => found(payload), ours);
