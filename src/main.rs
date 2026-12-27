@@ -490,6 +490,12 @@ fn reorder(app: AppHandle, targets: Vec<String>) -> Reply<()> {
 /// Okienko pojawia się na tym monitorze, na którym kliknięto.
 #[tauri::command]
 async fn open_popup(window: WebviewWindow, name: Popup, area: Option<preview::Area>, about: Option<String>) -> Reply<()> {
+    let (screen, center) = middle_of(&window, area);
+    show_popup_about(window.app_handle(), name, about, screen, center).map_err(|e| e.to_string())
+}
+
+/// Na którym ekranie jest kliknięte miejsce i gdzie ma środek, w pikselach ekranu.
+fn middle_of(window: &WebviewWindow, area: Option<preview::Area>) -> (Option<Screen>, Option<i32>) {
     let screen = window.hwnd().ok().and_then(|h| win::screen_of(HWND(h.0)));
     let center = || {
         let corner = window.outer_position().ok()?;
@@ -497,7 +503,7 @@ async fn open_popup(window: WebviewWindow, name: Popup, area: Option<preview::Ar
         Some((area.left + area.right) / 2)
     };
     let center = center();
-    show_popup_about(window.app_handle(), name, about, screen, center).map_err(|e| e.to_string())
+    (screen, center)
 }
 
 /// Jak daleko od lewej i górnej krawędzi monitora stoi okienko, w pikselach CSS; pod to dopasowuje swoją tapetę.
@@ -1237,6 +1243,10 @@ fn main() {
             openbot::notice::openbot_notices_set,
             openbot::faces::openbot_face,
             openbot::faces::openbot_faces,
+            openbot::faces::openbot_faces_own,
+            openbot::folder::openbot_folder,
+            openbot::folder::openbot_folder_pick,
+            openbot::folder::openbot_folder_drop,
             openbot::openbot_server,
             openbot::openbot_connect,
             openbot::openbot_disconnect,

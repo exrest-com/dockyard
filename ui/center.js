@@ -223,6 +223,7 @@ function lookAround() {
   const limits = limitState.ask();
   people.ask();
   bots.ask();
+  faces.ask();
   noteState.ask();
   bellState.ask();
   limits.then(() => state.limits && invoke("limits_check", { now: false }));
@@ -231,7 +232,7 @@ function lookAround() {
 const botTip = el("p", "tip", { textContent: HOW });
 const bots = createServer({ row, say, changed: (host) => (botTip.hidden = Boolean(host)) }); // z serwerem ustawienia tego komputera nic nie zmieniają
 const looks = group(t("Wygląd agentów", "How the agents look"), [], "whole");
-const faces = createFaces({ say, changed: (some) => (looks.hidden = !some) });
+const faces = createFaces({ row, say, changed: (some) => (looks.hidden = !some) });
 looks.append(faces.node);
 const botNotes = option(t("Karteczki od agentów", "Notes from agents"));
 const noteState = follow("openbot_notices_state", (on) => ([botNotes.disabled, botNotes.checked] = [on === null, Boolean(on)]));

@@ -34,7 +34,7 @@ export const crew = (count) => `${count} ${plural(count, ["agent", "agentów", "
 
 /** Od najpilniejszego. Kto nic nie robi, zostaje w kolejności OpenBota. */
 const URGENT = ["needsPerson", "working", "queued"];
-const urgency = ({ status }) => (URGENT.indexOf(status) + 1 || URGENT.length + 1);
+export const urgency = ({ status }) => (URGENT.indexOf(status) + 1 || URGENT.length + 1);
 export const byUrgency = (list) => [...list].sort((a, b) => urgency(a) - urgency(b));
 
 /** Co robi agent. O wolnym nie ma czego pisać. Po polsku pasuje też do „2 agentów”. */

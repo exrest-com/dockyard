@@ -3,6 +3,7 @@
 //! Gdy człowiek połączył Dockyard z OpenBotem na serwerze, agenci są stamtąd, a nie z tego komputera.
 
 pub mod faces;
+pub mod folder;
 pub mod notice;
 pub mod talks;
 
@@ -250,6 +251,11 @@ fn tell(app: &AppHandle, view: &View) {
     let before = state.view.lock().unwrap().replace(view.clone());
     if before.as_ref() != Some(view) {
         let _ = app.emit("openbot", view);
+        // Nowy agent i nowa nazwa dostają obrazek z folderu, jeśli człowiek go wskazał.
+        let known = |view: Option<&View>| view.and_then(|view| view.agents.as_ref()).map(|list| list.iter().map(|one| (one.id.clone(), one.name.clone())).collect::<Vec<_>>());
+        if known(before.as_ref()) != known(Some(view)) && folder::chosen(app).is_some() {
+            let _ = app.emit("openbot-faces", ());
+        }
     }
 }
 

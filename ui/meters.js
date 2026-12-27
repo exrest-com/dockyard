@@ -1,5 +1,6 @@
 /** Zegary obciążenia komputera: na pasku albo w okienku z ukrytymi ikonami. */
 import { el, invoke, listen } from "./common.js";
+import { glide } from "./pace.js";
 import { locale, t } from "./words.js";
 
 const gigabytes = new Intl.NumberFormat(locale, { maximumFractionDigits: 0 });
@@ -12,7 +13,7 @@ const share = ({ used, total }) => (total ? Math.round((used / total) * 100) : 0
 
 const CIRCLE = `<svg viewBox="0 0 54 54" aria-hidden="true"><circle class="track" cx="27" cy="27" r="24"/><circle class="arc none" cx="27" cy="27" r="24" pathLength="100"/></svg>`;
 
-/** `warm` i `hot` to progi, od których kółko zmienia kolor. `calm`: liczba zmienia się od razu, bez odliczania. */
+/** `warm` i `hot` to progi, od których kółko zmienia kolor. `calm`: na pasku, gdzie zegar zmienia się cały dzień, rusza się oszczędniej (`glide`). */
 export function meter(name, { unit = "%", warm = 85, hot = 95, low = 0, high = 100, heat = false, calm = false, tag = "button" } = {}) {
   const node = el(tag, "meter");
   if (heat) node.classList.add("heat");
@@ -20,16 +21,24 @@ export function meter(name, { unit = "%", warm = 85, hot = 95, low = 0, high = 1
   const [arc, number] = [node.querySelector(".arc"), node.querySelector("b")];
   let shown = null;
   let run = 0;
+  let written = null;
   const write = (value) => {
+    if (value === written) return;
+    written = value;
     number.innerHTML = `${value}<small>${unit}</small>`;
   };
+  const partOf = (value) => (value === null ? 0 : Math.min(100, Math.max(0, ((value - low) / (high - low)) * 100)));
+  const move = calm && glide((value) => {
+    write(Math.round(value));
+    node.style.setProperty("--part", partOf(value).toFixed(1));
+  }, { from: low });
 
   /** Liczba dochodzi do nowej razem z łukiem. */
   function count(value) {
     cancelAnimationFrame(run);
     const [from, start] = [shown ?? 0, performance.now()];
     shown = value;
-    if (calm || matchMedia("(prefers-reduced-motion: reduce)").matches) return write(value);
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return write(value);
     const step = (now) => {
       const part = Math.min(1, Math.max(0, now - start) / 420);
       write(Math.round(from + (value - from) * (1 - (1 - part) ** 3)));
@@ -47,14 +56,18 @@ export function meter(name, { unit = "%", warm = 85, hot = 95, low = 0, high = 1
       node.ariaLabel = `${name}: ${title}`;
       node.classList.toggle("warm", value !== null && value >= from && value < over);
       node.classList.toggle("hot", value !== null && value >= over);
-      const part = value === null ? 0 : Math.min(100, Math.max(0, ((value - low) / (high - low)) * 100));
+      const part = partOf(value);
       arc.classList.toggle("none", part < 1);
+      if (move) {
+        if (value !== shown) move((shown = value));
+        if (value !== null) return;
+      }
       node.style.setProperty("--part", part.toFixed(1));
       if (value !== null && value !== shown) count(value);
     },
     miss() {
       cancelAnimationFrame(run);
-      shown = null;
+      shown = written = null;
       number.textContent = "–";
     },
     reset() {

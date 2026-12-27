@@ -1,7 +1,7 @@
 /**
  * Twarze agentów OpenBota, wspólne dla paska i okienka. OpenBot nie mówi, jak wyglądają u niego, więc rysujemy własne:
  * kształt, kolor i oczy wynikają z numeru agenta, dlatego ten sam agent wygląda wszędzie i zawsze tak samo.
- * Człowiek może wkleić w Centrum obrazek agenta i wtedy widać ten obrazek (src/openbot/faces.rs).
+ * Człowiek może wkleić w Centrum obrazek agenta albo wskazać folder z obrazkami i wtedy widać obrazek (src/openbot/faces.rs).
  */
 import { el, invoke, listen } from "./common.js";
 import { pace } from "./pace.js";
@@ -32,7 +32,8 @@ function pick(list, id, salt) {
 let pictures = {};
 const watching = new Set();
 let turn = 0;
-async function load() {
+/** Pyta o obrazki jeszcze raz. Gdy w folderze coś się zmieniło, Rust powie o tym pozostałym stronom. */
+export async function load() {
   const mine = (turn += 1);
   const found = await invoke("openbot_faces").catch(() => null);
   if (mine !== turn || !found || JSON.stringify(found) === JSON.stringify(pictures)) return;
@@ -44,7 +45,7 @@ load();
 
 /** Woła `tell` po każdej zmianie obrazków. */
 export const onFaces = (tell) => watching.add(tell);
-export const hasPicture = (id) => Object.hasOwn(pictures, id);
+const hasPicture = (id) => Object.hasOwn(pictures, id);
 
 export function faceOf({ id, status }) {
   if (hasPicture(id)) {

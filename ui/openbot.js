@@ -3,7 +3,7 @@ import { el, invoke, label, listen, onOpen } from "./common.js";
 import { gear } from "./gear.js";
 import { createInstall, TERMS } from "./install.js";
 import { moment } from "./limits-words.js";
-import { faceOf, lively, onFaces } from "./openbot-faces.js";
+import { faceOf, lively, load, onFaces } from "./openbot-faces.js";
 import { createTalk } from "./openbot-talk.js";
 import { HOW, alive, byUrgency, crew, doing, isSure, plans, SIGN, status } from "./openbot-words.js";
 import { plural, t } from "./words.js";
@@ -196,6 +196,7 @@ onOpen(() => {
   fit();
   draw();
   aim();
+  load(); // w folderze z obrazkami mogło się coś zmienić
   clearInterval(timer);
   timer = setInterval(draw, 20_000);
   invoke("openbot_check");

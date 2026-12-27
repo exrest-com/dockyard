@@ -447,7 +447,10 @@ for (const button of document.querySelectorAll("[data-system]")) {
 }
 /** `about`: o kim ma być okienko, które umie być o jednym koncie. */
 function opens(button, name, about = null) {
-  button.addEventListener("click", (event) => invoke("open_popup", { name, area: areaOf(button), about: name === "openbot" ? openbot.agentAt(event) : about }));
+  button.addEventListener("click", (event) => {
+    const face = name === "openbot" ? openbot.faceAt(event) : null;
+    invoke("open_popup", { name, area: areaOf(face?.node ?? button), about: face?.id ?? about });
+  });
   warms(button, name);
 }
 for (const button of document.querySelectorAll("[data-popup]")) {

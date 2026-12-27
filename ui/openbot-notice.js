@@ -35,7 +35,8 @@ function card(note) {
   open.append(faceOf({ id: note.id }), side);
   const shut = el("button", "shut", { type: "button", title: t("Zamknij", "Close"), ariaLabel: t("Zamknij", "Close"), innerHTML: '<svg viewBox="0 0 14 14" aria-hidden="true"><path d="m3 3 8 8M11 3l-8 8"/></svg>' });
   open.addEventListener("click", () => {
-    invoke("openbot_show", { agent: note.id });
+    const { x, y, width, height } = node.getBoundingClientRect();
+    invoke("openbot_show", { agent: note.id, area: { x, y, width, height } });
     invoke("openbot_note_gone", { number: note.number });
   });
   shut.addEventListener("click", () => invoke("openbot_note_gone", { number: note.number }));

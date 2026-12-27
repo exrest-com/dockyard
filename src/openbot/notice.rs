@@ -2,7 +2,7 @@
 //! z pierwszą karteczką, nie zabiera klawiatury i znika, gdy długo nie jest potrzebne (`spare`).
 
 use super::{is_open, name_of, talks, OpenBot};
-use crate::{bar_line, config::Store, overlay, show_popup_about, spare, win, Line, Popup, PopupTurn, Reply};
+use crate::{bar_line, config::Store, middle_of, overlay, preview::Area, show_popup_about, spare, win, Line, Popup, PopupTurn, Reply};
 use ::openbot::{server::Stage, Agent, Status};
 use serde::Serialize;
 use std::{sync::Mutex, thread};
@@ -161,15 +161,17 @@ pub fn openbot_notes_shape(window: WebviewWindow, height: f64) {
     win::raise(hwnd);
 }
 
-/// Otwiera okienko OpenBota od razu na rozmowie z tym agentem.
+/// Otwiera okienko OpenBota od razu na rozmowie z tym agentem, w miejscu klikniętej karteczki (`area`).
 #[tauri::command]
-pub async fn openbot_show(app: AppHandle, agent: String) -> Reply<()> {
+pub async fn openbot_show(window: WebviewWindow, agent: String, area: Area) -> Reply<()> {
+    let app = window.app_handle().clone();
     // Z agentem na tym komputerze nie da się tu rozmawiać, więc okienko pokazuje listę i jest o nikim.
     let about = app.state::<OpenBot>().link.lock().unwrap().is_some().then_some(agent);
     if is_open(&app) && *app.state::<OpenBot>().about.lock().unwrap() == about {
         return Ok(()); // drugie otwarcie by je zamknęło
     }
-    show_popup_about(&app, Popup::Openbot, about, win::primary_screen(), None).map_err(|e| e.to_string())
+    let (screen, center) = middle_of(&window, Some(area));
+    show_popup_about(&app, Popup::Openbot, about, screen, center).map_err(|e| e.to_string())
 }
 
 #[tauri::command]

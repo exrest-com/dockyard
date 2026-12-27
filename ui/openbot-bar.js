@@ -1,8 +1,11 @@
 /** OpenBot na pasku: same twarze agentów, tyle, ile się zmieści. Co robią, mówi dymek. Gdy agentów nie widać, jest znak z kropką, a obok nazwa i czy działa. */
 import { el, invoke, listen } from "./common.js";
 import { faceOf, lively, onFaces } from "./openbot-faces.js";
-import { about, alive, byUrgency, doing, line, SIGN } from "./openbot-words.js";
+import { about, alive, doing, line, SIGN, urgency } from "./openbot-words.js";
 import { t } from "./words.js";
+
+/** Połowa odstępu między twarzami (`gap` w ui/panel.css). */
+const AROUND = 2;
 
 /** `resized` woła, gdy zmienił się napis, a z nim szerokość, a `ready`, gdy już wiadomo, czy OpenBot działa. */
 export function createOpenbot(box, resized, ready) {
@@ -18,6 +21,9 @@ export function createOpenbot(box, resized, ready) {
   let drawn = "";
   let unread = []; // kto odpowiedział, a nikt tego jeszcze nie widział
   let seen = []; // agenci w kolejności twarzy
+  let turns = []; // które miejsce ma każdy z nich, gdy wszyscy się nie mieszczą
+  let shown = new Set(); // czyje twarze widać
+  let recent = null; // czyją rozmowę ktoś ostatnio otworzył
   const nodes = [];
   const more = el("i", "", { hidden: true });
   const known = { key: "", list: [] };
@@ -40,17 +46,24 @@ export function createOpenbot(box, resized, ready) {
     return known.list;
   }
 
-  /** Pokazuje pierwsze `count` twarzy. Sama jedna twarz (`alone`) nie ma obok liczby. */
+  /** Pokazuje `count` najpilniejszych twarzy, każdą na jej stałym miejscu. Sama jedna twarz (`alone`) nie ma obok liczby. */
   function show(count, alone = false) {
-    nodes.forEach((node, i) => (node.hidden = i >= count));
+    nodes.forEach((node, i) => (node.hidden = turns[i] >= count));
+    shown = new Set(seen.filter((agent, i) => turns[i] < count).map(({ id }) => id));
     more.hidden = alone || count >= nodes.length;
     more.textContent = `+${nodes.length - count}`;
   }
 
   /** Zwraca, czy coś się zmieniło, a z tym być może szerokość. */
   function drawFaces() {
-    const list = byUrgency(view?.agents ?? []).sort((a, b) => unread.includes(b.id) - unread.includes(a.id));
+    // Twarze stoją według nazw i nie zamieniają się miejscami, gdy ktoś zaczyna albo kończy pracę: inaczej rozmowa otwarta nad twarzą zostałaby nad cudzą.
+    // Gdy wszystkie się nie mieszczą, kto już stoi, zostaje. Miejsca ustępuje tylko pilniejszemu, a ten, z kim się rozmawia, na końcu.
+    const list = [...(view?.agents ?? [])].sort((a, b) => (a.name ?? "").localeCompare(b.name ?? "") || a.id.localeCompare(b.id));
+    const rank = (agent) => (unread.includes(agent.id) ? 0 : urgency(agent));
+    const place = ({ id }) => (shown.has(id) ? Number(id !== recent) : 2);
+    const urgent = [...list].sort((a, b) => rank(a) - rank(b) || place(a) - place(b));
     seen = list;
+    turns = list.map((agent) => urgent.indexOf(agent));
     const now = new Date();
     const next = list.map(({ id, status }) => `${id} ${status} ${unread.includes(id)}`).join("\n");
     const changed = next !== drawn;
@@ -111,10 +124,19 @@ export function createOpenbot(box, resized, ready) {
     count(payload);
   }).then(() => invoke("openbot_unread")).then((list) => heard || count(list), () => {});
 
-  /** Kliknięta twarz otwiera od razu rozmowę. Agenci z tego komputera poleceń stąd nie przyjmują. */
-  function agentAt({ target }) {
-    const at = view?.server ? nodes.findIndex((node) => node.contains(target)) : -1;
-    return at < 0 ? null : seen[at].id;
+  /** Kliknięty agent i jego twarz, bo rozmowa staje właśnie przy niej. Liczy się też kawałek pola nad twarzą, pod nią i obok.
+   *  Agenci z tego komputera poleceń stąd nie przyjmują. */
+  function faceAt({ target, clientX, detail }) {
+    if (!view?.server) return null;
+    let at = nodes.findIndex((node) => node.contains(target));
+    // `detail` klawiatury to zero i wtedy miejsce nic nie znaczy.
+    if (at < 0 && detail) at = nodes.findIndex((node) => {
+      const { left, right, width } = node.getBoundingClientRect();
+      return width && clientX >= left - AROUND && clientX < right + AROUND;
+    });
+    if (at < 0) return null;
+    recent = seen[at].id;
+    return { id: recent, node: nodes[at] };
   }
-  return { draw, widths, show, agentAt };
+  return { draw, widths, show, faceAt };
 }
