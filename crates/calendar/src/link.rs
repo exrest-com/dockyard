@@ -1,23 +1,18 @@
 //! Adres kalendarza i pobranie spod niego pliku. Kto zna taki adres, widzi cały kalendarz, więc jest tajny jak hasło.
 
+use crate::web;
 use std::{
-    fmt, thread,
+    fmt,
     time::{Duration, Instant},
 };
 use windows::{
     core::{Result as WinResult, HSTRING},
     Foundation::Uri,
-    Storage::Streams::{Buffer, DataReader, InputStreamOptions},
-    Web::Http::{
-        Filters::{HttpBaseProtocolFilter, HttpCacheReadBehavior, HttpCacheWriteBehavior, HttpCookieUsageBehavior},
-        HttpClient, HttpCompletionOption, HttpMethod, HttpRequestMessage,
-    },
+    Web::Http::{HttpMethod, HttpRequestMessage},
 };
-use windows_future::AsyncStatus;
 
 /// Kilkanaście lat bardzo zajętego człowieka mieści się w kilkunastu megabajtach.
 const LARGEST: usize = 32 << 20;
-const PIECE: u32 = 256 * 1024;
 /// Dłuższy nie zmieściłby się w Menedżerze poświadczeń.
 const LONGEST: usize = 2000;
 /// Tyle razy serwer może odesłać gdzie indziej.
@@ -33,6 +28,23 @@ pub enum Trouble {
     /// Odpowiedź to nie plik kalendarza.
     Unclear,
     TooBig,
+    /// Google unieważnił logowanie: minął jego czas, zmieniono hasło albo ktoś cofnął zgodę.
+    SignedOut,
+    /// Google nie zna klienta, którym przedstawia się Dockyard, albo tego klienta nie ma.
+    Stranger,
+    /// W projekcie Google Cloud nie włączono Google Calendar API.
+    TurnedOff,
+}
+
+/// Co wskazuje adres, o ile widać to po nim samym. W Kalendarzu Google łatwo skopiować nie ten, co trzeba.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// Strona Kalendarza Google, a nie plik.
+    Page,
+    /// „Publiczny adres w formacie iCal” z Google. Bez pliku, dopóki kalendarz nie jest publiczny.
+    Public,
+    /// Wszystko inne, także tajny adres.
+    Other,
 }
 
 /// Adres. Nie da się go wypisać przez pomyłkę: widać tylko komputer.
@@ -69,31 +81,23 @@ impl Link {
         Uri::CreateUri(&HSTRING::from(&self.address)).and_then(|uri| uri.Host()).map(|host| host.to_string()).unwrap_or_default()
     }
 
+    pub fn kind(&self) -> Kind {
+        let path = Uri::CreateUri(&HSTRING::from(&self.address)).and_then(|uri| uri.Path()).map(|path| path.to_string()).unwrap_or_default();
+        if self.host() != "calendar.google.com" {
+            return Kind::Other;
+        }
+        if path.starts_with("/calendar/ical/") && path.ends_with("/public/basic.ics") {
+            return Kind::Public;
+        }
+        let mut parts = path.split('/').filter(|part| !part.is_empty());
+        let page = matches!((parts.next(), parts.next()), (None, _) | (Some("calendar"), None | Some("embed" | "u" | "r")));
+        if page && !path.ends_with(".ics") { Kind::Page } else { Kind::Other }
+    }
+
     /// Plik spod adresu.
     pub fn fetch(&self, limit: Duration) -> Result<Vec<u8>, Trouble> {
         fetch(&self.address, Instant::now() + limit, |address| Self::new(address).map(|link| link.address))
     }
-}
-
-/// Czeka na operację Windows nie dłużej niż do `until`.
-macro_rules! wait {
-    ($operation:expr, $until:expr) => {{
-        let operation = $operation.map_err(away)?;
-        let mut nap = Duration::from_millis(1);
-        while operation.Status().map_err(away)? == AsyncStatus::Started {
-            if Instant::now() >= $until {
-                let _ = operation.Cancel();
-                return Err(Trouble::Away);
-            }
-            thread::sleep(nap);
-            nap = (nap * 3 / 2).min(Duration::from_millis(100));
-        }
-        operation.GetResults().map_err(away)?
-    }};
-}
-
-fn away(_: windows::core::Error) -> Trouble {
-    Trouble::Away
 }
 
 enum Answer {
@@ -113,51 +117,27 @@ fn fetch(address: &str, until: Instant, safe: impl Fn(&str) -> Option<String>) -
     Err(Trouble::Unclear)
 }
 
-/// Przez WinRT, bo bierze ustawienia sieci i pośrednika z Windows.
 fn get(address: &str, until: Instant) -> Result<Answer, Trouble> {
     let ask = || -> WinResult<_> {
-        let filter = HttpBaseProtocolFilter::new()?;
-        filter.SetAllowAutoRedirect(false)?;
-        filter.SetAllowUI(false)?;
-        filter.SetCookieUsageBehavior(HttpCookieUsageBehavior::NoCookies)?;
-        let cache = filter.CacheControl()?;
-        cache.SetReadBehavior(HttpCacheReadBehavior::NoCache)?;
-        cache.SetWriteBehavior(HttpCacheWriteBehavior::NoCache)?; // wydarzenia nie zostają na dysku
         let uri = Uri::CreateUri(&HSTRING::from(address))?;
         let request = HttpRequestMessage::Create(&HttpMethod::Get()?, &uri)?;
         request.Headers()?.TryAppendWithoutValidation(&"Accept".into(), &"text/calendar, */*;q=0.5".into())?;
-        Ok((HttpClient::Create(&filter)?, request, uri))
+        Ok((request, uri))
     };
-    let (client, request, uri) = ask().map_err(|_| Trouble::Unclear)?;
-    let response = wait!(client.SendRequestWithOptionAsync(&request, HttpCompletionOption::ResponseHeadersRead), until);
-    match response.StatusCode().map_err(away)?.0 {
-        200 => {}
+    let (request, uri) = ask().map_err(|_| Trouble::Unclear)?;
+    let reply = web::send(&request, until)?;
+    match reply.status()? {
+        200 => reply.read(LARGEST, until).map(Answer::File),
         301 | 302 | 303 | 307 | 308 => {
-            let next = response.Headers().and_then(|headers| headers.Location()).and_then(|next| match next.AbsoluteUri() {
+            let next = reply.response.Headers().and_then(|headers| headers.Location()).and_then(|next| match next.AbsoluteUri() {
                 Ok(whole) if !whole.is_empty() => Ok(whole),
                 _ => uri.CombineUri(&next.ToString()?)?.AbsoluteUri(),
             });
-            return next.map(|next| Answer::Elsewhere(next.to_string())).map_err(|_| Trouble::Unclear);
+            next.map(|next| Answer::Elsewhere(next.to_string())).map_err(|_| Trouble::Unclear)
         }
-        400 | 401 | 403 | 404 | 410 => return Err(Trouble::Gone),
-        408 | 429 | 500..=599 => return Err(Trouble::Away),
-        _ => return Err(Trouble::Unclear),
-    }
-    let stream = wait!(response.Content().map_err(away)?.ReadAsInputStreamAsync(), until);
-    let buffer = Buffer::Create(PIECE).map_err(away)?;
-    let mut file = Vec::new();
-    loop {
-        let piece = wait!(stream.ReadAsync(&buffer, PIECE, InputStreamOptions::None), until);
-        let length = piece.Length().map_err(away)? as usize;
-        if length == 0 {
-            return Ok(Answer::File(file));
-        }
-        if file.len() + length > LARGEST {
-            return Err(Trouble::TooBig);
-        }
-        let from = file.len();
-        file.resize(from + length, 0);
-        DataReader::FromBuffer(&piece).and_then(|reader| reader.ReadBytes(&mut file[from..])).map_err(away)?;
+        400 | 401 | 403 | 404 | 410 => Err(Trouble::Gone),
+        408 | 429 | 500..=599 => Err(Trouble::Away),
+        _ => Err(Trouble::Unclear),
     }
 }
 
@@ -167,6 +147,7 @@ mod tests {
     use std::{
         io::{Read, Write},
         net::TcpListener,
+        thread,
     };
 
     const SECOND: Duration = Duration::from_secs(5);
@@ -187,6 +168,23 @@ mod tests {
     #[test]
     fn the_address_is_never_written_out() {
         assert_eq!(format!("{:?}", Some(Link::new(GOOGLE).unwrap())), "Some(Link(calendar.google.com))");
+    }
+
+    #[test]
+    fn knows_a_page_and_a_public_address_of_google() {
+        let kind = |address: &str| Link::new(address).unwrap().kind();
+        for page in ["https://calendar.google.com", "https://calendar.google.com/calendar?cid=YWRh", "https://calendar.google.com/calendar/embed?src=ada%40example.org&ctz=Europe%2FWarsaw", "https://calendar.google.com/calendar/u/0/r/settings/calendar/YWRh", "https://Calendar.Google.com/calendar/u/1?cid=YWRh", "https://calendar.google.com/calendar/r/week"] {
+            assert_eq!(kind(page), Kind::Page, "{page}");
+        }
+        for public in ["https://calendar.google.com/calendar/ical/ada%40example.org/public/basic.ics", "webcal://calendar.google.com/calendar/ical/ada%40example.org/public/basic.ics?x=1"] {
+            assert_eq!(kind(public), Kind::Public, "{public}");
+        }
+        for other in [
+            GOOGLE, "https://calendar.google.com/calendar/ical/public/private-0123abcd/basic.ics", "https://calendar.google.com/calendar/u/0/basic.ics", "https://calendar.google.com/calendar/feeds/a", "https://calendar.google.com/calendar/rooms",
+            "https://calendar.google.com.example.org/calendar/embed", "https://example.org/calendar/ical/ada/public/basic.ics", "https://outlook.live.com/calendar/u/0/",
+        ] {
+            assert_eq!(kind(other), Kind::Other, "{other}");
+        }
     }
 
     /// Udawany serwer: odpowiada po kolei tym, co dostał, i oddaje pytania.

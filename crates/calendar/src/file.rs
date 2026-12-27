@@ -12,7 +12,7 @@ use std::collections::HashMap;
 /// Więcej wydarzeń nie czytamy, a stref nie ma tylu na świecie.
 const MOST_EVENTS: usize = 50_000;
 const MOST_ZONES: usize = 500;
-const TITLE: usize = 300;
+pub(crate) const TITLE: usize = 300;
 const NAME: usize = 80;
 
 /// Wydarzenie w trakcie czytania. Strefa może być opisana dopiero dalej w pliku, więc liczymy wszystko na końcu.
