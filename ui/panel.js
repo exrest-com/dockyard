@@ -8,7 +8,7 @@ import { createOpenbot } from "./openbot-bar.js";
 import { pace, rest } from "./pace.js";
 import { createMemory } from "./panel-memory.js";
 import { follow, NEXT, NOTE, paintCover, position, press, PREVIOUS, TOGGLE } from "./player.js";
-import { degrees, describe, slowly } from "./sky.js";
+import { beside, degrees, describe, facts, slowly, useUnit } from "./sky.js";
 import { paint as paintSign } from "./start-icon.js";
 import { locale, t } from "./words.js";
 
@@ -109,7 +109,8 @@ const KIN_NAMES = { nav: t("Aplikacje", "Apps"), aside: "System" };
 const ORDER = ["title", "weather", "music", "github", "limits", "openbot", "meters"];
 /** Coraz węższe zegary i limity. „tight” to przy limitach same liczby obok pierścieni. */
 const SHAPES = { meters: [[], ["bare"], ["bare", "few"]], limits: [[], ["short"], ["short", "tight"], ["bare"], ["bare", "few"]] };
-const LONE = 86; // węższe limity to jedno konto, a węższy OpenBot sam znak
+const WORDY = 300; // długa nazwa miejscowości nie rozpycha paska
+const LONE = 86; // węższe limity to same pierścienie wszystkich kont, a węższy OpenBot sam znak
 const BRIEF = 110; // na krótszy napis obok znaku OpenBota szkoda miejsca
 
 const areas = { left: $("left"), center: $("center"), right: $("right") };
@@ -207,10 +208,10 @@ function measured(node) {
     const list = meterSizes(node);
     const [whole, tight, bare, few] = [list[0], ...list.slice(-3)];
     // Liczby są ważniejsze od podanej szerokości: przy trzecim koncie nie znikają, dopóki na pasku jest na nie miejsce.
-    const want = widths.limits === null ? whole : widths.limits < LONE ? few : Math.max(widths.limits, tight);
+    const want = widths.limits === null ? whole : widths.limits < LONE ? bare : Math.max(widths.limits, tight);
     // Podana szerokość to najwyżej tyle. Widget jest tak szeroki jak to, co w nim widać, bo zapas rozsuwałby pierścienie.
     const fit = (room) => list.find((width) => width <= Math.min(want, room));
-    return { name, node, want, min: few, fair: want > few ? bare : few, fit };
+    return { name, node, want, min: few, fair: bare, fit };
   }
   if (name === "music" || name === "github") {
     const small = cell + 8;
@@ -227,10 +228,12 @@ function measured(node) {
     const least = Math.min(natural, BRIEF);
     return { name, node, natural, want, min: small, fit: (room) => (Math.min(want, room) < least ? small : Math.min(want, room)) };
   }
-  const want = name === "weather" ? (widths.weather ?? natural) : Math.min(natural, 240);
+  // Bez napisu obok stopni nie ma czym wypełnić szerszego pola.
+  const bare = name === "weather" && $("weather-text").hidden;
+  const want = name !== "weather" ? Math.min(natural, 240) : bare ? Math.min(widths.weather ?? natural, natural) : (widths.weather ?? Math.min(natural, WORDY));
   const min = Math.min(want, 64);
   // Gdy na opis pogody zostałoby tylko parę liter, widget od razu zwija się do obrazka i stopni.
-  const legible = name === "weather" ? natural - widthOf($("weather-text")) + SCRAP : 0;
+  const legible = bare ? natural : name === "weather" ? natural - widthOf($("weather-text")) + SCRAP : 0;
   return { name, node, natural, want, min, fit: (room) => (room < want && room < legible ? min : Math.min(want, room)) };
 }
 
@@ -350,7 +353,7 @@ function place(one, free) {
       node.classList.toggle("small", width === cell + 8);
       node.classList.toggle("tight", width < natural); // napis jest ważniejszy od drugiej i trzeciej twarzy
     }
-    if (name === "weather") node.classList.toggle("small", text.clientWidth < Math.min(SCRAP, text.scrollWidth));
+    if (name === "weather") node.classList.toggle("small", text.hidden ? width < Math.floor(natural) : text.clientWidth < Math.min(SCRAP, text.scrollWidth));
   }
 }
 
@@ -488,25 +491,36 @@ invoke("agent_state").then((state) => hark(state?.voice));
 
 let drawn = "";
 let retry = 0;
+let forecasts = 0;
 let pause = 5_000; // zaraz po starcie sieć bywa jeszcze niegotowa, więc pierwsza powtórka jest szybka
 async function showWeather() {
   clearTimeout(retry);
+  const turn = (forecasts += 1);
   try {
-    const { place, show_place, data } = await invoke("weather");
+    const weather = await invoke("weather");
+    if (turn !== forecasts) return; // tymczasem zmieniło się miejsce albo wygląd
+    const { place, show_place, options, data } = weather;
     pause = 5_000;
     if (!data) return memory.settle("weather");
     const now = data.current;
-    const { icon, text } = describe(now.weather_code, now.is_day);
+    const { icon } = describe(now.weather_code, now.is_day);
+    useUnit(options?.unit);
+    const known = facts(weather);
     if (icon !== drawn) { // ten sam obrazek nie zaczyna ruchu od nowa
       $("weather-icon").innerHTML = drawn = icon;
       slowly($("weather-icon"));
     }
     $("weather-now").textContent = degrees(now.temperature_2m);
-    $("weather-text").textContent = text;
-    $("weather").title = `${show_place ? `${place.name}: ` : ""}${text}, ${t("odczuwalna", "feels like")} ${degrees(now.apparent_temperature)}`;
+    $("weather-text").textContent = beside(weather, known);
+    $("weather-text").hidden = !$("weather-text").textContent;
+    // Dymek mówi wszystko, niezależnie od tego, co jest na pasku.
+    const signed = show_place || options?.beside === "place";
+    const today = [known.range && `${t("Dziś", "Today")} ${known.range}`, known.rain].filter(Boolean).join(", ");
+    $("weather").title = [`${signed ? `${place.name}: ` : ""}${degrees(now.temperature_2m)}, ${known.text}`, known.feels, today].filter(Boolean).join("\n");
     memory.settle("weather");
     lay();
   } catch (reason) {
+    if (turn !== forecasts) return;
     // Zostaje ostatnia znana pogoda; kolejna próba za chwilę.
     $("weather").title = String(reason);
     if (!drawn) $("weather-text").textContent = t("Pogoda", "Weather"); // miejscowość jest ustawiona, tylko prognozy jeszcze nie ma
@@ -674,7 +688,7 @@ function showGithub({ on, ready, trouble, latest: newest, unread, arrived }) {
   const box = $("github");
   box.hidden = !on;
   memory.settle("github");
-  if (!on) memory.keep("github", 0);
+  if (!on && look) memory.keep("github", 0); // odpowiedź bywa szybsza od wyglądu paska
   const badge = $("github-count");
   const more = unread > Number(badge.dataset.unread ?? 0);
   badge.hidden = !unread;

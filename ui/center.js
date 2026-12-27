@@ -2,16 +2,21 @@
  *  Ta sama strona jest w okienku i w zwykłym, dużym oknie. */
 import { orb } from "./agent.js";
 import { GITHUB } from "./changes.js";
+import { createAccounts } from "./center-accounts.js";
+import { createLimitsLook } from "./center-limits.js";
+import { createTabs } from "./center-tabs.js";
+import { createWeather } from "./center-weather.js";
+import { choice } from "./choice.js";
 import { createPad } from "./center-launchpad.js";
 import { createStyles } from "./center-look.js";
 import { el, invoke, label, listen, onOpen, warms } from "./common.js";
 import { createHeat } from "./heat.js";
 import { CONSENT, createInstall, TERMS } from "./install.js";
-import { rings, logo } from "./limits-ring.js";
-import { MAKERS, owner, SIGN, why } from "./limits-words.js";
-import { SIGN as BOT } from "./openbot-words.js";
+import { rings } from "./limits-ring.js";
+import { SIGN } from "./limits-words.js";
+import { HOW, SIGN as BOT } from "./openbot-words.js";
 import { AERI_SWITCH, NOTE, paintCover } from "./player.js";
-import { degrees, describe } from "./sky.js";
+import { beside, degrees, describe, useUnit } from "./sky.js";
 import { locale, t } from "./words.js";
 
 const $ = (id) => document.getElementById(id);
@@ -155,22 +160,33 @@ function group(title, nodes, look = "cards") {
 }
 
 function overlays() {
-  const nodes = [group(t("Pasek i półka", "Bar and shelf"), ["bar", "preview", "shelf", "always", "trash"].map(card)), group(t("Okienka", "Windows"), ["start", "search", "quick", "calendar", "launchpad", "winkey"].map(card)), group("Launchpad", [pad.node], "panel"), group(t("Pliki i foldery", "Files and folders"), ["files", "fileskey"].map(card))];
+  const tab = (id, name, parts, ...nodes) => {
+    const rows = el("div", "panel");
+    rows.append(...parts.slice(1).map(card));
+    return { id, part: parts[0], name, icon: PARTS[parts[0]].icon, nodes: [card(parts[0]), ...(parts.length > 1 ? [rows] : []), ...nodes] };
+  };
+  const grid = el("div", "panel");
+  grid.append(pad.node);
+  layers = createTabs([
+    tab("bar", PARTS.bar.name, ["bar", "preview"]),
+    tab("shelf", PARTS.shelf.name, ["shelf", "always", "trash"]),
+    tab("start", PARTS.start.name, ["start", "winkey"]),
+    tab("search", PARTS.search.name, ["search"]),
+    tab("quick", t("Sterowanie", "Controls"), ["quick"]),
+    tab("calendar", PARTS.calendar.name, ["calendar"]),
+    tab("launchpad", PARTS.launchpad.name, ["launchpad"], grid),
+    tab("files", PARTS.files.name, ["files", "fileskey"]),
+  ], { label: t("Nakładki", "Overlays"), hover: point });
   add = extra("shelf", t("Dodaj aplikację do półki", "Add an app to the shelf"), '<path d="M10 4v12M4 10h12"/>', () => invoke("open_popup", { name: "picker" }));
   warms(add, "picker");
   split = extra("shelf", t("Dodaj separator do półki", "Add a separator to the shelf"), '<path d="M10 3.5v13"/><rect x="2.8" y="7.3" width="4" height="5.4" rx="1.2"/><rect x="13.2" y="7.3" width="4" height="5.4" rx="1.2"/>', () =>
     invoke("add_gap", { after: null }).then(() => ask("items")).then(pinned).catch((reason) => say(String(reason))));
-  return nodes;
+  return [layers.node];
 }
 
 const tip = el("p", "tip");
-const town = el("button", "quiet", { textContent: t("Zmień", "Change") });
-town.addEventListener("click", () => invoke("place_settings"));
-warms(town, "weather");
-const naming = option(t("Pokazuj nazwę miejscowości", "Show the place name"));
 const others = option(t("Pokazuj muzykę z innych aplikacji", "Show music from other apps"));
-const player = el("select", "", { ariaLabel: t("Gdzie otwierać YouTube Music", "Where to open YouTube Music") });
-const townRow = row(t("Miejscowość", "Place"), "", '<path d="M10 17s5.2-4.7 5.2-8.7a5.2 5.2 0 0 0-10.4 0C4.8 12.3 10 17 10 17Z"/><circle cx="10" cy="8.3" r="1.8"/>', town);
+const player = choice({ label: t("Gdzie otwierać YouTube Music", "Where to open YouTube Music") });
 const playerRow = row("YouTube Music", t("Gdzie ma się otwierać", "Where it opens"), '<rect x="2.8" y="4.5" width="14.4" height="11" rx="2.6"/><path d="m8.5 7.8 3.8 2.2-3.8 2.2Z"/>', player);
 
 playerRow.hidden = true;
@@ -183,11 +199,16 @@ const playerHint = el("p", "terms");
 const aeriHint = el("p", "terms", { textContent: `${t("Aeri to lekki, darmowy odtwarzacz YouTube Music. Pobierzemy go z GitHuba jego autorów.", "Aeri is a light, free YouTube Music player. It comes from its makers' GitHub.")} ${CONSENT}` });
 
 /** Brakujące i starsze programy: guziki stoją przy kontach, przy odtwarzaczu i przy OpenBocie. */
-const install = createInstall(() => fetching());
+const install = createInstall(() => {
+  fetching();
+  people.dress();
+});
 const aeri = install.button("aeri");
+const people = createAccounts({ row, option, say, install });
 player.before(aeri);
 const openbotRow = row("OpenBot", "", PARTS.openbot.icon, install.button("openbot"));
-for (const box of [playerRow, openbotRow]) box.querySelector("small").setAttribute("role", "status"); // tu widać też, co się nie udało
+playerRow.append(install.progress("aeri"));
+openbotRow.append(install.progress("openbot"));
 /** Czytnik ekranu powtarza każdą zmianę, więc tego samego nie piszemy drugi raz. */
 const write = (node, text) => node.textContent !== text && (node.textContent = text);
 let looked = null; // kiedy wiadomo, ile wierszy tu będzie
@@ -195,32 +216,25 @@ let played = null;
 function lookAround() {
   const programs = install.ask();
   programs.then(install.check);
-  const people = limitState.ask();
-  people.then(() => state.limits && invoke("limits_check", { now: false }));
-  looked = Promise.all([programs, people]);
+  const limits = limitState.ask();
+  people.ask();
+  limits.then(() => state.limits && invoke("limits_check", { now: false }));
+  looked = Promise.all([programs, limits]);
 }
-const terms = el("p", "terms", { textContent: TERMS });
+const botTerms = el("p", "terms", { textContent: TERMS });
 function fetching() {
   install.dress(aeri, "aeri");
-  playerRow.hidden = player.options.length < 2 && aeri.hidden;
+  playerRow.hidden = player.options.length < 2 && aeri.hidden && !install.state("aeri");
   player.hidden = player.options.length < 2;
-  write(playerRow.querySelector("small"), install.trouble("aeri") || (player.hidden && player.options.length ? `${t("Teraz", "Now")}: ${player.options[0].text}` : t("Gdzie ma się otwierać", "Where it opens")));
+  write(playerRow.querySelector("small"), player.hidden && player.options.length ? `${t("Teraz", "Now")}: ${player.options[0].text}` : t("Gdzie ma się otwierać", "Where it opens"));
   playerHint.textContent = HINTS[player.value] ?? "";
   playerHint.hidden = playerRow.hidden || !playerHint.textContent;
   aeriHint.hidden = aeri.hidden;
-  const seen = new Set();
-  for (const box of accounts.children) {
-    const [kind, button, text] = [box.dataset.kind, box.querySelector("button"), box.querySelector("small")];
-    install.dress(button, kind, { brief: true, stale: box.dataset.trouble === "unclear" });
-    button.hidden ||= seen.has(kind); // jeden program ma kilka kont
-    if (!button.hidden) seen.add(kind);
-    write(text, (!button.hidden && install.trouble(kind)) || box.dataset.about);
-  }
   const get = openbotRow.querySelector("button");
   install.dress(get, "openbot", { brief: true });
-  openbotRow.hidden = get.hidden;
-  write(openbotRow.querySelector("small"), install.trouble("openbot") || t("Nie ma na tym komputerze", "Not on this computer"));
-  terms.hidden = ![...accounts.children].some((box) => install.step(box.dataset.kind) === "install") && get.hidden;
+  openbotRow.hidden = get.hidden && !install.state("openbot"); // po instalacji widać jeszcze, że się udało
+  write(openbotRow.querySelector("small"), install.step("openbot") === "install" ? t("Nie ma na tym komputerze", "Not on this computer") : t("Jest na tym komputerze", "On this computer"));
+  botTerms.hidden = get.hidden;
 }
 
 /** Przełącznik, który czeka na prawdziwy stan. */
@@ -254,23 +268,15 @@ function follow(name, show) {
   return { ask, change, tell };
 }
 
-const townState = follow("place_kept", (kept) => {
-  townRow.querySelector("small").textContent = kept?.place ?? t("Nie wybrano", "None chosen");
-  naming.disabled = !kept;
-  naming.checked = Boolean(kept?.show_place);
-});
+const sky = createWeather({ row, group, option, say });
 const musicState = follow("music_state", (music) => {
   others.disabled = !music;
   others.checked = Boolean(music?.others);
   const places = music?.places ?? [];
-  // Lista może być właśnie rozwinięta, więc bez potrzeby jej nie ruszamy.
-  if (places.map(({ id }) => id).join() !== [...player.options].map(({ value }) => value).join()) {
-    player.replaceChildren(...places.map(({ id, name }) => el("option", "", { value: id, textContent: name })));
-  }
+  player.fill(places.map(({ id, name }) => ({ value: id, name })));
   player.value = music?.place ?? "";
   fetching();
 });
-naming.addEventListener("change", () => townState.change("show_place", { on: naming.checked }));
 others.addEventListener("change", () => musicState.change("music_others", { on: others.checked }));
 player.addEventListener("change", () => musicState.change("music_place", { place: player.value }));
 
@@ -352,55 +358,21 @@ function welcome() {
 
 /* ---- limity ---- */
 
-/** Kolejność kont podaje program, a wiersze zostają, żeby przełącznik nie zniknął pod palcem. */
-const accounts = el("div", "panel");
-const accountRows = new Map();
-const DETAILS = {
-  apart: [t("Osobno", "Separately"), t("Każde konto we własnym polu", "Each account in its own field"), '<rect x="2.5" y="5" width="6.500" height="10" rx="2.500"/><rect x="11" y="5" width="6.500" height="10" rx="2.500"/>'],
-  percent: [t("Procenty", "Percentages"), t("Ile zostało", "How much is left"), '<path d="m5 15 10-10"/><circle cx="6" cy="6.5" r="2"/><circle cx="14" cy="13.5" r="2"/>'],
-  reset: [t("Odnowienie", "Renewal"), t("O której limit wróci", "When the limit is back"), '<circle cx="10" cy="10" r="6.8"/><path d="M10 6v4.200l2.700 1.600"/>'],
-  name: [t("Nazwa konta", "Account name"), t("Obok pierścieni", "Next to the rings"), '<circle cx="10" cy="7" r="3"/><path d="M4.500 16.500c.6-3 2.700-4.500 5.500-4.500s4.900 1.500 5.500 4.500"/>'],
-  brand: [t("Kolor z logo", "Colour of the logo"), t("Zamiast koloru ze stylu", "Instead of the style's colour"), SECTIONS[0].icon],
-};
-const details = Object.fromEntries(Object.entries(DETAILS).map(([key, [name]]) => [key, option(name)]));
-for (const [key, input] of Object.entries(details)) input.addEventListener("change", () => limitState.change("limits_option", { option: key, on: input.checked }));
+const limitsLook = createLimitsLook({ row, option, change: (change) => limitState.change("limits_option", { change }) });
 
 const limitState = follow("limits_state", (view) => {
-  for (const [key, input] of Object.entries(details)) {
-    input.disabled = !view;
-    input.checked = Boolean(view?.options[key]);
-  }
+  limitsLook.show(view?.options);
   bits.get("limits").classList.toggle("apart", Boolean(view?.options.apart));
-  const list = (view?.sources ?? []).map((source) => {
-    if (!accountRows.has(source.id)) {
-      const input = option(t("Pokazuj na pasku", "Show on the bar"));
-      const box = row(MAKERS[source.kind][0], "", "", input);
-      box.firstChild.outerHTML = logo(source.kind);
-      input.addEventListener("change", () => limitState.change("limits_show", { id: source.id, on: input.checked }));
-      input.before(install.button(source.kind));
-      box.dataset.kind = source.kind;
-      box.querySelector("small").setAttribute("role", "status");
-      accountRows.set(source.id, box);
-    }
-    const box = accountRows.get(source.id);
-    const input = box.querySelector("input");
-    box.dataset.trouble = source.trouble ?? "";
-    box.dataset.about = source.trouble && !source.usage ? why(source)[0] : owner(source);
-    [input.disabled, input.checked] = [false, source.on];
-    input.ariaLabel = `${t("Pokazuj na pasku", "Show on the bar")}: ${MAKERS[source.kind][0]}, ${owner(source)}`;
-    return box;
-  });
-  if (list.length !== accounts.childElementCount || list.some((box, index) => accounts.children[index] !== box)) accounts.replaceChildren(...list);
-  fetching();
+  people.show(view);
 });
 
-/** Dokąd prowadzi zębatka z okienka widgetu. Nazwy zna też `Widget` w src/center.rs. */
+/** Dokąd prowadzi zębatka z okienka widgetu: kafelek i to, co podświetlić. Nazwy zna też `Widget` w src/center.rs. */
 const SPOTS = {
-  music: () => [sound.querySelector(".panel")],
-  limits: () => [accounts, shape.querySelector(".panel")],
+  music: () => [sound],
+  limits: () => [limitsLook.cards, limitsLook.panel],
   openbot: () => [openbotRow.hidden ? cards.get("openbot") : openbotRow],
 };
-let sound, shape; // grupy ustawień muzyki i wyglądu limitów
+let sound; // ustawienia muzyki
 
 /** Program zostawił w notatce, czyje ustawienia pokazać. Bierze je strona, na którą ktoś już patrzy. */
 async function arrive() {
@@ -408,11 +380,12 @@ async function arrive() {
   const at = (await invoke("left_note"))?.at;
   if (!Object.hasOwn(SPOTS, at ?? "")) return;
   invoke("leave_note", { note: { at: null } });
+  pieces.open(at);
   // Wiersze nad tym miejscem dopiero przybywają. Szukanie programów bywa długie, więc nie czekamy bez końca.
   await Promise.race([Promise.all([looked, played]), new Promise((done) => setTimeout(done, 700))]);
   if (!open || shown.page !== widgets) return;
   const nodes = SPOTS[at]();
-  const box = nodes[0].closest(".group");
+  const box = nodes[0].closest(".tab-page");
   box.tabIndex = -1;
   box.focus({ preventScroll: true });
   nodes[0].scrollIntoView({ block: "center" });
@@ -420,26 +393,48 @@ async function arrive() {
   setTimeout(() => nodes.forEach((node) => node.classList.remove("called")), 1800);
 }
 
-/** Przełączniki widgetów, a pod nimi ustawienia tych, które je mają. */
+/** Które zegary widać na pasku. Nazwy są też w src/load.rs. */
+const GAUGES = {
+  cpu: [t("Procesor", "Processor"), t("Jak mocno pracuje", "How hard it works"), '<rect x="5" y="5" width="10" height="10" rx="2"/><path d="M8 2.500V5M12 2.500V5M8 15v2.500M12 15v2.500M2.500 8H5M2.500 12H5M15 8h2.500M15 12h2.500"/>'],
+  memory: [t("Pamięć", "Memory"), t("Ile jest zajęte", "How much is taken"), '<rect x="2.500" y="6" width="15" height="7.500" rx="1.600"/><path d="M6 9v1.600M10 9v1.600M14 9v1.600M5.500 13.500v2M10 13.500v2M14.500 13.500v2"/>'],
+  disk: [t("Dysk", "Disk"), t("Ile jest zajęte", "How much is taken"), '<rect x="3" y="4" width="14" height="12" rx="2.400"/><path d="M3 11.500h14M13.500 13.800h.1"/>'],
+  cpu_heat: [t("Temperatura procesora", "Processor temperature"), t("Gdy da się ją odczytać", "When it can be read"), '<path d="M8 11.400V4.800a2 2 0 1 1 4 0v6.600a3.300 3.300 0 1 1-4 0Z"/><path d="M10 8v5"/>'],
+  gpu_heat: [t("Temperatura karty", "Card temperature"), t("Karta graficzna", "Graphics card"), '<path d="M8 11.400V4.800a2 2 0 1 1 4 0v6.600a3.300 3.300 0 1 1-4 0Z"/><path d="M10 8v5"/>'],
+};
+const gauges = Object.fromEntries(Object.entries(GAUGES).map(([key, [name]]) => [key, option(name)]));
+for (const [gauge, input] of Object.entries(gauges)) input.addEventListener("change", () => gaugeState.change("gauges_set", { gauge, on: input.checked }));
+const gaugeState = follow("gauges_state", (now) => {
+  for (const [key, input] of Object.entries(gauges)) [input.disabled, input.checked] = [!now, Boolean(now?.[key])];
+  [...bits.get("meters").querySelectorAll("svg")].forEach((node, index) => (node.style.display = now?.[["cpu", "memory", "disk"][index]] === false ? "none" : ""));
+});
+
+const settings = (title, rows) => group(title, rows, "panel");
+let pieces, layers; // kafelki obu działów
+
+/** Każdy widget ma własną stronę: przełącznik, a pod nim jego ustawienia. */
 function widgets() {
-  const people = el("section", "group");
-  people.append(el("h2", "", { textContent: t("Limity: konta na pasku", "Limits: accounts on the bar") }), accounts, openbotRow, terms);
+  const side = group(t("Konta na pasku", "Accounts on the bar"), [people.node], "whole");
+  const look = el("section", "group");
+  look.append(el("h2", "", { textContent: t("Co widać", "What is shown") }), limitsLook.panel);
   const pair = el("div", "pair");
-  shape = group(t("Limity: co widać", "Limits: what is shown"), Object.entries(DETAILS).map(([key, [name, about, icon]]) => row(name, about, icon, details[key])), "panel");
-  sound = group(t("Muzyka", "Music"), [playerRow, row(t("Inne aplikacje", "Other apps"), t("Muzyka też z przeglądarek", "Music from browsers too"), PARTS.music.icon, others)], "panel");
-  sound.append(playerHint, aeriHint);
-  pair.append(
-    people,
-    shape,
-    group(t("Pogoda", "Weather"), [townRow, row(t("Nazwa miejscowości", "Place name"), t("Widoczna w okienku pogody", "Shown in the weather pop-up"), '<path d="M4 6V4.5h12V6M10 4.5v11M7.5 15.5h5"/>', naming)], "panel"),
-    sound,
-  );
-  return [group(t("Na pasku", "On the bar"), ["weather", "music", "github", "meters", "limits", "openbot"].map(card)), pair];
+  pair.append(look, side);
+  sound = el("div", "panel");
+  sound.append(playerRow, row(t("Inne aplikacje", "Other apps"), t("Muzyka też z przeglądarek", "Music from browsers too"), PARTS.music.icon, others));
+  const tab = (part, ...nodes) => ({ id: part, part, name: PARTS[part].name, icon: PARTS[part].icon, nodes: [card(part), ...nodes] });
+  pieces = createTabs([
+    tab("weather", sky.node),
+    tab("music", sound, playerHint, aeriHint),
+    tab("limits", limitsLook.sample, limitsLook.cards, pair),
+    tab("meters", settings(t("Które zegary widać", "Which gauges are shown"), Object.entries(GAUGES).map(([key, [name, about, icon]]) => row(name, about, icon, gauges[key])))),
+    tab("github", el("p", "tip", { textContent: t("Konto, organizacje i przypięte repozytoria ustawisz w oknie GitHuba: kliknij widget, a potem powiększ okienko.", "The account, organizations and pinned repositories are set in the GitHub window: click the widget, then enlarge the pop-up.") })),
+    tab("openbot", openbotRow, botTerms, el("p", "tip", { textContent: HOW })),
+  ], { label: t("Widgety", "Widgets"), hover: point });
+  return [pieces.node];
 }
 
 /** Zmiana wczytuje wszystkie strony od nowa, także tę. */
-const tongue = el("select", "", { ariaLabel: t("Język", "Language") });
-tongue.append(...[[t("Jak w Windows", "Same as Windows"), "system"], ["Polski", "pl"], ["English", "en"]].map(([name, value]) => new Option(name, value)));
+const tongue = choice({ label: t("Język", "Language") });
+tongue.fill([[t("Jak w Windows", "Same as Windows"), "system"], ["Polski", "pl"], ["English", "en"]].map(([name, value]) => ({ name, value })));
 tongue.addEventListener("change", () => invoke("language_set", { language: tongue.value }).catch((reason) => {
   say(String(reason));
   heard();
@@ -585,6 +580,8 @@ function show() {
     : t("Po włączeniu wybierzesz tu jego konto, model i głos.", "Once it is on, you choose its account, model and voice here.");
   mind?.then((mind) => mind.refresh());
   add.hidden = split.hidden = !state.shelf;
+  pieces.mark(state);
+  layers.mark(state);
   styles.refresh();
   pad.refresh();
   tell();
@@ -595,7 +592,8 @@ const ask = (name) => invoke(name).catch(() => null);
 function dress() {
   tick();
   ask("backdrop").then((wall) => (stage.style.backgroundImage = wall?.image ? `url("${wall.image}")` : ""));
-  townState.ask();
+  sky.ask();
+  gaugeState.ask();
   release.ask();
   outside();
   played = musicState.ask().then(play);
@@ -612,10 +610,11 @@ function tick() {
 function outside() {
   ask("weather").then((weather) => {
     const now = weather?.data?.current;
-    const { icon, text } = describe(now?.weather_code ?? 2, now?.is_day ?? 1);
-    $("sky").innerHTML = icon;
-    $("outside").textContent = now ? text : t("Pogoda", "Weather");
-    styles.fill({ weather: text });
+    useUnit(weather?.options?.unit);
+    $("sky").innerHTML = describe(now?.weather_code ?? 2, now?.is_day ?? 1).icon;
+    const words = now ? beside(weather) : t("Pogoda", "Weather"); // puste, gdy obok stopni nic nie stoi
+    $("outside").textContent = words;
+    styles.fill({ weather: words });
     $("degrees").textContent = now ? degrees(now.temperature_2m) : "";
   });
 }
@@ -663,7 +662,7 @@ await listen("center-section", ({ payload }) => {
 }, ours);
 await hear("landed", () => pad.ask()); // pasek i dok stoją już w nowym miejscu, więc siatka Launchpada liczy się od nowa
 await hear("place", () => {
-  townState.ask();
+  sky.ask();
   outside();
 });
 await hear("music", (music) => {

@@ -90,7 +90,44 @@ for (const [trouble, title] of [["signedOut", "Claude Code czeka na logowanie"],
   ok("no program at all", seen.empty === "Brak programu Claude Code" && seen.text.length > 20 && seen.get === "Zainstaluj Claude Code" && !seen.who && seen.fit === seen.height, seen); await page.shot("limits-missing");
   await page.run(`document.querySelector("#get").click()`); const sent = await page.run(`return calls.filter(([n]) => n === "install_start").map(([, a]) => a.id).join()`); ok("the button installs Claude Code", sent === "claude", sent);
   await page.run(`fire("install", ${JSON.stringify(programs({ claude: { there: false, can: false, busy: true } }))})`); const busy = await page.run(`const n = document.querySelector("#get"); return [n.textContent, n.disabled, n.offsetWidth > 0]`); ok("it says that it is installing", busy.join() === "Instaluję… Claude Code,true,true" || busy.join() === "Instaluję…,true,true", busy);
-  await page.run(`fire("install", ${JSON.stringify(programs({ claude: { there: false, can: false, trouble: "Nie ma internetu." } }))})`); const failed = await page.run(`return [document.querySelector("#get").disabled, document.querySelector("#terms").textContent]`); ok("a failed installation says why and can be tried again", failed.join() === "false,Nie ma internetu.", failed);
+  await page.run(`fire("install", ${JSON.stringify(programs({ claude: { there: false, can: false, trouble: "Nie ma internetu." } }))})`); const failed = await page.run(`const n = document.querySelector("#get"); return [n.disabled, n.textContent, document.querySelector("#empty .install p").innerText.trim(), document.querySelector("#terms").offsetWidth]`); ok("a failed installation says why and can be tried again", failed.join() === "false,Spróbuj ponownie,Nie ma internetu.,0", failed);
+}
+
+/* ---- installing, step by step ---- */
+const going = (page, where = "#empty") => page.run(`await new Promise((r) => setTimeout(r, 60)); const n = [...document.querySelectorAll("${where} .install")].find((one) => one.offsetWidth); if (!n) return null; const i = n.querySelector("i"), get = [...document.querySelectorAll("${where} button")].find((one) => one.offsetWidth);
+  return { text: n.querySelector("p").innerText.trim(), bar: i.offsetWidth > 100, now: i.ariaValueNow, wide: Math.round(new DOMMatrix(getComputedStyle(i, "::before").transform).a * 100), moves: i.getAnimations({ subtree: true }).some((one) => one.animationName === "install-way"), aloud: n.querySelector("[role=status]").textContent, button: get ? [get.textContent, get.disabled].join() : null, state: n.dataset.state }`);
+const step = (kind, more) => `fire("install", ${JSON.stringify(programs({ [kind]: { there: false, can: false, busy: true, stage: "waiting", share: null, done: null, all: null, ended: null, left: null, ...more } }))})`;
+for (const [name, scheme, extra] of [["dark", "dark", {}], ["light", "light", top]]) {
+  const page = await open(view({ trouble: "missing", who: null }), extra, scheme);
+  await page.run(`window.watched = []; new MutationObserver(() => { const now = document.querySelector("#empty [role=status].aloud").textContent; if (watched.at(-1) !== now) watched.push(now); }).observe(document.querySelector("#empty"), { subtree: true, childList: true, characterData: true })`);
+  for (const [shot, more, text, now] of [
+    ["waiting", {}, "Przygotowuję…", null], ["unknown", { stage: "downloading" }, "Pobieram…", null], ["size", { stage: "downloading", done: 12 }, "Pobieram: 12 MB", null], ["downloading", { stage: "downloading", share: 0.25, done: 12, all: 48 }, "Pobieram: 12 z 48 MB", "25"],
+    ["half", { stage: "downloading", share: 0.5, done: 1.3, all: 2.6 }, "Pobieram: 1,3 z 2,6 MB", "50"], ["checking", { stage: "checking" }, "Sprawdzam pobrany plik…", null], ["installing", { stage: "installing" }, "Instaluję, to może potrwać minutę", null], ["finishing", { stage: "finishing" }, "Kończę…", null],
+  ]) {
+    await page.run(step("claude", more)); await sleep(now ? 380 : 120); const seen = await going(page);
+    ok(`${shot}, ${name}`, seen.text === text && seen.bar && seen.now === now && seen.moves === !now && (!now || seen.wide === Number(now)) && seen.button === "Instaluję…,true", seen);
+    if (["waiting", "downloading", "checking", "installing", "finishing"].includes(shot)) await page.shot(`limits-install-${shot}-${name}`);
+  }
+  const heard = await page.run(`return watched.join("; ")`); ok("a screen reader hears every stage once, without numbers", heard === "Przygotowuję; Pobieram; Sprawdzam pobrany plik; Instaluję, to może potrwać minutę; Kończę", heard);
+  await page.run(step("claude", { stage: "installing", trouble: "Trwa to dłużej niż zwykle. Instalacja działa dalej w tle." })); const slow = await going(page); ok("a slow installation says so and goes on", slow.text.startsWith("Trwa to dłużej") && slow.bar && slow.state === "busy", slow);
+  await page.run(step("claude", { busy: false, stage: null, trouble: "Nie udało się pobrać programu. Sprawdź internet i spróbuj jeszcze raz." })); const failed = await going(page);
+  ok(`failed, ${name}`, failed.text.startsWith("Nie udało się pobrać") && !failed.bar && failed.button === "Spróbuj ponownie,false" && failed.aloud === failed.text, failed); await sleep(300); await page.shot(`limits-install-failed-${name}`);
+  await page.run(`document.querySelector("#get").click(); ${step("claude", { busy: false, there: true, can: true, stage: null, ended: { what: "installed", version: "2.1.356" }, left: 1500 })}`); const done = await going(page);
+  ok(`done, ${name}`, done.text === "Zainstalowano, wersja 2.1.356" && !done.bar && done.button === null && done.state === "done", done); await sleep(500); await page.shot(`limits-install-done-${name}`);
+  await page.run(`fire("limits", ${JSON.stringify(view({ usage: usage(41, 9), seen: NOW }))})`); const kept = await going(page, "#list"); ok("it stays when the numbers come", kept?.text === "Zainstalowano, wersja 2.1.356", kept); await sleep(300); await page.shot(`limits-install-numbers-${name}`);
+  await sleep(1300); ok("and goes away after a while", (await going(page, "#list")) === null, await going(page, "#list"));
+}
+{ // one program, two accounts
+  const page = await open({ ...several, sources: several.sources.map((one) => (one.id === "claude-1" ? { ...one, usage: null, trouble: "unclear" } : one)) });
+  await page.run(`window.draws = 0; new MutationObserver(() => draws++).observe(document.querySelector(".source header"), { subtree: true, childList: true, characterData: true, attributes: true })`);
+  const at = `[...document.querySelectorAll(".source .install")].filter((n) => n.offsetWidth).map((n) => n.parentElement.querySelector("small").textContent + ": " + n.querySelector("p").innerText.trim()).join()`;
+  const fresh = { there: true, can: true, newer: "9.0" };
+  await page.run(step("claude", { ...fresh, stage: "downloading", share: 0.1, done: 23, all: 231 })); const first = await page.run(`const before = draws; for (let i = 24; i < 60; i++) fire("install", ${JSON.stringify(programs({ claude: { ...fresh, busy: true, stage: "downloading", share: 0.2, all: 231, ended: null } }))}.map((one) => (one.busy ? { ...one, done: i } : one))); await new Promise((r) => setTimeout(r, 50)); return [${at}, draws - before]`);
+  ok("the progress stands once, and numbers alone do not draw the page again", first.join("; ") === "ania@example.com: Pobieram: 59 z 231 MB; 0", first); await sleep(300); await page.shot("limits-install-update");
+  await page.run(step("claude", { ...fresh, stage: "installing" })); ok("an update says that it is one", (await page.run(`return ${at}`)).endsWith("Aktualizuję, to może potrwać minutę"), await page.run(`return ${at}`));
+  await page.run(step("claude", { ...fresh, newer: null, busy: false, stage: null, ended: { what: "updated", version: "9.0" }, left: 60000 })); ok("after an update one card says so", (await page.run(`return ${at}`)) === "ania@example.com: Zaktualizowano, wersja 9.0", await page.run(`return ${at}`));
+  await page.run(step("codex", { stage: "installing" })); await page.run(`fire("limits", ${JSON.stringify(limitsOf([{ id: "codex", trouble: "missing" }]))})`); const asks = await going(page, "#empty"); ok("it says that Windows may ask", asks?.text === "Instaluję, to może potrwać minutę. Windows może zapytać o zgodę", asks); await page.shot("limits-install-asks");
+  await page.calm(); await sleep(80); ok("without animations the bar is still there", await page.run(`const n = document.querySelector("#empty .install i"), s = getComputedStyle(n, "::before"); return n.offsetWidth > 100 && s.transform === "none" && Number(s.opacity) < 1`)); await page.shot("limits-install-calm");
 }
 
 /* ---- checking ---- */

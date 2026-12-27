@@ -8,6 +8,16 @@
 .panel .choose:has(> :focus-visible) { box-shadow: inset 0 0 0 1.5px var(--accent); }
 .choose > input:focus-visible { box-shadow: none; }
 
+/* Ikona asystenta: rysunek i jego nazwa. */
+.marks { display: grid; grid-template-columns: repeat(auto-fill, minmax(70px, 1fr)); gap: 4px; padding: 8px; }
+.mark-pick { display: grid; justify-items: center; gap: 7px; padding: 11px 2px 8px; font-size: 11.5px; line-height: 14px; color: var(--muted); border-radius: 11px; outline: none; transition: background .15s, box-shadow .15s, color .15s; }
+.mark-pick > .orb { --size: 24px; color: var(--text); transition: transform var(--spring); }
+.mark-pick:hover { background: var(--raised); }
+.mark-pick:hover > .orb { transform: scale(1.12); }
+.mark-pick:active > .orb { transform: scale(.88); transition-duration: .1s; }
+.mark-pick[aria-pressed="true"] { color: var(--text); background: var(--raised); box-shadow: inset 0 0 0 2px var(--accent); }
+.mark-pick:focus-visible { box-shadow: inset 0 0 0 2px var(--focus); }
+
 .wait { margin: 0; padding: 22px 14px; color: var(--muted); }
 .card > .get { flex: none; }
 .wraps { flex-wrap: wrap; }

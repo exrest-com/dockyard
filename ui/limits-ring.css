@@ -14,3 +14,11 @@
 .rings-two .arc.warm { stroke: var(--sun); opacity: 1; }
 .rings-two .arc.hot { stroke: var(--danger); opacity: 1; }
 .rings-two .arc.none { opacity: 0; }
+/* Tylko jedno okno: jeden, grubszy pierścień na zewnątrz i większe logo. */
+[data-shows="session"] .rings-two .of-week, [data-shows="week"] .rings-two .of-session { display: none; }
+[data-shows="week"] .rings-two .of-week { r: 24.2px; }
+[data-shows="session"] .rings-two .of-session { r: 24.2px; }
+:is([data-shows="session"], [data-shows="week"]) .rings-two .turn { stroke-width: 5.6; }
+:is([data-shows="session"], [data-shows="week"]) .rings-two .logo { width: 52%; height: 52%; }
+[data-shows="week"] .rings-two .arc.week { opacity: 1; }
+[data-shows="week"] .rings-two .arc.week.none { opacity: 0; }

@@ -72,10 +72,15 @@ pub fn login(
     Ok((Login { _job: job }, wait))
 }
 
-/// Wylogowuje konto i usuwa jego katalog.
-pub fn forget(dir: &Path) -> Result<(), String> {
-    command(None, Some(dir))?.args(["auth", "logout"]).output().map_err(failed)?;
-    fs::remove_dir_all(dir).map_err(failed)
+/// Wylogowuje konto. Katalog zostaje; usunąć go może dopiero ten, kto go założył.
+pub fn sign_out(dir: &Path) -> Result<(), String> {
+    let output = command(None, Some(dir))?.args(["auth", "logout"]).output().map_err(failed)?;
+    // Liczy się to, czy konto naprawdę zniknęło. Sam kod wyjścia wystarcza tylko wtedy, gdy stanu nie da się odczytać.
+    match status(Some(dir)) {
+        Ok(account) if !account.logged_in => Ok(()),
+        Err(_) if output.status.success() => Ok(()),
+        _ => Err(failed(words::pick("nie udało się wylogować. Spróbuj jeszcze raz.", "could not sign out. Try again."))),
+    }
 }
 
 fn link(line: &str) -> Option<&str> {

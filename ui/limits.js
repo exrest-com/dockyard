@@ -16,7 +16,7 @@ const boxes = new Map(); // konto → jego karta i wiersze, żeby paski mogły p
 function boxOf({ id, kind }) {
   if (!boxes.has(id)) {
     const node = el("article", "source", { innerHTML: `<header>${logo(kind)}<span><b></b><small></small></span><span class="plan"></span></header><div></div><p role="status"></p>` });
-    node.append(install.button(kind));
+    node.append(install.progress(kind), install.button(kind));
     node.querySelector("b").textContent = MAKERS[kind][0];
     node.dataset.kind = kind;
     boxes.set(id, { node, rows: new Map() });
@@ -57,7 +57,7 @@ function fill(box, list) {
 function card(source, now, taken) {
   const { usage, trouble, kind } = source;
   const { node, rows } = boxOf(source);
-  const [head, list, note, get] = node.children;
+  const [head, list, note, going, get] = node.children;
   head.querySelector("small").textContent = owner(source);
   head.lastElementChild.hidden = !usage?.plan;
   head.lastElementChild.textContent = usage?.plan ?? "";
@@ -71,12 +71,15 @@ function card(source, now, taken) {
   // Program jest jeden dla wszystkich kont, więc guzik stoi raz: przy pierwszym pokazanym, któremu się przyda.
   install.dress(get, kind, { stale: trouble === "unclear" });
   get.hidden ||= taken.has(kind) || (trouble !== "missing" && install.step(kind) === "install");
-  if (!get.hidden) taken.add(kind);
-  if (!get.hidden && install.trouble(kind)) [note.hidden, note.textContent] = [false, install.trouble(kind)];
-  else if (!get.hidden && trouble === "missing") note.textContent += ` ${TERMS}`;
+  const here = !get.hidden || (install.state(kind) === "done" && !taken.has(kind)); // po udanej instalacji guzika już nie ma
+  if (here) taken.add(kind);
+  if (here) delete going.dataset.off;
+  else going.dataset.off = "yes";
+  if (!get.hidden && trouble === "missing" && !install.state(kind)) note.textContent += ` ${TERMS}`;
   return node;
 }
 
+let going = null; // postęp przy jedynym programie, którego brakuje
 function draw() {
   if (!view) return;
   const now = new Date();
@@ -93,10 +96,17 @@ function draw() {
   const taken = new Set();
   fill($("list"), there.map((source) => card(source, now, taken)));
   $("empty").hidden = !alone;
+  $("empty").classList.toggle("done", Boolean(alone) && install.state(alone.kind) === "done"); // „Brak programu” już nie jest prawdą
   if (alone) [$("empty").querySelector("b").textContent, $("empty").querySelector("p").textContent] = why(alone);
   if (alone) {
     install.dress($("get"), alone.kind);
-    $("terms").textContent = install.trouble(alone.kind) || ($("get").hidden ? "" : TERMS);
+    if (going?.dataset.kind !== alone.kind) {
+      going?.remove();
+      going = install.progress(alone.kind);
+      going.dataset.kind = alone.kind;
+      $("get").before(going);
+    }
+    $("terms").textContent = $("get").hidden || install.state(alone.kind) ? "" : TERMS;
   }
 
   // Najstarsza z pokazanych odpowiedzi, żeby żadna liczba nie udawała świeższej.

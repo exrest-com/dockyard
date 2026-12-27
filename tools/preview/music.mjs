@@ -111,9 +111,9 @@ if (clicks) {
 // Another player starts in the middle: nothing meant for the first one reaches it.
 if (clicks) {
   const M = await open(modes(false, "off"), loud); const a = await spot(M, "level", .5), b = await spot(M, "level", .8);
-  await M.run(`window.slow = { music_level: 200, music_turn: 200 }`); await mouse(M, "mousePressed", a); await mouse(M, "mouseMoved", await spot(M, "level", .6));
+  await M.run(`window.slow = { music_level: 1200, music_turn: 200 }`); await mouse(M, "mousePressed", a); await mouse(M, "mouseMoved", await spot(M, "level", .6));
   await M.run(`fire("music", { player: true, track: ${JSON.stringify(other)} }); fire("music-volume", at(15, false, "Spotify.exe"))`); await mouse(M, "mouseMoved", b);
-  const drag = await M.run(`const now = +$("level").value; await rest(500); return [now, ...sent("music_level").map((a) => a.id)]`); await mouse(M, "mouseReleased", b); const after = await M.run(`await rest(500); return [+$("level").value, sent("music_level").length]`);
+  const drag = await M.run(`const now = +$("level").value; await rest(1500); return [now, ...sent("music_level").map((a) => a.id)]`); await mouse(M, "mouseReleased", b); const after = await M.run(`await rest(500); return [+$("level").value, sent("music_level").length]`);
   ok("a drag ends with its player", drag.join() === "15,ytm-rs.exe" && after.join() === "15,1", [drag, after]);
   await mouse(M, "mousePressed", a); await mouse(M, "mouseReleased", a); const next = await M.run(`await rest(300); return sent("music_level").at(-1).id`); ok("the next drag is for the new one", next === "Spotify.exe", next);
   const wheel = await M.run(`wheel($("cover"), 120); wheel($("cover"), 120); fire("music-volume", at(40)); await rest(500); wheel($("cover"), 120); await rest(20); return sent("music_turn").map((a) => [a.id, a.by].join(" "))`); ok("so does the wheel", wheel.join() === "Spotify.exe 2,ytm-rs.exe 2", wheel);

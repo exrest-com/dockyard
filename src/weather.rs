@@ -1,7 +1,7 @@
 //! Pogoda z Open-Meteo: bez konta i klucza. Wysyłamy tylko współrzędne wybranej miejscowości.
 
-use crate::shell::Com;
-use serde::{Deserialize, Serialize};
+use crate::{config::lenient, shell::Com};
+use serde::{de::DeserializeOwned, Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 use std::{
     sync::Mutex,
@@ -15,6 +15,9 @@ use windows::{
 };
 
 const FRESH: Duration = Duration::from_secs(4 * 60); // krócej niż przerwa między pytaniami paska
+/// Zaraz po zmianie wyglądu wszystkie strony pytają o prognozę od nowa. Tak długo dostają tę, która już jest, i dopóki nie jest starsza niż `ENOUGH`.
+const REDRAW: Duration = Duration::from_secs(5);
+const ENOUGH: Duration = Duration::from_secs(10 * 60);
 const LOCATION_FRESH: Duration = Duration::from_secs(30 * 60);
 const LOCATION_RETRY: Duration = Duration::from_secs(4 * 60);
 
@@ -28,6 +31,88 @@ pub struct Place {
     /// Położenie bierzemy z usługi lokalizacji Windows, zamiast z wybranej miejscowości.
     #[serde(default)]
     pub auto: bool,
+}
+
+/// Stopnie i wiatr. Prognoza przychodzi zawsze w stopniach Celsjusza i km/h, a przelicza ją strona (ui/sky.js).
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Unit {
+    #[default]
+    Celsius,
+    Fahrenheit,
+}
+
+/// Co stoi na pasku obok stopni.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Beside {
+    Nothing,
+    /// Opis: „Pochmurno”.
+    #[default]
+    Text,
+    Feels,
+    Place,
+    /// Najniższa i najwyższa temperatura dnia.
+    Range,
+    /// Szansa opadów w ciągu dnia.
+    Rain,
+}
+
+/// Jak wygląda pogoda na pasku i co pokazuje jej okienko. Każde pole czyta się osobno, więc zepsute wraca samo do domyślnego.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(default)]
+pub struct Options {
+    #[serde(deserialize_with = "usual")]
+    unit: Unit,
+    #[serde(deserialize_with = "usual")]
+    beside: Beside,
+    #[serde(deserialize_with = "shown")]
+    details: bool,
+    #[serde(deserialize_with = "shown")]
+    hours: bool,
+    #[serde(deserialize_with = "shown")]
+    days: bool,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Self { unit: Unit::default(), beside: Beside::default(), details: true, hours: true, days: true }
+    }
+}
+
+/// Jedna zmiana z Centrum: `{ "unit": "fahrenheit" }` albo `{ "hours": false }`.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum Change {
+    Unit(Unit),
+    Beside(Beside),
+    Details(bool),
+    Hours(bool),
+    Days(bool),
+}
+
+impl Options {
+    pub fn set(&mut self, change: Change) {
+        match change {
+            Change::Unit(unit) => self.unit = unit,
+            Change::Beside(beside) => self.beside = beside,
+            Change::Details(on) => self.details = on,
+            Change::Hours(on) => self.hours = on,
+            Change::Days(on) => self.days = on,
+        }
+    }
+}
+
+fn usual<'de, D: Deserializer<'de>, T: DeserializeOwned + Default>(from: D) -> Result<T, D::Error> {
+    lenient(from).map(Option::unwrap_or_default)
+}
+
+fn shown<'de, D: Deserializer<'de>>(from: D) -> Result<bool, D::Error> {
+    Ok(lenient(from)?.unwrap_or(true))
+}
+
+pub fn options_from_file<'de, D: Deserializer<'de>>(from: D) -> Result<Options, D::Error> {
+    usual(from)
 }
 
 /// Ostatnia odpowiedź Windows, żeby nie pytać o położenie przy każdej prognozie. Zapamiętujemy
@@ -100,7 +185,23 @@ fn position() -> Result<Place, String> {
 
 /// Ostatnia prognoza, wspólna dla wszystkich pasków i okna pogody.
 #[derive(Default)]
-pub struct Cache(Mutex<Option<(Instant, Place, Value)>>);
+pub struct Cache {
+    last: Mutex<Option<(Instant, Place, Value)>>,
+    /// Kiedy ostatnio zmienił się tylko wygląd.
+    redrawn: Mutex<Option<Instant>>,
+}
+
+impl Cache {
+    /// Zmienia się tylko wygląd, więc strony, które zaraz zapytają, mają dostać tę samą prognozę.
+    pub fn redraw(&self) {
+        *self.redrawn.lock().unwrap() = Some(Instant::now());
+    }
+}
+
+/// Czy prognoza sprzed `age` wystarczy, gdy wygląd zmienił się `redrawn` temu.
+fn enough(age: Duration, redrawn: Option<Duration>) -> bool {
+    age < if redrawn.is_some_and(|since| since < REDRAW) { ENOUGH } else { FRESH }
+}
 
 fn get(url: &str) -> Result<Value, String> {
     let _com = Com::new();
@@ -150,9 +251,10 @@ fn places(answer: &Value) -> Vec<Place> {
 
 pub fn forecast(cache: &Cache, place: &Place) -> Result<Value, String> {
     // Blokada na czas pobierania: kilka pasków pyta naraz, a wystarczy jedno zapytanie.
-    let mut cached = cache.0.lock().unwrap();
+    let mut cached = cache.last.lock().unwrap();
+    let redrawn = cache.redrawn.lock().unwrap().map(|at| at.elapsed());
     if let Some((at, known, data)) = cached.as_ref() {
-        if known == place && at.elapsed() < FRESH {
+        if known == place && enough(at.elapsed(), redrawn) {
             return Ok(data.clone());
         }
     }
@@ -184,6 +286,36 @@ mod tests {
         let data = forecast(&Cache::default(), &place).unwrap();
         assert_eq!(data["daily"]["time"].as_array().unwrap().len(), 7);
         assert_eq!(data["hourly"]["time"].as_array().unwrap().len(), 12);
+    }
+
+    #[test]
+    fn a_broken_setting_takes_no_other_with_it() {
+        let read = |text: &str| options_from_file(&mut serde_json::Deserializer::from_str(text)).unwrap();
+        let usual = Options::default();
+        assert_eq!((usual.unit, usual.beside, usual.details, usual.hours, usual.days), (Unit::Celsius, Beside::Text, true, true, true));
+        assert_eq!(read(r#"{ "unit": "kelvin", "beside": "rain", "details": "tak", "hours": false }"#), Options { beside: Beside::Rain, hours: false, ..usual.clone() });
+        assert_eq!(read(r#"{ "unit": "fahrenheit", "beside": 7, "days": null }"#), Options { unit: Unit::Fahrenheit, ..usual.clone() });
+        for broken in ["null", "[]", "3", "{}"] {
+            assert_eq!(read(broken), usual, "{broken}");
+        }
+    }
+
+    #[test]
+    fn one_change_leaves_the_rest() {
+        let mut options = Options::default();
+        for change in [r#"{ "unit": "fahrenheit" }"#, r#"{ "beside": "nothing" }"#, r#"{ "days": false }"#] {
+            options.set(serde_json::from_str(change).unwrap());
+        }
+        assert_eq!(serde_json::to_value(&options).unwrap(), serde_json::json!({ "unit": "fahrenheit", "beside": "nothing", "details": true, "hours": true, "days": false }));
+        assert!(serde_json::from_str::<Change>(r#"{ "beside": "wind" }"#).is_err());
+    }
+
+    #[test]
+    fn a_new_look_does_not_ask_for_a_new_forecast() {
+        let minutes = |n: u64| Duration::from_secs(n * 60);
+        assert!(enough(minutes(3), None) && !enough(minutes(4), None));
+        assert!(enough(minutes(9), Some(Duration::ZERO)) && !enough(minutes(9), Some(REDRAW)));
+        assert!(!enough(minutes(11), Some(Duration::ZERO))); // po uśpieniu komputera świeża prognoza jest ważniejsza
     }
 
     #[test]

@@ -84,7 +84,7 @@ body.glass { border: 0; box-shadow: none; --at-x: 0; --at-y: 100%; }
 #weather.small { gap: 3px; padding: 0 4px; justify-content: center; }
 #weather.small b { font-size: 14px; }
 #weather.small .sky { width: 22px; height: 22px; }
-#weather.small #weather-text { display: none; }
+#weather.small #weather-text, #weather-text[hidden] { display: none; }
 #weather:hover { border-color: var(--shine); }
 #weather b { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
 #weather-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
@@ -106,39 +106,6 @@ body.glass { border: 0; box-shadow: none; --at-x: 0; --at-y: 100%; }
 #meters.bare { gap: 5px; padding: 0 5px; }
 #meters.bare .meter > span, #meters.few .heat { display: none; }
 
-/* Limity to jedno pole na konto albo jedno na wszystkie. Szerokość ze stylu może być większa niż to, co w nich jest. */
-#limits { position: relative; display: flex; gap: var(--gap, 8px); }
-.limits-isle { position: relative; flex: 1 0 auto; justify-content: center; gap: 13px; padding: 0 12px 0 5px; text-align: left; white-space: nowrap; }
-#limits [hidden] { display: none !important; }
-#limits .account { --ring: var(--picture); display: flex; align-items: center; gap: 7px; height: var(--cell, 34px); }
-#limits .who { max-width: 92px; overflow: hidden; text-overflow: ellipsis; font-size: 12px; font-style: normal; }
-#limits .info { display: grid; grid-template-columns: auto auto auto; align-items: baseline; font-size: 11px; line-height: 14px; font-variant-numeric: tabular-nums; }
-#limits .line { display: contents; }
-/* Odstęp należy do napisu, bo przerwa siatki zostaje też przy pustej kolumnie. */
-#limits i { grid-column: 1; margin-right: 6px; }
-#limits .line b { grid-column: 2; }
-#limits time { grid-column: 3; margin-left: 6px; }
-#limits :is(i, time) { font-style: normal; color: var(--muted); }
-#limits .sign { width: 20px; height: 20px; margin: 0 2px 0 9px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; }
-#limits .line b { min-width: 29px; font-weight: 600; text-align: right; }
-#limits .line.warm b { color: var(--sun); }
-#limits .line.hot :is(b, i) { color: var(--danger); }
-/* Gdy brakuje miejsca, najpierw znikają nazwy okien, potem liczby, a na końcu zostaje jedno konto. */
-#limits.short .line:not(.hot) i { display: none; }
-/* Najciaśniej z liczbami: same cyfry, za to większe. */
-#limits small { font-size: inherit; }
-#limits.tight :is(.who, i, time, small) { display: none !important; }
-#limits.tight .limits-isle { gap: 8px; padding: 0 5px 0 4px; }
-#limits.tight .account { --ring: min(30px, var(--picture)); gap: 5px; }
-#limits.tight .info { font-size: 12px; }
-#limits.tight .line b { min-width: 2ch; }
-#limits.tight .info:not(:has(b:not([hidden]))) { display: none; }
-#limits.bare .limits-isle { gap: 5px; padding: 0 5px; }
-#limits.few .limits-isle { padding: 0 4px; }
-#limits.bare :is(.who, .info), #limits.few .rest { display: none !important; }
-.limits-isle:hover { border-color: var(--shine); }
-.limits-isle:hover .rings-two { transform: scale(1.07); }
-#limits .stale { opacity: .5; }
 
 /* ---- OpenBot ---- */
 
@@ -307,7 +274,7 @@ svg { width: var(--sign); height: var(--sign); fill: none; stroke: currentColor;
 @keyframes turn { to { transform: rotate(360deg); } }
 
 /* Asystent właśnie steruje komputerem. */
-.tile .orb { --size: min(22px, calc(var(--cell, 34px) - 6px)); }
+.tile .orb { --size: var(--sign); }
 /* Gdy steruje inna aplikacja, znak asystenta zastępuje kwadrat „stop” w kręcącym się pierścieniu. */
 .halt { display: none; place-items: center; width: var(--icon); height: var(--icon); border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--accent); animation: turn .9s linear infinite; }
 .halt::before { content: ""; width: 8px; height: 8px; border-radius: 2px; background: var(--text); animation: turn .9s linear infinite reverse; }
@@ -419,16 +386,6 @@ svg { width: var(--sign); height: var(--sign); fill: none; stroke: currentColor;
 .low #meters .ring > svg { position: static; flex: none; width: var(--ring); height: var(--ring); stroke-width: 8; }
 .low #meters .ring b { width: 22px; font-size: 12px; text-align: left; }
 .low #meters.bare { gap: 4px; }
-/* Niski pas ma jeden wiersz. */
-.low .limits-isle { padding: 0 8px 0 5px; }
-.low #limits .account { --ring: min(24px, var(--cell)); gap: 6px; }
-.low #limits .info { display: flex; gap: 8px; font-size: 12px; }
-.low #limits .line { display: flex; gap: 4px; }
-.low #limits :is(i, time) { margin: 0; }
-.low #limits .line b { min-width: 0; text-align: left; }
-.low #limits.tight .account { --ring: min(24px, var(--cell)); }
-.low #limits.tight .info { gap: 6px; }
-.low #limits.bare .limits-isle { padding: 0 4px; }
 .low #openbot { gap: 6px; padding: 0 9px 0 4px; }
 .low #openbot.small { padding: 0; }
 .low #openbot .faces { --face: min(20px, calc(var(--cell) - 4px)); gap: 3px; }

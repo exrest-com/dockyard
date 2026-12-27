@@ -1,6 +1,7 @@
 //! Asystent: spina sterowanie oknami, serwer MCP i rozmowę z Claude z oknem rozmowy.
 
 use crate::{
+    accounts::{self, Homes, Maker},
     center::{self, Part},
     control::Tools,
     bar_line, place_popup,
@@ -17,7 +18,7 @@ use link::{
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
-    path::{Path, PathBuf},
+    path::PathBuf,
     sync::{
         atomic::{AtomicBool, AtomicIsize, AtomicU64, Ordering::Relaxed},
         Arc, Condvar, Mutex, MutexGuard, OnceLock,
@@ -115,17 +116,6 @@ pub struct Agent {
     hwnd: AtomicIsize,
     /// Trwające logowanie nowego konta; wyjęte stąd przerywa się.
     login: Mutex<Option<SignIn>>,
-    /// Konta, których katalog właśnie powstaje albo znika, więc nikt inny nie może na nich nic uruchomić.
-    unsettled: Mutex<Vec<u32>>,
-}
-
-/// Trzyma konto na liście `unsettled`.
-struct Unsettled<'a>(&'a Agent, u32);
-
-impl Drop for Unsettled<'_> {
-    fn drop(&mut self) {
-        self.0.unsettled.lock().unwrap().retain(|one| *one != self.1);
-    }
 }
 
 struct SignIn {
@@ -147,7 +137,6 @@ pub fn start(app: &AppHandle) {
         shown: AtomicBool::new(false),
         hwnd: AtomicIsize::new(0),
         login: Default::default(),
-        unsettled: Default::default(),
     });
     app.manage(agent.clone());
     thread::spawn(move || {
@@ -231,8 +220,8 @@ impl Agent {
 
     /* ---- konta ---- */
 
-    fn accounts(&self) -> Result<PathBuf, String> {
-        Ok(self.data()?.join("konta"))
+    fn homes(&self) -> Result<Homes, String> {
+        accounts::homes(&self.app, Maker::Claude)
     }
 
     /// Katalog konta dodanego w Dockyard; `None` dla konta z Claude Code.
@@ -240,43 +229,31 @@ impl Agent {
         match name {
             "" => Ok(None),
             // Nazwy nadajemy sami i są liczbami, więc nic innego nie może wskazać katalogu.
-            _ if name.bytes().all(|b| b.is_ascii_digit()) => Ok(Some(self.accounts()?.join(name))),
-            _ => Err(words::pick("Nie ma takiego konta.", "There is no such account.").into()),
+            _ => name.parse().map_err(|_| accounts::unknown()).and_then(|number| Ok(Some(self.homes()?.dir(number)))),
         }
-    }
-
-    fn account_names(&self) -> Result<Vec<u32>, String> {
-        let entries = std::fs::read_dir(self.accounts()?).into_iter().flatten().flatten();
-        let mut names: Vec<u32> = entries.filter_map(|e| e.file_name().to_str()?.parse().ok()).collect();
-        names.sort_unstable();
-        Ok(names)
-    }
-
-    fn unsettle(&self, number: u32) -> Unsettled<'_> {
-        self.unsettled.lock().unwrap().push(number);
-        Unsettled(self, number)
     }
 
     /// Nowe konto dostaje nowy proces i pustą rozmowę: poprzednia należała do innego konta.
     fn use_account(self: &Arc<Self>, name: &str) -> Result<(), String> {
-        self.account_dir(name)?;
+        if !name.is_empty() && !name.parse().is_ok_and(|number| self.homes().is_ok_and(|homes| homes.numbers().contains(&number))) {
+            return Err(accounts::unknown()); // także to, które właśnie znika
+        }
         self.app.state::<Store>().update(|c| c.agent.account = name.into())?;
         *self.chat.lock().unwrap() = None;
         self.reset();
         Ok(())
     }
 
-    /// Loguje w przeglądarce i od razu wybiera to konto. Wraca dopiero po zakończeniu.
-    fn add_account(self: &Arc<Self>, console: bool) -> Result<(), String> {
-        let number = self.account_names()?.last().unwrap_or(&0) + 1;
-        let name = number.to_string();
-        let dir = self.accounts()?.join(&name);
-        let (wait, unsettled) = {
+    /// Loguje nowe konto w przeglądarce i wraca dopiero po zakończeniu: z jego numerem albo z niczym, gdy ktoś zrezygnował.
+    /// `stop` działa też wtedy, gdy logowanie jeszcze nie ruszyło.
+    fn add_account(self: &Arc<Self>, console: bool, stop: &AtomicBool) -> Result<Option<u32>, String> {
+        let homes = self.homes()?;
+        let (wait, number) = {
             let mut current = self.login.lock().unwrap();
             if current.is_some() {
-                return Err(words::pick("Logowanie już trwa. Dokończ je w przeglądarce albo anuluj.", "Sign-in is already under way. Finish it in the browser or cancel it.").into());
+                return Err(accounts::under_way());
             }
-            let unsettled = self.unsettle(number);
+            let number = homes.begin().map_err(accounts::unready)?;
             let agent = self.clone();
             let on_link = move |link: &str| {
                 if let Some(current) = agent.login.lock().unwrap().as_mut() {
@@ -284,27 +261,36 @@ impl Agent {
                 }
                 agent.tell_login();
             };
-            let (login, wait) = account::login(&dir, console, on_link)?;
+            let (login, wait) = account::login(&homes.dir(number), console, on_link).inspect_err(|_| drop(homes.erase(number)))?;
             *current = Some(SignIn { _login: login, link: None });
-            (wait, unsettled)
+            if stop.load(Relaxed) {
+                *current = None;
+            }
+            (wait, number)
         };
         self.tell_login();
-        let done = self.signed_in(&name, &dir, wait());
-        drop(unsettled);
+        let done = self.signed_in(&homes, number, wait());
         limits::recheck(&self.app);
         self.tell_login();
         done
     }
 
-    fn signed_in(self: &Arc<Self>, name: &str, dir: &Path, result: Result<(), String>) -> Result<(), String> {
+    fn signed_in(&self, homes: &Homes, number: u32, result: Result<(), String>) -> Result<Option<u32>, String> {
         let cancelled = self.login.lock().unwrap().take().is_none();
-        let logged_in = || account::status(Some(dir)).is_ok_and(|account| account.logged_in);
-        if !cancelled && result.is_ok() && logged_in() {
-            return self.use_account(name);
+        if cancelled {
+            self.tell_login(); // sprzątanie chwilę trwa, a człowiek ma od razu widzieć, że przerwał
         }
-        let _ = std::fs::remove_dir_all(dir); // świeży katalog bez konta
+        let dir = homes.dir(number);
+        let logged_in = account::status(Some(&dir)).is_ok_and(|account| account.logged_in);
+        if !cancelled && result.is_ok() && logged_in {
+            return homes.keep(number).map(|()| Some(number)).map_err(accounts::unready);
+        }
+        // Rezygnacja mogła przyjść tuż po zalogowaniu. Gdy nie da się wylogować, spróbuje następne uruchomienie.
+        if !logged_in || account::sign_out(&dir).is_ok() {
+            let _ = homes.erase(number);
+        }
         match result {
-            _ if cancelled => Ok(()),
+            _ if cancelled => Ok(None),
             Err(reason) => Err(reason),
             Ok(()) => Err(words::pick("Logowanie się nie udało. Spróbuj jeszcze raz.", "Sign-in failed. Try again.").into()),
         }
@@ -318,18 +304,30 @@ impl Agent {
 
     fn tell_login(&self) {
         center::tell(&self.app, tagged("login", &self.login()));
+        accounts::tell(&self.app); // logowanie widać też w limitach
     }
 
     fn forget_account(self: &Arc<Self>, name: &str) -> Result<(), String> {
         let dir = self.account_dir(name)?.ok_or(words::pick("Konto z Claude Code można wylogować tylko tam.", "A Claude Code account can only be signed out there."))?;
-        if self.options().account == name {
-            self.use_account("")?;
+        let (homes, number) = (self.homes()?, name.parse().map_err(|_| accounts::unknown())?);
+        if !homes.numbers().contains(&number) {
+            return Err(accounts::unknown());
         }
-        let number = name.parse().map_err(|_| words::pick("Nie ma takiego konta.", "There is no such account."))?;
-        let unsettled = self.unsettle(number);
-        limits::let_go(&self.app, number);
-        let done = account::forget(&dir);
-        drop(unsettled);
+        homes.mark(number).map_err(accounts::unready)?; // od teraz nikt go już nie wybierze
+        if self.options().account == name {
+            if let Err(reason) = self.use_account("") {
+                let _ = homes.keep(number);
+                return Err(reason);
+            }
+        }
+        limits::let_go(&self.app);
+        let done = account::sign_out(&dir);
+        if done.is_ok() {
+            accounts::gone(&self.app, Maker::Claude, number);
+            let _ = homes.erase(number); // czego nie da się teraz, posprząta następne uruchomienie
+        } else {
+            let _ = homes.keep(number);
+        }
         limits::look(&self.app);
         done
     }
@@ -911,12 +909,23 @@ fn exe() -> Reply<PathBuf> {
     std::env::current_exe().map_err(|e| e.to_string())
 }
 
-/// Konta dodane w Dockyard i ich katalogi, bez tych, które właśnie powstają albo znikają.
-pub fn added_accounts(app: &AppHandle) -> Vec<(u32, PathBuf)> {
-    let Some(agent) = app.try_state::<Arc<Agent>>() else { return Vec::new() };
-    let (Ok(names), Ok(dir)) = (agent.account_names(), agent.accounts()) else { return Vec::new() };
-    let unsettled = agent.unsettled.lock().unwrap();
-    names.into_iter().filter(|name| !unsettled.contains(name)).map(|name| (name, dir.join(name.to_string()))).collect()
+/* ---- konta Claude z limitów (`accounts.rs`); wybór konta dla asystenta zostaje, jaki był ---- */
+
+pub fn add(app: &AppHandle, stop: &AtomicBool) -> Reply<Option<u32>> {
+    agent(app).add_account(false, stop)
+}
+
+pub fn forget(app: &AppHandle, number: u32) -> Reply<()> {
+    agent(app).forget_account(&number.to_string())
+}
+
+/// Adres strony, gdy trwa logowanie konta Claude, nieważne, gdzie ktoś je zaczął.
+pub fn signing(app: &AppHandle) -> Option<Option<String>> {
+    app.try_state::<Arc<Agent>>()?.login.lock().unwrap().as_ref().map(|login| login.link.clone())
+}
+
+pub fn stop_signing(app: &AppHandle) {
+    agent(app).login.lock().unwrap().take();
 }
 
 fn agent(app: &AppHandle) -> Arc<Agent> {
@@ -1060,7 +1069,7 @@ pub async fn agent_accounts(app: AppHandle) -> Reply<Vec<AccountView>> {
     let agent = agent(&app);
     let list = move || {
         let current = agent.options().account;
-        let names = agent.account_names()?.iter().map(u32::to_string).collect::<Vec<_>>();
+        let names = agent.homes()?.numbers().iter().map(u32::to_string).collect::<Vec<_>>();
         // Każde pytanie to osobny program, więc wszystkie naraz.
         let asked: Vec<_> = std::iter::once(String::new())
             .chain(names)
@@ -1094,7 +1103,12 @@ pub async fn agent_use_account(app: AppHandle, window: WebviewWindow, name: Stri
 
 #[tauri::command]
 pub async fn agent_add_account(app: AppHandle, window: WebviewWindow, console: bool) -> Reply<()> {
-    let done = spawn_blocking(move || agent(&app).add_account(console)).await.map_err(|e| e.to_string())?;
+    let work = move || {
+        let agent = agent(&app);
+        // Kto dodaje konto asystentowi, chce od razu na nim rozmawiać.
+        agent.add_account(console, &AtomicBool::new(false))?.map_or(Ok(()), |number| agent.use_account(&number.to_string()))
+    };
+    let done = spawn_blocking(work).await.map_err(|e| e.to_string())?;
     done.inspect_err(|reason| center::failed(&window, json!({ "trouble": reason })))
 }
 
@@ -1107,7 +1121,7 @@ pub async fn agent_login(app: AppHandle) -> Reply<Value> {
 
 #[tauri::command]
 pub fn agent_cancel_login(app: AppHandle) {
-    agent(&app).login.lock().unwrap().take();
+    stop_signing(&app);
 }
 
 #[tauri::command]

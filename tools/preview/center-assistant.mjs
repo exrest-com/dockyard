@@ -9,7 +9,7 @@ const ok = (what, fine, seen = "") => {
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const logs = [];
 const TOOLS = `const box = document.getElementById("page"), shown = (node) => Boolean(node?.checkVisibility()), rest = (ms = 60) => new Promise((r) => setTimeout(r, ms));
-  const card = (name) => [...box.querySelectorAll(".card")].find((node) => shown(node) && node.querySelector("b")?.textContent.startsWith(name)), input = (name) => card(name).querySelector("input, select");
+  const card = (name) => [...box.querySelectorAll(".card")].find((node) => shown(node) && node.querySelector("b")?.textContent.startsWith(name)), input = (name) => card(name).querySelector("input, .choice-button");
   const button = (name) => [...box.querySelectorAll("button")].find((node) => shown(node) && node.textContent === name), small = (name) => card(name)?.querySelector("small").textContent, note = () => document.getElementById("note").textContent;
   const sent = (name) => calls.filter(([one]) => one === name).map(([, args]) => args), put = (node, value) => { node.value = value; node.dispatchEvent(new Event("change", { bubbles: true })); };
   const problem = () => box.querySelector(".tip.fault").textContent;`;
@@ -151,10 +151,10 @@ const again = async (P, more = {}) => open({ section: null, assistant: await P.r
   const gone = (more = {}) => JSON.stringify(programs({ claude: { there: false, can: false, ...more } }));
   const P = await open({ more: { install_state: JSON.parse(gone()) }, assistant: helper({ links: [{ app: "code", name: "Claude Code", installed: false, connected: false, detail: "Nie znaleziono." }] }) });
   const terms = () => P.run(`return [...box.querySelectorAll(".tip")].some((n) => shown(n) && n.textContent.includes("zgadzasz się na warunki"))`);
-  const line = () => P.run(`const n = card("Claude Code"); return [n.querySelector("small").textContent, n.querySelector("button").textContent, n.querySelector("small").getAttribute("role")]`);
-  ok("the terms can be seen next to the button", same(await line(), ["Nie znaleziono.", "Zainstaluj", "status"]) && (await terms()), await line());
-  await P.run(`fire("install", ${gone({ trouble: "Nie ma internetu." })})`); ok("a failure says why", (await line())[0] === "Nie ma internetu.", await line());
-  await P.run(`fire("assistant", { kind: "links" }); await rest(150)`); ok("and stays when the rows are made again", (await line())[0] === "Nie ma internetu.", await line());
+  const line = () => P.run(`const n = card("Claude Code"); return [n.querySelector("small").textContent, n.querySelector("button").textContent, n.querySelector(".install:not([hidden]) p")?.textContent ?? ""]`);
+  ok("the terms can be seen next to the button", same(await line(), ["Nie znaleziono.", "Zainstaluj", ""]) && (await terms()), await line());
+  await P.run(`fire("install", ${gone({ trouble: "Nie ma internetu." })})`); ok("a failure says why", same(await line(), ["Nie znaleziono.", "Spróbuj ponownie", "Nie ma internetu."]), await line());
+  await P.run(`fire("assistant", { kind: "links" }); await rest(150)`); ok("and stays when the rows are made again", same(await line(), ["Nie znaleziono.", "Spróbuj ponownie", "Nie ma internetu."]), await line());
   await P.run(`card("Claude Code").scrollIntoView({ block: "center" })`); await P.shot("ca-install");
   await P.run(`fire("install", ${gone({ busy: true })})`); ok("it does not stay next to a new try", same((await line()).slice(0, 2), ["Nie znaleziono.", "Instaluję…"]), await line());
   await P.run(`helperRig.links[0].installed = true; fire("install", ${JSON.stringify(programs())}); await rest(150)`); ok("once installed it can be connected", (await line())[1] === "Połącz" && !(await terms()), await line());

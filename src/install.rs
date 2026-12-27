@@ -3,9 +3,14 @@
 //! Programy agentów stawia winget (firmowy menedżer Windows, który sprawdza sumę pliku), a już zainstalowane odświeżają się
 //! własnym poleceniem. Aeri nie ma w winget, więc bierzemy je z wydań autorów na GitHubie i sprawdzamy sumę podaną tam.
 //! Lista jest zamknięta: żadna strona ani styl nie poda tu własnej nazwy ani adresu.
+//!
+//! Strony dowiadują się, na jakim etapie jest instalacja i ile już pobrano, ale tylko wtedy, gdy naprawdę to wiadomo.
+
+mod terminal;
 
 use crate::{aeri, config::Store, limits, music, openbot, shell::Com, Reply};
 
+use agent_api::winget::{megabytes, Reader, Stage, Step};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -17,8 +22,9 @@ use std::{
     path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::{
-        mpsc::{channel, RecvTimeoutError},
-        Mutex,
+        atomic::{AtomicU64, Ordering},
+        mpsc::channel,
+        Arc, Mutex,
     },
     thread,
     time::{Duration, Instant},
@@ -28,9 +34,10 @@ use windows::{
     core::HSTRING,
     Foundation::Uri,
     Storage::Streams::DataReader,
-    Web::Http::HttpClient,
+    Web::Http::{HttpClient, HttpProgress},
     Win32::{Storage::FileSystem::FILE_SHARE_READ, System::Threading::CREATE_NO_WINDOW},
 };
+use windows_future::{AsyncOperationProgressHandler, AsyncStatus};
 
 /// Czy jest coś nowszego, pytamy najwyżej tak często i tylko wtedy, gdy ktoś otworzy okienko albo Centrum.
 const EVERY: Duration = Duration::from_secs(24 * 60 * 60);
@@ -43,7 +50,11 @@ const INSTALLING: Duration = Duration::from_secs(20 * 60);
 const DOWNLOADING: Duration = Duration::from_secs(15 * 60);
 /// Większy plik na pewno nie jest instalatorem Aeri.
 const LARGEST: u64 = 150 * 1024 * 1024;
-const AERI: &str = "grapedjuice/ytm-rs";
+/// Postęp zmienia się bez przerwy, a stronom wystarczy tyle.
+const OFTEN: Duration = Duration::from_millis(200);
+/// Tyle po udanej instalacji stoi przy programie, że się udało.
+const FRESH: Duration = Duration::from_secs(2 * 60);
+const AERI: &str = "grapedjuice/aeri";
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -115,12 +126,34 @@ struct State {
     version: Option<String>,
     /// Od kiedy wolno znowu zapytać o najnowszą.
     next: Option<Instant>,
+    /// Co się teraz dzieje i co z tego wiedzą już strony.
+    step: Option<Step>,
+    sent: Option<(Instant, Step)>,
+    ended: Option<(Instant, Ended)>,
+}
+
+/// Jak skończyła się udana instalacja.
+#[derive(Clone, Serialize, Debug, PartialEq)]
+struct Ended {
+    what: What,
+    version: Option<String>,
+}
+
+#[derive(Clone, Copy, Serialize, Debug, PartialEq)]
+#[serde(rename_all = "lowercase")]
+enum What {
+    Installed,
+    Updated,
+    /// Była odświeżana, ale wersja jest ta sama.
+    Same,
 }
 
 #[derive(Default)]
 pub struct Install {
     states: Mutex<HashMap<Tool, State>>,
     checking: Mutex<()>,
+    /// Ostatnio podana lista. Przy postępie zmieniają się w niej tylko liczby, więc programów nie trzeba szukać na nowo.
+    last: Mutex<Vec<View>>,
     /// Dwa instalatory naraz weszłyby sobie w drogę.
     turn: Mutex<()>,
 }
@@ -135,6 +168,21 @@ pub struct View {
     newer: Option<String>,
     busy: bool,
     trouble: Option<String>,
+    /// Etap instalacji, a przy nim to, co naprawdę wiadomo: część całości i megabajty.
+    stage: Option<&'static str>,
+    share: Option<f64>,
+    done: Option<f64>,
+    all: Option<f64>,
+    ended: Option<Ended>,
+    /// Ile milisekund ma jeszcze stać to, że się udało.
+    left: Option<u64>,
+}
+
+impl View {
+    fn at(&mut self, step: Option<Step>) {
+        self.stage = step.map(|step| step.stage.name());
+        (self.share, self.done, self.all) = step.map_or((None, None, None), |step| (step.share, step.done, step.all));
+    }
 }
 
 fn view(app: &AppHandle) -> Vec<View> {
@@ -146,9 +194,17 @@ fn view(app: &AppHandle) -> Vec<View> {
     let one = |(tool, exe): (Tool, Option<PathBuf>)| {
         let state = states.get(&tool).unwrap_or(&none);
         let can = exe.as_deref().is_some_and(|exe| tool.way(exe).is_some());
-        View { id: tool, there: exe.is_some(), can, newer: newer(state, enough_of(&enough, tool)).filter(|_| can), busy: state.busy, trouble: state.trouble.clone() }
+        let ended = state.ended.as_ref().and_then(|(at, ended)| Some((ended.clone(), FRESH.checked_sub(at.elapsed())?.as_millis() as u64)));
+        let (ended, left) = ended.unzip();
+        let newer = newer(state, enough_of(&enough, tool)).filter(|_| can);
+        let mut view = View { id: tool, there: exe.is_some(), can, newer, busy: state.busy, trouble: state.trouble.clone(), stage: None, share: None, done: None, all: None, ended, left };
+        view.at(state.step.filter(|_| state.busy));
+        view
     };
-    found.into_iter().map(one).collect()
+    let views: Vec<View> = found.into_iter().map(one).collect();
+    drop(states);
+    install.last.lock().unwrap().clone_from(&views);
+    views
 }
 
 /// Wersja, po której odświeżaniu program nie zmienił się na nowszą (na przykład trzyma się wolniejszego kanału).
@@ -168,12 +224,56 @@ fn wanted(there: bool, can: bool, newer: bool, stale: bool) -> bool {
     !there || (can && (newer || stale))
 }
 
+/// Winget kończy się razem z Dockyard, a przerwany w połowie mógłby zostawić zepsuty program.
+pub fn idle(app: &AppHandle) -> Reply<()> {
+    match app.state::<Install>().states.lock().unwrap().values().any(|state| state.busy) {
+        false => Ok(()),
+        true => Err(words::pick("Trwa instalowanie programu. Poczekaj, aż się skończy, i spróbuj jeszcze raz.", "A program is still being installed. Wait until it is done and try again.").into()),
+    }
+}
+
 fn tell(app: &AppHandle) {
     let _ = app.emit("install", view(app));
 }
 
 fn change<T>(app: &AppHandle, tool: Tool, change: impl FnOnce(&mut State) -> T) -> T {
     change(app.state::<Install>().states.lock().unwrap().entry(tool).or_default())
+}
+
+/// Tyle, ile człowiek zobaczy: cały procent i cały megabajt, a przy małych plikach dziesiąta część. W dół, żeby nic nie wyglądało na skończone za wcześnie.
+fn seen(step: Step) -> Step {
+    let size = if step.all.or(step.done).is_some_and(|size| size < 10.0) { 10.0 } else { 1.0 };
+    let less = |value: f64| (value * size).floor() / size;
+    Step { share: step.share.map(|share| (share * 100.0).floor() / 100.0), done: step.done.map(less), all: step.all.map(|all| (all * size).round() / size), ..step }
+}
+
+/// Nowy etap strony widzą od razu, a same liczby najwyżej co `OFTEN`.
+fn due(sent: Option<(Instant, Step)>, step: Step, now: Instant) -> bool {
+    sent.is_none_or(|(at, last)| last != step && (last.stage != step.stage || now.duration_since(at) >= OFTEN))
+}
+
+/// Coś się ruszyło. Wołane często, a stronom mówi tylko o tym, co widać.
+fn advance(app: &AppHandle, tool: Tool, step: Step) {
+    let (step, now) = (seen(step), Instant::now());
+    let go = change(app, tool, |state| {
+        state.step = Some(step);
+        let go = due(state.sent, step, now);
+        if go {
+            state.sent = Some((now, step));
+        }
+        go
+    });
+    if !go {
+        return;
+    }
+    let mut last = app.state::<Install>().last.lock().unwrap().clone();
+    match last.iter_mut().find(|view| view.id == tool && view.busy) {
+        Some(view) => {
+            view.at(Some(step));
+            let _ = app.emit("install", last);
+        }
+        None => tell(app),
+    }
 }
 
 /* ---- winget i polecenia programów ---- */
@@ -296,18 +396,44 @@ fn unanswered(error: io::Error) -> String {
     words::pick("Nie udało się uruchomić instalacji.", "The installation could not be started.").into()
 }
 
-/// Stawia brakujący program albo odświeża ten, który jest (`exe`). `late` mówi, że trwa to długo.
-fn work(app: &AppHandle, tool: Tool, exe: Option<&Path>, late: &dyn Fn()) -> Reply<()> {
-    let said = match (exe, tool.package()) {
-        (None, Some(id)) => run(&winget()?, &install_args(id), INSTALLING, Late::Tell(late)),
-        (None, None) => return aeri_from_github(app, late),
+/// Winget w ukrytej konsoli, bo tylko tam pokazuje, ile już pobrał. Gdy konsoli nie da się zrobić, pracuje bez niej.
+fn with_winget(args: &[&str], late: &dyn Fn(), heard: &dyn Fn(Step)) -> Reply<i32> {
+    let (winget, mut reader) = (winget()?, Reader::default());
+    terminal::run(&winget, args, INSTALLING, late, &mut |piece| heard(reader.feed(piece))).or_else(|error| {
+        eprintln!("winget bez konsoli: {error}");
+        run(&winget, args, INSTALLING, Late::Tell(late)).map(|said| said.code).map_err(unanswered)
+    })
+}
+
+/// Stawia brakujący program albo odświeża ten, który jest (`exe`). `late` mówi, że trwa to długo, a `heard`, co się dzieje.
+fn work(app: &AppHandle, tool: Tool, exe: Option<&Path>, late: &dyn Fn(), heard: &dyn Fn(Step)) -> Reply<()> {
+    let code = match (exe, tool.package()) {
+        (None, Some(id)) => with_winget(&install_args(id), late, heard)?,
+        (None, None) => return aeri_from_github(app, late, heard),
         (Some(exe), _) => match tool.way(exe) {
-            Some(Way::Winget(id)) => run(&winget()?, &update_args(id), INSTALLING, Late::Tell(late)),
-            Some(Way::Own(exe)) => run(&exe, &["update"], INSTALLING, Late::Tell(late)),
+            Some(Way::Winget(id)) => with_winget(&update_args(id), late, heard)?,
+            Some(Way::Own(exe)) => {
+                heard(Stage::Installing.into()); // swojego postępu te polecenia nie podają
+                run(&exe, &["update"], INSTALLING, Late::Tell(late)).map_err(unanswered)?.code
+            }
             None => return Ok(()),
         },
     };
-    ended(said.map_err(unanswered)?.code, tool.find().is_some())
+    ended(code, tool.find().is_some())
+}
+
+/// Numer do pokazania po instalacji. Programy z oknem nie odpowiadają na `--version`, więc mówi za nie ich plik.
+fn version_of(tool: Tool, exe: &Path) -> Option<String> {
+    match tool {
+        Tool::Openbot | Tool::Aeri => ::openbot::version(exe),
+        _ => version(exe),
+    }
+}
+
+/// `before`: wersja sprzed odświeżenia, a bez niej program dopiero się pojawił.
+fn finished(there: bool, before: Option<&String>, version: Option<String>) -> Ended {
+    let what = if !there { What::Installed } else if before.is_some() && before == version.as_ref() { What::Same } else { What::Updated };
+    Ended { what, version }
 }
 
 fn version(exe: &Path) -> Option<String> {
@@ -377,43 +503,54 @@ fn held(path: &Path, setup: &Setup) -> io::Result<Option<fs::File>> {
     Ok(matches(&bytes, setup).then_some(file))
 }
 
-/// `limit` obejmuje całość: połączenie i pobranie do końca.
-fn fetch(url: &str, limit: Duration) -> windows::core::Result<Vec<u8>> {
+/// `limit` obejmuje całość: połączenie i pobranie do końca. `heard` dostaje co chwilę liczbę pobranych bajtów.
+fn fetch(url: &str, limit: Duration, heard: &dyn Fn(u64)) -> windows::core::Result<Vec<u8>> {
     let _com = Com::new();
     let client = HttpClient::new()?;
     client.DefaultRequestHeaders()?.UserAgent()?.TryParseAdd(&HSTRING::from("Dockyard"))?; // bez tego GitHub odmawia
     let download = client.GetBufferAsync(&Uri::CreateUri(&HSTRING::from(url))?)?;
-    let (done, over) = channel::<()>();
-    let waiting = download.clone();
-    thread::spawn(move || {
-        if over.recv_timeout(limit) == Err(RecvTimeoutError::Timeout) {
-            let _ = waiting.Cancel();
+    let got = Arc::new(AtomicU64::new(0));
+    let bytes = got.clone();
+    download.SetProgress(&AsyncOperationProgressHandler::new(move |_, progress: windows::core::Ref<HttpProgress>| {
+        if let Some(progress) = progress.as_ref() {
+            bytes.store(progress.BytesReceived, Ordering::Relaxed);
         }
-    });
-    let buffer = download.get();
-    drop(done);
-    let buffer = buffer?;
+        Ok(())
+    }))?;
+    let since = Instant::now();
+    while download.Status()? == AsyncStatus::Started {
+        if since.elapsed() > limit {
+            let _ = download.Cancel();
+            break;
+        }
+        heard(got.load(Ordering::Relaxed));
+        thread::sleep(Duration::from_millis(50));
+    }
+    let buffer = download.get()?;
     let mut bytes = vec![0; buffer.Length()? as usize];
     DataReader::FromBuffer(&buffer)?.ReadBytes(&mut bytes)?;
     Ok(bytes)
 }
 
-fn aeri_from_github(app: &AppHandle, late: &dyn Fn()) -> Reply<()> {
+fn aeri_from_github(app: &AppHandle, late: &dyn Fn(), heard: &dyn Fn(Step)) -> Reply<()> {
     let offline = |e: windows::core::Error| {
         eprintln!("Aeri: {e:?}");
         words::pick("Nie udało się pobrać Aeri. Sprawdź internet i spróbuj jeszcze raz.", "Aeri could not be downloaded. Check your internet and try again.").to_owned()
     };
     let broken = |e: io::Error| words::say!("Nie udało się zapisać instalatora: {e}", "The installer could not be saved: {e}");
-    let release = fetch(&format!("https://api.github.com/repos/{AERI}/releases/latest"), ASKING).map_err(offline)?;
+    let release = fetch(&format!("https://api.github.com/repos/{AERI}/releases/latest"), ASKING, &|_| {}).map_err(offline)?;
     let setup = serde_json::from_slice(&release).ok().and_then(|release| setup_in(&release, cfg!(target_arch = "aarch64")));
     let setup = setup.ok_or(words::pick("W najnowszym wydaniu Aeri nie ma instalatora, który da się sprawdzić.", "The newest release of Aeri has no installer that can be checked."))?;
-    let bytes = fetch(&setup.url, DOWNLOADING).map_err(offline)?;
+    heard(Stage::Downloading.into());
+    let bytes = fetch(&setup.url, DOWNLOADING, &|got| heard(Step::download(megabytes(got.min(setup.size)), Some(megabytes(setup.size))))).map_err(offline)?;
+    heard(Stage::Checking.into());
     let dir = app.path().app_local_data_dir().map_err(|e| e.to_string())?.join("instalator");
     fs::create_dir_all(&dir).map_err(broken)?;
     let file = dir.join("aeri-setup.exe");
     fs::write(&file, &bytes).map_err(broken)?;
     let said = held(&file, &setup).map_err(broken).and_then(|held| {
         let _held = held.ok_or_else(|| reason(0x8A15_0011_u32 as i32))?;
+        heard(Stage::Installing.into());
         // Instalator Aeri to Inno Setup i nie potrzebuje administratora.
         run(&file, &["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-", "/CURRENTUSER"], INSTALLING, Late::Tell(late)).map_err(unanswered)
     });
@@ -464,6 +601,10 @@ pub fn install_start(app: AppHandle, id: Tool, stale: bool) -> Reply<()> {
             change(&app, id, |state| state.busy = false);
             return tell(&app);
         }
+        let before = change(&app, id, |state| {
+            (state.step, state.sent, state.ended) = (Some(Stage::Waiting.into()), Some((Instant::now(), Stage::Waiting.into())), None);
+            state.version.clone()
+        });
         note(&app, id, None);
         let install = app.state::<Install>();
         let turn = install.turn.try_lock().unwrap_or_else(|_| {
@@ -473,11 +614,12 @@ pub fn install_start(app: AppHandle, id: Tool, stale: bool) -> Reply<()> {
             turn
         });
         let late = || note(&app, id, Some(words::pick("Trwa to dłużej niż zwykle. Instalacja działa dalej w tle.", "This is taking longer than usual. The installation goes on in the background.")));
-        let done = work(&app, id, exe.as_deref(), &late);
+        let done = work(&app, id, exe.as_deref(), &late, &|step| advance(&app, id, step));
         drop(turn);
-        let version = id.find().filter(|exe| id.way(exe).is_some()).and_then(|exe| version(&exe));
+        advance(&app, id, Stage::Finishing.into());
+        let version = id.find().and_then(|exe| version_of(id, &exe));
         let still = change(&app, id, |state| {
-            state.version = version;
+            state.version = version.clone();
             newer(state, None).filter(|_| done.is_ok())
         });
         if let Some((package, version)) = id.package().zip(still) {
@@ -486,7 +628,10 @@ pub fn install_start(app: AppHandle, id: Tool, stale: bool) -> Reply<()> {
                 eprintln!("instalacja: {message}");
             }
         }
-        change(&app, id, |state| (state.busy, state.trouble) = (false, done.as_ref().err().cloned()));
+        change(&app, id, |state| {
+            (state.busy, state.trouble, state.step) = (false, done.as_ref().err().cloned(), None);
+            state.ended = done.is_ok().then(|| (Instant::now(), finished(exe.is_some(), before.as_ref(), version)));
+        });
         tell(&app);
         if done.is_ok() {
             settle(&app, id);
@@ -588,7 +733,7 @@ mod tests {
     fn only_a_checked_installer_of_aeri_counts() {
         let sum = "5".repeat(64);
         let file = |name: &str, url: &str, digest: Value, size: u64| json!({ "tag_name": "v0.5.0", "assets": [{ "name": "ytm-rs-setup-0.5.0.exe" }, { "name": name, "browser_download_url": url, "digest": digest, "size": size }] });
-        let (name, url, good) = ("aeri-setup-0.5.0.exe", "https://github.com/grapedjuice/ytm-rs/releases/download/v0.5.0/aeri-setup-0.5.0.exe", json!(format!("sha256:{sum}")));
+        let (name, url, good) = ("aeri-setup-0.5.0.exe", "https://github.com/grapedjuice/aeri/releases/download/v0.5.0/aeri-setup-0.5.0.exe", json!(format!("sha256:{sum}")));
         let setup = setup_in(&file(name, url, good.clone(), 9), false).unwrap();
         assert_eq!((setup.url.as_str(), setup.size, setup.sum), (url, 9, sum));
         assert!(setup_in(&file(name, url, good.clone(), 9), true).is_none(), "nie dla tego procesora");
@@ -648,8 +793,67 @@ mod tests {
     fn a_download_has_an_end() {
         let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let since = Instant::now();
-        assert!(fetch(&format!("http://{}/", silent.local_addr().unwrap()), Duration::from_millis(300)).is_err());
+        assert!(fetch(&format!("http://{}/", silent.local_addr().unwrap()), Duration::from_millis(300), &|_| {}).is_err());
         assert!((Duration::from_millis(250)..Duration::from_secs(20)).contains(&since.elapsed()), "{:?}", since.elapsed());
+    }
+
+    /// Serwer, który oddaje plik po kawałku.
+    #[test]
+    fn a_download_says_how_far_it_is() {
+        use std::io::Write;
+        const PIECE: usize = 256 * 1024;
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = server.local_addr().unwrap();
+        thread::spawn(move || {
+            let (mut client, _) = server.accept().unwrap();
+            let _ = client.read(&mut [0; 4096]);
+            write!(client, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n", 4 * PIECE).unwrap();
+            for _ in 0..4 {
+                client.write_all(&vec![7; PIECE]).unwrap();
+                thread::sleep(Duration::from_millis(250));
+            }
+        });
+        let heard = std::cell::RefCell::new(Vec::new());
+        let bytes = fetch(&format!("http://{address}/"), Duration::from_secs(20), &|got| heard.borrow_mut().push(got)).unwrap();
+        let mut heard = heard.into_inner();
+        assert_eq!(bytes.len(), 4 * PIECE);
+        assert!(heard.is_sorted() && heard.iter().all(|got| *got <= 4 * PIECE as u64), "{heard:?}");
+        heard.dedup();
+        assert!(heard.iter().filter(|got| **got > 0 && **got < 4 * PIECE as u64).count() >= 2, "{heard:?}");
+    }
+
+    #[test]
+    fn pages_hear_only_about_what_they_can_show() {
+        let (now, ms) = (Instant::now(), Duration::from_millis);
+        let at = |done: f64| seen(Step::download(done, Some(48.0)));
+        assert!(due(None, at(0.0), now));
+        let sent = Some((now, at(12.1)));
+        assert!(!due(sent, at(12.2), now + ms(900)), "nadal 12 z 48 MB");
+        assert!(!due(sent, at(20.0), now + ms(50)) && due(sent, at(20.0), now + ms(200)));
+        assert!(due(sent, Stage::Checking.into(), now + ms(1)), "nowy etap widać od razu");
+        assert_eq!((at(47.9).share, at(47.9).done, at(47.9).all), (Some(0.99), Some(47.0), Some(48.0)), "to jeszcze nie koniec");
+        assert_eq!((seen(Step::download(1.26, Some(2.51))).done, seen(Step::download(1.26, Some(2.51))).all), (Some(1.2), Some(2.5)));
+        assert_eq!(seen(Stage::Installing.into()), Stage::Installing.into());
+    }
+
+    #[test]
+    fn the_end_says_what_really_happened() {
+        let (old, new) = ("1.0".to_owned(), Some("1.1".to_owned()));
+        assert_eq!(finished(false, None, new.clone()), Ended { what: What::Installed, version: new.clone() });
+        assert_eq!(finished(true, Some(&old), new).what, What::Updated);
+        assert_eq!(finished(true, Some(&old), Some(old.clone())).what, What::Same);
+        assert_eq!(finished(true, None, None), Ended { what: What::Updated, version: None });
+    }
+
+    #[test]
+    fn a_page_gets_plain_fields() {
+        let mut view = View { id: Tool::Aeri, there: false, can: false, newer: None, busy: true, trouble: None, stage: None, share: None, done: None, all: None, ended: None, left: None };
+        view.at(Some(seen(Step::download(12.4, Some(48.0)))));
+        assert_eq!(serde_json::to_value(&view).unwrap(), json!({ "id": "aeri", "there": false, "can": false, "newer": null, "busy": true, "trouble": null, "stage": "downloading", "share": 0.25, "done": 12.0, "all": 48.0, "ended": null, "left": null }));
+        (view.ended, view.left) = (Some(finished(false, None, Some("0.5.0".into()))), Some(9));
+        view.at(None);
+        assert_eq!(serde_json::to_value(&view).unwrap()["ended"], json!({ "what": "installed", "version": "0.5.0" }));
+        assert_eq!(view.stage, None);
     }
 
     /// Tylko czyta: pyta winget i GitHuba o najnowsze wersje, niczego nie pobiera ani nie instaluje.
@@ -657,16 +861,22 @@ mod tests {
     #[ignore = "pyta internet"]
     fn asks_the_real_winget_and_github() {
         let winget = winget().unwrap();
+        let mut said = Vec::new();
+        let code = terminal::run(&winget, &["show", "--id", "OpenAI.Codex", "-e", "-s", "winget", "--disable-interactivity"], ASKING, &|| {}, &mut |piece| said.extend_from_slice(piece)).unwrap();
+        assert!(code == 0 && String::from_utf8_lossy(&said).contains("OpenAI.Codex"), "{code}");
         for id in ALL.into_iter().filter_map(Tool::package) {
             let said = run(&winget, &["show", "--id", id, "-e", "-s", "winget", "--disable-interactivity"], ASKING, Late::Kill).unwrap();
             println!("{id}: {:?}", newest_in(&said.text));
             assert!(newest_in(&said.text).is_some(), "{id}");
         }
+        for tool in [Tool::Openbot, Tool::Aeri] {
+            println!("{tool:?}: plik mówi {:?}", tool.find().and_then(|exe| version_of(tool, &exe)));
+        }
         for tool in ALL {
             let exe = tool.find();
             println!("{tool:?}: {} {:?}", exe.is_some(), exe.as_deref().and_then(|exe| tool.way(exe).and_then(|_| version(exe))));
         }
-        let release = serde_json::from_slice(&fetch(&format!("https://api.github.com/repos/{AERI}/releases/latest"), ASKING).unwrap()).unwrap();
+        let release = serde_json::from_slice(&fetch(&format!("https://api.github.com/repos/{AERI}/releases/latest"), ASKING, &|_| {}).unwrap()).unwrap();
         println!("Aeri: {}", setup_in(&release, false).unwrap().url);
     }
 }

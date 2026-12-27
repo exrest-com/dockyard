@@ -42,6 +42,7 @@ body > header:hover .mast { animation: nod .6s var(--ease); }
 #risk:empty, #why b:empty, #why p:empty { display: none; }
 
 footer { display: grid; gap: 7px; padding: 8px 12px 12px; border: 0; }
+body > .install { flex: none; padding: 4px 18px 6px; }
 #terms { display: block; padding: 0 20px 4px; font-size: 11.5px; line-height: 1.4; text-align: center; color: var(--muted); }
 #terms:empty { display: none; }
 #main, #get { width: 100%; padding: 9px 16px; font-size: 13px; font-weight: 600; color: var(--on-primary); background: var(--primary); border-radius: 18px; transition: opacity .14s; }

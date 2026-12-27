@@ -1,6 +1,8 @@
 /** Dział „Asystent” w Centrum: konto, model, głos i zgody. Wszystko pamięta program, a strona tylko pyta i zapisuje,
  *  więc logowanie i pobieranie trwają dalej za zamkniętym oknem i widać je też w drugim Centrum. */
-import { el, invoke, listen } from "./common.js";
+import { choice as dropdown } from "./choice.js";
+import { MARKS, markOf, sample } from "./agent-sign.js";
+import { el, invoke, listen, onLook } from "./common.js";
 import { createInstall, TERMS } from "./install.js";
 import { locale, t } from "./words.js";
 
@@ -115,6 +117,17 @@ export async function createAssistant({ row, group, say, ours, on }) {
     };
     return again;
   }
+
+  /* ---- znak ---- */
+
+  const marks = el("div", "marks", { role: "group", ariaLabel: t("Ikona asystenta", "Assistant icon") });
+  for (const [mark, name] of MARKS) {
+    const button = el("button", "mark-pick", { type: "button" });
+    button.append(sample(mark), el("span", "", { textContent: name }));
+    button.addEventListener("click", () => invoke("agent_sign", { mark }).then(() => complain(""), complain));
+    marks.append(button);
+  }
+  onLook((look) => [...marks.children].forEach((button, at) => (button.ariaPressed = String(MARKS[at][0] === markOf(look)))));
 
   /* ---- konto ---- */
 
@@ -258,14 +271,13 @@ export async function createAssistant({ row, group, say, ours, on }) {
     if (get.isConnected && getCode.hidden) askLinks();
   });
   const getCode = install.button("claude");
+  const progress = install.progress("claude"); // jeden i ten sam węzeł, przenoszony do nowego wiersza
   get.append(getCode);
 
-  /** Wiersze powstają od nowa, a kłopot z instalacją zna tylko `install`; gdy minie, wraca zwykły opis. */
+  /** Wiersze powstają od nowa, więc postęp idzie za guzikiem. Po udanej instalacji zostaje przy „Połącz”. */
   function showCode() {
-    const text = get.closest(".card")?.querySelector("small");
-    terms.hidden = !text || getCode.hidden;
-    const now = text && (install.trouble("claude") || text.dataset.about);
-    if (text && text.textContent !== now) text.textContent = now;
+    outside.querySelector('[data-app="code"]')?.append(progress);
+    terms.hidden = !get.isConnected || getCode.hidden;
   }
 
   const askLinks = latest(async () => {
@@ -294,9 +306,7 @@ export async function createAssistant({ row, group, say, ours, on }) {
     }, { ariaLabel: `${connected ? t("Rozłącz", "Disconnect") : t("Połącz", "Connect")} ${name}` });
     const state = !installed ? t("Nie ma na tym komputerze", "Not on this computer") : connected ? t("Połączono", "Connected") : t("Nie połączono", "Not connected");
     const box = row(app === "code" && shared ? `${name} (${shared})` : name, detail || state, app === "code" ? ICONS.code : ICONS.desktop, installed ? button : app === "code" ? get : el("i"));
-    const text = box.querySelector("small");
-    text.dataset.about = text.textContent;
-    text.setAttribute("role", "status");
+    box.dataset.app = app;
     return box;
   }
 
@@ -326,8 +336,8 @@ export async function createAssistant({ row, group, say, ours, on }) {
   const read = flick(t("Czytaj na głos odpowiedzi na pisane polecenia", "Read replies aloud to typed commands"));
   const phrase = el("input", "", { ariaLabel: t("Hasło", "Wake phrase"), maxLength: 60, autocomplete: "off", spellcheck: false });
   const phraseProblem = el("small", "fault", { id: "phrase-problem", role: "alert" });
-  const liveVoice = el("select", "", { ariaLabel: t("Głos asystenta", "Assistant's voice") });
-  const speaker = el("select", "", { ariaLabel: t("Głos asystenta", "Assistant's voice") });
+  const liveVoice = dropdown({ label: t("Głos asystenta", "Assistant's voice") });
+  const speaker = dropdown({ label: t("Głos asystenta", "Assistant's voice") });
   const wakeRow = row(t("Reaguj na hasło", "Respond to the wake phrase"), t("Z włączonym hasłem mikrofon słucha cały czas", "With the wake phrase on, the microphone listens all the time"), ICONS.mic, wake);
   const phraseRow = row(t("Hasło", "Wake phrase"), t("Tym słowem zaczynasz rozmowę", "This word starts a conversation"), ICONS.words, phrase);
   phrase.setAttribute("aria-describedby", phraseProblem.id);
@@ -374,7 +384,7 @@ export async function createAssistant({ row, group, say, ours, on }) {
   function fill(select, entries, value) {
     const now = value ?? "";
     if (!entries.some(([, known]) => known === now)) entries.unshift([t("Domyślny", "Default"), now]);
-    if (entries.flat().join() !== [...select.options].flatMap(({ text, value }) => [text, value]).join()) select.replaceChildren(...entries.map(([text, value]) => new Option(text, value)));
+    select.fill(entries.map(([name, value]) => ({ name, value })));
     select.value = now;
   }
 
@@ -501,7 +511,7 @@ export async function createAssistant({ row, group, say, ours, on }) {
 
   const node = el("div", "pair");
   const [left, right] = [el("div"), el("div")];
-  left.append(accounts, group(t("Model", "Model"), models, "panel"), group(t("Kiedy asystent ma pytać o zgodę", "When the assistant should ask for permission"), consents, "panel"));
+  left.append(group(t("Ikona asystenta", "Assistant icon"), [marks], "panel"), accounts, group(t("Model", "Model"), models, "panel"), group(t("Kiedy asystent ma pytać o zgodę", "When the assistant should ask for permission"), consents, "panel"));
   right.append(voice, outside);
   node.append(left, right);
   for (const input of [...models, ...consents].map((box) => box.firstChild).concat(others)) input.addEventListener("change", save);

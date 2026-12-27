@@ -63,6 +63,8 @@ export function createLimits(box, resized, opens, ready) {
     fill(box, apart ? list.map(({ id }) => gauges.get(id).isle) : [whole]);
     for (const id of gauges.keys()) if (!list.some((source) => source.id === id)) gauges.delete(id);
     box.classList.toggle("brand", options.brand);
+    Object.assign(box.dataset, { detail: options.detail, windows: options.windows, size: options.size });
+    const numbers = options.detail !== "rings";
 
     const title = [t("Limity", "Limits")];
     let [first, least] = [null, 101];
@@ -70,6 +72,11 @@ export function createLimits(box, resized, opens, ready) {
       const { id, kind, usage, trouble, busy } = source;
       const { node, ring, name, lines, info } = gauges.get(id);
       const names = spans(usage);
+      // Niektóre plany mają tylko jeden limit. Wtedy widać go zawsze, bo pusty pierścień wygląda jak zużyty.
+      const only = kind !== "claude" && WINDOWS.filter((key) => usage?.[key]);
+      const shows = only?.length === 1 ? only[0] : options.windows;
+      const seen = (key) => shows === "both" || shows === key;
+      node.dataset.shows = shows;
       let low = 100;
       const about = [`${MAKERS[kind][0]}${source.who ? `, ${source.who}` : ""}`];
       for (const key of WINDOWS) {
@@ -77,7 +84,7 @@ export function createLimits(box, resized, opens, ready) {
         const level = tone(value, usage);
         const whole = value === null ? null : Math.round(value);
         ring.set(key, value, level);
-        low = Math.min(low, value ?? 100);
+        if (seen(key)) low = Math.min(low, value ?? 100);
         const [tag, number, time] = lines[key].children;
         // Przy wyczerpanym limicie najważniejsze jest to, kiedy wróci, więc termin stoi zamiast nazwy.
         const resets = value !== null && usage[key].resets;
@@ -85,16 +92,16 @@ export function createLimits(box, resized, opens, ready) {
         lines[key].className = `line ${level}`;
         tag.textContent = late ? brief(resets, now) : names[key].short;
         number.innerHTML = whole === null ? "–" : `${whole}<small>%</small>`;
-        number.hidden = !options.percent;
         time.textContent = options.reset && resets ? brief(resets, now) : "";
         time.hidden = !time.textContent;
-        // Okno, którego plan nie ma, nie zajmuje wiersza.
-        lines[key].hidden = Boolean(usage && kind !== "claude" && !usage[key]);
-        if (usage && !lines[key].hidden) about.push(`${names[key].full}: ${whole === null ? t("nie wiadomo", "unknown") : t(`zostało ${whole}%`, `${whole}% left`)}. ${renewal(usage[key], now)}`);
+        // Okno, którego plan nie ma, nie zajmuje wiersza. Dymek mówi też o tym, którego ktoś nie chce na pasku.
+        const lacks = Boolean(usage && kind !== "claude" && !usage[key]);
+        lines[key].hidden = lacks || !seen(key);
+        if (usage && !lacks) about.push(`${names[key].full}: ${whole === null ? t("nie wiadomo", "unknown") : t(`zostało ${whole}%`, `${whole}% left`)}. ${renewal(usage[key], now)}`);
       }
       // Bez programu nie będzie też liczb, więc nie trzymamy na nie miejsca.
-      info.hidden = trouble === "missing" || (!options.percent && !options.reset);
-      name.hidden = !options.name;
+      info.hidden = trouble === "missing" || !numbers;
+      name.hidden = !options.name || !numbers;
       name.textContent = source.who?.split("@")[0] ?? MAKERS[kind][0];
       node.classList.toggle("stale", Boolean(usage && trouble));
       if (trouble) about.push(why(source)[0]);
@@ -134,4 +141,4 @@ export function createLimits(box, resized, opens, ready) {
 }
 
 /** Od czego zależy szerokość. Z procentów liczy się tylko to, ile mają znaków: na niskim pasku nie mają stałego miejsca. */
-export const shapeOf = (box) => `${box.childElementCount} ${box.querySelectorAll(".account").length} ` + [...box.querySelectorAll(".account")].map(({ children: [, name, info] }) => [name.hidden || name.textContent, info.hidden || [...info.children].map((line) => line.hidden || [...line.children].map((one) => one.hidden || (one.localName === "b" ? one.textContent.length : one.textContent)).join("/")).join("|")].join(":")).join(" ");
+export const shapeOf = (box) => `${box.dataset.detail} ${box.dataset.windows} ${box.dataset.size} ${box.childElementCount} ${box.querySelectorAll(".account").length} ` + [...box.querySelectorAll(".account")].map(({ children: [, name, info] }) => [name.hidden || name.textContent, info.hidden || [...info.children].map((line) => line.hidden || [...line.children].map((one) => one.hidden || (one.localName === "b" ? one.textContent.length : one.textContent)).join("/")).join("|")].join(":")).join(" ");

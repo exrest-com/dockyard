@@ -83,3 +83,9 @@ export function about(view, now = new Date()) {
   const plan = list.filter(({ next }) => next).slice(0, 4);
   return [["OpenBot", view?.version].filter(Boolean).join(" "), status(view), ...busy, ...plan.map(({ name, active, next }) => `${name}: ${active[0].name}, ${moment(next, now)}`)].filter(Boolean).join("\n");
 }
+
+/** Nazwy ustawień są takie jak w OpenBocie; on też ma polską wersję. */
+export const HOW = t(
+  "Jeśli chcesz widzieć tu agentów i ich zadania, otwórz w OpenBocie ustawienia agenta, dział „Dostęp”, i włącz „Lokalne skrypty”. Po angielsku to „Permissions” i „Local scripts”.",
+  "If you want to see agents and their routines here, open the agent's settings in OpenBot, go to Permissions and turn on Local scripts.",
+);

@@ -1,6 +1,8 @@
-/** Wspólny wygląd pracy asystenta: kula, promienie, znaczki kroków i przewijany napis. */
+/** Wspólny wygląd pracy asystenta: znak, promienie, znaczki kroków i przewijany napis. */
 import { el } from "./common.js";
 import { locale, plural } from "./words.js";
+
+export { orb } from "./agent-sign.js";
 
 const EASE = "cubic-bezier(.22, 1, .36, 1)";
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
@@ -10,8 +12,6 @@ const cells = (className, count) => {
   box.append(...Array.from({ length: count }, () => el("i", "")));
   return box;
 };
-/** Znak asystenta: kula, w której kręci się światło, gdy przodek ma klasę `working`. */
-export const orb = () => cells("orb", 1);
 /** Kolorowa poświata przy krawędzi; świeci, gdy przodek ma klasę `lit`. */
 export function aurora() {
   const box = el("div", "aurora", { ariaHidden: "true" });

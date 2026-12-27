@@ -67,6 +67,9 @@ pub struct Config {
     pub parts: Parts,
     /// Zegary obciążenia mają własne pole na pasku; inaczej są w okienku z ukrytymi ikonami.
     pub meters: bool,
+    /// Które zegary są widoczne.
+    #[serde(deserialize_with = "crate::load::shown_from_file")]
+    pub gauges: crate::load::Shown,
     /// Zmiany z GitHuba na pasku.
     pub github: bool,
     /// Kiedy człowiek ostatnio zaglądał do zmian z GitHuba.
@@ -83,6 +86,9 @@ pub struct Config {
     pub place: Option<Place>,
     /// Czy pogoda podpisuje się nazwą miejscowości.
     pub show_place: bool,
+    /// Jednostka pogody, co stoi obok stopni i co pokazuje okienko.
+    #[serde(deserialize_with = "crate::weather::options_from_file")]
+    pub weather_look: crate::weather::Options,
     pub agent: Options,
     pub voice: crate::voice::Options,
     pub music: crate::music::Options,
@@ -97,6 +103,9 @@ pub struct Config {
     /// Znak na przycisku Start.
     #[serde(deserialize_with = "crate::start_icon::from_file")]
     pub start_sign: crate::start_icon::Sign,
+    /// Znak asystenta.
+    #[serde(deserialize_with = "crate::agent_sign::from_file")]
+    pub agent_sign: crate::agent_sign::Mark,
     /// Układ programów w Launchpadzie.
     #[serde(deserialize_with = "crate::launchpad::slots_from_file")]
     pub launchpad: Vec<crate::launchpad::Slot>,
@@ -132,7 +141,7 @@ fn enough_from_file<'de, D: Deserializer<'de>>(from: D) -> Result<BTreeMap<Strin
 
 impl Default for Config {
     fn default() -> Self {
-        Self { language: Default::default(), replace_taskbar: true, always_visible: false, parts: Parts::default(), meters: true, github: true, github_seen: String::new(), github_more: Default::default(), limits: Default::default(), github_frame: None, place: None, show_place: true, agent: Options::default(), voice: Default::default(), music: Default::default(), curve: Default::default(), fans: Default::default(), look: Default::default(), start_sign: Default::default(), launchpad: Vec::new(), launchpad_grid: Default::default(), files: Default::default(), files_frame: None, center_frame: None, items: Vec::new(), enough_versions: BTreeMap::new(), own_tiles: false }
+        Self { language: Default::default(), replace_taskbar: true, always_visible: false, parts: Parts::default(), meters: true, gauges: Default::default(), github: true, github_seen: String::new(), github_more: Default::default(), limits: Default::default(), github_frame: None, place: None, show_place: true, weather_look: Default::default(), agent: Options::default(), voice: Default::default(), music: Default::default(), curve: Default::default(), fans: Default::default(), look: Default::default(), start_sign: Default::default(), agent_sign: Default::default(), launchpad: Vec::new(), launchpad_grid: Default::default(), files: Default::default(), files_frame: None, center_frame: None, items: Vec::new(), enough_versions: BTreeMap::new(), own_tiles: false }
     }
 }
 

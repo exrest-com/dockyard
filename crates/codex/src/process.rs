@@ -10,8 +10,9 @@ use std::{
     },
     path::{Path, PathBuf},
     process::{Child, ChildStdout, Command, Stdio},
-    sync::mpsc::{channel, Sender},
+    sync::mpsc::{channel, Receiver, Sender},
     thread::{self, JoinHandle},
+    time::{Duration, Instant},
 };
 use windows::{
     core::{Result as WinResult, PCWSTR},
@@ -59,8 +60,9 @@ pub struct Output {
 }
 
 impl Process {
-    /// `key` widzi tylko nasz serwer MCP, patrz [`settings::thread`].
-    pub fn start(codex: Option<&Path>, dir: &Path, key: &str) -> Result<(Self, Output), String> {
+    /// `home` to katalog osobnego konta; bez niego Codex działa na swoim zwykłym. `key` widzi tylko nasz serwer MCP,
+    /// patrz [`settings::thread`].
+    pub fn start(codex: Option<&Path>, home: Option<&Path>, dir: &Path, key: &str) -> Result<(Self, Output), String> {
         let failed = |reason: String| say!("Nie udało się uruchomić Codexa: {reason}", "Could not start Codex: {reason}");
         let codex = codex.map(Path::to_owned).or_else(find_codex).filter(|exe| exe.is_file()).ok_or_else(trouble::missing)?;
         fs::create_dir_all(dir).map_err(|e| failed(e.to_string()))?;
@@ -68,6 +70,10 @@ impl Process {
         let mut command = Command::new(codex);
         for (name, _) in env::vars_os().filter(|(name, _)| foreign(&name.to_string_lossy())) {
             command.env_remove(name);
+        }
+        if let Some(home) = home {
+            // Osobne konto ma u siebie także swoją bazę, nawet gdy ktoś przeniósł tę zwykłą.
+            command.env_remove("CODEX_SQLITE_HOME").env("CODEX_HOME", home);
         }
         let mut child = command
             .args(settings::arguments())
@@ -112,12 +118,35 @@ impl Process {
     }
 }
 
+/// Tyle ma program na spokojne zakończenie.
+const FAREWELL: Duration = Duration::from_secs(2);
+
+/// Krótka rozmowa: uruchamia Codexa, oddaje `work` wiersze, które wypisuje, i czeka, aż się zamknie.
+pub(crate) fn briefly<T>(codex: Option<&Path>, home: Option<&Path>, dir: &Path, work: impl FnOnce(&Process, &Receiver<String>) -> T) -> Result<T, String> {
+    let (process, mut output) = Process::start(codex, home, dir, "")?;
+    let (sender, lines) = channel();
+    thread::spawn(move || {
+        for line in output.lines() {
+            if sender.send(line).is_err() {
+                return;
+            }
+        }
+    });
+    let done = work(&process, &lines);
+    // Codex mógłby właśnie zapisywać logowanie, więc najpierw prosimy i chwilę czekamy na koniec jego wyjścia.
+    let held = process.dismiss();
+    let since = Instant::now();
+    while lines.recv_timeout(FAREWELL.saturating_sub(since.elapsed())).is_ok() {}
+    drop(held);
+    Ok(done)
+}
+
 impl Output {
     pub fn lines(&mut self) -> impl Iterator<Item = String> + '_ {
         let mut trace = trace();
         self.stdout.by_ref().lines().map_while(Result::ok).inspect(move |line| {
-            // Bez wiadomości o koncie, bo są w nich dane człowieka.
-            if let Some(file) = trace.as_mut().filter(|_| !line.contains("account")) {
+            // Bez wiadomości o koncie i o logowaniu, bo są w nich dane człowieka.
+            if let Some(file) = trace.as_mut().filter(|_| !["account", "loginId", "authUrl", "userCode"].iter().any(|word| line.contains(word))) {
                 let _ = writeln!(file, "{line}");
             }
         })

@@ -3,9 +3,10 @@
 //! uruchomienie kosztuje chwilę pracy procesora, pytamy rzadko, po kolei i tylko o to, co ktoś chce widzieć.
 
 use crate::{
-    agent,
-    config::{lenient, Store},
+    accounts::{self, Maker},
+    config::Store,
     dock::Dock,
+    look,
     taskbar::Taskbar,
     Popup, Reply,
 };
@@ -25,7 +26,7 @@ use std::{
     thread,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{async_runtime::spawn_blocking, AppHandle, Emitter, Manager};
 use windows::Networking::Connectivity::{NetworkConnectivityLevel, NetworkInformation};
 
 const EVERY: Duration = Duration::from_secs(5 * 60);
@@ -55,8 +56,8 @@ pub struct Limits {
 enum Source {
     /// Konto, na którym jest zalogowany Claude Code.
     Claude,
-    /// Konto dodane w Dockyard.
-    Added(u32),
+    /// Konto dodane w Dockyard (`accounts.rs`).
+    Added(Maker, u32),
     Codex,
     Gemini,
 }
@@ -66,7 +67,7 @@ impl Source {
     fn id(self) -> String {
         match self {
             Source::Claude => "claude".into(),
-            Source::Added(number) => format!("claude-{number}"),
+            Source::Added(maker, number) => maker.id(number),
             Source::Codex => "codex".into(),
             Source::Gemini => "gemini".into(),
         }
@@ -74,7 +75,8 @@ impl Source {
 
     fn kind(self) -> &'static str {
         match self {
-            Source::Claude | Source::Added(_) => "claude",
+            Source::Claude => "claude",
+            Source::Added(maker, _) => maker.name(),
             Source::Codex => "codex",
             Source::Gemini => "gemini",
         }
@@ -82,8 +84,38 @@ impl Source {
 
     /// Kto nic nie wybrał, ma na pasku po jednym koncie z każdego programu. Dodane konta włącza się samemu.
     fn usual(self) -> bool {
-        !matches!(self, Source::Added(_))
+        !matches!(self, Source::Added(..))
     }
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Shape {
+    /// Same pierścienie z logo.
+    Rings,
+    /// Do tego liczby, bez podpisów.
+    Numbers,
+    /// Liczby i nazwy okien.
+    #[default]
+    Full,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Windows {
+    #[default]
+    Both,
+    Session,
+    Week,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Size {
+    Small,
+    #[default]
+    Normal,
+    Large,
 }
 
 /// Co widać na pasku.
@@ -92,7 +124,11 @@ impl Source {
 pub struct Options {
     /// Wybory człowieka: źródło i czy ma być na pasku.
     show: BTreeMap<String, bool>,
-    percent: bool,
+    /// Ile widać przy pierścieniach.
+    detail: Shape,
+    /// Które okno pokazują pierścienie i liczby.
+    windows: Windows,
+    size: Size,
     reset: bool,
     name: bool,
     /// Kolor z logo zamiast koloru ze stylu.
@@ -103,18 +139,28 @@ pub struct Options {
 
 impl Default for Options {
     fn default() -> Self {
-        Self { show: BTreeMap::new(), percent: true, reset: false, name: false, brand: false, apart: true }
+        Self { show: BTreeMap::new(), detail: Shape::Full, windows: Windows::Both, size: Size::Normal, reset: false, name: false, brand: false, apart: true }
     }
 }
 
+/// Jedna zmiana z Centrum: nazwa i nowa wartość.
 #[derive(Clone, Copy, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "lowercase", tag = "option", content = "value")]
 pub enum Detail {
-    Percent,
-    Reset,
-    Name,
-    Brand,
-    Apart,
+    Detail(Shape),
+    Windows(Windows),
+    Size(Size),
+    Reset(bool),
+    Name(bool),
+    Brand(bool),
+    Apart(bool),
+}
+
+impl Detail {
+    /// Od tego zależy, ile miejsca zajmie widget.
+    fn widens(self) -> bool {
+        !matches!(self, Self::Brand(_) | Self::Apart(_))
+    }
 }
 
 impl Options {
@@ -122,20 +168,38 @@ impl Options {
         self.show.get(&source.id()).copied().unwrap_or(source.usual())
     }
 
-    fn set(&mut self, detail: Detail, on: bool) {
-        *match detail {
-            Detail::Percent => &mut self.percent,
-            Detail::Reset => &mut self.reset,
-            Detail::Name => &mut self.name,
-            Detail::Brand => &mut self.brand,
-            Detail::Apart => &mut self.apart,
-        } = on;
+    fn set(&mut self, detail: Detail) {
+        match detail {
+            Detail::Detail(shape) => self.detail = shape,
+            Detail::Windows(windows) => self.windows = windows,
+            Detail::Size(size) => self.size = size,
+            Detail::Reset(on) => self.reset = on,
+            Detail::Name(on) => self.name = on,
+            Detail::Brand(on) => self.brand = on,
+            Detail::Apart(on) => self.apart = on,
+        }
     }
 }
 
 /// Zepsuty wpis wraca do domyślnego i nie zabiera ze sobą innych ustawień.
 pub fn options_from_file<'de, D: Deserializer<'de>>(from: D) -> Result<Options, D::Error> {
-    lenient(from).map(Option::unwrap_or_default)
+    let saved = serde_json::Value::deserialize(from)?;
+    fn read<T: for<'a> Deserialize<'a>>(saved: &serde_json::Value, name: &str) -> Option<T> {
+        saved.get(name).and_then(|value| T::deserialize(value).ok())
+    }
+    let usual = Options::default();
+    // Do wersji 0.3.0-beta był tylko przełącznik procentów.
+    let before = if read(&saved, "percent") == Some(false) { Shape::Rings } else { usual.detail };
+    Ok(Options {
+        show: read(&saved, "show").unwrap_or_default(),
+        detail: read(&saved, "detail").unwrap_or(before),
+        windows: read(&saved, "windows").unwrap_or_default(),
+        size: read(&saved, "size").unwrap_or_default(),
+        reset: read(&saved, "reset").unwrap_or(usual.reset),
+        name: read(&saved, "name").unwrap_or(usual.name),
+        brand: read(&saved, "brand").unwrap_or(usual.brand),
+        apart: read(&saved, "apart").unwrap_or(usual.apart),
+    })
 }
 
 enum Ask {
@@ -248,10 +312,11 @@ fn pause(watched: bool, failures: u32, reset: Option<Duration>) -> Duration {
 }
 
 /// Uzgadnia listę źródeł z tym, co jest na komputerze, i mówi, czy się zmieniła. Kto został, zachowuje swoje liczby.
-fn gather(boards: &mut Vec<(Source, Board)>, added: impl Iterator<Item = u32>) -> bool {
+fn gather(boards: &mut Vec<(Source, Board)>, added: &[(Maker, u32)]) -> bool {
     let before: Vec<_> = boards.iter().map(|(source, _)| *source).collect();
     let mut old = std::mem::take(boards);
-    let sources = [Source::Claude].into_iter().chain(added.map(Source::Added)).chain([Source::Codex, Source::Gemini]);
+    let of = |wanted| added.iter().filter(move |(maker, _)| *maker == wanted).map(|(maker, number)| Source::Added(*maker, *number));
+    let sources = [Source::Claude].into_iter().chain(of(Maker::Claude)).chain([Source::Codex]).chain(of(Maker::Codex)).chain([Source::Gemini]);
     boards.extend(sources.map(|source| {
         let known = old.iter().position(|(one, _)| *one == source).map(|at| old.swap_remove(at).1);
         (source, known.unwrap_or_default())
@@ -262,7 +327,7 @@ fn gather(boards: &mut Vec<(Source, Board)>, added: impl Iterator<Item = u32>) -
 pub fn start(app: &AppHandle) {
     let (wake, asked) = channel();
     let mut boards = Vec::new();
-    gather(&mut boards, agent::added_accounts(app).into_iter().map(|(number, _)| number));
+    gather(&mut boards, &accounts::added(app));
     app.manage(Limits { boards: Mutex::new(boards), working: Mutex::new(()), wake, about: Mutex::default() });
     let app = app.clone();
     // Pyta tylko ten wątek, więc nigdy nie działają dwa programy naraz.
@@ -294,10 +359,10 @@ fn next(app: &AppHandle) -> Option<Duration> {
 }
 
 fn refresh(app: &AppHandle) -> Vec<Source> {
-    let added = agent::added_accounts(app);
+    let added = accounts::added(app);
     let state = app.state::<Limits>();
     let mut boards = state.boards.lock().unwrap();
-    let changed = gather(&mut boards, added.into_iter().map(|(number, _)| number));
+    let changed = gather(&mut boards, &added);
     let sources = boards.iter().map(|(source, _)| *source).collect();
     drop(boards);
     if changed {
@@ -358,22 +423,24 @@ fn read(app: &AppHandle, source: Source) -> Answer {
     let Ok(dir) = app.path().app_local_data_dir().map(|data| data.join("limity")) else { return Trouble::Silent.into() };
     match source {
         Source::Claude => usage::read(None, None, &dir, usage::LIMIT),
-        Source::Added(number) => {
+        Source::Added(maker, number) => {
             let limits = app.state::<Limits>();
             let _working = limits.working.lock().unwrap();
             // Konto mogło zniknąć, gdy pytaliśmy o poprzednie.
-            match agent::added_accounts(app).into_iter().find(|(one, _)| *one == number) {
-                Some((_, account)) => usage::read(None, Some(&account), &dir, usage::LIMIT),
-                None => Trouble::SignedOut.into(),
+            let home = accounts::homes(app, maker).ok().filter(|homes| homes.numbers().contains(&number)).map(|homes| homes.dir(number));
+            match (home, maker) {
+                (Some(home), Maker::Claude) => usage::read(None, Some(&home), &dir, usage::LIMIT),
+                (Some(home), Maker::Codex) => from_codex(Some(&home), &dir),
+                (None, _) => Trouble::SignedOut.into(),
             }
         }
-        Source::Codex => from_codex(&dir),
+        Source::Codex => from_codex(None, &dir),
         Source::Gemini => gemini::read(None, &dir, usage::LIMIT),
     }
 }
 
-fn from_codex(dir: &Path) -> Answer {
-    let (found, who) = codex::limits::limits(dir, usage::LIMIT);
+fn from_codex(home: Option<&Path>, dir: &Path) -> Answer {
+    let (found, who) = codex::limits::limits(None, home, dir, usage::LIMIT);
     let usage = found.map(sorted).map_err(|lack| match lack {
         Lack::Missing => Trouble::Missing,
         Lack::SignedOut => Trouble::SignedOut,
@@ -441,18 +508,35 @@ pub fn look(app: &AppHandle) {
     wake(app, Ask::Look);
 }
 
-/// Czeka, aż żaden program nie działa na dodanym koncie, i zapomina wybór dla tego numeru, bo dostanie go następne.
-/// Wołać dopiero wtedy, gdy `agent::added_accounts` już tego konta nie podaje.
-pub fn let_go(app: &AppHandle, number: u32) {
+/// Czeka, aż żaden program nie działa na dodanym koncie. Wołać dopiero wtedy, gdy `accounts::added` już tego konta nie podaje.
+pub fn let_go(app: &AppHandle) {
     if let Some(limits) = app.try_state::<Limits>() {
         drop(limits.working.lock().unwrap());
     }
-    let id = Source::Added(number).id();
+}
+
+/// Konto dodane w limitach od razu jest na pasku. Pytamy o nie także przy wyłączonym widgecie, bo ktoś czeka, aż zobaczy jego nazwę.
+pub fn welcome(app: &AppHandle, maker: Maker, number: u32) {
+    let id = maker.id(number);
+    refresh(app);
+    let _ = change(app, |options| {
+        options.show.insert(id.clone(), true);
+    });
+    wake(app, Ask::Now(false, Some(id)));
+}
+
+/// Zapomina konto, którego `accounts::added` już nie podaje, razem z jego wyborem, bo ten numer dostanie następne.
+pub fn forget(app: &AppHandle, maker: Maker, number: u32) {
+    let id = maker.id(number);
     let store = app.state::<Store>();
     if store.peek(|config| config.limits.show.contains_key(&id)) {
         let _ = store.update(|config| {
             config.limits.show.remove(&id);
         });
+    }
+    // Sprzątanie przy starcie bywa szybsze niż limity.
+    if app.try_state::<Limits>().is_some() {
+        refresh(app);
     }
 }
 
@@ -490,10 +574,14 @@ pub fn limits_show(app: AppHandle, id: String, on: bool) -> Reply<()> {
     })
 }
 
-/// Co widać przy pierścieniach.
+/// Co widać na pasku. Kto wybiera wygląd, chce go zobaczyć, więc szerokość ustawiona wcześniej w stylu już go nie przycina.
 #[tauri::command]
-pub fn limits_option(app: AppHandle, option: Detail, on: bool) -> Reply<()> {
-    change(&app, |options| options.set(option, on))
+pub async fn limits_option(app: AppHandle, change: Detail) -> Reply<()> {
+    let work = move || {
+        self::change(&app, |options| options.set(change))?;
+        if change.widens() { look::free_limits(&app) } else { Ok(()) }
+    };
+    spawn_blocking(work).await.map_err(|e| e.to_string())?
 }
 
 fn change(app: &AppHandle, change: impl FnOnce(&mut Options)) -> Reply<()> {
@@ -578,7 +666,7 @@ mod tests {
     #[test]
     fn the_page_gets_plain_names() {
         let board = Board { usage: Some(usage(1000)), trouble: Some(Trouble::SignedOut), ..Board::default() };
-        let view = serde_json::to_value(board.view(Source::Added(2), &Options::default())).unwrap();
+        let view = serde_json::to_value(board.view(Source::Added(Maker::Claude, 2), &Options::default())).unwrap();
         assert_eq!((&view["id"], &view["kind"], &view["on"], &view["chosen"]), (&"claude-2".into(), &"claude".into(), &false.into(), &false.into()));
         assert_eq!(view["trouble"], "signedOut");
         assert_eq!(view["usage"]["session"], serde_json::json!({ "used": 4.0, "resets": 1000 }));
@@ -588,29 +676,45 @@ mod tests {
     fn an_account_that_stays_keeps_its_numbers() {
         let ids = |boards: &[(Source, Board)]| boards.iter().map(|(source, _)| source.id()).collect::<Vec<_>>().join(" ");
         let mut boards = Vec::new();
-        assert!(gather(&mut boards, [1, 3].into_iter()));
-        assert_eq!(ids(&boards), "claude claude-1 claude-3 codex gemini");
-        boards[2].1.take(answer(1000), 900);
-        boards[3].1.take(answer(2000), 900);
-        assert!(gather(&mut boards, [3].into_iter()));
-        assert!(!gather(&mut boards, [3].into_iter()));
-        assert_eq!(ids(&boards), "claude claude-3 codex gemini");
-        assert_eq!(boards.iter().map(|(_, board)| board.usage.is_some()).collect::<Vec<_>>(), [false, true, true, false]);
+        assert!(gather(&mut boards, &[(Maker::Claude, 1), (Maker::Claude, 3), (Maker::Codex, 1), (Maker::Codex, 2)]));
+        assert_eq!(ids(&boards), "claude claude-1 claude-3 codex codex-1 codex-2 gemini");
+        for at in [2, 3, 5] {
+            boards[at].1.take(answer(1000), 900);
+        }
+        let left = [(Maker::Claude, 3), (Maker::Codex, 2)];
+        assert!(gather(&mut boards, &left));
+        assert!(!gather(&mut boards, &left));
+        assert_eq!(ids(&boards), "claude claude-3 codex codex-2 gemini");
+        assert_eq!(boards.iter().map(|(_, board)| board.usage.is_some()).collect::<Vec<_>>(), [false, true, true, true, false]);
     }
 
     #[test]
     fn a_person_decides_what_is_on_the_bar_and_a_broken_setting_is_forgotten() {
         let mut options = Options::default();
-        assert_eq!([Source::Claude, Source::Added(1), Source::Codex, Source::Gemini].map(|source| options.has(source)), [true, false, true, true]);
+        let (claude, codex) = (|number| Source::Added(Maker::Claude, number), |number| Source::Added(Maker::Codex, number));
+        assert_eq!([Source::Claude, claude(1), Source::Codex, codex(1), Source::Gemini].map(|source| options.has(source)), [true, false, true, false, true]);
         options.show.extend([("claude".into(), false), ("claude-1".into(), true)]);
-        assert!(!options.has(Source::Claude) && options.has(Source::Added(1)) && !options.has(Source::Added(2)));
+        assert!(!options.has(Source::Claude) && options.has(claude(1)) && !options.has(claude(2)) && !options.has(codex(1)));
         assert!(options.apart);
-        options.set(Detail::Brand, true);
-        options.set(Detail::Apart, false);
-        assert!(options.brand && !options.apart);
+        for change in [Detail::Brand(true), Detail::Apart(false), Detail::Detail(Shape::Rings), Detail::Windows(Windows::Week), Detail::Size(Size::Large)] {
+            options.set(change);
+        }
+        assert!(options.brand && !options.apart && options.detail == Shape::Rings && options.windows == Windows::Week && options.size == Size::Large);
         let back = |text: &str| options_from_file(&mut serde_json::Deserializer::from_str(text)).unwrap();
         assert_eq!(back(&serde_json::to_string(&options).unwrap()), options);
         assert_eq!((back("7"), back("{}"), back(r#"{ "show": 5 }"#)), (Options::default(), Options::default(), Options::default()));
+        let one = back(r#"{ "detail": "hologram", "size": "large", "reset": "tak", "name": true }"#);
+        assert!(one.detail == Shape::Full && one.size == Size::Large && !one.reset && one.name, "zepsute pole nie zabiera sąsiadów");
+        assert!(back(r#"{ "percent": false }"#).detail == Shape::Rings && back(r#"{ "percent": false, "detail": "numbers" }"#).detail == Shape::Numbers, "wybór ze starszej wersji zostaje");
+    }
+
+    /// Tak wysyła to ui/center-limits.js.
+    #[test]
+    fn a_change_comes_as_a_name_and_a_value() {
+        let read = |text: &str| serde_json::from_str::<Detail>(text);
+        assert!(matches!(read(r#"{ "option": "detail", "value": "rings" }"#), Ok(Detail::Detail(Shape::Rings))));
+        assert!(matches!(read(r#"{ "option": "reset", "value": true }"#), Ok(Detail::Reset(true))));
+        assert!(read(r#"{ "option": "detail", "value": true }"#).is_err() && read(r#"{ "option": "percent", "value": true }"#).is_err());
     }
 
     #[test]

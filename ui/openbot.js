@@ -4,7 +4,7 @@ import { gear } from "./gear.js";
 import { createInstall, TERMS } from "./install.js";
 import { moment } from "./limits-words.js";
 import { faceOf, lively } from "./openbot-faces.js";
-import { byUrgency, crew, doing, isSure, plans, SIGN, status } from "./openbot-words.js";
+import { HOW, byUrgency, crew, doing, isSure, plans, SIGN, status } from "./openbot-words.js";
 import { plural, t } from "./words.js";
 
 const $ = (id) => document.getElementById(id);
@@ -13,12 +13,8 @@ $("sign").innerHTML = `<svg viewBox="0 0 20 20" aria-hidden="true">${SIGN}</svg>
 
 let view = null;
 const install = createInstall(() => draw());
+$("terms").before(install.progress("openbot"));
 
-/** Nazwy ustawień są takie jak w OpenBocie; on też ma polską wersję. */
-const HOW = t(
-  "Jeśli chcesz widzieć tu agentów i ich zadania, otwórz w OpenBocie ustawienia agenta, dział „Dostęp”, i włącz „Lokalne skrypty”. Po angielsku to „Permissions” i „Local scripts”.",
-  "If you want to see agents and their routines here, open the agent's settings in OpenBot, go to Permissions and turn on Local scripts.",
-);
 const RISK = t(
   "Zanim to włączysz: od tej chwili temu agentowi może wydawać polecenia każdy program uruchomiony na Twoim koncie na tym komputerze, nie tylko Dockyard. Wybór należy do Ciebie, a bez tego widget nadal pokazuje, czy OpenBot działa.",
   "Before you turn it on: from then on every program running under your account on this computer can give orders to that agent, not only Dockyard. The choice is yours, and without it the widget still shows whether OpenBot is running.",
@@ -84,7 +80,7 @@ function draw() {
   [title.textContent, text.textContent, $("risk").textContent] = [reason?.[0] ?? "", reason?.[1] ?? "", reason?.[2] ?? ""];
   if (view.installed) $("get").hidden = true;
   else install.dress($("get"), "openbot");
-  $("terms").textContent = install.trouble("openbot") || ($("get").hidden ? "" : TERMS);
+  $("terms").textContent = $("get").hidden || install.state("openbot") ? "" : TERMS;
   $("main").hidden = false;
   $("main").textContent = view.installed ? t("Otwórz OpenBota", "Open OpenBot") : t("Zobacz OpenBota na GitHubie", "See OpenBot on GitHub");
 }

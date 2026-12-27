@@ -20,3 +20,7 @@ windows = { version = "0.61", features = [
 [[test]]
 name = "process"
 harness = false # ten sam plik udaje też program `codex`, więc musi sam czytać argumenty
+
+[[test]]
+name = "login"
+harness = false # to samo co wyżej

@@ -161,10 +161,10 @@ const kept = await D.run(`fire("center-section", 0); const rest = (ms) => new Pr
   const set = (v) => { r.value = v; r.dispatchEvent(new Event("input", { bubbles: true })); };
   set(5); await rest(40); set(9); await rest(0); const before = n(); dispatchEvent(new KeyboardEvent("keydown", { key: "Alt" })); await rest(0); return [before, n()]`);
 ok("a change still waiting is saved before Alt+F4", kept[1] === kept[0] + 1, kept);
-const G = await open("dockyard", "dark", 2, { at: "music" }), marked = `return [...document.querySelectorAll(".called")].map((n) => n.closest(".group").querySelector("h2").textContent).join("; ")`;
+const G = await open("dockyard", "dark", 2, { at: "music" }), marked = `return [...document.querySelectorAll(".called")].map((n) => document.getElementById(n.closest(".tab-page").getAttribute("aria-labelledby")).textContent).join("; ")`;
 ok("the gear of a pop-up leads a new window to the music", (await G.run(marked)) === "Muzyka", await G.run(marked));
 await G.run(`await new Promise((r) => setTimeout(r, 1900)); document.querySelectorAll(".section")[0].click(); await __TAURI__.core.invoke("leave_note", { note: { at: "limits" } }); fire("center-section", 2); await new Promise((r) => setTimeout(r, 350))`);
-ok("and an open one to the limits", (await G.run(marked)) === "Limity: konta na pasku; Limity: co widać", await G.run(marked));
+ok("and an open one to the limits", (await G.run(marked)) === "Limity; Limity", await G.run(marked));
 const C = await centre();
 await C.run(`document.querySelectorAll(".section")[2].click(); document.getElementById("enlarge").click()`);
 ok("the pop-up opens the window on its section", (await said(C, "center_window"))[0]?.section === 2);

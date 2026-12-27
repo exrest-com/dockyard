@@ -933,7 +933,7 @@ export function createStyles({ stage, on, flip, icon, say, tell, grows = false }
     fill(more) {
       const { weather, ...rest } = more;
       content = { ...content, ...rest };
-      if (weather) {
+      if (weather !== undefined) {
         auto.weather = clamp(Math.round(92 + spread(weather)), ...EDGES.weather);
       }
       if (!held) draw();

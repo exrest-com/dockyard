@@ -2,6 +2,7 @@
 
 use crate::{
     agent::Agent,
+    agent_sign,
     config::{Config, Store},
     files, keys, launchpad, pins, shell, spare,
     start_icon::Sign,
@@ -31,6 +32,8 @@ pub struct Look {
     explorer: Files,
     /// Znak na przycisku Start.
     sign: Sign,
+    /// Znak asystenta.
+    agent: agent_sign::Mark,
     /// Numer zmiany układu, przy której pasek i dok zjeżdżają z ekranu i wracają w nowym miejscu; 0 to zmiana od razu.
     shift: u32,
 }
@@ -60,7 +63,7 @@ pub fn look(app: AppHandle) -> Look {
         if !config.replace_taskbar {
             style.bar.edge = Edge::Bottom; // okienka otwierają się wtedy nad paskiem Windows
         }
-        Look { docked: docked(config), launchpad: launchpad::shown(config), explorer: style.explorer(), sign: config.start_sign, style, shift: 0 }
+        Look { docked: docked(config), launchpad: launchpad::shown(config), explorer: style.explorer(), sign: config.start_sign, agent: config.agent_sign, style, shift: 0 }
     })
 }
 
@@ -118,6 +121,16 @@ pub fn choose(app: &AppHandle, choice: Choice) -> Reply<()> {
     saved?;
     tell(app, shift);
     Ok(())
+}
+
+/// Zdejmuje z limitów szerokość ustawioną w stylu, żeby zajęły tyle, ile potrzebuje wybrany wygląd.
+pub fn free_limits(app: &AppHandle) -> Reply<()> {
+    let choice = current(app);
+    let mut style = choice.style().clone();
+    if style.widths.limits.take().is_none() {
+        return Ok(());
+    }
+    choose(app, choice.changed(style))
 }
 
 fn state(app: &AppHandle) -> State {

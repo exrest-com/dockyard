@@ -10,7 +10,7 @@ const LOGOS = {
 
 export const logo = (kind) => `<svg class="logo" data-kind="${kind}" viewBox="0 0 24 24" aria-hidden="true"><path d="${LOGOS[kind]}"/></svg>`;
 
-const arc = (name, radius) => `<circle class="track" cx="27" cy="27" r="${radius}"/><circle class="arc ${name} none" cx="27" cy="27" r="${radius}" pathLength="100"/>`;
+const arc = (name, radius) => `<circle class="track of-${name}" cx="27" cy="27" r="${radius}"/><circle class="arc ${name} of-${name} none" cx="27" cy="27" r="${radius}" pathLength="100"/>`;
 
 export function rings(kind) {
   const node = el("span", "rings-two", { innerHTML: `<svg class="turn" viewBox="0 0 54 54" aria-hidden="true">${arc("session", 24.6)}${arc("week", 18)}</svg>${logo(kind)}` });
@@ -20,8 +20,8 @@ export function rings(kind) {
     /** `value` to procent, który został, albo `null`, gdy nie wiadomo. Pusty pierścień też ma mówić, że limit się skończył. */
     set(name, value, tone = "") {
       const line = node.querySelector(`.arc.${name}`);
-      line.previousElementSibling.setAttribute("class", `track ${value === null ? "" : tone}`);
-      line.setAttribute("class", `arc ${name} ${tone} ${(value ?? 0) < 1 ? "none" : ""}`);
+      line.previousElementSibling.setAttribute("class", `track of-${name} ${value === null ? "" : tone}`);
+      line.setAttribute("class", `arc ${name} of-${name} ${tone} ${(value ?? 0) < 1 ? "none" : ""}`);
       line.style.setProperty("--part", Math.min(100, value ?? 0).toFixed(1));
     },
   };

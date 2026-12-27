@@ -7,8 +7,11 @@ export const SIGN = '<path d="M10 2.800a7.200 7.200 0 1 1-6.700 4.600"/><path d=
 /** Nazwa u kogoś i program, który podaje jego limity. */
 export const MAKERS = { claude: ["Claude", "Claude Code"], codex: ["Codex", "Codex"], gemini: ["Gemini", "Antigravity CLI"] };
 
+/** Numer konta dodanego w Dockyard (`claude-2`, `codex-1`); `null` przy zwykłym koncie programu. */
+export const added = (id) => id.match(/-(\d+)$/)?.[1] ?? null;
+
 /** Czyje to limity, gdy konto nie podało adresu. */
-export const owner = ({ id, kind, who }) => who ?? (id === "claude" ? t("Konto z Claude Code", "Claude Code's account") : id.startsWith("claude-") ? t(`Konto dodane w Dockyard, nr ${id.slice(7)}`, `Account ${id.slice(7)} added in Dockyard`) : MAKERS[kind][1]);
+export const owner = ({ id, kind, who }) => who ?? (added(id) ? t(`Konto dodane w Dockyard, nr ${added(id)}`, `Account ${added(id)} added in Dockyard`) : id === "claude" ? t("Konto z Claude Code", "Claude Code's account") : MAKERS[kind][1]);
 
 /** Podpisy obu okien. Zwykle to 5 godzin i tydzień, ale plan może mieć inne. */
 export function spans(usage) {
@@ -74,8 +77,8 @@ export function why({ id, kind, trouble }) {
   const program = MAKERS[kind][1];
   switch (trouble) {
     case "missing": return [t(`Brak programu ${program}`, `${program} is missing`), t(`Limity podaje ${program}. Zainstaluj go i zaloguj się, a liczby pojawią się tutaj.`, `${program} reports the limits. Install it and sign in, and the numbers will appear here.`)];
-    case "signedOut": return id.startsWith("claude-")
-      ? [t("To konto czeka na logowanie", "This account is waiting to sign in"), t("Dodaj je jeszcze raz w Centrum Dockyard, w dziale Asystent.", "Add it again in Dockyard Center, in the Assistant section.")]
+    case "signedOut": return added(id)
+      ? [t("To konto się wylogowało", "This account has signed out"), t("Usuń je w Centrum Dockyard, przy limitach, i dodaj jeszcze raz.", "Remove it in Dockyard Center, next to the limits, and add it again.")]
       : [t(`${program} czeka na logowanie`, `${program} is waiting to sign in`), t(`Uruchom ${program}, zaloguj się na swoje konto i sprawdź jeszcze raz.`, `Start ${program}, sign in to your account and check again.`)];
     case "noLimits": return [t("To konto nie ma limitów", "This account has no limits"), t("Limity mają plany. Z\u00a0kluczem API płaci się za użycie.", "Limits apply to plans. With an API key you pay for use.")];
     case "offline": return [t("Brak połączenia", "No connection"), t("Nie udało się pobrać limitów. Sprawdź internet i spróbuj jeszcze raz.", "The limits could not be fetched. Check your internet and try again.")];
