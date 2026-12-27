@@ -3,7 +3,7 @@
 import { look, sleep, end } from "./preview.mjs"; import { limitsOf, usageOf } from "./computer.mjs";
 const ok = (name, good, extra = "") => console.log(good ? "ok  " : "BAD ", name, good ? "" : JSON.stringify(extra)); const logs = [];
 const PORT = process.env.PREVIEW_PORT ?? 9555, limits = limitsOf([{ id: "claude", name: "Claude", usage: usageOf({ used: 40, resets: null }, { used: 20, resets: null }) }]);
-const parts = `const tip = document.querySelector(".tip"), box = (n) => { const r = n.getBoundingClientRect(); return { x: r.x, y: r.y, right: r.right, bottom: r.bottom, width: r.width, height: r.height }; }; const now = () => ({ open: Boolean(tip?.matches(":popover-open")), text: tip?.innerText, tip: tip && box(tip), card: box(document.body), asked: calls.filter(([n]) => n === "tip_show").map(([, a]) => a), hidden: calls.filter(([n]) => n === "tip_hide").length });`;
+const parts = `const tip = document.querySelector(".tipbox"), box = (n) => { const r = n.getBoundingClientRect(); return { x: r.x, y: r.y, right: r.right, bottom: r.bottom, width: r.width, height: r.height }; }; const now = () => ({ open: Boolean(tip?.matches(":popover-open")), text: tip?.innerText, tip: tip && box(tip), card: box(document.body), asked: calls.filter(([n]) => n === "tip_show").map(([, a]) => a), hidden: calls.filter(([n]) => n === "tip_hide").length });`;
 async function open(file, label, w, h, answers = {}, scheme = "dark") {
   const page = await look("theme.css", { limits_state: limits, install_state: [], current_popup: label, popup_corner: [300, 0], ...answers }, label, w, h, scheme);
   await page.send("Emulation.setFocusEmulationEnabled", { enabled: true });
@@ -41,7 +41,7 @@ for (const scheme of ["dark", "light"]) {
 
 /* ---- the bar asks for a window of its own ---- */
 { const page = await open("theme.css", "panel-0", 900, 48); await page.run(`document.body.innerHTML = '<button id="one" title="Szukaj" style="position:fixed;left:200px;top:6px;width:40px;height:36px"></button>'; await import("/tips.js");`);
-  await page.move({ x: 20, y: 20 }, 50); await page.move("#one"); let s = await page.run(`return { ...now(), title: one.title, inside: document.querySelectorAll(".tip").length }`);
+  await page.move({ x: 20, y: 20 }, 50); await page.move("#one"); let s = await page.run(`return { ...now(), title: one.title, inside: document.querySelectorAll(".tipbox").length }`);
   ok("the bar draws nothing itself and says where the button is", s.asked.length === 1 && s.asked[0].text === "Szukaj" && s.asked[0].area.x === 200 && s.asked[0].area.width === 40 && s.inside === 0 && s.title === "", s);
   await page.move({ x: 500, y: 20 }, 60); s = await page.run(`return { ...now(), title: one.title }`); ok("and says when it is over", s.hidden === 1 && s.title === "Szukaj", s); await done(page); }
 

@@ -170,7 +170,7 @@ With the bar at the top (`Taskbar::raised`):
 - `ui/launchpad-grid.js` works out the grid (`arrange`) for Launchpad and for its picture in Dockyard Center. A size that does not fit the screen gets smaller, down to 40 pixels, and then the number of rows or columns drops. The settings keep what the person asked for (`launchpad_grid`), always within limits.
 - Windows gives nobody the Windows key through ordinary shortcuts, so `src/keys.rs` listens to the keyboard with a low-level hook. The hook exists only while one of its switches is on, looks at the Windows key
   and at what is pressed together with it, and stores nothing. Shortcuts such as Win+D pass through untouched, and so does the key itself in a full-screen game or over a window running as administrator.
-- Windows leaves out a hook that does not answer in time, for example on a busy computer, and then opens its own Start. So the thread of the hook has the highest priority, and `on_front` watches which window comes to the front: when it is the Start menu of Windows, and no program asked for it by sending the Windows key itself, ours opens in its place. Only the rule is covered by a test; it was never tried with real keys.
+- Windows leaves out a hook that does not answer in time, for example on a busy computer, and then opens its own Start. So the thread of the hook has the highest priority, and `on_front` watches which window comes to the front: when it is the Start menu of Windows, ours opens in its place. It does not when a program sent the Windows key itself, after Ctrl+Esc, over a game, or while a taskbar of Windows is on the screen, because then its Start may have been clicked. Only the rule is covered by a test; it was never tried with real keys.
 - The icons of Files and Launchpad are put on the shelf once (`own_tiles` in the settings). Removed, they do not come back, but the list of applications has them.
 
 ## What the assistant can do with the computer
@@ -347,13 +347,13 @@ All windows share one page process. On 26 December 2026 the pages of the macOS s
 
 `src/autostart.rs` keeps one task in the Task Scheduler for the person's own account, without an administrator. Windows runs the programs from the `Run` key one after another, some time after signing in, so Dockyard waited for all that stood before it. A task starts at the sign-in itself.
 
-- It starts with the ordinary rights of the person, also on battery, and nothing ends it after some time. An old entry in `Run` is moved to the task at the next start, and one that a person has turned off in Task Manager stays off. The list of startup apps in Windows no longer shows Dockyard; the switch is in Dockyard Center, under Program.
+- It starts with the ordinary rights of the person, also on battery, and nothing ends it after some time. An old entry in `Run` is moved to the task at the next start, once a page has shown: after a failed update the previous version comes back, and it knows only the entry. One that a person has turned off in Task Manager stays off, and one that starts another copy of the program is left to it. The list of startup apps in Windows no longer shows Dockyard; the switch is in Dockyard Center, under Program.
 - When Windows does not take the task, the entry in `Run` is used as before. There is never both.
 - So early there may be no Windows taskbar yet. `src/tray.rs` waits for it for up to a minute before it makes its own window for the icons of programs.
 
 ## One bar for each monitor
 
-`src/taskbar.rs` asks every bar whether its page is alive. The Windows taskbar is hidden only on a monitor where ours stands and answers, so one broken page does not take the bar away from the other monitors. Silence does not count while a menu is open or files are being dragged, because the pages cannot answer then. When a page stays silent for too long the program starts again, but never while it copies files or installs something.
+`src/taskbar.rs` asks every bar whether its page is alive. The Windows taskbar is hidden only on a monitor where ours stands and answers, so one broken page does not take the bar away from the other monitors. Silence does not count while a menu is open or files are being dragged, because the pages cannot answer then. When a page stays silent for two minutes the program ends, so that it can be started again, but never while it copies files or installs something.
 
 ## Settings
 

@@ -106,13 +106,15 @@ pub fn is_on(app: &AppHandle) -> bool {
 }
 
 pub fn set(app: &AppHandle, on: bool) -> Reply<()> {
-    let auto = app.autolaunch();
     let failed = |e: String| words::say!("Nie udało się zmienić autostartu: {e}", "Starting with Windows could not be changed: {e}");
     if on {
         return turn_on(app).map_err(failed);
     }
-    Task::open(NAME).and_then(|task| task.remove()).map_err(|e| failed(e.message()))?;
+    // Najpierw wpis: jest właśnie wtedy, gdy Harmonogram nie działa, więc jego błąd nie może go zatrzymać.
+    let auto = app.autolaunch();
+    let listed = auto.is_enabled().unwrap_or(false);
     auto.disable().map_err(|e| failed(e.to_string()))?;
+    Task::open(NAME).and_then(|task| task.remove()).or_else(|e| if listed { Ok(()) } else { Err(failed(e.message())) })?;
     // Wpis zrobiony przez administratora zostaje, a system nie zgłasza błędu.
     if is_on(app) {
         return Err(words::pick("Autostart ustawił administrator. Zmień go w Menedżerze zadań, na karcie Aplikacje autostartu.", "An administrator set this. Change it in Task Manager, under Startup apps.").into());
@@ -139,8 +141,8 @@ fn turn_on(app: &AppHandle) -> std::result::Result<(), String> {
     auto.enable().map_err(|e| e.to_string())
 }
 
-/// Przy starcie programu: przenosi dawny wpis na zadanie i poprawia zadanie, gdy program stoi już gdzie indziej.
-/// Wyłączony w Menedżerze zadań zostaje wyłączony.
+/// Gdy program już wstał: przenosi dawny wpis na zadanie i poprawia zadanie, gdy program stoi już gdzie indziej.
+/// Wyłączony w Menedżerze zadań zostaje wyłączony, a wpis innej kopii, która nadal istnieje, należy do niej.
 pub fn settle(app: &AppHandle) {
     let open = |path| CURRENT_USER.options().read().write().open(path).ok();
     let (run, approved) = (open(RUN), open(APPROVED));
@@ -149,7 +151,12 @@ pub fn settle(app: &AppHandle) {
 
     let own = app.package_info().name.as_str();
     let listed: Vec<&str> = [own, FORMER].into_iter().filter(|name| has(name)).collect();
-    let wanted = listed.iter().any(|name| allowed(choice(name).as_deref()));
+    let here = std::env::current_exe().unwrap_or_default();
+    let ours = |name: &str| {
+        let command = run.as_ref().and_then(|run| run.get_string(name).ok()).unwrap_or_default();
+        name == FORMER || belongs(&command, &here)
+    };
+    let wanted = listed.iter().any(|name| allowed(choice(name).as_deref()) && ours(name));
     let lost = Task::open(NAME).is_ok_and(|task| task.is_on() && task.program().is_some_and(|exe| !exe.exists()));
     if wanted || lost {
         if let Err(message) = turn_on(app) {
@@ -160,6 +167,22 @@ pub fn settle(app: &AppHandle) {
         let _ = run.map(|key| key.remove_value(FORMER));
         let _ = approved.map(|key| key.remove_value(FORMER));
     }
+}
+
+/// Czy wpis uruchamia ten plik albo taki, którego już nie ma.
+fn belongs(command: &str, here: &Path) -> bool {
+    let program = program(command);
+    program.as_os_str().eq_ignore_ascii_case(here.as_os_str()) || !program.exists()
+}
+
+/// Plik z wpisu: w cudzysłowie albo do pierwszego argumentu.
+fn program(command: &str) -> &Path {
+    let command = command.trim();
+    let path = match command.strip_prefix('"') {
+        Some(rest) => rest.split('"').next(),
+        None => command.split(" --").next(),
+    };
+    Path::new(path.unwrap_or(command))
 }
 
 /// Menedżer zadań zapisuje wyłączony program nieparzystą liczbą na początku.
@@ -175,6 +198,15 @@ mod tests {
     fn autostart_switched_off_in_task_manager_stays_off() {
         assert!(allowed(None) && allowed(Some(&[2, 0, 0])) && allowed(Some(&[6])) && allowed(Some(&[])));
         assert!(!allowed(Some(&[3, 0, 0, 0, 1, 2])) && !allowed(Some(&[7])));
+    }
+
+    #[test]
+    fn an_entry_of_another_copy_stays_with_it() {
+        let (here, there) = (std::env::current_exe().unwrap(), std::env::var("ComSpec").unwrap());
+        assert!(belongs(&format!("\"{}\" --autostart", here.display().to_string().to_uppercase()), &here));
+        assert!(belongs(&format!("{} --autostart", here.display()), &here));
+        assert!(belongs(r"C:\Nie ma\Dockyard.exe --autostart", &here)); // plik przeniesiony
+        assert!(!belongs(&format!("\"{there}\" --autostart"), &here) && !belongs(&format!("{there} --autostart"), &here));
     }
 
     #[test]

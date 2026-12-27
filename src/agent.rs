@@ -281,12 +281,13 @@ impl Agent {
             self.tell_login(); // sprzątanie chwilę trwa, a człowiek ma od razu widzieć, że przerwał
         }
         let dir = homes.dir(number);
-        let logged_in = account::status(Some(&dir)).is_ok_and(|account| account.logged_in);
-        if !cancelled && result.is_ok() && logged_in {
+        // Zajęty komputer potrafi nie odpowiedzieć na czas. To jeszcze nie znaczy, że konta nie ma.
+        let logged_in = account::status(Some(&dir)).map(|account| account.logged_in);
+        if !cancelled && result.is_ok() && *logged_in.as_ref().unwrap_or(&true) {
             return homes.keep(number).map(|()| Some(number)).map_err(accounts::unready);
         }
         // Rezygnacja mogła przyjść tuż po zalogowaniu. Gdy nie da się wylogować, spróbuje następne uruchomienie.
-        if !logged_in || account::sign_out(&dir).is_ok() {
+        if logged_in == Ok(false) || account::sign_out(&dir).is_ok() {
             let _ = homes.erase(number);
         }
         match result {

@@ -60,6 +60,7 @@ pub struct Tips {
 
 struct Open {
     number: u32,
+    panel: HWND,
     area: RECT,
     scale: f64,
 }
@@ -127,7 +128,8 @@ impl Host {
                 Some(Event::Show { panel, area, text }) => self.show(panel, area, text),
                 Some(Event::Drawn { number, frame }) => self.reveal(number, frame),
                 Some(Event::Hide) => self.close(),
-                None if self.open.as_ref().is_some_and(|open| !preview::cursor().is_some_and(|at| contains(&open.area, at))) => self.close(),
+                // Pasek chowa się pod filmem albo grą także wtedy, gdy mysz stoi w miejscu.
+                None if self.open.as_ref().is_some_and(|open| !win::is_visible(open.panel) || !preview::cursor().is_some_and(|at| contains(&open.area, at))) => self.close(),
                 None => {}
             }
         }
@@ -172,7 +174,7 @@ impl Host {
             width: css(place.right - place.left),
             height: css(place.bottom - place.top),
         };
-        self.open = Some(Open { number: self.number, area, scale: screen.scale });
+        self.open = Some(Open { number: self.number, panel: HWND(panel as _), area, scale: screen.scale });
         *self.app.state::<Tips>().view.lock().unwrap() = Some(view.clone());
         let _ = self.app.emit_to(LABEL, "tip", view);
     }

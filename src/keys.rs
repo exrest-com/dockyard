@@ -7,7 +7,7 @@
 //! Klawisza możemy nie usłyszeć: Windows nie czeka na zajęty program, a nad oknem administratora w ogóle nas nie pyta.
 //! Otwiera wtedy swoje menu, więc patrzymy też, czy nie wyszło na wierzch, i stawiamy w jego miejscu nasze.
 
-use crate::{center::{self, Part}, dock::Dock, files, launchpad, report, show_popup, taskbar, win, Popup};
+use crate::{center::{self, Part}, dock::Dock, files, launchpad, native, report, show_popup, taskbar, win, Popup};
 use std::{
     cell::Cell,
     sync::{
@@ -27,7 +27,7 @@ use windows::Win32::{
     },
     UI::{
         Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK},
-        Input::KeyboardAndMouse::{GetAsyncKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, VIRTUAL_KEY, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT},
+        Input::KeyboardAndMouse::{GetAsyncKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, VIRTUAL_KEY, VK_CONTROL, VK_ESCAPE, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT},
         WindowsAndMessaging::{
             CallNextHookEx, GetMessageW, PostThreadMessageW, SetTimer, SetWindowsHookExW, UnhookWindowsHookEx, KBDLLHOOKSTRUCT, LLKHF_INJECTED, LLKHF_UP, MSG, EVENT_SYSTEM_FOREGROUND, WH_KEYBOARD_LL, WINEVENT_OUTOFCONTEXT, WM_QUIT, WM_TIMER,
         },
@@ -38,9 +38,9 @@ use windows::Win32::{
 const MENU: u8 = 1;
 const FILES: u8 = 2;
 const AGAIN: u32 = 60_000; // ms
-/// Tyle po klawiszu Win wysłanym przez program jego menu Windows jest zamierzone.
+/// Tyle po klawiszu Win wysłanym przez program albo po Ctrl+Esc menu Windows jest zamierzone.
 const MEANT: u64 = 3_000; // ms
-/// Kiedy ostatnio jakiś program sam nacisnął Win.
+/// Kiedy ostatnio ktoś otworzył menu Windows celowo.
 static SENT: AtomicU64 = AtomicU64::new(0);
 /// Okno człowieka, które było na wierzchu przed menu.
 static BEFORE: AtomicIsize = AtomicIsize::new(0);
@@ -142,6 +142,8 @@ fn listen(app: &AppHandle) -> Option<u32> {
                 let opened = match order {
                     // Tam, gdzie człowiek teraz pracuje.
                     Order::Menu => show_popup(&app, menu, win::screen_of(win::front()), None).map_err(|e| e.to_string()),
+                    // Pasek Windows widać, gdy nasz akurat nie działa. Wtedy jego Start otwiera się jak zwykle, bo człowiek mógł go kliknąć.
+                    Order::Instead if native::bars().into_iter().any(win::is_visible) => Ok(()),
                     Order::Instead => {
                         let closing = *app.state::<Dock>().popup.lock().unwrap() == Some(menu);
                         let done = show_popup(&app, menu, win::screen_of(win::front()), None).map_err(|e| e.to_string());
@@ -172,6 +174,7 @@ fn hook() -> Option<u32> {
         let Ok(mut hook) = hook.inspect_err(|e| eprintln!("klawisz Win: {e}")) else { return };
         // Wątek prawie zawsze śpi, a odpowiedzieć ma w ułamku sekundy także wtedy, gdy procesor jest cały zajęty.
         let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
+        BEFORE.store(win::front().0 as isize, Relaxed); // gra mogła stać na pełnym ekranie, zanim zaczęliśmy słuchać
         let fronts = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, None, Some(on_front), 0, 0, WINEVENT_OUTOFCONTEXT);
         let mut message = MSG::default();
         SetTimer(None, 0, AGAIN, None);
@@ -202,6 +205,9 @@ unsafe extern "system" fn on_key(code: i32, wparam: WPARAM, lparam: LPARAM) -> L
     }
     let pressed = |key: VIRTUAL_KEY| GetAsyncKeyState(key.0.into()) < 0;
     let bare = !pressed(VK_CONTROL) && !pressed(VK_SHIFT) && !pressed(VK_MENU);
+    if VIRTUAL_KEY(event.vkCode as u16) == VK_ESCAPE && pressed(VK_CONTROL) {
+        SENT.store(GetTickCount64(), Relaxed);
+    }
     let mut held = HELD.get();
     let verdict = held.hear(VIRTUAL_KEY(event.vkCode as u16), event.flags.contains(LLKHF_UP), pressed(VK_LWIN) || pressed(VK_RWIN), bare, WANTED.load(Relaxed));
     // W grze na pełnym ekranie Win zostaje taki, jaki był.
@@ -231,6 +237,9 @@ unsafe extern "system" fn on_front(_: HWINEVENTHOOK, _: u32, hwnd: HWND, _: i32,
     if owner == std::process::id() && !crate::is_app_window(hwnd) {
         return; // nasze menu albo okienko; człowiek wróci do tego, co było przed nim
     }
+    if win::class_name(hwnd) == "ForegroundStaging" {
+        return; // niewidoczne okno, przez które Windows przekazuje pierwszeństwo między grą a swoim menu
+    }
     let program = taskbar::process_path(owner).unwrap_or_default();
     if !is_windows_menu(&program) {
         BEFORE.store(hwnd.0 as isize, Relaxed);
@@ -246,7 +255,7 @@ fn is_windows_menu(program: &str) -> bool {
     program.rsplit('\\').next().is_some_and(|name| name.eq_ignore_ascii_case("StartMenuExperienceHost.exe"))
 }
 
-/// Czy menu Windows otworzyło się dlatego, że nie usłyszeliśmy klawisza. `sent`: ile milisekund temu Win nacisnął jakiś program.
+/// Czy menu Windows otworzyło się dlatego, że nie usłyszeliśmy klawisza. `sent`: ile milisekund temu otworzono je celowo.
 fn missed(wanted: u8, sent: u64, game: bool) -> bool {
     wanted & MENU != 0 && sent > MEANT && !game
 }

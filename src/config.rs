@@ -263,13 +263,17 @@ fn sift(value: Value, reads: &dyn Fn(&Value) -> bool) -> Option<Value> {
 
 impl Store {
     pub fn open(dir: PathBuf) -> Self {
+        let mut saved = true;
         let (data, writable, file) = match read_patiently(&dir.join("config.json")) {
             Ok(Some(bytes)) => match serde_json::from_slice(&bytes) {
                 Ok(config) => (config, true, serde_json::from_slice(&bytes).ok()),
                 // Uszkodzonego pliku nie nadpisujemy, żeby dało się go odratować.
                 Err(_) => match salvage(&bytes) {
-                    Some((config, sound)) => (config, set_aside(&dir), Some(sound)),
-                    None => (Config::default(), set_aside(&dir), None),
+                    Some((config, sound)) => {
+                        saved = false;
+                        (config, fs::copy(dir.join("config.json"), aside(&dir)).is_ok(), Some(sound))
+                    }
+                    None => (Config::default(), fs::rename(dir.join("config.json"), aside(&dir)).is_ok(), None),
                 },
             },
             Ok(None) => (Config::default(), true, None),
@@ -277,7 +281,14 @@ impl Store {
             Err(_) => (Config::default(), false, None),
         };
         let foreign = file.and_then(|file: Value| worth_keeping(&file, &data));
-        Self { dir, writable, foreign, data: Mutex::new(data) }
+        let store = Self { dir, writable, foreign, data: Mutex::new(data) };
+        // Uratowane ustawienia od razu wracają do pliku. Gdy to się nie uda, zostaje ten zepsuty i następny start uratuje je tak samo.
+        if !saved && writable {
+            if let Err(e) = store.write(&store.get()) {
+                eprintln!("ustawienia: {e}");
+            }
+        }
+        store
     }
 
     /// Zagląda do ustawień bez kopiowania; dla pętli, które robią to wiele razy na sekundę.
@@ -396,11 +407,10 @@ pub fn read_patiently(path: &Path) -> std::io::Result<Option<Vec<u8>>> {
     }
 }
 
-/// Odkłada uszkodzony plik pod unikalną nazwą. `false` oznacza, że został na miejscu.
-fn set_aside(dir: &Path) -> bool {
+/// Pod taką nazwą zostaje obok uszkodzony plik.
+fn aside(dir: &Path) -> PathBuf {
     let stamp = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |t| t.as_secs());
-    let copy = dir.join(format!("config.uszkodzony-{stamp}.json"));
-    fs::rename(dir.join("config.json"), copy).is_ok()
+    dir.join(format!("config.uszkodzony-{stamp}.json"))
 }
 
 #[cfg(test)]
@@ -557,7 +567,9 @@ mod tests {
         assert!(config.parts.music && !config.parts.weather);
         assert_eq!(serde_json::to_value(&config.look).unwrap()["base"], "macos");
         assert_eq!(config.items.iter().map(|item| item.name.as_str()).collect::<Vec<_>>(), ["Gra", "Druga"]);
-        // Cały plik leży obok, a po zapisie nowy ma też to, czego ta wersja nie zna.
+        // Uratowane zostaje także wtedy, gdy nikt niczego nie zmieni przed następnym uruchomieniem.
+        assert_eq!(serde_json::to_value(Store::open(dir.clone()).get()).unwrap(), serde_json::to_value(&config).unwrap());
+        // Cały plik leży obok, a nowy ma też to, czego ta wersja nie zna.
         store.update(|config| config.meters = false).unwrap();
         let names: Vec<_> = fs::read_dir(&dir).unwrap().flatten().map(|one| one.file_name().to_string_lossy().into_owned()).collect();
         let aside = names.iter().find(|name| name.starts_with("config.uszkodzony-")).expect("odłożony plik");

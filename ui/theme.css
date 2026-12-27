@@ -112,7 +112,7 @@ button {
 }
 
 /* Dymek z podpowiedzią (ui/tips.js), w każdym oknie taki sam. */
-.tip {
+.tipbox {
   position: fixed;
   inset: auto;
   width: max-content;
@@ -131,4 +131,4 @@ button {
   box-shadow: 0 0 0 1px var(--edge), 0 4px 12px rgb(0 0 0 / 35%);
   pointer-events: none;
 }
-.tip b { font-weight: 600; }
+.tipbox b { font-weight: 600; }

@@ -13,7 +13,7 @@ const EDGE = 5;
 /** Element dymka; tak samo wygląda w oknie strony i w osobnym. */
 export function bubble() {
   const node = document.createElement("div");
-  node.className = "tip";
+  node.className = "tipbox";
   node.ariaHidden = "true"; // czytnik ekranu ma już nazwę przycisku
   return node;
 }

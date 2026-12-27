@@ -240,8 +240,8 @@ fn run(app: AppHandle) {
             // Strona padła na dobre. Oddajemy pasek systemowy i kończymy, żeby dało się program normalnie uruchomić od nowa.
             // Paski odłączonych monitorów się nie liczą, a kopiowanie plików i instalowanie mają się najpierw skończyć.
             if panels.iter().take(natives.len()).any(|p| p.ready && p.missed > GIVE_UP) {
-                native::release();
                 if crate::files::finished().and_then(|_| crate::install::idle(&app)).is_ok() {
+                    native::release(); // na stałe, więc dopiero teraz; pasek Windows wrócił już sam, gdy nasz zamilkł
                     app.exit(1);
                     return;
                 }

@@ -1141,7 +1141,11 @@ fn main() {
         .plugin(page::revive())
         .on_page_load(|page, load| {
             if load.event() == PageLoadEvent::Finished && page.label() != music::PLAYER {
-                update::alive();
+                // Autostart dopiero teraz: gdyby ta wersja nie wstała, wróci poprzednia, a ona zna tylko dawny wpis. Kopie do prób go nie ruszają.
+                if update::alive() && !cfg!(debug_assertions) {
+                    let app = page.app_handle().clone();
+                    std::thread::spawn(move || autostart::settle(&app));
+                }
             }
         })
         .invoke_handler(music::fenced(tauri::generate_handler![
@@ -1389,10 +1393,6 @@ fn main() {
             words::set(words::Language::System); // ustawienia z pierwszego uruchomienia mają w sobie słowa, na przykład zwrot wywołujący asystenta
             app.manage(Store::open(app.path().app_config_dir()?));
             language::start(app.handle());
-            // Kopie do prób nie ruszają autostartu prawdziwego programu.
-            if !cfg!(debug_assertions) {
-                autostart::settle(app.handle());
-            }
             app.manage(Dock::default());
             app.manage(Icons::default());
             app.manage(Pins::default());
