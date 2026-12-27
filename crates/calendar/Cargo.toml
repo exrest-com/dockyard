@@ -1,0 +1,23 @@
+[package]
+name = "calendar"
+version = "0.1.0"
+description = "Kalendarz z adresu iCal, tylko do odczytu: pobranie, odczytanie pliku i wydarzenia z wybranych dni"
+edition = "2021"
+license.workspace = true
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+windows-future = "0.2" # odpowiedź serwera z limitem czasu
+
+[dependencies.windows]
+version = "0.61"
+features = [
+  "Foundation",
+  "Storage_Streams",
+  "Web_Http",
+  "Web_Http_Filters",
+  "Web_Http_Headers",
+  "Win32_Foundation",
+  "Win32_Security",
+  "Win32_Security_Credentials",
+]

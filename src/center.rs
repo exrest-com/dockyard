@@ -141,9 +141,10 @@ pub fn set(app: &AppHandle, part: Part, on: bool) -> Reply<()> {
 
 /// Okienko i duże okno Centrum.
 pub const WINDOWS: [&str; 2] = ["center", center_window::LABEL];
-/// Które z kolei w menu jest „Asystent”. Kolejność ustala `SECTIONS` w ui/center.js.
-pub const ASSISTANT: usize = 4;
+/// Które z kolei w menu są te działy. Kolejność ustala `SECTIONS` w ui/center.js.
+pub const ASSISTANT: usize = 5;
 pub const WIDGETS: usize = 2;
+pub const CONNECTIONS: usize = 3;
 
 /// Otwiera Centrum w tym dziale: w dużym oknie, jeśli stoi na ekranie, a inaczej w okienku na tym monitorze.
 /// `at` to miejsce w dziale, do którego strona ma się przewinąć.
@@ -164,7 +165,7 @@ pub fn open_at(app: &AppHandle, section: usize, at: Option<&str>, screen: Option
     Ok(())
 }
 
-/// Widgety, których okienko ma zębatkę. Nazwy znają też `gear` w ui/gear.js i `SPOTS` w ui/center.js.
+/// To, czego okienko ma zębatkę. Nazwy znają też `gear` w ui/gear.js i `SPOTS` w ui/center.js.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Widget {
@@ -172,6 +173,8 @@ pub enum Widget {
     Limits,
     Openbot,
     Notices,
+    /// Kalendarz pod zegarem: połączone kalendarze.
+    Calendar,
 }
 
 impl Widget {
@@ -181,16 +184,24 @@ impl Widget {
             Widget::Limits => "limits",
             Widget::Openbot => "openbot",
             Widget::Notices => "notices",
+            Widget::Calendar => "calendar",
+        }
+    }
+
+    fn section(self) -> usize {
+        match self {
+            Widget::Calendar => CONNECTIONS,
+            _ => WIDGETS,
         }
     }
 }
 
-/// Zębatka w okienku widgetu: od razu jego ustawienia, na tym samym monitorze.
+/// Zębatka w okienku: od razu jego ustawienia, na tym samym monitorze.
 #[tauri::command]
 pub async fn widget_settings(window: WebviewWindow, widget: Widget) -> Reply<()> {
     let app = window.app_handle().clone();
     let screen = window.hwnd().ok().and_then(|h| win::screen_of(HWND(h.0)));
-    spawn_blocking(move || open_at(&app, WIDGETS, Some(widget.at()), screen)).await.map_err(|e| e.to_string())?
+    spawn_blocking(move || open_at(&app, widget.section(), Some(widget.at()), screen)).await.map_err(|e| e.to_string())?
 }
 
 /// Wieści o asystencie dla jego ustawień. Osobno od `agent`, bo tam lecą też słowa i głośność, po kilkanaście razy na sekundę.
@@ -247,12 +258,12 @@ mod tests {
 
     /// Numer działu zna strona i program, a rozjechałyby się po cichu.
     #[test]
-    fn the_assistant_has_its_place_in_the_menu() {
+    fn sections_have_their_places_in_the_menu() {
         let page = include_str!("../ui/center.js");
         let menu = page.split_once("const SECTIONS = [").unwrap().1.split_once("\n];").unwrap().0;
         let names: Vec<_> = menu.lines().filter_map(|line| line.trim().strip_prefix("{ name: t(\"")?.split('"').next()).collect();
-        assert_eq!(names, ["Wygląd", "Nakładki", "Widgety", "Wentylatory", "Asystent", "Program"]);
-        assert_eq!((names[ASSISTANT], names[WIDGETS]), ("Asystent", "Widgety"));
+        assert_eq!(names, ["Wygląd", "Nakładki", "Widgety", "Połączenia", "Wentylatory", "Asystent", "Program"]);
+        assert_eq!((names[ASSISTANT], names[WIDGETS], names[CONNECTIONS]), ("Asystent", "Widgety", "Połączenia"));
     }
 
     /// Nazwa, której strona nie zna, otworzyłaby dział, ale nie pokazała miejsca.
@@ -261,9 +272,9 @@ mod tests {
         let page = include_str!("../ui/center.js");
         let spots = page.split_once("const SPOTS = {").unwrap().1.split_once("\n};").unwrap().0;
         let names: Vec<_> = spots.lines().filter_map(|line| line.trim().split_once(": ").map(|(name, _)| name)).collect();
-        let all = [Widget::Music, Widget::Limits, Widget::Openbot, Widget::Notices];
-        assert_eq!(names, all.map(Widget::at));
+        let all = [Widget::Music, Widget::Limits, Widget::Openbot, Widget::Notices, Widget::Calendar];
         for widget in all {
+            assert!(names.contains(&widget.at()), "{}", widget.at()); // strona sama prowadzi też w inne miejsca
             assert_eq!(json!(widget), widget.at());
         }
     }

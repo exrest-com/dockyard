@@ -8,6 +8,7 @@ The interface is in English and Polish, and the code comments are in Polish.
 
 - **Bar and shelf**: open programs with window previews, and shortcuts dragged straight from the desktop. Separators split the shelf into groups, and the Recycle Bin stands at its right end.
 - **Pop-ups**: Start, search, calendar, notifications, hidden icons. The Windows key opens our Start, or Launchpad where the style has it.
+  With a connected calendar (Google Calendar or any other with an iCal address) the one under the clock also shows the events: dots under the days and a list under the month.
 - **Launchpad**: every program on the whole screen, in pages and folders. It belongs to styles like macOS; the dock stays above it. The size of the icons and the number of columns
   and rows are set in Launchpad itself (the button next to the search field, or a right click on an empty place) and in Dockyard Center.
 - **Files** (Pliki): our own file window, with tiles in the Dockyard style and columns in the macOS style. Windows itself copies, moves and asks about conflicts,
@@ -20,6 +21,7 @@ The interface is in English and Polish, and the code comments are in Polish.
 - **Styles**: the bar at the bottom with a shelf, or a thin bar at the top with a dock, as in macOS. Order, widths and colours can be changed on the preview,
   and a style is one file that can be shared. See [styles.md](styles.md). The picture on the Start button is chosen separately: one of ours or any picture from the disk.
 - **Dockyard Center**: in Overlays and Widgets you can turn each of these parts on and off on a live preview of the desktop. Under it is a row of tiles, and each opens a page of its own with the switch and the settings of that part (`ui/center-tabs.js`).
+  Connections (Połączenia) has the same tiles for what Dockyard gets from elsewhere: calendars, and OpenBot, GitHub, the AI accounts and the player, which say how they are and lead to their pages in Widgets.
   Fans (Wentylatory) opens on temperatures and one tile per fan: its revolutions and who steers it. A tile opens that fan alone, with its curve as a chart and as exact numbers.
   Dockyard can drive the fans of the graphics card along these curves (NVIDIA only for now, off by default).
   A second switch reads temperatures and speeds from the motherboard and processor, and lets you take selected fan and pump headers
@@ -98,6 +100,7 @@ The choice is in the Program section of Dockyard Center (`src/language.rs`). Unt
 | `crates/chat`, `crates/codex` | conversation through Claude Code and through Codex; `usage.rs`, `gemini.rs` and `crates/codex/src/limits.rs` read the limits |
 | `crates/voice` | listening and speaking on the computer, without the internet |
 | `crates/openbot` | OpenBot: where it is, its version, and its agents with their routines, through its own command, or from a server, with an address and a key |
+| `crates/calendar` | calendars from iCal addresses: getting the file, reading it, and working out repeated events and time zones |
 | `crates/controls` | volume, brightness, Wi-Fi, Bluetooth, music, system load |
 | `crates/files` | files and folders for the Files window: lists, search, copying, moving and undo through Windows, clipboard, dragging |
 | `crates/fans` | fans: curves, safeguards and the service that changes speeds |
@@ -307,6 +310,21 @@ The bell next to the clock opens our own list of what Windows keeps in its notif
 - A click opens the program, or brings its window to the front. Windows gives other programs no way to “click” a notification, so it does not lead to a particular conversation.
 - `ui/notices-words.js` has the bell and the texts shared by the bar, the pop-up and Dockyard Center, `ui/notices-bar.js` the bell on the bar.
 
+## Calendars
+
+A person pastes the address of a calendar in the Connections section of Dockyard Center (`ui/center-calendars.js`), up to eight of them. For Google Calendar it is the “Secret address in iCal format” ([Google's help](https://support.google.com/calendar/answer/37648)),
+and any other calendar published in this format works too. There is no signing in and no key of Google Cloud, and such an address allows only reading.
+
+- Anyone who knows the address can see the whole calendar, so it is kept like a password: in Windows Credential Manager, as “Dockyard: Calendar 1” and so on (`crates/calendar/src/secret.rs`). It is saved only after a calendar was really found there. `config.json` has the number, name, colour and switch of each calendar. A page, an event and a log get the name of the server and nothing more, and `Link` does not print the address. The assistant and other programs have no way to it, nor to the events.
+- `crates/calendar/src/link.rs` asks through `Windows.Web.Http`: only HTTPS (`webcal://` becomes `https://`), no names or passwords in the address, at most three redirects, each checked the same way, 32 MB and 60 seconds.
+- `src/calendars.rs` has one thread. It asks about every switched on calendar every 30 minutes, and at once when the pop-up or the page opens and the answer is older than 5 minutes. After a failure it waits 1, 2, 4… up to 30 minutes, the last events stay, and the pages say what is wrong. Without a calendar it sleeps and nothing is asked. How soon a change gets into the file is up to the calendar's own server.
+- The events are only in memory. `Calendar::between` works out the ones between two moments, also from repeated events, and the pages ask for the month they show and for the next two weeks. Times without a zone and whole days belong to the clock of the person who looks, so these come with a day to spare and `ui/agenda.js` picks the right ones.
+- The file is written by somebody else. The parser never stops the program, skips what it does not understand, and the work on repeated events has a limit. Titles and places are put on the page only as text, and “Join” opens only an address that starts with `https://meet.google.com/`.
+- A repeated event keeps its local hour when the clocks change, by the rules of the zone given in the file (`VTIMEZONE`). A zone that the file does not describe is read as the time of this computer.
+- Not supported, so only the first date of such an event is shown: weeks of the year and days of the year (`BYWEEKNO`, `BYYEARDAY`), repeating more often than daily, several hours in one rule, and calendars other than the Gregorian one. A change made to “this and following events” is read as a change of that one event.
+- The pop-up has a fixed window and a card as high as its content (`hug`, `quick_fit`). Choosing a day does not change the height, because the card stands by the bar and the days would move away from under the pointer. The colours of calendars are in `ui/calendar-tones.css`, and the program knows only their names.
+- The hint of the clock on the bar has a second line with the next event of today (`ui/events-next.js`).
+
 ## Dockyard Center in two places
 
 `ui/center.html` is one page for the pop-up and for the large window (label `center-window`, class `big` on `<html>`). What is different in the window is in `ui/center-window.css` and `ui/center-window.js`.
@@ -314,7 +332,7 @@ Both can be open at once, so a change made in one has to be sent as an event tha
 The menu on the left is the same in both, and `center-window.mjs` compares it down to every computed style. A section that is large and rarely visited can load its code on the first visit (`load` in `SECTIONS`), as the assistant's does (`ui/center-assistant.js`).
 
 `center::open_at` in `src/center.rs` opens Dockyard Center on a chosen section: in the large window when it can be seen, otherwise in the pop-up. The number of the section is written twice, in `SECTIONS` and in `src/center.rs`, and a test compares them.
-The pop-ups of music, limits and OpenBot have a gear in the corner (`ui/gear.js`) and no settings of their own. It calls `widget_settings` with a name from a closed list. The name waits in the note of the window as `at`, and `arrive` in `ui/center.js` takes it once somebody looks at the page: it scrolls to the settings of that widget and marks them for a moment. So it works the same for an open Center, a closed one and a page that is still loading. A new gear is one entry in `Widget` and one in `SPOTS`, and a test compares them.
+The pop-ups of music, limits, OpenBot and, once a calendar is connected, the calendar have a gear in the corner (`ui/gear.js`) and no settings of their own. It calls `widget_settings` with a name from a closed list. The name waits in the note of the window as `at`, and `arrive` in `ui/center.js` takes it once somebody looks at the page: it scrolls to the settings of that widget and marks them for a moment. The buttons in Connections lead to Widgets through the same `lead`. So it works the same for an open Center, a closed one and a page that is still loading. A new gear is one entry in `Widget` and one in `SPOTS`, and a test compares them.
 Where YouTube Music opens, what Aeri is and whether music from other programs is shown are only in the Widgets section. When a player cannot be opened, the music pop-up says so and has a button that leads there.
 
 The music pop-up can also shuffle, repeat and change the volume of the player:

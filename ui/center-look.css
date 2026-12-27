@@ -76,10 +76,10 @@
 .style .extra { position: absolute; top: 7px; right: 7px; width: 26px; height: 26px; margin: 0; color: var(--text); background: var(--solid); opacity: 0; transition: opacity .15s; }
 .style:is(:hover, :focus-within) .extra { opacity: .9; }
 .style .extra:focus-visible { box-shadow: 0 0 0 2px var(--focus); }
-.sure { display: none; }
-.asking .sure { position: absolute; inset: 0; display: grid; align-content: center; justify-items: center; gap: 11px; padding: 0 14px; text-align: center; background: var(--solid); animation: come .2s var(--ease); }
-.sure b { max-width: 100%; overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
-.sure span { display: flex; gap: 6px; }
+.style .sure { display: none; }
+.style.asking .sure { position: absolute; inset: 0; display: grid; align-content: center; justify-items: center; gap: 11px; padding: 0 14px; text-align: center; background: var(--solid); animation: come .2s var(--ease); }
+.style .sure b { max-width: 100%; overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.style .sure span { display: flex; gap: 6px; }
 
 .folder { display: grid; align-content: center; justify-items: center; gap: 9px; min-height: 134px; padding: 12px 22px; text-align: center; background: none; outline: none; box-shadow: inset 0 0 0 1px var(--line); transition: background .15s; }
 .folder:hover { background: var(--raised); }

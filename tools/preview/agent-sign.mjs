@@ -81,7 +81,7 @@ for (const [file, label] of [["assistant.html", "assistant"], ["island.html", "i
   logs.push(...P.log); await P.close();
 }
 
-const OPEN = `document.querySelectorAll(".section")[4].click(); for (let i = 0; i < 160 && !document.querySelector("#page .marks"); i++) await new Promise((r) => setTimeout(r, 50)); await new Promise((r) => setTimeout(r, 300))`;
+const OPEN = `document.querySelectorAll(".section")[5].click(); for (let i = 0; i < 160 && !document.querySelector("#page .marks"); i++) await new Promise((r) => setTimeout(r, 50)); await new Promise((r) => setTimeout(r, 300))`;
 { // ---- choosing ----
   const P = await centre(); await P.run(OPEN);
   const state = () => P.run(`${MOVES} const picks = [...document.querySelectorAll(".mark-pick[data-pick]")], on = picks.filter((node) => node.ariaPressed === "true").map((node) => node.firstChild.dataset.mark), box = picks[0].parentNode.getBoundingClientRect(); return { all: picks.map((node) => node.firstChild.dataset.mark).join(), on: on.join(), said: picks.every((node) => node.textContent && !node.title), fits: picks.every((node) => node.scrollWidth <= node.clientWidth && node.getBoundingClientRect().right <= box.right), moves: moves(), preview: document.querySelector('.bit[data-part="assistant"] .orb, [data-piece="assistant"] .orb')?.dataset.mark }`);
