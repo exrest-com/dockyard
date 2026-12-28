@@ -32,6 +32,9 @@
 .close:hover { background: var(--danger); color: var(--on-accent); }
 .close svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; }
 
+/* Obok doku z boku ekranu karty stoją jedna pod drugą. */
+#panel.stacked { flex-direction: column; }
+
 /* Na .shot system rysuje żywy obraz okna i zakrywa wszystko, co jest pod spodem.
    Duża ikona zostaje widoczna tylko wtedy, gdy obrazu nie ma. */
 .stage { display: grid; place-items: center; }

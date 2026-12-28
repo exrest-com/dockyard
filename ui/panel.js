@@ -1,12 +1,14 @@
 import { orb } from "./agent.js";
 import { ago, count, face, GITHUB, sentence, SIGNS } from "./changes.js";
 import { el, iconFor, invoke, label, listen, onLook, onShift, reconcile, warms, warmsMenu } from "./common.js";
+import { onWheel } from "./level.js";
 import { createLimits, shapeOf } from "./limits-bar.js";
 import { createMeters } from "./meters.js";
 import { createOpenbot } from "./openbot-bar.js";
 import { pace, rest } from "./pace.js";
+import { createMemory } from "./panel-memory.js";
 import { follow, NEXT, NOTE, paintCover, position, press, PREVIOUS, TOGGLE } from "./player.js";
-import { degrees, describe, slowly } from "./sky.js";
+import { beside, degrees, describe, facts, slowly, useUnit } from "./sky.js";
 import { paint as paintSign } from "./start-icon.js";
 import { locale, t } from "./words.js";
 
@@ -85,6 +87,8 @@ function showStatus(next) {
 
 /** Głośność samego odtwarzacza; kreska, gdy nie ma czego ściszać. */
 function showLoudness(now) {
+  if (player !== (now?.player ?? null)) drops.music(); // ruch był dla poprzedniego
+  player = now?.player ?? null;
   const level = !now || now.muted ? 0 : now.level;
   $("music-volume").lastElementChild.textContent = now ? level : "–";
   $("music-volume").style.setProperty("--at", level / 100);
@@ -105,7 +109,8 @@ const KIN_NAMES = { nav: t("Aplikacje", "Apps"), aside: "System" };
 const ORDER = ["title", "weather", "music", "github", "limits", "openbot", "meters"];
 /** Coraz węższe zegary i limity. „tight” to przy limitach same liczby obok pierścieni. */
 const SHAPES = { meters: [[], ["bare"], ["bare", "few"]], limits: [[], ["short"], ["short", "tight"], ["bare"], ["bare", "few"]] };
-const LONE = 86; // węższe limity to jedno konto, a węższy OpenBot sam znak
+const WORDY = 300; // długa nazwa miejscowości nie rozpycha paska
+const LONE = 86; // węższe limity to same pierścienie wszystkich kont, a węższy OpenBot sam znak
 const BRIEF = 110; // na krótszy napis obok znaku OpenBota szkoda miejsca
 
 const areas = { left: $("left"), center: $("center"), right: $("right") };
@@ -182,8 +187,17 @@ function meterSizes(box) {
   return known.list;
 }
 
+/** Pasek po starcie od razu stoi tak, jak przed zamknięciem, a treść wchodzi na swoje miejsca. */
+const memory = createMemory(`bar ${label}`, ["weather", "github", "limits", "openbot"], (name) => [look.style.bar.look, look.style.bar.height, look.style.widths[name]].join(), () => lay());
+
 /** Ile widget chce miejsca (`want`), ile musi mieć (`min`) i ile weźmie z danego (`fit`). */
 function widget(node) {
+  const usual = measured(node);
+  const kept = memory.width(usual.name);
+  return kept ? { ...usual, want: kept, fit: (room) => (kept <= room ? kept : usual.fit(room)) } : usual;
+}
+
+function measured(node) {
   const { widths } = look.style;
   const name = node.dataset.piece;
   if (name === "meters") {
@@ -192,11 +206,12 @@ function widget(node) {
   }
   if (name === "limits") {
     const list = meterSizes(node);
-    const [whole, bare, few] = [list[0], ...list.slice(-2)];
-    const want = widths.limits === null ? whole : widths.limits < LONE ? few : Math.max(widths.limits, bare);
+    const [whole, tight, bare, few] = [list[0], ...list.slice(-3)];
+    // Liczby są ważniejsze od podanej szerokości: przy trzecim koncie nie znikają, dopóki na pasku jest na nie miejsce.
+    const want = widths.limits === null ? whole : widths.limits < LONE ? bare : Math.max(widths.limits, tight);
     // Podana szerokość to najwyżej tyle. Widget jest tak szeroki jak to, co w nim widać, bo zapas rozsuwałby pierścienie.
     const fit = (room) => list.find((width) => width <= Math.min(want, room));
-    return { name, node, want, min: few, fair: want > few ? bare : few, fit };
+    return { name, node, want, min: few, fair: bare, fit };
   }
   if (name === "music" || name === "github") {
     const small = cell + 8;
@@ -213,10 +228,12 @@ function widget(node) {
     const least = Math.min(natural, BRIEF);
     return { name, node, natural, want, min: small, fit: (room) => (Math.min(want, room) < least ? small : Math.min(want, room)) };
   }
-  const want = name === "weather" ? (widths.weather ?? natural) : Math.min(natural, 240);
+  // Bez napisu obok stopni nie ma czym wypełnić szerszego pola.
+  const bare = name === "weather" && $("weather-text").hidden;
+  const want = name !== "weather" ? Math.min(natural, 240) : bare ? Math.min(widths.weather ?? natural, natural) : (widths.weather ?? Math.min(natural, WORDY));
   const min = Math.min(want, 64);
   // Gdy na opis pogody zostałoby tylko parę liter, widget od razu zwija się do obrazka i stopni.
-  const legible = name === "weather" ? natural - widthOf($("weather-text")) + SCRAP : 0;
+  const legible = bare ? natural : name === "weather" ? natural - widthOf($("weather-text")) + SCRAP : 0;
   return { name, node, natural, want, min, fit: (room) => (room < want && room < legible ? min : Math.min(want, room)) };
 }
 
@@ -305,6 +322,7 @@ function lay() {
   }
   const grown = span(sum(center.all.filter(({ width }) => width), ({ width }) => width)) - middle;
   align(left.all, center.all, right.all, { gap, whole, start: EDGE + share + APART - grown / 2 });
+  for (const { name, node, width } of [left, center, right].flatMap(({ all }) => all)) if (width && !node.classList.contains("loud")) memory.keep(name, width);
   runMeters();
 }
 
@@ -315,7 +333,7 @@ function place(one, free) {
   node.classList.toggle("gone", !width);
   if (!width) return;
   if (name === "meters" || name === "limits") {
-    const shape = SHAPES[name][sizes[name].list.findIndex((least) => least <= width)];
+    const shape = SHAPES[name][sizes[name].list.findIndex((least) => least <= width)] ?? SHAPES[name].at(-1);
     for (const look of ["short", "tight", "bare", "few"]) node.classList.toggle(look, shape.includes(look));
     if (name === "limits") node.style.width = `${width}px`;
   } else if (name === "music" || name === "github") {
@@ -335,7 +353,7 @@ function place(one, free) {
       node.classList.toggle("small", width === cell + 8);
       node.classList.toggle("tight", width < natural); // napis jest ważniejszy od drugiej i trzeciej twarzy
     }
-    if (name === "weather") node.classList.toggle("small", text.clientWidth < Math.min(SCRAP, text.scrollWidth));
+    if (name === "weather") node.classList.toggle("small", text.hidden ? width < Math.floor(natural) : text.clientWidth < Math.min(SCRAP, text.scrollWidth));
   }
 }
 
@@ -370,10 +388,10 @@ function align(left, center, right, { gap, whole, start }) {
 
 /* ---- głośność kółkiem myszy ---- */
 
-const LINGER = 1200; // tyle po ostatnim ruchu widać głośność zamiast zwykłej treści
 /* Nad muzyką kółko ścisza sam odtwarzacz, a nad ikonami dźwięku cały komputer. */
+let player = null; // czyją głośność widać
 const wheels = {
-  music: (by) => invoke("music_turn", { by }),
+  music: async (by) => player && invoke("music_turn", { id: player, by }),
   status: (by) => invoke("quick_set", { change: { what: "turn", by } }),
 };
 let aboutStatus = "";
@@ -384,43 +402,7 @@ function drawHint() {
   box.title = box.classList.contains("turning") ? "" : aboutStatus;
 }
 
-for (const [id, send] of Object.entries(wheels)) {
-  const box = $(id);
-  let turn = 0; // ruch, który jeszcze nie poszedł
-  let sending = false;
-  /** W drodze jest najwyżej jedno polecenie, a ruchy z tego czasu idą razem jako następne. */
-  const sendTurn = async () => {
-    if (sending) return;
-    sending = true;
-    while (turn) {
-      const by = Math.max(-100, Math.min(100, turn));
-      turn = 0;
-      await send(by).catch((reason) => console.error(reason));
-    }
-    sending = false;
-  };
-  let rest = 0;
-  let timer = 0;
-  const settle = () => {
-    clearTimeout(timer);
-    box.classList.remove("turning");
-    drawHint();
-  };
-  box.addEventListener("pointerdown", settle); // kto klika, chce już przycisków, a nie głośności
-  box.addEventListener("wheel", (event) => {
-    event.preventDefault();
-    rest += event.wheelDeltaY / 60; // ząbek myszy to zawsze 120, czyli 2%; gładzik daje drobniejsze ruchy
-    const by = Math.trunc(rest);
-    if (!by) return;
-    rest -= by;
-    turn += by;
-    box.classList.add("turning");
-    clearTimeout(timer);
-    timer = setTimeout(settle, LINGER);
-    drawHint();
-    sendTurn();
-  }, { passive: false });
-}
+const drops = Object.fromEntries(Object.entries(wheels).map(([id, send]) => [id, onWheel($(id), send, drawHint)]));
 
 /* ---- zegar ---- */
 
@@ -509,24 +491,36 @@ invoke("agent_state").then((state) => hark(state?.voice));
 
 let drawn = "";
 let retry = 0;
+let forecasts = 0;
 let pause = 5_000; // zaraz po starcie sieć bywa jeszcze niegotowa, więc pierwsza powtórka jest szybka
 async function showWeather() {
   clearTimeout(retry);
+  const turn = (forecasts += 1);
   try {
-    const { place, show_place, data } = await invoke("weather");
+    const weather = await invoke("weather");
+    if (turn !== forecasts) return; // tymczasem zmieniło się miejsce albo wygląd
+    const { place, show_place, options, data } = weather;
     pause = 5_000;
-    if (!data) return;
+    if (!data) return memory.settle("weather");
     const now = data.current;
-    const { icon, text } = describe(now.weather_code, now.is_day);
+    const { icon } = describe(now.weather_code, now.is_day);
+    useUnit(options?.unit);
+    const known = facts(weather);
     if (icon !== drawn) { // ten sam obrazek nie zaczyna ruchu od nowa
       $("weather-icon").innerHTML = drawn = icon;
       slowly($("weather-icon"));
     }
     $("weather-now").textContent = degrees(now.temperature_2m);
-    $("weather-text").textContent = text;
-    $("weather").title = `${show_place ? `${place.name}: ` : ""}${text}, ${t("odczuwalna", "feels like")} ${degrees(now.apparent_temperature)}`;
+    $("weather-text").textContent = beside(weather, known);
+    $("weather-text").hidden = !$("weather-text").textContent;
+    // Dymek mówi wszystko, niezależnie od tego, co jest na pasku.
+    const signed = show_place || options?.beside === "place";
+    const today = [known.range && `${t("Dziś", "Today")} ${known.range}`, known.rain].filter(Boolean).join(", ");
+    $("weather").title = [`${signed ? `${place.name}: ` : ""}${degrees(now.temperature_2m)}, ${known.text}`, known.feels, today].filter(Boolean).join("\n");
+    memory.settle("weather");
     lay();
   } catch (reason) {
+    if (turn !== forecasts) return;
     // Zostaje ostatnia znana pogoda; kolejna próba za chwilę.
     $("weather").title = String(reason);
     if (!drawn) $("weather-text").textContent = t("Pogoda", "Weather"); // miejscowość jest ustawiona, tylko prognozy jeszcze nie ma
@@ -693,6 +687,8 @@ function showGithub({ on, ready, trouble, latest: newest, unread, arrived }) {
   const change = BROKEN.includes(trouble?.kind) ? null : newest;
   const box = $("github");
   box.hidden = !on;
+  memory.settle("github");
+  if (!on && look) memory.keep("github", 0); // odpowiedź bywa szybsza od wyglądu paska
   const badge = $("github-count");
   const more = unread > Number(badge.dataset.unread ?? 0);
   badge.hidden = !unread;
@@ -729,12 +725,12 @@ invoke("github_news").then((news) => {
 
 /* ---- limity ---- */
 
-const limits = createLimits($("limits"), () => lay(), (button, id) => opens(button, "limits", id));
+const limits = createLimits($("limits"), () => lay(), (button, id) => opens(button, "limits", id), () => memory.settle("limits"));
 setInterval(() => visible && parts.limits && limits.draw(), 30_000);
 
 /* ---- OpenBot ---- */
 
-const openbot = createOpenbot($("openbot"), () => lay());
+const openbot = createOpenbot($("openbot"), () => lay(), () => memory.settle("openbot"));
 setInterval(() => visible && parts.openbot && openbot.draw(), 30_000);
 
 /* ---- zegary ---- */
@@ -774,6 +770,7 @@ onLook((next) => {
   document.documentElement.style.setProperty("--cell", `${cell}px`);
   document.documentElement.classList.toggle("low", height < LOW);
   document.body.classList.toggle("glass", strip);
+  if (memory.width("github")) $("github").hidden = false; // czy jest włączony, wiadomo dopiero po chwili
   arrange();
   showGroups();
 });

@@ -1,11 +1,12 @@
-//! Podgląd okien aplikacji nad jej kafelkiem: karty rysuje strona, a żywe miniatury na nich DWM.
+//! Podgląd okien aplikacji nad jej kafelkiem, a z boku ekranu obok niego: karty rysuje strona, a żywe miniatury na nich DWM.
 //!
-//! Okno jest przezroczystym pasem na całą szerokość monitora, przyciętym do samego panelu.
+//! Okno jest przezroczystym pasem na całą szerokość monitora (przy doku z boku na całą wysokość), przyciętym do samego panelu.
 //! Dzięki temu przejście na inny kafelek nie zmienia rozmiaru WebView i nic przy tym nie miga.
 
 use crate::{
     config::Store,
     dock::Dock,
+    edge::Side,
     overlay, spare,
     taskbar::{self, Taskbar},
     win::{self, contains, Screen},
@@ -42,6 +43,7 @@ use windows::{
 
 pub const LABEL: &str = "preview";
 const HEIGHT: f64 = 440.0; // wysokość pasa w pikselach CSS; panel musi się w nim zmieścić
+const WIDTH: f64 = 372.0; // szerokość pasa obok doku z boku; najszersza jest lista tytułów w ui/preview.css
 const DWELL: Duration = Duration::from_millis(250);
 const AWAY: Duration = Duration::from_millis(200);
 const TICK: Duration = Duration::from_millis(25);
@@ -113,11 +115,15 @@ struct View {
     windows: Vec<Card>,
     /// Środek kafelka i miejsce, w którym zaczyna się pas, w pikselach CSS od rogu monitora.
     center: f64,
+    left: f64,
     top: f64,
     width: f64,
     height: f64,
     /// Panel wisi pod paskiem, zamiast stać nad nim.
     below: bool,
+    /// Krawędź, przy której stoi pasek albo dok. Przy doku z boku `middle` to środek kafelka w pionie, liczony od góry pasa.
+    side: Side,
+    middle: f64,
 }
 
 #[derive(Clone, Serialize)]
@@ -205,7 +211,7 @@ struct Open {
     area: RECT,
     frame: Option<RECT>,
     strip: RECT,
-    below: bool,
+    side: Side,
     monitor: RECT,
     scale: f64,
     away: Option<Instant>,
@@ -385,14 +391,8 @@ impl Host {
 
     fn show(&mut self, tile: Tile) {
         self.pending = None;
-        let Some(Place { area, bar, below, screen }) = tile.locate(&self.app) else { return };
-        let height = (HEIGHT * screen.scale).round() as i32;
-        let (top, bottom) = if below {
-            (bar.bottom, (bar.bottom + height).min(screen.monitor.bottom))
-        } else {
-            ((bar.top - height).max(screen.monitor.top), bar.top)
-        };
-        let strip = RECT { top, bottom, ..screen.monitor };
+        let Some(Place { area, bar, side, screen }) = tile.locate(&self.app) else { return };
+        let strip = strip(side, &bar, &screen);
         let before = self.open.take();
         if before.as_ref().is_some_and(|b| b.strip != strip) {
             self.vanish();
@@ -406,7 +406,7 @@ impl Host {
             // Stary panel jest na ekranie, dopóki strona nie narysuje nowego.
             frame: before.filter(|b| b.strip == strip).and_then(|b| b.frame),
             strip,
-            below,
+            side,
             monitor: screen.monitor,
             scale: screen.scale,
             away: None,
@@ -439,10 +439,13 @@ impl Host {
             name: group.name,
             windows,
             center: css((open.area.left + open.area.right) / 2 - open.monitor.left),
+            left: css(open.strip.left - open.monitor.left),
             top: css(open.strip.top - open.monitor.top),
             width: css(open.strip.right - open.strip.left),
             height: css(open.strip.bottom - open.strip.top),
-            below: open.below,
+            below: open.side == Side::Top,
+            side: open.side,
+            middle: css((open.area.top + open.area.bottom) / 2 - open.strip.top),
         };
         let _ = self.app.emit_to(LABEL, "open", view);
     }
@@ -478,7 +481,7 @@ impl Host {
         let Some(open) = self.open.as_mut().filter(|open| !open.closing) else { return };
         let Some(cursor) = cursor() else { return };
         // Szczelina między kafelkiem a panelem też się liczy, inaczej wolny ruch gubiłby podgląd.
-        let bridge = open.frame.map(|f| if open.below { RECT { bottom: f.top, ..open.area } } else { RECT { top: f.bottom, ..open.area } });
+        let bridge = open.frame.map(|f| bridge(open.side, &open.area, &f));
         let zone = [Some(open.area), open.frame, bridge];
         let inside = zone.iter().flatten().any(|r| contains(r, cursor));
         if inside {
@@ -551,11 +554,16 @@ impl Tile {
         let area = self.area.at((window.left, window.top), screen.scale);
         // Okno doku jest dużo większe od samego doku, a ikony rosną pod kursorem i rozsuwają sąsiednie.
         let Some(bar) = app.state::<Dock>().bar_of(self.panel) else {
-            return Some(Place { area, bar: window, below: window.top <= screen.monitor.top, screen });
+            let side = if window.top <= screen.monitor.top { Side::Top } else { Side::Bottom };
+            return Some(Place { area, bar: window, side, screen });
         };
+        let side = app.state::<Dock>().side();
         let spread = (area.right - area.left) / 3;
-        let area = RECT { left: area.left - spread, top: bar.top, right: area.right + spread, bottom: bar.bottom };
-        Some(Place { area, bar, below: false, screen })
+        let area = match side {
+            Side::Left | Side::Right => RECT { top: area.top - spread, bottom: area.bottom + spread, ..bar },
+            _ => RECT { left: area.left - spread, right: area.right + spread, ..bar },
+        };
+        Some(Place { area, bar, side, screen })
     }
 }
 
@@ -563,8 +571,30 @@ impl Tile {
 struct Place {
     area: RECT,
     bar: RECT,
-    below: bool,
+    side: Side,
     screen: Screen,
+}
+
+/// Pas, na którym staje panel. Nie zależy od kafelka, więc przejście na inny niczego nie przestawia.
+fn strip(side: Side, bar: &RECT, Screen { monitor, work, scale }: &Screen) -> RECT {
+    let px = |v: f64| (v * scale).round() as i32;
+    let (height, width) = (px(HEIGHT), px(WIDTH));
+    match side {
+        Side::Top => RECT { top: bar.bottom, bottom: (bar.bottom + height).min(monitor.bottom), ..*monitor },
+        Side::Bottom => RECT { top: (bar.top - height).max(monitor.top), bottom: bar.top, ..*monitor },
+        Side::Left => RECT { left: bar.right, top: work.top, right: (bar.right + width).min(monitor.right), bottom: monitor.bottom },
+        Side::Right => RECT { left: (bar.left - width).max(monitor.left), top: work.top, right: bar.left, bottom: monitor.bottom },
+    }
+}
+
+/// Szczelina między kafelkiem a panelem.
+fn bridge(side: Side, area: &RECT, frame: &RECT) -> RECT {
+    match side {
+        Side::Top => RECT { bottom: frame.top, ..*area },
+        Side::Bottom => RECT { top: frame.bottom, ..*area },
+        Side::Left => RECT { right: frame.left, ..*area },
+        Side::Right => RECT { left: frame.right, ..*area },
+    }
 }
 
 fn cursor() -> Option<POINT> {
@@ -600,6 +630,25 @@ mod tests {
         let area = Area { x: 100.0, y: 6.0, width: 40.0, height: 34.0 };
         let want = RECT { left: -2410, top: 1401, right: -2350, bottom: 1452 };
         assert_eq!(area.at((-2560, 1392), 1.5), want);
+    }
+
+    #[test]
+    fn previews_stand_beside_a_dock_at_the_side_and_never_over_it() {
+        let monitor = RECT { left: 0, top: 0, right: 2560, bottom: 1440 };
+        let screen = Screen { monitor, work: RECT { left: 84, top: 32, bottom: 1392, ..monitor }, scale: 1.0 };
+        let dock = RECT { left: 8, top: 390, right: 98, bottom: 1034 };
+        assert_eq!(strip(Side::Left, &dock, &screen), RECT { left: 98, top: 32, right: 470, bottom: 1440 });
+        let dock = RECT { left: 2462, right: 2552, ..dock };
+        assert_eq!(strip(Side::Right, &dock, &screen), RECT { left: 2090, top: 32, right: 2462, bottom: 1440 });
+        // Nad paskiem i pod nim tak jak zawsze: cała szerokość monitora.
+        let bar = RECT { top: 1392, ..monitor };
+        assert_eq!(strip(Side::Bottom, &bar, &screen), RECT { top: 952, bottom: 1392, ..monitor });
+        assert_eq!(strip(Side::Top, &RECT { bottom: 32, ..monitor }, &screen), RECT { top: 32, bottom: 472, ..monitor });
+
+        let (icon, panel) = (RECT { left: 8, top: 500, right: 98, bottom: 578 }, RECT { left: 106, top: 400, right: 380, bottom: 700 });
+        assert_eq!(bridge(Side::Left, &icon, &panel), RECT { right: 106, ..icon });
+        let (icon, panel) = (RECT { left: 2462, right: 2552, ..icon }, RECT { left: 2180, right: 2454, ..panel });
+        assert_eq!(bridge(Side::Right, &icon, &panel), RECT { left: 2454, ..icon });
     }
 
     #[test]

@@ -1,6 +1,6 @@
 // The assistant's settings in Dockyard Center: what each one sends, refusals, a sign-in and a download that go on without the page, and both Centers at once.
 import { end, sleep } from "./preview.mjs";
-import { all, centre, helper } from "./computer.mjs";
+import { all, centre, helper, programs } from "./computer.mjs";
 
 const ok = (what, fine, seen = "") => {
   console.log(fine ? "ok  " : "BAD ", what, fine ? "" : JSON.stringify(seen));
@@ -9,7 +9,7 @@ const ok = (what, fine, seen = "") => {
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const logs = [];
 const TOOLS = `const box = document.getElementById("page"), shown = (node) => Boolean(node?.checkVisibility()), rest = (ms = 60) => new Promise((r) => setTimeout(r, ms));
-  const card = (name) => [...box.querySelectorAll(".card")].find((node) => shown(node) && node.querySelector("b")?.textContent.startsWith(name)), input = (name) => card(name).querySelector("input, select");
+  const card = (name) => [...box.querySelectorAll(".card")].find((node) => shown(node) && node.querySelector("b")?.textContent.startsWith(name)), input = (name) => card(name).querySelector("input, .choice-button");
   const button = (name) => [...box.querySelectorAll("button")].find((node) => shown(node) && node.textContent === name), small = (name) => card(name)?.querySelector("small").textContent, note = () => document.getElementById("note").textContent;
   const sent = (name) => calls.filter(([one]) => one === name).map(([, args]) => args), put = (node, value) => { node.value = value; node.dispatchEvent(new Event("change", { bubbles: true })); };
   const problem = () => box.querySelector(".tip.fault").textContent;`;
@@ -17,6 +17,8 @@ const TOOLS = `const box = document.getElementById("page"), shown = (node) => Bo
 async function open({ section = 4, ...more } = {}) {
   const P = await centre(undefined, more);
   if (section !== null) await P.run(`document.querySelectorAll(".section")[${section}].click(); await new Promise((r) => setTimeout(r, 400))`);
+  // The rest of the section comes with its own file, and a busy computer needs longer for it.
+  await P.run(`const here = document.querySelector(".section[aria-current]")?.textContent === "Asystent"; for (let i = 0; here && i < 160 && !document.querySelector("#page .pair"); i++) await new Promise((r) => setTimeout(r, 50)); await new Promise((r) => setTimeout(r, 100))`);
   logs.push(P.log);
   return { ...P, run: (code) => P.run(TOOLS + code) };
 }
@@ -145,10 +147,23 @@ const again = async (P, more = {}) => open({ section: null, assistant: await P.r
   ok("asked for the voice, it goes straight there", at.title === "Asystent" && Math.abs(at.top) < 30 && at.focus && at.left === null, at);
 }
 
+{ // ---- Claude Code that is not here can be installed ----
+  const gone = (more = {}) => JSON.stringify(programs({ claude: { there: false, can: false, ...more } }));
+  const P = await open({ more: { install_state: JSON.parse(gone()) }, assistant: helper({ links: [{ app: "code", name: "Claude Code", installed: false, connected: false, detail: "Nie znaleziono." }] }) });
+  const terms = () => P.run(`return [...box.querySelectorAll(".tip")].some((n) => shown(n) && n.textContent.includes("zgadzasz się na warunki"))`);
+  const line = () => P.run(`const n = card("Claude Code"); return [n.querySelector("small").textContent, n.querySelector("button").textContent, n.querySelector(".install:not([hidden]) p")?.textContent ?? ""]`);
+  ok("the terms can be seen next to the button", same(await line(), ["Nie znaleziono.", "Zainstaluj", ""]) && (await terms()), await line());
+  await P.run(`fire("install", ${gone({ trouble: "Nie ma internetu." })})`); ok("a failure says why", same(await line(), ["Nie znaleziono.", "Spróbuj ponownie", "Nie ma internetu."]), await line());
+  await P.run(`fire("assistant", { kind: "links" }); await rest(150)`); ok("and stays when the rows are made again", same(await line(), ["Nie znaleziono.", "Spróbuj ponownie", "Nie ma internetu."]), await line());
+  await P.run(`card("Claude Code").scrollIntoView({ block: "center" })`); await P.shot("ca-install");
+  await P.run(`fire("install", ${gone({ busy: true })})`); ok("it does not stay next to a new try", same((await line()).slice(0, 2), ["Nie znaleziono.", "Instaluję…"]), await line());
+  await P.run(`helperRig.links[0].installed = true; fire("install", ${JSON.stringify(programs())}); await rest(150)`); ok("once installed it can be connected", (await line())[1] === "Połącz" && !(await terms()), await line());
+}
+
 { // ---- light, and long names ----
   const P = await open({ scheme: "light", assistant: helper({ accounts: [{ name: "", email: "bardzo.dlugi.adres.konta.asystenta@przykladowa-organizacja.example.com", organization: "Przykładowa organizacja o długiej nazwie", plan: "enterprise", logged_in: true, current: true }, { name: "2", email: "drugi.bardzo.dlugi.adres@przykladowa-organizacja.example.com", organization: null, plan: null, logged_in: true, current: false }], links: [{ app: "code", name: "Claude Code", installed: false, connected: false, detail: "" }, { app: "desktop", name: "Aplikacja Claude", installed: true, connected: false, detail: "Podłączony jest inny plik programu. Połącz ponownie." }] }) });
   const out = await P.run(`return [...box.querySelectorAll(".card *")].filter((node) => shown(node) && !node.closest("svg, .gauge") && node.getBoundingClientRect().right > node.closest(".card").getBoundingClientRect().right).map((node) => node.textContent)`);
-  ok("long names stay inside", !out.length && (await P.run(`return !card("Claude Code").querySelector("button")`)), out);
+  ok("long names stay inside", !out.length && (await P.run(`const n = card("Claude Code").querySelector("button"); return n.hidden || n.textContent === "Zainstaluj"`)), out);
   await P.shot("ca-light-long");
   await P.run(`box.scrollTop = 9999; await rest(100)`);
   await P.shot("ca-light-end");

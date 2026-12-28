@@ -1,6 +1,6 @@
 /** Styl programu: kolory, szkło, zaokrąglenia i układ. Podaje go program (src/style.rs), a stąd trafia do arkuszy każdej strony.
- *  W `html` są `data-edge` (krawędź paska), `data-look` (wyspy albo pas), `data-docked` (dok trzyma też otwarte programy)
- *  i `data-windows` (wygląd okien: mac albo own). */
+ *  W `html` są `data-edge` (krawędź paska), `data-look` (wyspy albo pas), `data-docked` (dok trzyma też otwarte programy),
+ *  `data-side` (left albo right, tylko gdy dok stoi pionowo z boku) i `data-windows` (wygląd okien: mac albo own). */
 const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
 
@@ -36,12 +36,18 @@ function colors({ accent, tint }, glass, plain) {
   return rules.join("; ");
 }
 
+/** Bok ekranu, przy którym stoi dok; na dole i przy zwykłej półce nic. Tak samo liczy src/look.rs. */
+export const sideOf = ({ style, docked }) => (docked && ["left", "right"].includes(style.dock.side) ? style.dock.side : null);
+
 function apply(next) {
   now = next;
   const { bar, glass, corners, colors: themes } = now.style;
   root.dataset.edge = bar.edge;
   root.dataset.look = bar.look;
   root.toggleAttribute("data-docked", now.docked);
+  const side = sideOf(now);
+  if (side) root.dataset.side = side;
+  else delete root.dataset.side;
   root.dataset.windows = now.explorer === "columns" ? "mac" : "own";
   const round = (part) => `${Math.round(corners * part)}px`;
   sheet.textContent = `:root { --bar: ${bar.height}px; --radius: ${round(1)}; --radius-small: ${round(2 / 3)}; --radius-large: ${round(11 / 6)}; ${colors(themes.dark, glass, { tint: "#141417", glass: 76 })} }

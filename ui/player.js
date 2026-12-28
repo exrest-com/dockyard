@@ -1,31 +1,44 @@
 /** Co gra: wspólne dla widgetu na pasku i okienka muzyki. */
 import { el, invoke, listen } from "./common.js";
+import { t } from "./words.js";
 
 const icon = (name, body) => `<svg viewBox="0 0 20 20" class="${name}" aria-hidden="true">${body}</svg>`;
 export const NOTE = icon("note", '<path d="M7.6 14.4V5.6l7-1.6v8.6"/><circle cx="5.7" cy="14.4" r="1.9"/><circle cx="12.7" cy="12.6" r="1.9"/>');
 export const TOGGLE = icon("toggle", '<path class="one"/><path class="two"/>');
 export const NEXT = icon("skip next", '<path d="M5 5.2v9.6l7.4-4.8Z"/><path d="M14.8 5v10"/>');
 export const PREVIOUS = icon("skip previous", '<path d="M15 5.2v9.6L7.6 10Z"/><path d="M5.2 5v10"/>');
+export const SHUFFLE = icon("shuffle", '<path class="up" d="M2.8 14h1.9c1.7 0 2.7-.8 3.6-2.2l2.4-3.6C11.6 6.8 12.6 6 14.3 6H17M14.8 3.8 17 6l-2.2 2.2"/><path class="down" d="M2.8 6h1.9c1.7 0 2.7.8 3.6 2.2M10.7 11.8c.9 1.4 1.9 2.2 3.6 2.2H17M14.8 11.8 17 14l-2.2 2.2"/>');
+/** Jedynka w środku znaczy, że w kółko leci ten sam utwór. */
+export const REPEAT = icon("repeat", '<g class="loop"><path d="M2.8 9.4V8a3.2 3.2 0 0 1 3.2-3.2h10.6M14.4 2.6l2.2 2.2-2.2 2.2"/><path d="M17.2 10.6V12a3.2 3.2 0 0 1-3.2 3.2H3.4M5.6 17.4l-2.2-2.2L5.6 13"/></g><path class="once" d="m9.2 8.9 1.3-1v4.4"/>');
 
-/** Śledzi muzykę: `show(stan)` od razu i po każdej zmianie. Oddaje funkcję, która pyta o stan jeszcze raz. */
-export async function follow(show) {
+/** Aeri mówi o losowej kolejności i powtarzaniu tylko wtedy, gdy człowiek na to pozwoli (src/music/remote.rs). */
+export const AERI_SWITCH = t(
+  "Losowanie i powtarzanie włączysz w Aeri: Ustawienia › Połączenia › Stream Deck. Sterować nim mogą wtedy też inne programy.",
+  "Shuffle and repeat need a switch in Aeri: Settings › Connections › Stream Deck. Other programs can then control the player too.",
+);
+
+/** Zdarzenie `event` i polecenie `command` mówią to samo: `show(stan)` od razu i po każdej zmianie.
+ *  Oddaje funkcję, która pyta o stan jeszcze raz. */
+export async function watch(event, command, show) {
   let heard = 0;
-  const take = (state) => {
-    if (state?.track) state.track.seen = performance.now();
-    show(state);
-  };
-  await listen("music", ({ payload }) => {
+  await listen(event, ({ payload }) => {
     heard++;
-    take(payload);
+    show(payload);
   });
   const refresh = async () => {
     const before = heard;
-    const state = await invoke("music_state");
-    if (heard === before) take(state); // zdarzenie, które przyszło w międzyczasie, jest nowsze
+    const state = await invoke(command);
+    if (heard === before) show(state); // zdarzenie, które przyszło w międzyczasie, jest nowsze
   };
   await refresh();
   return refresh;
 }
+
+/** Śledzi muzykę, tak jak `watch`. */
+export const follow = (show) => watch("music", "music_state", (state) => {
+  if (state?.track) state.track.seen = performance.now();
+  show(state);
+});
 
 /** Miejsce w utworze w tej chwili, w milisekundach. Program podaje je tylko przy zmianach. */
 export function position({ position, duration, playing, rate, seen }) {
@@ -33,7 +46,8 @@ export function position({ position, duration, playing, rate, seen }) {
   return duration ? Math.min(now, duration) : now;
 }
 
-export const press = ({ id }, name, at) => invoke("music_press", { id, press: name, at });
+/** `more`: miejsce w utworze (`at`), losowa kolejność (`on`) albo powtarzanie (`mode`). */
+export const press = ({ id }, name, more = {}) => invoke("music_press", { id, press: name, ...more });
 
 const covers = new Map(); // numer okładki → Promise<data URI | null>
 function coverUri(id) {

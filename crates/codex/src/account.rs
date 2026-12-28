@@ -25,7 +25,7 @@ pub fn account() -> Result<Account, String> {
     const ACCOUNT: u64 = 2;
     const VOICES: u64 = 3;
 
-    let (process, mut output) = Process::start(None, &env::temp_dir().join("dockyard-codex"), "")?;
+    let (process, mut output) = Process::start(None, None, &env::temp_dir().join("dockyard-codex"), "")?;
     let (sender, lines) = channel();
     thread::spawn(move || {
         for line in output.lines() {

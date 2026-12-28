@@ -1,14 +1,18 @@
 //! Zegary z obciążeniem komputera na pasku albo w okienku z ukrytymi ikonami. Mierzymy tylko wtedy,
 //! gdy strona pyta, a pyta, dopóki zegary są na ekranie.
 
-use crate::Reply;
+use crate::{
+    config::{lenient, Store},
+    Reply,
+};
 use controls::load::{self, Load, Ticks};
+use serde::{Deserialize, Deserializer, Serialize};
 use std::{
     sync::Mutex,
     thread,
     time::{Duration, Instant},
 };
-use tauri::{async_runtime::spawn_blocking, AppHandle, Manager};
+use tauri::{async_runtime::spawn_blocking, AppHandle, Emitter, Manager};
 
 /// Krótszy pomiar procesora skacze od zera do stu, starszy opowiada o przeszłości.
 const SHORTEST: Duration = Duration::from_millis(200);
@@ -21,6 +25,65 @@ const SHARED: Duration = Duration::from_millis(900);
 pub struct Meter {
     ticks: Mutex<Option<(Instant, Ticks)>>,
     last: Mutex<Option<(Instant, Load)>>,
+}
+
+/// Które zegary człowiek chce widzieć.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(default)]
+pub struct Shown {
+    cpu: bool,
+    memory: bool,
+    disk: bool,
+    cpu_heat: bool,
+    gpu_heat: bool,
+}
+
+impl Default for Shown {
+    fn default() -> Self {
+        Self { cpu: true, memory: true, disk: true, cpu_heat: true, gpu_heat: true }
+    }
+}
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Gauge {
+    Cpu,
+    Memory,
+    Disk,
+    CpuHeat,
+    GpuHeat,
+}
+
+impl Shown {
+    /// Ostatni zegar zostaje: pusty widget nie mówi, skąd się wziął. Temperatury mogą nie mieć odczytu, więc się nie liczą.
+    fn with(mut self, gauge: Gauge, on: bool) -> Option<Self> {
+        *match gauge {
+            Gauge::Cpu => &mut self.cpu,
+            Gauge::Memory => &mut self.memory,
+            Gauge::Disk => &mut self.disk,
+            Gauge::CpuHeat => &mut self.cpu_heat,
+            Gauge::GpuHeat => &mut self.gpu_heat,
+        } = on;
+        (self.cpu || self.memory || self.disk).then_some(self)
+    }
+}
+
+pub fn shown_from_file<'de, D: Deserializer<'de>>(from: D) -> Result<Shown, D::Error> {
+    let shown: Shown = lenient(from)?.unwrap_or_default();
+    Ok(if shown.cpu || shown.memory || shown.disk { shown } else { Shown::default() })
+}
+
+#[tauri::command]
+pub fn gauges_state(app: AppHandle) -> Shown {
+    app.state::<Store>().peek(|config| config.gauges)
+}
+
+#[tauri::command]
+pub fn gauges_set(app: AppHandle, gauge: Gauge, on: bool) -> Reply<()> {
+    let store = app.state::<Store>();
+    let next = store.peek(|config| config.gauges).with(gauge, on).ok_or(words::pick("Zostaw choć jeden: procesor, pamięć albo dysk.", "Keep at least one: the processor, memory or the disk."))?;
+    store.update(|config| config.gauges = next)?;
+    app.emit("gauges", next).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -60,5 +123,20 @@ impl Meter {
         let now = Ticks::now();
         *last = now.map(|ticks| (Instant::now(), ticks));
         now.zip(before).map_or(0, |(now, before)| now.busy_since(&before))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn one_gauge_always_stays_and_a_broken_choice_is_forgotten() {
+        let off = |shown: Shown, gauge| shown.with(gauge, false);
+        let one = off(Shown::default(), Gauge::Cpu).and_then(|shown| off(shown, Gauge::Memory)).unwrap();
+        assert!(!one.cpu && !one.memory && one.disk && off(one, Gauge::Disk).is_none() && off(one, Gauge::GpuHeat).is_some());
+        let back = |text: &str| shown_from_file(&mut serde_json::Deserializer::from_str(text)).unwrap();
+        assert_eq!((back("7"), back(r#"{ "cpu": false, "memory": false, "disk": false }"#)), (Shown::default(), Shown::default()));
+        assert_eq!(back(&serde_json::to_string(&one).unwrap()), one);
     }
 }

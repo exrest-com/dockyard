@@ -1,5 +1,5 @@
 /** Zegary obciążenia komputera: na pasku albo w okienku z ukrytymi ikonami. */
-import { el, invoke } from "./common.js";
+import { el, invoke, listen } from "./common.js";
 import { locale, t } from "./words.js";
 
 const gigabytes = new Intl.NumberFormat(locale, { maximumFractionDigits: 0 });
@@ -80,7 +80,28 @@ export function createMeters(names, { every, open, resized = () => {}, calm = fa
   for (const one of [cpu, memory]) one.node.addEventListener("click", () => invoke("system", { action: "tasks" }));
   disk.node.addEventListener("click", () => open("ms-settings:storagesense"));
   // Temperatury procesora Windows zwykle nie zdradza, a zegar bez odczytu tylko zajmowałby miejsce.
-  cpuHeat.node.hidden = true;
+  let known = false;
+  let wanted = {}; // nazwa zegara z src/load.rs → czy ma być widoczny
+  const gauges = { cpu, memory, disk, cpu_heat: cpuHeat, gpu_heat: gpuHeat };
+  function dress() {
+    let changed = false;
+    for (const [name, { node }] of Object.entries(gauges)) {
+      const hidden = wanted[name] === false || (name === "cpu_heat" && !known);
+      changed ||= node.hidden !== hidden;
+      node.hidden = hidden;
+    }
+    return changed;
+  }
+  dress();
+  const choose = (next) => {
+    wanted = next ?? {};
+    if (dress()) resized();
+  };
+  let told = false; // zdarzenie jest nowsze od pierwszego odczytu
+  listen("gauges", ({ payload }) => {
+    told = true;
+    choose(payload);
+  }).then(() => invoke("gauges_state")).then((first) => told || choose(first), (reason) => console.error(reason));
 
   function show(load) {
     cpu.set(load.cpu, t(`Procesor pracuje na ${load.cpu}%`, `Processor at ${load.cpu}%`));
@@ -90,12 +111,9 @@ export function createMeters(names, { every, open, resized = () => {}, calm = fa
     const system = load.disks.find(({ letter }) => letter === "C") ?? load.disks[0];
     if (system) disk.set(share(system), lines.join("\n"));
 
-    const known = load.cpu_heat !== null;
+    known = load.cpu_heat !== null;
     if (known) cpuHeat.set(load.cpu_heat, t(`Temperatura procesora: ${load.cpu_heat}°C`, `Processor temperature: ${load.cpu_heat}°C`));
-    if (cpuHeat.node.hidden === known) {
-      cpuHeat.node.hidden = !known;
-      resized();
-    }
+    if (dress()) resized();
     if (load.gpu) gpuHeat.set(load.gpu.heat, t(`Temperatura ${load.gpu.name}: ${load.gpu.heat}°C`, `${load.gpu.name} temperature: ${load.gpu.heat}°C`));
     else {
       gpuHeat.set(null, t("Karta graficzna nie podaje temperatury", "The graphics card does not report a temperature"));

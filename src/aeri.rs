@@ -64,6 +64,17 @@ fn is_file(path: &str) -> bool {
     file.strip_suffix(".exe").is_some_and(|name| NAMES.contains(&name))
 }
 
+/// Czy ten plik to naprawdę on, a nie inny program o tej samej nazwie. Gdy wiadomo, gdzie jest zainstalowany,
+/// liczy się tylko ten folder.
+pub fn is_program(exe: &str) -> bool {
+    is_file(exe) && path().is_none_or(|known| same_folder(&known, Path::new(exe)))
+}
+
+fn same_folder(one: &Path, other: &Path) -> bool {
+    let folder = |path: &Path| path.parent()?.canonicalize().ok();
+    folder(one).is_some_and(|one| Some(one) == folder(other))
+}
+
 /// Czy ten odtwarzacz to on. Dziś Windows zna go po nazwie pliku, bo własnego identyfikatora nie podaje;
 /// gdyby zaczął, w którymś członie będzie jego nazwa.
 pub fn is_session(app: &str) -> bool {
@@ -166,6 +177,9 @@ mod tests {
             std::fs::write(folder.join(name), "").unwrap();
             assert_eq!(program_in(&folder), Some(folder.join(name)), "nowa nazwa wygrywa");
         }
+        let shouted = PathBuf::from(folder.to_string_lossy().to_uppercase()).join("ytm-rs.exe");
+        assert!(same_folder(&folder.join("aeri.exe"), &shouted), "wielkość liter nic nie znaczy");
+        assert!(!same_folder(&folder.join("aeri.exe"), &env::temp_dir().join("aeri.exe")), "ta sama nazwa gdzie indziej");
         std::fs::remove_dir_all(&folder).unwrap();
     }
 }

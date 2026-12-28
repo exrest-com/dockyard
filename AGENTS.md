@@ -16,7 +16,8 @@ If there is a `CLAUDE.local.md` next to this file, read it too. It holds private
 - **Lightness.** The program should be as light as possible and need no other programs in the background. The rules are in docs/architecture.md, under “Keeping it light”.
 - **Look:** dark, blurred glass, large rounded corners, icons that move on hover. No red, yellow
   or orange close and power buttons. No outline around the whole.
-- **Weather and weekdays** move on their own, not on hover. The widget on the bar has no Open-Meteo label. Their licence requires a link next to the displayed weather, so the weather pop-up has a small grey one at the bottom.
+- **Weather and weekdays** move on their own, not on hover. The widget on the bar has no Open-Meteo label. Their licence requires a link next to the displayed weather, so the weather pop-up has a small grey one at the bottom, also when its other parts are put away.
+  What stands next to the degrees, the unit and the parts of the pop-up are chosen in Dockyard Center. The forecast always comes in Celsius and km/h, `ui/sky.js` turns it into the chosen unit, and a change of the look asks Open-Meteo for nothing.
 - **The desktop preview in Dockyard Center** stays.
 - **Styles:** two templates, Dockyard (the default) and macOS, plus styles people make and share as files. Widgets are moved on the preview with a ghost and made wider or narrower there.
   Wygląd keeps styles, colours and glass, and layout in three separate parts. The preview is one and the same in every section: a click switches, a drag moves.
@@ -25,22 +26,27 @@ If there is a `CLAUDE.local.md` next to this file, read it too. It holds private
   Other programs keep their buttons on the right: Windows has no setting for it, and many programs draw their own.
 - **Apple's design kits** may be used only for mock-ups of software for Apple systems, and their licence forbids putting any of it into a program. Nothing from them is in the project: no files, icons,
   measurements or colour values. The macOS style follows only the general character, and everything is drawn by us. Keep it that way.
-- **Dockyard Center menu:** Wygląd, Nakładki, Widgety, Wentylatory, Asystent and Program, flat, with a bar next to the current section. It looks the same in the pop-up and in the large window. The assistant's settings are there, not in the assistant's own window.
+- **Dockyard Center menu:** Wygląd, Nakładki, Widgety, Wentylatory, Asystent and Program, flat, with a bar next to the current section. It looks the same in the pop-up and in the large window. In Nakładki and Widgety every item has its own page, chosen from a row of tiles; no long lists. The assistant's settings are there, not in the assistant's own window.
+- **The dock** may stand at the bottom, left or right (`dock.side`), only in a style with a dock. The bar stays at the top or at the bottom, never at the side.
 - **Files and Launchpad:** the file window has two looks that change with the style, Dockyard (tiles) and macOS (columns). It is called “Pliki”, so that it is not confused with the
   “Eksplorator plików” of Windows. Deleting always goes to the Recycle Bin. Only from inside the bin can things be deleted for good, after a question that starts on Cancel; emptying all of it is asked about by Windows. Windows Explorer stays; Win+E opens our window only after a switch is turned on. Launchpad exists only in the macOS style.
   The Windows key opens our menu in every style. Tabs, network drives and coloured labels were left for later.
 - **The Recycle Bin** stands at the right end of the shelf and the dock, after its own line, and can be hidden.
 - **The README** is short and visual: a header with containers standing on the bar, six tiles and Dockyard Center. Technical details go to docs/architecture.md.
-- **Volume over the music widget** changes only the player, not the whole system.
+- **Volume over the music widget** and in its pop-up changes only the player, not the whole system.
+- **Shuffle and repeat** go through Windows. Aeri does not offer them there, so for it Dockyard uses the connection that a person turns on in Aeri (Settings › Connections › Stream Deck). It is never turned on for them, and the pop-up says that other programs can use it too.
 - **Window previews** appear only when a program has at least two windows.
 - **GitHub** shows everything in our own window. The GitHub website opens only from a button.
-- **Limits:** a widget on the bar, off by default, for every Claude account, Codex and Gemini. The numbers come from the installed programs (Claude Code, Codex, Antigravity CLI), for the accounts they are signed in to. Dockyard never touches a token, the files of those programs or anyone's servers. Both windows are two joined rings with the logo in the middle, without an hourglass. The rings have the colour of the style; the colour of the logo is a switch. Every account has a field of its own on the bar, with its own hint and pop-up; one field for all is a switch.
+- **Limits:** a widget on the bar, off by default, for every Claude and Codex account and for Gemini. The numbers come from the installed programs (Claude Code, Codex, Antigravity CLI), for the accounts they are signed in to. Dockyard never touches a token, the files of those programs or anyone's servers. More Claude and Codex accounts are added next to the limits: the official program signs in by itself, in a folder that Dockyard makes for that account, never looks into, and deletes whole after the official sign-out. The usual `~/.claude` and `~/.codex` stay untouched. The Antigravity CLI keeps one account at a time and has no official way to have more, so the page says so and nothing goes around it. Both windows are two joined rings with the logo in the middle, without an hourglass. The rings have the colour of the style; the colour of the logo is a switch. Every account has a field of its own on the bar, with its own hint and pop-up; one field for all is a switch. There are three looks: only the rings, rings with numbers, everything with labels. A narrow widget keeps the rings of all accounts, not of one.
+- **Limits show what is left**, in numbers, rings and texts, not what is used. The programs give what is used, and `remaining` in `ui/limits-words.js` is the only place that turns it around.
+- **Installing other programs:** only from the closed list in `src/install.rs`, only after a click, from winget or, for Aeri, from its makers' releases with the sum checked. An agent never really installs anything while testing.
 - **OpenBot:** a widget on the bar, off by default, that only shows: whether it is running, its agents with what each is doing now, and their next routines. OpenBot does not say how its agents look, so their faces are our own (`ui/openbot-faces.js`). Only its official command is run, and only `list` and `routine list`. Dockyard never opens `%APPDATA%\OpenBot\automation`, where its token is, never turns on Local scripts and starts OpenBot only after a click.
   Nothing is copied from it, neither code nor texts nor the logo (PolyForm Noncommercial).
 - **Assistant:** does ordinary things on its own and asks about serious ones (such as those needing an administrator). The voice is from OpenAI, through Codex.
   For managing the computer it has two tools with a closed list of orders, `computer` and `files`. These two ask before turning off the network or the computer, ending a program and touching files outside the person's own folders even when questions are turned off.
   It is not true of `act` and `open`: with questions turned off, the same done by clicking or typing in other programs is not asked about. Do not promise more than that anywhere.
   Other applications connected over MCP are asked about every change these tools make. The whole table is in docs/architecture.md, under “What the assistant can do with the computer”.
+- **The assistant's icon** is chosen in the Asystent section from our own drawings (`ui/agent-sign.js`). The usual one is Buddy, a small face; the old glossy ball stays only as the last choice. It moves only under the pointer, while the assistant works and from the voice. The large sphere shown during a conversation is a separate thing.
 - **Fans** are off by default. Nobody's agent makes the first speed change on a motherboard: a person does.
 - **Other people's designs** may inspire, but nothing is copied from them, above all from paid sets. We write our own.
 - **The YouTube Music player** ([Aeri](https://aerimusic.app)) is a separate project with its own authors. Do not copy its code here without asking, although it is GPL-3.0 as well.
@@ -118,19 +124,27 @@ node tools\preview\center.mjs
 node tools\preview\center-clicks.mjs
 node tools\preview\center-window.mjs
 node tools\preview\center-assistant.mjs
+node tools\preview\center-weather.mjs
 node tools\preview\start-icon.mjs
+node tools\preview\agent-sign.mjs
 node tools\preview\quick.mjs tiles
 node tools\preview\quick.mjs mac
 node tools\preview\fans.mjs
 node tools\preview\update.mjs
 node tools\preview\weather.mjs
 node tools\preview\limits.mjs
+node tools\preview\accounts.mjs
 node tools\preview\openbot.mjs
 node tools\preview\github.mjs
 node tools\preview\panel.mjs
 node tools\preview\dock.mjs
+node tools\preview\dock-side.mjs
 node tools\preview\styles.mjs
+node tools\preview\choice.mjs
+node tools\preview\board.mjs
 node tools\preview\popups.mjs
+node tools\preview\music.mjs looks
+node tools\preview\music.mjs clicks
 node tools\preview\shift.mjs
 node tools\preview\launchpad.mjs
 node tools\preview\files.mjs
@@ -190,7 +204,7 @@ of errors at the end means trouble. A preview stops after 58 seconds; `PREVIEW_L
 - A change on the disk can take minutes, and a person clicks on in the meantime. Nothing in `ui/files*.js` may act on the selection found after waiting: remember the path first and check it. The made-up disk in `tools/preview/files-disk.mjs` can answer late for this reason.
 - `ui/launchpad-order.js` keeps the places of programs that are missing (`keep`). A program can be gone only for the time of its own update.
 - `page::window` turns the browser's own shortcuts off (F5, Ctrl+F, Ctrl+P). A page that wants one has to handle it.
-- Dockyard does not close or update itself while it copies files (`files::finished`), but `tools\swap.ps1` stops it at once. Make sure nothing is being copied before a swap.
+- Dockyard does not close or update itself while it copies files (`files::finished`) or installs a program (`install::idle`), but `tools\swap.ps1` stops it at once. Make sure neither is going on before a swap.
 - Watching a folder stops Windows from renaming the folders above it. `Acts` lets go of the watched folders for the time of an operation (`watch::step_away`).
 - `crates/files` has two more `#[ignore]` tests, which put files of their own through the real Recycle Bin and clean up after themselves.
 - The hook in `src/keys.rs` has to answer at once: Windows drops a hook that keeps it waiting, without telling anyone. Do no work in it, only send an order to the other thread.
@@ -198,6 +212,9 @@ of errors at the end means trouble. A preview stops after 58 seconds; `PREVIEW_L
 - The window that catches dragged files reaches up to 200 px above the shelf, over other programs. Being over the bin (`overBin` in `ui/bar.js`) has to check the height too: without it a file dropped in a window above the dock went to the bin.
 - Windows tells everyone listening to the shell every few seconds that some program was used (number 0x19, not documented). `matters` in `src/trash.rs` skips only that one; without it the bin would be asked for nothing all day.
 - A list of shelf items can hold Launchpad in a style that does not show it. Indexes and orders that come from a page count only what is seen, so they go through `pins::place` and `pins::arrange`.
+- Winget 1.30 and newer shows how much it has downloaded only when it sees a console, so it runs in a hidden one (`src/install/terminal.rs`). In a pipe it writes only plain lines, and the page would have nothing to show but the stage.
+  `Reader` in `crates/agent-api/src/winget.rs` looks for no words, because those depend on the language. What it cannot read stays without a number: do not make one up.
+- No native `<select>`: its list is drawn by Windows in its own style. Use `choice` from `ui/choice.js`.
 - Windows are created with `page::window`, so that all pages share one process.
 - The GitHub window's own title bar is `decorations(false)` and CSS `app-region: drag`. Buttons in it need `no-drag`.
 - The `animation` shorthand in CSS can silence the movement of part of an icon through higher selector weight. It happened in `ui/github.css`.
@@ -218,10 +235,15 @@ of errors at the end means trouble. A preview stops after 58 seconds; `PREVIEW_L
 - Accounts of GitHub: signing in with a code from start to end, changing between two real accounts, and the same while the pop-up is closed. An agent never does it, because it changes the person's own `gh`.
 - Windows made on demand: a very quick click right after the pointer enters a button, the first window preview after a break, the right-click menu, and typing in one of our windows while the pointer passes over the bar.
 - The macOS style: full screen, previews over the dock and an Explorer restart.
+- The dock at the left and right edge: the space Windows gives it, maximised windows next to it, the previews and the picker beside it, moving it while the program runs, and a second monitor.
+- Giving back the empty strip of the hidden Windows taskbar (`src/autohide.rs`, switched off with `ON`): whether the taskbar flashes at the bottom edge, whether the space comes back, and whether the setting returns after a crash and an Explorer restart. It changes the person's own Windows setting, so an agent does not try it without their word.
 - The Windows key: whether our menu opens and the Windows one stays closed, Win+E, and a game on the full screen. The rules of the hook are covered by tests, but real keys were never pressed.
 - The assistant's tools `computer` and `files`, `close_all` and `minimize_all`, and saving a screenshot: all of them with a real model and on the real computer. The rules are covered by tests with a made-up computer and disk, but no volume, brightness, network, theme, power or program was really changed,
   and it was not seen whether the models choose these tools on their own. Signing out and ending somebody's program were never tried at all.
 - The limits: the widget and the pop-up in the running program, a used up limit, an account with an API key, and Gemini at all: nobody has tried `agy usage --json` with a real account.
+- More accounts: a real second Codex account was never signed in, with the browser or with a code, and never signed out or removed. Only a made-up Codex was tried. The same goes for adding a Claude account from the limits instead of the Assistant section. An agent never does it, because it needs a person's account.
+- Shuffle, repeat and the volume of the player in the music pop-up: Aeri with its switch really on, Spotify, and changing the level of a real player. Only made-up players were tried.
+- Installing and updating programs from Dockyard: only questions about the newest versions went to the real winget and GitHub. The progress of a real installation was never seen, only recorded and made-up ones.
 - OpenBot: the widget and the pop-up next to a running OpenBot, the list of agents and what they are doing from its real command (only a made-up one was tried), and whether the button brings its window to the front.
 - Files: dragging out to other programs, dropping from outside, the questions Windows asks about conflicts, sharing, and drives other than the system one.
 - Launchpad on the real screen: the dock above it, two monitors, opening with the Windows key and with the icon.

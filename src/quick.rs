@@ -154,6 +154,15 @@ impl Quick {
     pub fn turn_app(&self, id: String, by: i8) -> Reply<()> {
         self.audio.order(Order::AppTurn { id, by })
     }
+
+    /// Dokładna głośność jednego programu.
+    pub fn set_app(&self, id: String, level: u8) -> Reply<()> {
+        self.audio.order(Order::AppLevel { id, level })
+    }
+
+    pub fn mute_app(&self, id: String, muted: bool) -> Reply<()> {
+        self.audio.order(Order::AppMute { id, muted })
+    }
 }
 
 /// Ostatni znany stan jednej sekcji. Każda zmiana od razu idzie do okienka, w tej samej kolejności.

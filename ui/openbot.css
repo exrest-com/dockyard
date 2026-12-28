@@ -41,6 +41,11 @@ body > header:hover .mast { animation: nod .6s var(--ease); }
 #why #risk { margin: 11px -6px 4px; padding: 10px 12px; color: var(--text); background: var(--shade); border-radius: 14px; }
 #risk:empty, #why b:empty, #why p:empty { display: none; }
 
-footer { padding: 8px 12px 12px; border: 0; }
-#main { width: 100%; padding: 9px 16px; font-size: 13px; font-weight: 600; color: var(--on-primary); background: var(--primary); border-radius: 18px; transition: opacity .14s; }
-#main:hover { opacity: .88; }
+footer { display: grid; gap: 7px; padding: 8px 12px 12px; border: 0; }
+body > .install { flex: none; padding: 4px 18px 6px; }
+#terms { display: block; padding: 0 20px 4px; font-size: 11.5px; line-height: 1.4; text-align: center; color: var(--muted); }
+#terms:empty { display: none; }
+#main, #get { width: 100%; padding: 9px 16px; font-size: 13px; font-weight: 600; color: var(--on-primary); background: var(--primary); border-radius: 18px; transition: opacity .14s; }
+#main:hover, #get:hover { opacity: .88; }
+#get:disabled { opacity: .55; }
+#get:not([hidden]) + #main { font-weight: 400; color: var(--text); background: var(--raised); }

@@ -7,6 +7,7 @@ use crate::{
     process::Children,
     usage::{label, seconds, Answer, Running, Scoped, Trouble, Usage, Window},
 };
+use agent_api::winget;
 use serde_json::Value;
 use std::{
     env, fs,
@@ -23,11 +24,11 @@ use windows::Win32::System::Threading::CREATE_NO_WINDOW;
 /// Więcej osobnych limitów nie zmieści się w okienku.
 const MOST: usize = 6;
 
-/// `agy.exe` tam, gdzie kładzie go instalator, albo z PATH.
+/// `agy.exe` tam, gdzie kładzie go instalator, z winget albo z PATH.
 pub fn find_agy() -> Option<PathBuf> {
     let installed = env::var_os("LOCALAPPDATA").map(|local| PathBuf::from(local).join(r"agy\bin"));
     let path = env::var_os("PATH").unwrap_or_default();
-    installed.into_iter().chain(env::split_paths(&path)).map(|dir| dir.join("agy.exe")).find(|exe| exe.is_file())
+    installed.into_iter().chain(env::split_paths(&path)).map(|dir| dir.join("agy.exe")).find(|exe| exe.is_file()).or_else(|| winget::find("Google.AntigravityCLI", "agy"))
 }
 
 /// Uruchamia `agy`, czeka na odpowiedź i kończy go. `dir` to pusty katalog roboczy.

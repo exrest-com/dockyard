@@ -20,7 +20,7 @@ let found = null; // wyniki szukania zamiast kolejności
 let folder = null; // `key` otwartego folderu
 let page = 0;
 let current = null; // `key` zaznaczonej pozycji
-let edges = { top: 0, bottom: 0 }; // miejsce na pasek i dok
+let edges = { top: 0, bottom: 0, left: 0, right: 0 }; // miejsce na pasek i dok
 let shape = null; // wymiary siatki
 let inner = null; // wymiary siatki w folderze
 
@@ -38,7 +38,7 @@ const mesh = createGrid({ measure: (grid) => arrange(space(), grid), apply: regr
 function measure() {
   shape = arrange(space(), mesh.grid);
   const { icon, slot } = shape;
-  const sizes = { top: edges.top, bottom: edges.bottom, icon, slot, font: clamp(icon * 0.15, 13, 15) };
+  const sizes = { ...edges, icon, slot, font: clamp(icon * 0.15, 13, 15) };
   for (const [name, size] of Object.entries(sizes)) root.style.setProperty(`--${name}`, `${size}px`);
 }
 
@@ -66,7 +66,7 @@ function measureInner() {
   inside.style.height = `${rows * cell.height + 2 * ROOM}px`;
   panel.style.width = `${cols * cell.width + 2 * ROOM}px`;
   panel.style.height = `${(rows > most ? most + 0.4 : rows) * cell.height + 2 * ROOM}px`; // ucięty rząd mówi, że jest co przewinąć
-  Object.assign(inner, { x: panel.offsetLeft, y: $("folder").offsetTop + panel.offsetTop });
+  Object.assign(inner, { x: $("folder").offsetLeft + panel.offsetLeft, y: $("folder").offsetTop + panel.offsetTop });
   panel.style.setProperty("--at-x", `${-inner.x}px`);
   panel.style.setProperty("--at-y", `${-inner.y}px`);
 }
@@ -369,8 +369,9 @@ async function refresh() {
   const mark = changes;
   try {
     const [state, list] = await Promise.all([mesh.ask(invoke("launchpad_state")), loadApps()]);
-    if (state.top !== edges.top || state.bottom !== edges.bottom) {
-      edges = { top: state.top, bottom: state.bottom };
+    const { top, bottom, left = 0, right = 0 } = state;
+    if (top !== edges.top || bottom !== edges.bottom || left !== edges.left || right !== edges.right) {
+      edges = { top, bottom, left, right };
       resize();
     }
     if (!list.length) return void (document.documentElement.classList.contains("asleep") || setTimeout(refresh, 5000));
@@ -414,7 +415,7 @@ function tune(on, at = null, keys = false) {
   tuner.hidden = false;
   const { left, right, bottom } = adjust.getBoundingClientRect();
   const { x, y } = at ?? { x: (left + right - tuner.offsetWidth) / 2, y: bottom + 10 };
-  const place = { x: clamp(x, 12, innerWidth - tuner.offsetWidth - 12), y: clamp(y, edges.top + 12, innerHeight - edges.bottom - tuner.offsetHeight - 12) };
+  const place = { x: clamp(x, edges.left + 12, innerWidth - edges.right - tuner.offsetWidth - 12), y: clamp(y, edges.top + 12, innerHeight - edges.bottom - tuner.offsetHeight - 12) };
   tuner.style.left = `${place.x}px`;
   tuner.style.top = `${place.y}px`;
   tuner.style.setProperty("--at-x", `${-place.x}px`);
@@ -465,8 +466,9 @@ function aim() {
     if (out) return plan(null, null);
     return look(inner, contents(), x - inner.x, y - inner.y + panel.scrollTop, 0);
   }
-  const brim = Math.min(shape.left * 0.7, innerWidth * 0.1);
-  creep(drag.x < brim ? -1 : drag.x > innerWidth - brim ? 1 : 0);
+  const { left, right } = edges;
+  const brim = Math.min((shape.left - left) * 0.7, innerWidth * 0.1);
+  creep(drag.x < left + brim ? -1 : drag.x > innerWidth - right - brim ? 1 : 0);
   look(shape, now(), x, y, page * shape.per);
 }
 

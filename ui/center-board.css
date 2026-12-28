@@ -1,0 +1,50 @@
+/* Tablica w dziale „Wygląd”: trzy części paska, schowane elementy i ustawienia wybranego. */
+
+.board { position: relative; padding: 10px; }
+.columns { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.column, .tray { position: static; background: var(--raised); border-radius: 14px; transition: background .15s, opacity .15s; }
+.column { display: flex; flex-direction: column; min-height: 118px; padding: 8px; }
+.board small { font-size: 12px; color: var(--muted); }
+.column > small { padding: 0 4px 6px; font-weight: 600; text-align: center; }
+.column:first-child > small { text-align: left; }
+.column:last-child > small { text-align: right; }
+.lane { flex: 1; display: flex; flex-wrap: wrap; align-content: flex-start; gap: 5px; min-width: 0; }
+/* Elementy zbierają się po tej stronie, po której stoją na pasku. */
+[data-area="center"] > .lane { justify-content: center; }
+[data-area="right"] > .lane { justify-content: flex-end; }
+.lane:empty { align-content: center; }
+.lane:empty::before { content: attr(data-empty); margin: 0 auto 14px; font-size: 12px; color: var(--muted); }
+.tray { display: flex; align-items: center; gap: 10px; min-height: 44px; margin-top: 8px; padding: 6px 12px; }
+.tray > small { flex: none; font-weight: 600; }
+.tray .lane:empty::before { margin: 0; }
+
+.chip { display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; height: 32px; padding: 0 11px 0 8px; font-size: 12.5px; background: var(--raised); border-radius: 11px; outline: none; cursor: grab; touch-action: none; transition: background .15s, box-shadow .15s, opacity .15s; }
+.chip > svg { width: 17px; height: 17px; transition: transform var(--spring); }
+.chip > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chip:hover { background: var(--edge); }
+.chip:hover > svg { transform: scale(1.16) rotate(-5deg); }
+.chip[aria-pressed="true"] { background: color-mix(in srgb, var(--accent) 26%, transparent); box-shadow: inset 0 0 0 1.5px var(--accent); }
+.chip:focus-visible { box-shadow: 0 0 0 2px var(--focus); }
+.tray .chip { color: var(--muted); }
+
+/* Trzymany idzie za kursorem, a w jego miejscu zostaje ślad. */
+.board.moving, .board.moving .chip { cursor: grabbing; }
+.chip.ghost { position: absolute; width: max-content; max-width: none; z-index: 2; color: var(--text); background: var(--solid); box-shadow: 0 0 0 1.5px var(--accent), 0 10px 24px rgb(0 0 0 / 38%); scale: 1.05; pointer-events: none; transition: none; }
+.chip.slot { background: color-mix(in srgb, var(--accent) 20%, transparent); box-shadow: none; }
+.chip.slot > * { opacity: 0; }
+.moving :is(.column, .tray).aim { background: color-mix(in srgb, var(--accent) 20%, transparent); }
+.moving .aim > small { color: var(--text); }
+.moving.firm .tray { opacity: .4; }
+
+.tune { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; min-height: 32px; margin: 10px 2px 0; }
+.tune .quiet { height: 28px; }
+.tune > small { margin: 0 4px; }
+.way { display: flex; gap: 2px; }
+.way .round { width: 28px; height: 28px; }
+.way [aria-disabled="true"] { opacity: .35; }
+.way [aria-disabled="true"]:hover { background: none; }
+.wide { display: flex; align-items: center; gap: 6px; }
+.tune [type="range"] { width: 120px; }
+.tune output { width: 46px; margin-right: 4px; text-align: right; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--muted); }
+.wide .quiet[aria-pressed="true"] { color: var(--on-accent); background: var(--accent); }
+.away { margin-left: auto; }

@@ -16,3 +16,15 @@ button:not(:disabled):hover > .toggle { transform: scale(1.15); }
 button:not(:disabled):active > .toggle { transform: scale(.84); transition-duration: .1s; }
 .note { transition: transform var(--spring); }
 .note circle { fill: currentColor; }
+
+/* Strzałki mijają się w swoją stronę, a pętla robi pół obrotu. */
+.shuffle path, .loop { transform-box: view-box; transform-origin: 50% 50%; transition: transform var(--spring); }
+button:not(:disabled):hover > .shuffle .up { transform: translate(1px, -1px); }
+button:not(:disabled):hover > .shuffle .down { transform: translate(1px, 1px); }
+button:not(:disabled):active > .shuffle path { transform: scale(.88); transition-duration: .1s; }
+button:not(:disabled):hover > .repeat .loop { transform: rotate(180deg); }
+.once { opacity: 0; scale: .4; transform-box: fill-box; transform-origin: 50% 50%; transition: opacity .16s, scale .22s var(--ease); }
+
+/* Głośnik (level.js): fale według głośności, a wyciszony ma krzyżyk. */
+.speaker :is(.low, .high, .mute) { display: none; }
+.speaker[data-level="low"] .low, .speaker[data-level="high"] :is(.low, .high), .speaker[data-level="mute"] .mute { display: inline; }

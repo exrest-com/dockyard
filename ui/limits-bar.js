@@ -4,7 +4,7 @@
  */
 import { el, invoke, listen } from "./common.js";
 import { rings } from "./limits-ring.js";
-import { brief, MAKERS, renewal, SIGN, spans, tone, used, why } from "./limits-words.js";
+import { brief, MAKERS, remaining, renewal, SIGN, spans, tone, why } from "./limits-words.js";
 import { t } from "./words.js";
 
 const WINDOWS = ["session", "week"];
@@ -37,8 +37,8 @@ const say = (isle, lines) => {
   if (isle.title !== text) [isle.title, isle.ariaLabel] = [text, lines.filter(Boolean).join(". ")];
 };
 
-/** `resized` woła, gdy zmieniły się podpisy, a z nimi szerokość. `opens` podpina pod pole okienko o jednym koncie albo o wszystkich. */
-export function createLimits(box, resized, opens) {
+/** `resized` woła, gdy zmieniły się podpisy, a z nimi szerokość, a `ready`, gdy o każdym koncie już coś wiadomo. `opens` podpina pod pole okienko o jednym koncie albo o wszystkich. */
+export function createLimits(box, resized, opens, ready) {
   const field = (id) => {
     const isle = el("button", "limits-isle island glass");
     opens(isle, id);
@@ -63,21 +63,28 @@ export function createLimits(box, resized, opens) {
     fill(box, apart ? list.map(({ id }) => gauges.get(id).isle) : [whole]);
     for (const id of gauges.keys()) if (!list.some((source) => source.id === id)) gauges.delete(id);
     box.classList.toggle("brand", options.brand);
+    Object.assign(box.dataset, { detail: options.detail, windows: options.windows, size: options.size });
+    const numbers = options.detail !== "rings";
 
     const title = [t("Limity", "Limits")];
-    let [first, most] = [null, -1];
+    let [first, least] = [null, 101];
     for (const source of list) {
       const { id, kind, usage, trouble, busy } = source;
       const { node, ring, name, lines, info } = gauges.get(id);
       const names = spans(usage);
-      let peak = 0;
+      // Niektóre plany mają tylko jeden limit. Wtedy widać go zawsze, bo pusty pierścień wygląda jak zużyty.
+      const only = kind !== "claude" && WINDOWS.filter((key) => usage?.[key]);
+      const shows = only?.length === 1 ? only[0] : options.windows;
+      const seen = (key) => shows === "both" || shows === key;
+      node.dataset.shows = shows;
+      let low = 100;
       const about = [`${MAKERS[kind][0]}${source.who ? `, ${source.who}` : ""}`];
       for (const key of WINDOWS) {
-        const value = used(usage?.[key], now);
+        const value = remaining(usage?.[key], now);
         const level = tone(value, usage);
         const whole = value === null ? null : Math.round(value);
         ring.set(key, value, level);
-        peak = Math.max(peak, value ?? 0);
+        if (seen(key)) low = Math.min(low, value ?? 100);
         const [tag, number, time] = lines[key].children;
         // Przy wyczerpanym limicie najważniejsze jest to, kiedy wróci, więc termin stoi zamiast nazwy.
         const resets = value !== null && usage[key].resets;
@@ -85,22 +92,23 @@ export function createLimits(box, resized, opens) {
         lines[key].className = `line ${level}`;
         tag.textContent = late ? brief(resets, now) : names[key].short;
         number.innerHTML = whole === null ? "–" : `${whole}<small>%</small>`;
-        number.hidden = !options.percent;
         time.textContent = options.reset && resets ? brief(resets, now) : "";
         time.hidden = !time.textContent;
-        // Okno, którego plan nie ma, nie zajmuje wiersza.
-        lines[key].hidden = Boolean(usage && kind !== "claude" && !usage[key]);
-        if (usage && !lines[key].hidden) about.push(`${names[key].full}: ${whole === null ? t("nie wiadomo", "unknown") : `${whole}%`}. ${renewal(usage[key], now)}`);
+        // Okno, którego plan nie ma, nie zajmuje wiersza. Dymek mówi też o tym, którego ktoś nie chce na pasku.
+        const lacks = Boolean(usage && kind !== "claude" && !usage[key]);
+        lines[key].hidden = lacks || !seen(key);
+        if (usage && !lacks) about.push(`${names[key].full}: ${whole === null ? t("nie wiadomo", "unknown") : t(`zostało ${whole}%`, `${whole}% left`)}. ${renewal(usage[key], now)}`);
       }
-      info.hidden = !options.percent && !options.reset;
-      name.hidden = !options.name;
+      // Bez programu nie będzie też liczb, więc nie trzymamy na nie miejsca.
+      info.hidden = trouble === "missing" || !numbers;
+      name.hidden = !options.name || !numbers;
       name.textContent = source.who?.split("@")[0] ?? MAKERS[kind][0];
       node.classList.toggle("stale", Boolean(usage && trouble));
       if (trouble) about.push(why(source)[0]);
       else if (!usage) about.push(busy ? t("Sprawdzam…", "Checking…") : t("Jeszcze nie sprawdzone", "Not checked yet"));
       if (apart) say(gauges.get(id).isle, about);
       else title.push("", ...about);
-      if (peak > most) [first, most] = [id, peak];
+      if (low < least) [first, least] = [id, low];
     }
     // Gdy miejsca starcza na jedno konto, zostaje to, którego limit skończy się najwcześniej.
     for (const { id } of list) {
@@ -123,6 +131,7 @@ export function createLimits(box, resized, opens) {
   const take = (next) => {
     view = next;
     draw();
+    if (view?.sources.every(({ on, usage, trouble }) => !on || usage || trouble)) ready();
   };
   listen("limits", ({ payload }) => {
     told = true;
@@ -132,4 +141,4 @@ export function createLimits(box, resized, opens) {
 }
 
 /** Od czego zależy szerokość. Z procentów liczy się tylko to, ile mają znaków: na niskim pasku nie mają stałego miejsca. */
-export const shapeOf = (box) => `${box.childElementCount} ${box.querySelectorAll(".account").length} ` + [...box.querySelectorAll(".account")].map(({ children: [, name, info] }) => [name.hidden || name.textContent, info.hidden || [...info.children].map((line) => line.hidden || [...line.children].map((one) => one.hidden || (one.localName === "b" ? one.textContent.length : one.textContent)).join("/")).join("|")].join(":")).join(" ");
+export const shapeOf = (box) => `${box.dataset.detail} ${box.dataset.windows} ${box.dataset.size} ${box.childElementCount} ${box.querySelectorAll(".account").length} ` + [...box.querySelectorAll(".account")].map(({ children: [, name, info] }) => [name.hidden || name.textContent, info.hidden || [...info.children].map((line) => line.hidden || [...line.children].map((one) => one.hidden || (one.localName === "b" ? one.textContent.length : one.textContent)).join("/")).join("|")].join(":")).join(" ");

@@ -9,14 +9,15 @@ const SMALLEST = 40; // do tylu maleje ikona, żeby się zmieścić
 const clamp = (value, low, high) => Math.min(Math.max(value, low), high);
 const even = (value) => 2 * Math.floor(value / 2);
 
-/** Układa siatkę na ekranie `{ width, height, top, bottom }`. Wybrana wielkość ikon zostaje, dopóki się mieszczą. */
-export function arrange({ width: wide, height: tall, top, bottom }, { icon: wish, cols, rows }) {
+/** Układa siatkę na ekranie `{ width, height, top, bottom, left, right }`; cztery ostatnie to miejsce zajęte przy krawędziach. Wybrana wielkość ikon zostaje, dopóki się mieszczą. */
+export function arrange({ width, height: tall, top, bottom, left = 0, right = 0 }, { icon: wish, cols, rows }) {
   const [head, foot] = [top + 92, bottom + 54]; // pole szukania i kropki stron
-  const [width, height] = [wide * 0.86, tall - head - foot];
+  const wide = width - left - right;
+  const [usable, height] = [wide * 0.86, tall - head - foot];
   // Duże ikony potrzebują miejsca, więc siatka dobierana sama ma ich wtedy mniej.
-  const across = clamp(cols ?? clamp(Math.floor(width / Math.max(140, (wish ?? 0) + 56)), 1, 7), 1, Math.max(1, Math.floor(width / (SMALLEST + 22))));
+  const across = clamp(cols ?? clamp(Math.floor(usable / Math.max(140, (wish ?? 0) + 56)), 1, 7), 1, Math.max(1, Math.floor(usable / (SMALLEST + 22))));
   const down = clamp(rows ?? clamp(Math.floor(height / Math.max(122, (wish ?? 0) + 52)), 1, 5), 1, Math.max(1, Math.floor(height / (SMALLEST + 44))));
-  const room = { width: width / across, height: height / down };
+  const room = { width: usable / across, height: height / down };
   const usual = Math.min(room.height * 0.52, room.width * 0.5, LARGEST);
   const icon = even(Math.max(SMALLEST, Math.min(wish ?? usual, room.height - 44, room.width - 22)));
   // Odstępy rosną z ikoną i z ekranem, ale w granicach: nie ma ani zbitej kupki na środku, ani rozsypanych ikon.
@@ -26,7 +27,7 @@ export function arrange({ width: wide, height: tall, top, bottom }, { icon: wish
   };
   return {
     cols: across, rows: down, icon, cell, per: across * down,
-    left: (wide - across * cell.width) / 2,
+    left: left + (wide - across * cell.width) / 2,
     top: head + (height - down * cell.height) / 2,
     slot: Math.min(cell.width - 12, icon + 76),
   };

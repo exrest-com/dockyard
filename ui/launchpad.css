@@ -9,6 +9,7 @@
 /* Puste tło na html zatrzymuje tło body, które inaczej nie znikałoby razem ze stroną. */
 html { background: linear-gradient(transparent, transparent); }
 body {
+  --middle: calc(50% + (var(--left, 0px) - var(--right, 0px)) / 2); /* środek tego, co zostawia dok z boku */
   position: relative;
   opacity: 0;
   touch-action: none;
@@ -21,7 +22,7 @@ body {
   position: absolute;
   z-index: 2;
   top: calc(var(--top) + 40px);
-  left: 50%;
+  left: var(--middle);
   translate: -50% 0;
   display: flex;
   align-items: center;
@@ -43,7 +44,7 @@ input { min-width: 0; padding: 0; border: 0; outline: 0; background: none; color
   position: absolute;
   z-index: 2;
   top: calc(var(--top) + 40px);
-  left: calc(50% + 150px);
+  left: calc(var(--middle) + 150px);
   display: grid;
   place-items: center;
   width: 36px;
@@ -131,7 +132,7 @@ main { position: absolute; inset: 0; overflow: hidden; transition: opacity .2s; 
 
 /* ---- strony ---- */
 
-#dots { position: absolute; z-index: 1; bottom: calc(var(--bottom) + 20px); left: 50%; translate: -50% 0; display: flex; transition: opacity .2s; }
+#dots { position: absolute; z-index: 1; bottom: calc(var(--bottom) + 20px); left: var(--middle); translate: -50% 0; display: flex; transition: opacity .2s; }
 .behind #dots { opacity: 0; pointer-events: none; }
 #dots button { display: grid; place-items: center; width: 20px; height: 28px; border-radius: var(--radius-small); outline: 0; }
 #dots button::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: rgb(255 255 255 / 38%); transition: background .2s, scale .2s; }
@@ -139,12 +140,12 @@ main { position: absolute; inset: 0; overflow: hidden; transition: opacity .2s; 
 #dots [aria-current]::before { background: #fff !important; }
 #dots button:focus-visible { background: var(--plate); }
 
-#note { position: absolute; top: 45%; left: 0; right: 0; margin: 0; text-align: center; font-size: 17px; color: var(--muted); pointer-events: none; }
+#note { position: absolute; top: 45%; left: var(--left, 0); right: var(--right, 0); margin: 0; text-align: center; font-size: 17px; color: var(--muted); pointer-events: none; }
 #note.low { top: auto; bottom: calc(var(--bottom) + 54px); font-size: 14px; color: var(--text); }
 
 /* ---- folder ---- */
 
-#folder { position: absolute; z-index: 3; inset: calc(var(--top) + 80px) 0 calc(var(--bottom) + 8px); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; }
+#folder { position: absolute; z-index: 3; inset: calc(var(--top) + 80px) var(--right) calc(var(--bottom) + 8px) var(--left); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; }
 #title { width: min(70%, 520px); padding: 5px 14px; border-radius: var(--radius); text-align: center; font-size: 25px; font-weight: 600; transition: background .2s; }
 #title:hover { background: rgb(255 255 255 / 10%); }
 #title:focus { background: rgb(255 255 255 / 16%); }

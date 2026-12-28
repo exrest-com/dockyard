@@ -4,6 +4,8 @@ const top = { look: { style: style("macos"), docked: true, explorer: "columns" }
 let bad = 0;
 const ok = (what, right, seen) => { if (!right) bad++; console.log(right ? "ok  " : "BAD ", what, JSON.stringify(seen)); };
 const apps = ["Notatnik", "Notion", "Kalendarz"].map((name) => ({ name, target: `C:\\${name}.exe`, used: 0 }));
+const song = { id: "a", title: "Przykładowy utwór", artist: "Ktoś", album: "Płyta", source: "aeri", playing: false, position: 61000, duration: 215000, rate: 1, can: { play: true, pause: true, next: true, previous: true, seek: true }, cover: "c1" };
+const cover = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9"><rect width="9" height="9" fill="#4a7f86"/><circle cx="4.5" cy="4.5" r="3" fill="#e0b36a"/></svg>');
 const box = `const b = document.body.getBoundingClientRect();`;
 
 for (const [edge, extra] of [["bottom", {}], ["top", top]]) {
@@ -17,6 +19,19 @@ for (const [edge, extra] of [["bottom", {}], ["top", top]]) {
   const Q = await look("music.html", { current_popup: "music", music_state: { place: "aeri", others: true, track: null }, popup_corner: [300, 0], ...extra }, "music", 336, 660);
   const card = await Q.run(`await new Promise((r) => setTimeout(r, 400)); ${box} return { top: Math.round(b.top), below: Math.round(innerHeight - b.bottom), height: Math.round(b.height), origin: getComputedStyle(document.body).transformOrigin.split(" ")[1] }`);
   ok(`music card, bar at the ${edge}`, card.height < 640 && (edge === "top" ? card.top === 10 && card.origin === "0px" : card.below === 10 && card.origin !== "0px"), card);
+
+  // The gear in the corner lies on nothing and leads to the settings, where the choice of the player lives.
+  for (const scheme of ["dark", "light"]) for (const [name, track] of [["playing", song], ["silent", null]]) {
+    const M = await look("music.html", { current_popup: "music", music_state: { place: "aeri", others: true, player: false, track }, music_cover: cover, popup_corner: [300, 0], ...extra }, "music", 336, 660, scheme);
+    const at = await M.run(`await new Promise((r) => setTimeout(r, 500)); const $ = (s) => document.querySelector(s), place = (n) => n.getBoundingClientRect(), gear = $("#setup"), g = place(gear); ${box}
+      const on = [...document.querySelectorAll("#cover, #names, #play, #keys, #line, #windows, header b")].filter((n) => n.offsetWidth).filter((n) => { const p = place(n); return p.left < g.right && g.left < p.right && p.top < g.bottom && g.top < p.bottom; }).map((n) => n.id || n.tagName);
+      gear.click(); return { on, names: [gear.title, gear.ariaLabel], corner: [Math.round(b.right - g.right), Math.round(g.top - b.top)], cover: Math.round(place($("#cover")).width), sent: calls.filter(([n]) => n === "widget_settings").map(([, a]) => a.widget).join(), old: document.querySelectorAll("#places, #aeri, #others").length, fits: document.body.scrollHeight <= document.body.clientHeight && b.height < 640 }`);
+    ok(`the gear of music, ${name}, ${scheme}, bar at the ${edge}`, !at.on.length && at.names.every((n) => n === "Ustawienia widgetu") && at.corner.every((n) => n > 4 && n < 16) && at.sent === "music" && !at.old && at.fits && (track ? at.cover > 280 : true), at);
+    await M.shot(`popups-music-${name}-${scheme}-${edge}`);
+    const lost = await M.run(`window.refuse = { music_play: "Nie udało się otworzyć Aeri.", music_open: "Nie udało się otworzyć Aeri." }; document.querySelector("${track ? "#open" : "#play"}").click(); await new Promise((r) => setTimeout(r, 200)); const n = document.querySelector("#change"), shown = n.offsetWidth > 0; ${box} n.click(); return [document.querySelector("#trouble").textContent, shown, calls.filter(([n]) => n === "widget_settings").length, document.body.scrollHeight <= document.body.clientHeight, b.bottom <= innerHeight - 10]`);
+    ok(`a player that did not open leads to the choice, ${name}, ${scheme}`, lost.join() === "Nie udało się otworzyć Aeri.,true,2,true,true", lost); if (name === "silent" || edge === "bottom") await M.shot(`popups-music-lost-${name}-${scheme}-${edge}`);
+    await M.close();
+  }
 
   // Hidden icons: a low card in a tall window, so it has to stick to the bar and not float.
   const dot = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20"><circle cx="10" cy="10" r="8" fill="#6cf"/></svg>');

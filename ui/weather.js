@@ -1,6 +1,7 @@
-import { el, invoke, onOpen } from "./common.js";
+import { el, invoke, listen, onOpen } from "./common.js";
+import { createFinder } from "./find-place.js";
 import { locale, t } from "./words.js";
-import { degrees, describe, scene } from "./sky.js";
+import { degrees, describe, scene, useUnit, wind } from "./sky.js";
 
 const $ = (id) => document.getElementById(id);
 const weekday = new Intl.DateTimeFormat(locale, { weekday: "long" });
@@ -20,12 +21,14 @@ function sky(code, day) {
 
 let drawn = "";
 
-function showReport({ place, show_place, data }) {
+function showReport({ place, show_place, options, data }) {
   if (!$("finder").hidden) return; // nie przerywamy wpisywania miejscowości
   $("report").hidden = false;
-  const fresh = JSON.stringify([place.name, show_place, data]);
+  const fresh = JSON.stringify([place.name, show_place, options, data]);
   if (fresh === drawn) return; // ta sama prognoza nie zaczyna ruchu od nowa
   drawn = fresh;
+  useUnit(options?.unit);
+  for (const part of ["details", "hours", "days"]) $(part).hidden = options?.[part] === false;
   const { current: now, hourly, daily } = data;
   const sight = describe(now.weather_code, now.is_day);
   const { icon, text } = sight;
@@ -35,8 +38,8 @@ function showReport({ place, show_place, data }) {
   $("temp").textContent = degrees(now.temperature_2m);
   $("text").textContent = text;
   $("details").textContent = t(
-    `Odczuwalna ${degrees(now.apparent_temperature)} · wiatr ${Math.round(now.wind_speed_10m)} km/h · wilgotność ${now.relative_humidity_2m}%`,
-    `Feels like ${degrees(now.apparent_temperature)} · wind ${Math.round(now.wind_speed_10m)} km/h · humidity ${now.relative_humidity_2m}%`,
+    `Odczuwalna ${degrees(now.apparent_temperature)} · wiatr ${wind(now.wind_speed_10m)} · wilgotność ${now.relative_humidity_2m}%`,
+    `Feels like ${degrees(now.apparent_temperature)} · wind ${wind(now.wind_speed_10m)} · humidity ${now.relative_humidity_2m}%`,
   );
 
   // Co druga godzina z najbliższych dwunastu.
@@ -77,59 +80,17 @@ function showReport({ place, show_place, data }) {
 /* ---- wybór miejscowości ---- */
 
 let known = false; // jest już wybrana miejscowość, więc z szukania można wrócić
-let asked = 0;
-let choice = 0; // ostatni wybór miejsca unieważnia wcześniejsze
-let timer = 0;
+const forget = createFinder({ form: $("finder"), input: $("search"), here: $("here"), places: $("places"), say, saved: load });
 
 function openFinder() {
   $("report").hidden = true;
   $("finder").hidden = false;
-  $("search").value = "";
   $("naming").hidden = !known;
-  $("places").replaceChildren();
+  forget();
   say(known ? "" : t("Wpisz swoją miejscowość, a pokażę prognozę.", "Type your place and I will show the forecast."));
   $("search").focus();
 }
 
-async function find() {
-  const query = $("search").value.trim();
-  const turn = ++asked;
-  if (query.length < 2) return $("places").replaceChildren();
-  try {
-    const places = await invoke("find_place", { query });
-    if (turn !== asked) return; // w międzyczasie wpisano coś innego
-    say(places.length ? "" : t(`Nie znam miejscowości „${query}”.`, `I do not know a place called “${query}”.`));
-    $("places").replaceChildren(...places.map((place) => {
-      const button = el("button", "", { type: "button" });
-      button.append(place.name, el("small", "", { textContent: place.region }));
-      button.addEventListener("click", () => choose(place));
-      return button;
-    }));
-  } catch (reason) {
-    if (turn === asked) say(String(reason));
-  }
-}
-
-async function choose(place) {
-  choice += 1;
-  try {
-    await invoke("set_place", { place });
-    await load();
-  } catch (reason) {
-    say(String(reason));
-  }
-}
-
-$("here").addEventListener("click", async () => {
-  const turn = ++choice;
-  say(t("Ustalam położenie…", "Finding your location…"));
-  try {
-    const place = await invoke("my_location");
-    if (turn === choice) await choose(place);
-  } catch (reason) {
-    if (turn === choice) say(String(reason), true);
-  }
-});
 $("allow").addEventListener("click", () => invoke("open_from_popup", { target: "ms-settings:privacy-location" }));
 $("credit").addEventListener("click", () => invoke("open_from_popup", { target: "https://open-meteo.com/" }));
 $("place").addEventListener("click", openFinder);
@@ -141,20 +102,12 @@ $("show-place").addEventListener("change", async ({ target }) => {
     say(String(reason));
   }
 });
-$("search").addEventListener("input", () => {
-  clearTimeout(timer);
-  asked += 1; // Enter nie może wybrać wyniku dla poprzedniego tekstu
-  $("places").replaceChildren();
-  timer = setTimeout(find, 250);
-});
-$("finder").addEventListener("submit", (event) => {
-  event.preventDefault();
-  $("places").firstElementChild?.click();
-});
 addEventListener("keydown", (event) => {
   if (event.key !== "Escape") return;
-  if (known && !$("finder").hidden) load();
-  else invoke("close_popup");
+  if (known && !$("finder").hidden) {
+    forget();
+    load();
+  } else invoke("close_popup");
 });
 
 async function load() {
@@ -163,29 +116,26 @@ async function load() {
   refresh();
 }
 
+let forecasts = 0;
 async function refresh() {
+  const turn = (forecasts += 1);
   say(drawn ? "" : t("Pobieram prognozę…", "Getting the forecast…"));
   try {
     const weather = await invoke("weather");
-    if (!$("finder").hidden) return; // tymczasem otwarto wybór miejscowości i to on teraz mówi
+    if (turn !== forecasts || !$("finder").hidden) return; // tymczasem coś się zmieniło albo otwarto wybór miejscowości i to on teraz mówi
     say("");
     known = Boolean(weather.place);
     $("show-place").checked = weather.show_place;
     if (weather.data) showReport(weather);
     else openFinder();
   } catch (reason) {
-    if ($("finder").hidden) say(String(reason));
+    if (turn === forecasts && $("finder").hidden) say(String(reason));
   }
 }
 
 load();
-onOpen(async () => {
-  if (!(await invoke("place_wanted"))) return load();
-  // Prosto z ustawień w Centrum Dockyard.
-  const kept = await invoke("place_kept");
-  known = Boolean(kept.place);
-  $("show-place").checked = kept.show_place;
-  openFinder();
-});
+// Miejsce i wygląd można zmienić też w Centrum, a ono bywa otwarte obok.
+listen("place", () => $("finder").hidden && refresh());
+onOpen(load);
 // Otwarte okno samo dociąga nową prognozę, ale nie przerywa wpisywania miejscowości.
 setInterval(() => !document.documentElement.classList.contains("asleep") && known && $("finder").hidden && refresh(), 5 * 60_000);

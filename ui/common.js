@@ -74,6 +74,7 @@ export async function onOpen(handler, { from = () => `translateY(${away(14)}) sc
   await listen("close", () => {
     document.body.animate([{ opacity: 0, transform: to() }], { duration: 90, fill: "forwards" });
     sleep(true);
+    dispatchEvent(new Event("popup-close"));
   }, here);
   let told = false;
   await listen("open", ({ payload }) => {

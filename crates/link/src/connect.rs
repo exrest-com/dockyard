@@ -89,6 +89,8 @@ impl Places {
         let dirs = std::iter::once(&own).chain(&self.path);
         dirs.flat_map(|dir| ["claude.exe", "claude.cmd"].map(|name| dir.join(name)))
             .find(|file| file.is_absolute() && file.is_file())
+            // Świeżo postawionego przez winget nie ma jeszcze w naszym PATH.
+            .or_else(|| agent_api::winget::find_from(&self.local, "Anthropic.ClaudeCode", "claude"))
     }
 
     /// Nasz wpis w ustawieniach Claude Code. Tylko czytamy: ten plik zmienia wyłącznie `claude`.
@@ -424,6 +426,17 @@ mod tests {
         let script = format!("@echo off\r\n>>\"{}\" echo %*\r\n{body}\r\n", log.display());
         fs::write(places.path[0].join("claude.cmd"), script).unwrap();
         log
+    }
+
+    #[test]
+    fn claude_code_from_winget_is_found_before_a_restart() {
+        let places = places("winget");
+        assert_eq!(places.claude(), None);
+        let folder = places.local.join(r"Microsoft\WinGet\Packages\Anthropic.ClaudeCode_x");
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("claude.exe"), "").unwrap();
+        assert_eq!(places.claude(), Some(folder.join("claude.exe")));
+        assert!(places.code(Path::new(EXE)).installed);
     }
 
     #[test]

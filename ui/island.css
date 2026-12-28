@@ -23,6 +23,7 @@ body { display: flex; align-items: flex-start; justify-content: center; padding:
 :is(.expanded, .outside) #who { display: block; }
 #line { flex: 0 1 auto; font-weight: 500; }
 .expanded #line { font-weight: 400; }
+#head > .orb { --size: 20px; margin-left: -1px; }
 #time { margin-left: auto; padding-left: 6px; font-variant-numeric: tabular-nums; color: var(--muted); }
 
 /* Rozmowa: zamiast małego znaku mówi do nas duża kula, a obok jest miejsce na dwa wiersze. */

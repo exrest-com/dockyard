@@ -1,6 +1,6 @@
 // The Wygląd section: arranging the bar with the mouse and the keys, choosing, saving and removing styles, sliders and late answers. Screenshots are s-*.png.
 // The mouse goes through the browser protocol, so the page gets the same events as from a person.
-import { end, style } from "./preview.mjs"; import { centre, styles } from "./computer.mjs";
+import { end } from "./preview.mjs"; import { centre, styles } from "./computer.mjs";
 const nap = (ms) => new Promise((r) => setTimeout(r, ms));
 const check = (name, good, seen) => console.log(good ? "ok  " : "BAD ", name, good || seen === undefined ? "" : JSON.stringify(seen));
 const logs = [];
@@ -24,7 +24,7 @@ async function open(options) {
   P.drop = async (x, y) => { await P.mouse("mouseReleased", x, y); await nap(60); };
   /** The edge of a piece: it shows up only under the mouse. */
   P.brim = async (name, side) => { const { x, y } = await P.at(name); await P.hover(x, y); return P.run(`return box(piece("${name}").querySelector(".brim.${side}"))`); };
-  P.k = () => P.run(`return Number(getComputedStyle(document.querySelector("#stage")).getPropertyValue("--k"))`);
+  P.k = (name) => P.run(`return Number(piece("${name}").style.getPropertyValue("--k"))`); // each part of the bar has its own scale
   P.text = (what) => P.run(`return document.querySelector(${JSON.stringify(what)}).textContent`);
   return P;
 }
@@ -36,7 +36,7 @@ function moved(name, sent, before, after) {
   check(name, same(got, after) && whole && same({ ...sent[0][1].style, bar: 0 }, { ...before, bar: 0 }), sent.map(([n, a]) => [n, a.style && bar(a.style)]));
 }
 
-const [dock, mac] = [style("dockyard"), style("macos")];
+const [dock, mac] = styles().styles.map(({ style }) => style);
 const P = await open();
 await P.shot("s-dockyard");
 check("nothing is sent on opening", !(await P.sent()).length);
@@ -58,7 +58,7 @@ check("nothing is sent on opening", !(await P.sent()).length);
   moved("music goes from the left area to the right one", await P.sent(), before, [["weather", "github", "limits", "openbot"], dock.bar.center, ["meters", "music", "tray", "status", "clock", "desktop"]]);
   await nap(400);
   const [clock, start] = [await P.at("clock"), await P.at("start")], now = (await P.rig()).style;
-  await P.grab(clock, start.x); await P.drop(start.x, clock.y); // closer to the edge it would be the end of the left area
+  await P.grab(clock, start.left); await P.drop(start.left, clock.y); // the centre stays in the middle of the screen, so it makes room on both sides
   moved("the clock goes to the centre", await P.sent(), now, [["weather", "github", "limits", "openbot"], ["clock", ...dock.bar.center], ["meters", "music", "tray", "status", "desktop"]]);
   await nap(400);
 }
@@ -78,7 +78,7 @@ check("back to Dockyard", same((await P.sent()).map(([n, a]) => [n, a.id]), [["s
 
 { // widths
   const width = async (name, side, by) => {
-    const k = await P.k(), { x, y } = await P.brim(name, side), start = { music: 232, github: 300, limits: 190, openbot: 160 }[name];
+    const k = await P.k(name), { x, y } = await P.brim(name, side), start = { music: 232, github: 300, limits: 190, openbot: 160 }[name];
     await P.grab({ x, y }, x + by); const label = await P.text(".size"); if (by > 0) await P.shot("s-width");
     await P.drop(x + by, y); const sent = await P.sent(); await nap(350);
     return { sent, label, want: start === undefined ? null : Math.round(start + ((side === "after" ? 1 : -1) * by) / k) };
@@ -87,6 +87,7 @@ check("back to Dockyard", same((await P.sent()).map(([n, a]) => [n, a.id]), [["s
   const wider = await width("music", "after", 30); check("music gets wider by its right edge", only(wider, "music") === wider.want && wider.label === `${wider.want} px` && wider.want > 300, wider);
   const narrower = await width("github", "before", 25); check("GitHub gets narrower by its left edge", only(narrower, "github") === narrower.want && narrower.want < 240, narrower);
   const picture = await width("github", "after", -70); check("pulled in all the way it is only the picture", only(picture, "github") === 42 && picture.label.startsWith("42 px"), picture);
+  await P.run(`fire("parts", { ...styleRig.parts, limits: true, openbot: true })`); await nap(400); // a widget that is switched off has no width to change
   const more = await width("limits", "after", 20); check("the limits get wider", only(more, "limits") === more.want && more.want > 215, more);
   const ring = await width("limits", "after", -90); check("and pulled in they are one ring", only(ring, "limits") === 42 && ring.label.startsWith("42 px"), ring);
   const bot = await width("openbot", "after", 20); check("OpenBot gets wider", only(bot, "openbot") === bot.want && bot.want > 180, bot);
@@ -167,9 +168,9 @@ await P.run(`document.querySelector('.use[data-id="dockyard"]').click()`); await
 { // macOS: programs in the dock, the piece itself stays in the style
   await P.run(`document.querySelector('.use[data-id="macos"]').click()`); await nap(700); await P.shot("s-macos"); await P.sent();
   check("the programs are in the dock, not on the bar", await P.run(`return piece("apps").closest(".shelf") !== null && !document.querySelector('.bar [data-piece="apps"]')`));
-  const [from, to] = [await P.at("weather"), await P.at("github")]; const goal = to.right - from.width / 2; await P.grab(from, goal, from.y + 30); await nap(250); await P.shot("s-macos-drag"); await P.drop(goal, from.y + 30);
+  const [from, to] = [await P.at("weather"), await P.at("github")]; await P.grab(from, to.x, from.y + 30); await nap(350); const goal = (await P.at("github")).right + 12; await P.mouse("mouseMoved", goal, from.y + 30); /* the sides move aside from the empty centre */ await nap(250); await P.shot("s-macos-drag"); await P.drop(goal, from.y + 30);
   moved("dragging on the strip keeps the hidden piece", await P.sent(), mac, [["start", "title", "music", "github", "weather", "limits", "openbot"], mac.bar.center, mac.bar.right]); await nap(350);
-  const [clock, last] = [await P.at("clock"), await P.at("openbot")], middle = last.right + 14 + clock.width / 2; await P.grab(clock, middle); await P.drop(middle, clock.y);
+  const clock = await P.at("clock"), middle = (await P.run(`return box(document.querySelector("#stage"))`)).x - 40; await P.grab(clock, middle); await P.drop(middle, clock.y);
   const list = await P.sent(); check("the empty centre takes a piece", list.length === 1 && same([...list[0][1].style.bar.center].sort(), ["apps", "clock"]) && list[0][1].style.bar.right.at(-1) === "status", list.map(([, a]) => bar(a.style))); await nap(300);
   await P.run(`document.querySelectorAll(".section")[1].click()`); await nap(300); const switched = (key) => P.run(`return calls.filter(([n]) => n === "center_set").length`);
   for (const key of ["preview", "start"]) { await P.run(`document.querySelector('.bit[data-part="${key}"]').dispatchEvent(new PointerEvent("pointerenter"))`); await nap(350); await P.shot(`s-macos-${key}`); }

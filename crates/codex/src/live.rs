@@ -167,7 +167,7 @@ impl Inner {
 
 fn launch(inner: &Arc<Inner>, state: &mut State) -> Result<(), String> {
     let setup = state.setup.clone();
-    let (process, mut output) = Process::start(setup.codex.as_deref(), &setup.dir, &setup.key)?;
+    let (process, mut output) = Process::start(setup.codex.as_deref(), None, &setup.dir, &setup.key)?;
     state.number += 1;
     let number = state.number;
     state.running = Some(Running { number, process, session: Session::new(setup) });

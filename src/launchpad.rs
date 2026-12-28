@@ -1,7 +1,7 @@
 //! Launchpad: wszystkie programy na całym ekranie, na stronach i w folderach. Jest w stylach w rodzaju macOS, w których
 //! otwarte programy stoją w doku. To zwykłe okienko (`Popup::Launchpad`), tylko wielkości ekranu; dok zostaje nad nim.
 
-use crate::{center::{self, Part}, config::{Config, Item, Store}, dock, taskbar::Taskbar, win::Screen, Reply};
+use crate::{center::{self, Part}, config::{Config, Item, Store}, dock::{self, Insets}, taskbar::Taskbar, win::Screen, Reply};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 use std::sync::Mutex;
@@ -78,9 +78,10 @@ pub fn area(app: &AppHandle, screen: &Screen) -> RECT {
 #[derive(Serialize)]
 pub struct Room {
     grid: Grid,
-    /// Tyle pikseli CSS u góry i u dołu ma zostać wolnych. Na dole stoi dok.
+    /// Tyle pikseli CSS przy krawędziach ma zostać wolnych. Przy jednej z nich stoi dok.
     top: f64,
-    bottom: f64,
+    #[serde(flatten)]
+    dock: Insets,
 }
 
 #[derive(Serialize)]
@@ -97,8 +98,8 @@ pub fn launchpad_state(app: AppHandle) -> State {
 
 #[tauri::command]
 pub fn launchpad_grid_kept(app: AppHandle) -> Room {
-    let bottom = if center::is_on(&app, Part::Shelf) { dock::height(&app) } else { 0.0 };
-    Room { grid: app.state::<Store>().peek(|config| config.launchpad_grid), top: 0.0, bottom }
+    let dock = if center::is_on(&app, Part::Shelf) { dock::insets(&app) } else { Insets::default() };
+    Room { grid: app.state::<Store>().peek(|config| config.launchpad_grid), top: 0.0, dock }
 }
 
 /// Zapisuje siatkę i rozsyła ją, żeby Launchpad i centrum pokazywały to samo.
@@ -161,9 +162,9 @@ mod tests {
     /// Te nazwy czyta strona.
     #[test]
     fn the_page_gets_the_grid_next_to_the_slots() {
-        let room = Room { grid: Grid { cols: Some(6), ..Grid::default() }, top: 0.0, bottom: 76.0 };
+        let room = Room { grid: Grid { cols: Some(6), ..Grid::default() }, top: 0.0, dock: Insets { bottom: 76.0, ..Insets::default() } };
         let state = serde_json::to_value(State { slots: Vec::new(), room }).unwrap();
-        assert_eq!(state, json!({ "slots": [], "grid": { "icon": null, "cols": 6, "rows": null }, "top": 0.0, "bottom": 76.0 }));
+        assert_eq!(state, json!({ "slots": [], "grid": { "icon": null, "cols": 6, "rows": null }, "top": 0.0, "bottom": 76.0, "left": 0.0, "right": 0.0 }));
     }
 
     #[test]

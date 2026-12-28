@@ -66,7 +66,8 @@ export function scene({ kind, force, day }) {
 }
 
 let halt = () => {};
-/** Porusza ikoną we wspólnym rytmie paska: krople, błyski i gwiazdy gęsto, a płynące chmury i słońce rzadko.
+/** Zwraca to, co zatrzymuje ruch.
+ *  Porusza ikoną we wspólnym rytmie paska: krople, błyski i gwiazdy gęsto, a płynące chmury i słońce rzadko.
  *  Ruchy zbieramy przy każdej klatce od nowa. Przeniesiony albo na chwilę schowany widget dostaje świeże, a te same z siebie
  *  rysowałyby się z każdym odświeżeniem ekranu; zanim do nich dojdziemy, trzyma je `.paced` w sky.css. */
 export function slowly(box) {
@@ -81,7 +82,28 @@ export function slowly(box) {
       move.currentTime = starts.get(move) + now - since;
     }
   }, box.querySelector(".fall, .flash, .star") ? undefined : LAZY);
+  return halt;
 }
 
+let fahrenheit = false;
+/** Jednostka dla całej strony, z odpowiedzi `weather` albo `place_kept`. Prognoza jest zawsze w stopniach Celsjusza i km/h. */
+export const useUnit = (unit) => (fahrenheit = unit === "fahrenheit");
+
 /** Prawdziwy minus zamiast łącznika i bez „−0”. */
-export const degrees = (value) => `${String(Math.round(value) || 0).replace("-", "−")}°`;
+export const degrees = (value) => `${String(Math.round(fahrenheit ? value * 1.8 + 32 : value) || 0).replace("-", "−")}°`;
+export const wind = (value) => (fahrenheit ? `${Math.round(value / 1.609344)} mph` : `${Math.round(value)} km/h`);
+
+/** Co może stać obok stopni na pasku; klucze jak `Beside` w src/weather.rs. Czego serwis nie podał, tego tu nie ma. */
+export function facts({ place, data: { current: now, daily } }) {
+  const [low, high, rain] = ["temperature_2m_min", "temperature_2m_max", "precipitation_probability_max"].map((key) => daily?.[key]?.[0] ?? null);
+  return {
+    text: describe(now.weather_code, now.is_day).text,
+    feels: t(`Odczuwalna ${degrees(now.apparent_temperature)}`, `Feels like ${degrees(now.apparent_temperature)}`),
+    place: place.name,
+    range: low === null || high === null ? null : t(`od ${degrees(low)} do ${degrees(high)}`, `${degrees(low)} to ${degrees(high)}`),
+    rain: rain === null ? null : t(`Opady ${rain}%`, `Rain ${rain}%`),
+  };
+}
+
+/** Napis obok stopni. `nothing` to celowo pusty, a brakującą liczbę zastępuje opis. */
+export const beside = (weather, known = facts(weather)) => (weather.options?.beside === "nothing" ? "" : known[weather.options?.beside] ?? known.text);

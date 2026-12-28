@@ -81,5 +81,37 @@ for (const [file, label, node, width, height] of pages) {
   ok(`${label}: other changes stay in place`, plain.step === "" && plain.edge === "top", plain);
   console.log("errors", label, page.log.filter((line) => !line.includes("favicon") && !line.includes("made up by the test")));
 }
+
+// The dock goes from edge to edge: out through the one it stood at, and in through the new one.
+{
+  const [width, height] = [1100, 700];
+  const at = (side, shift) => `fire("look", ${JSON.stringify({ style: { ...style("macos"), dock: { ...style("macos").dock, side } }, docked: true, shift })});`;
+  const page = await look("bar.html", { ...answers, look: { style: style("macos"), docked: true } }, "bar", width, height);
+  await page.run(`fire("dock", { mode: "open", over: false }); await new Promise((r) => setTimeout(r, 350));`);
+  const now = () => page.run(`const node = document.querySelector("#shelf"), { opacity } = getComputedStyle(node), b = node.getBoundingClientRect(), { dataset } = document.documentElement;
+    return { step: dataset.shift ?? "", side: dataset.side ?? "bottom", opacity: Number(Number(opacity).toFixed(2)), left: Math.round(b.left), right: Math.round(innerWidth - b.right), bottom: Math.round(innerHeight - b.bottom), tall: b.height > b.width }`);
+  const start = await now();
+  ok("dock: starts at the bottom", start.bottom === 8 && !start.tall, start);
+  let n = 0;
+  for (const [from, to] of [["bottom", "left"], ["left", "right"], ["right", "bottom"]]) {
+    n++;
+    // Frame by frame, because the way out is short: the lowest distance from the old edge while the page still has its old shape.
+    const out = await page.run(`${at(to, n)} const node = document.querySelector("#shelf"), far = { left: (b) => b.left, right: (b) => innerWidth - b.right, bottom: (b) => innerHeight - b.bottom }[${JSON.stringify(from)}]; let least = 9e9, sides = new Set();
+      for (let i = 0; i < 80 && document.documentElement.dataset.shift !== "wait"; i++) { least = Math.min(least, far(node.getBoundingClientRect())); sides.add(document.documentElement.dataset.side ?? "bottom"); await new Promise(requestAnimationFrame); } return { least, sides: [...sides] }`);
+    ok(`dock ${from} to ${to}: leaves through the old edge`, out.least < 0 && out.sides.length === 1 && out.sides[0] === from, out);
+    await sleep(80);
+    const gone = await now();
+    ok(`dock ${from} to ${to}: waits behind the new edge`, gone.step === "wait" && gone.side === to && gone.opacity === 0 && gone[to] < -60 && gone.tall === (to !== "bottom"), gone);
+    await page.run(`fire("landed", ${n})`);
+    await sleep(170); await page.shot(`shift-dock-${to}`); await sleep(1250);
+    const back = await now();
+    ok(`dock ${from} to ${to}: comes back and rests`, back.step === "" && back.opacity === 1 && back[to] === 8, back);
+    const size = await page.run(`return calls.filter(([name]) => name === "set_layout").at(-1)[1]`);
+    ok(`dock ${from} to ${to}: the program knows the new size`, size.height > size.width === (to !== "bottom") && Math.min(size.width, size.height) === 70, size);
+  }
+  const end = await now();
+  ok("dock: at the bottom it is where it was", JSON.stringify(end) === JSON.stringify(start), end);
+  console.log("errors dock", page.log.filter((line) => !line.includes("favicon")));
+}
 if (bad) process.exitCode = 1;
 end();

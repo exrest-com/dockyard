@@ -41,7 +41,7 @@ function fake(rig) {
   window.rig = rig;
   const { core } = window.__TAURI__, rest = core.invoke;
   core.invoke = async (name, args) => {
-    if (name === "launchpad_state") return structuredClone({ slots: rig.slots, grid: rig.grid, top: rig.top, bottom: rig.bottom });
+    if (name === "launchpad_state") return structuredClone({ slots: rig.slots, grid: rig.grid, top: rig.top, bottom: rig.bottom, left: rig.left, right: rig.right });
     if (name === "launchpad_grid") {
       window.calls.push([name, structuredClone(args)]); const asked = structuredClone(args.grid);
       rig.flying = (rig.flying ?? 0) + 1; rig.most = Math.max(rig.most ?? 0, rig.flying);
@@ -56,10 +56,10 @@ function fake(rig) {
   };
 }
 
-async function open(w, h, slots = [], { list = names, scheme = "dark", closed = false, grid = { icon: null, cols: null, rows: null }, more = {} } = {}) {
+async function open(w, h, slots = [], { list = names, scheme = "dark", closed = false, grid = { icon: null, cols: null, rows: null }, more = {}, edges = {} } = {}) {
   const icons = Object.fromEntries(names.map((name, n) => [id(name), icon(n)]));
   const P = await look("theme.css", { current_popup: closed ? null : "launchpad", list_apps: list.map(app), agent_state: {}, center_state: {}, popup_corner: [0, 0], look: { style: style("macos"), docked: true }, backdrop: { image: wall, stretch: false }, ...more }, "launchpad", w, h, scheme);
-  await P.send("Page.addScriptToEvaluateOnNewDocument", { source: `(${fake})(${JSON.stringify({ slots, grid, top: 32, bottom: 76, icons })})` });
+  await P.send("Page.addScriptToEvaluateOnNewDocument", { source: `(${fake})(${JSON.stringify({ slots, grid, top: 32, bottom: 76, icons, ...edges })})` });
   await P.send("Emulation.setDeviceMetricsOverride", { width: w, height: h, screenWidth: w, screenHeight: h, deviceScaleFactor: 1, mobile: false }); // the wallpaper is as big as the screen
   P.log.length = 0; logs.push(P.log);
   await P.go((await P.run("return location.origin")) + "/launchpad.html", 700);
@@ -300,6 +300,19 @@ const start = ["Mapy", "Czat", "Notatki", "Poczta", "Muzyka", "Wideo", "Zdjęcia
   ok("a long folder scrolls, and dragging in it takes the scroll into account", low.fits && low.seen && low.first && same((await L.slots())[0].items.slice(35), [35, 39, 36, 37, 38].map((n) => id(names[n]))), { low, items: (await L.slots())[0].items.slice(35) });
   await L.run(`const real = Date.now; Date.now = () => real() + 61000; rig.fresh = ${JSON.stringify([app("Świeży")])}; fire("open", "launchpad"); await new Promise((r) => setTimeout(r, 300))`);
   ok("a program installed meanwhile stands at the end on the next opening", same(await shown(L), ["Wszystko", "Zdrowie", "Świeży"]), await shown(L));
+
+  // A dock at the side: everything moves over, and the folder and the settings do not go under it.
+  for (const [side, edges] of [["left", { bottom: 0, left: 86, right: 0 }], ["right", { bottom: 0, left: 0, right: 86 }]]) {
+    const D = await open(1280, 800, [pack("Praca", "Poczta", "Czat", "Mapy")], { edges, grid: { icon: null, cols: 12, rows: 3 } });
+    const middle = (1280 + edges.left - edges.right) / 2, { left, right } = edges;
+    const seen = await D.run(`const box = (s) => { const b = document.querySelector(s).getBoundingClientRect(); return b.x + b.width / 2; }; const now = all().map((n) => n.getBoundingClientRect()).filter((b) => b.x > 0 && b.right < innerWidth + 1); return { field: box("#field"), dots: box("#dots"), from: Math.min(...now.map((b) => b.x)), to: Math.max(...now.map((b) => b.right)) }`);
+    ok(`a dock at the ${side}: the grid stands in the middle of what is left`, Math.abs(seen.field - middle) < 1 && Math.abs(seen.dots - middle) < 1 && Math.abs((seen.from + seen.to) / 2 - middle) < 2 && seen.from >= left && seen.to <= 1280 - right, seen);
+    await D.shot(`launchpad-side-${side}`);
+    const it = await D.at("Praca"); await D.click(it.x, it.y); await sleep(450);
+    const inside = await D.run(`const b = document.querySelector("#panel").getBoundingClientRect(), n = spot(named("Czat")); return { middle: b.x + b.width / 2, at: n.x }`), chat = await D.at("Czat");
+    ok(`a dock at the ${side}: an open folder too`, Math.abs(inside.middle - middle) < 1 && Math.abs(inside.at - chat.x) < 1, inside);
+    await D.shot(`launchpad-side-${side}-folder`); await D.close();
+  }
 
   const E = await open(1280, 800, saved, { list: [] });
   ok("an empty list does not touch the layout", same(await E.slots(), saved) && !(await E.sent()).length && (await E.run("return document.querySelector('#note').textContent")) === "Wczytuję programy…");

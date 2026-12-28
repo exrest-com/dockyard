@@ -9,7 +9,7 @@ const MOTION = { duration: 120, easing: "cubic-bezier(.33, 1, .68, 1)" }; // tak
 const panel = document.getElementById("panel");
 const nodes = new Map();
 let app = {}; // aplikacja, której okna są teraz na panelu
-let middle = null; // środek panelu przed zmianą, żeby nowy wjechał z tamtego miejsca
+let middle = null; // środek panelu wzdłuż paska albo doku przed zmianą, żeby nowy wjechał z tamtego miejsca
 
 function createCard({ id }) {
   const card = el("div", "card", { role: "button" });
@@ -59,21 +59,27 @@ function draw(view) {
   if (view.fresh) leave();
   const same = document.body.classList.contains("shown") && view.target === app.target;
   app = { target: view.target, name: view.name };
-  const boxes = fit(view.windows, view.width - 2 * SIDE);
+  const beside = view.side === "left" || view.side === "right"; // dok stoi z boku ekranu, a panel obok niego
+  const boxes = fit(view.windows, (beside ? view.height : view.width) - 2 * SIDE, beside);
   panel.classList.toggle("list", !boxes);
+  panel.classList.toggle("stacked", beside);
   const list = view.windows.map((w, i) => ({ ...w, target: w.id, box: boxes?.[i] }));
   reconcile(panel, nodes, list, createCard, updateCard);
 
   const { offsetWidth: width, offsetHeight: height } = panel;
-  const left = Math.round(Math.min(Math.max(view.center - width / 2, SIDE), view.width - SIDE - width));
-  const top = view.below ? SIDE : view.height - SIDE - height;
+  const within = (center, size, room) => Math.round(Math.min(Math.max(center - size / 2, SIDE), room - SIDE - size));
+  const left = beside ? (view.side === "left" ? SIDE : view.width - SIDE - width) : within(view.center, width, view.width);
+  const top = beside ? within(view.middle, height, view.height) : view.below ? SIDE : view.height - SIDE - height;
   // Góra liczona od pasa, a nie `bottom`: okno może jeszcze nie mieć docelowego rozmiaru.
   Object.assign(panel.style, { left: `${left}px`, top: `${top}px`, bottom: "auto" });
-  panel.style.setProperty("--at-x", `${-left}px`);
+  panel.style.setProperty("--at-x", `${-(view.left ?? 0) - left}px`);
   panel.style.setProperty("--at-y", `${-view.top - top}px`);
 
-  const shift = same ? [0, 0] : middle === null ? [0, view.below ? -RISE : RISE] : [middle - (left + width / 2), 0];
-  middle = left + width / 2;
+  const rise = { left: [-RISE, 0], right: [RISE, 0] }[view.side] ?? [0, view.below ? -RISE : RISE]; // od strony paska albo doku
+  const now = beside ? top + height / 2 : left + width / 2;
+  const way = middle - now;
+  const shift = same ? [0, 0] : middle === null ? rise : beside ? [0, way] : [way, 0];
+  middle = now;
   const thumbs = boxes
     ? list.filter((w) => w.width && w.height).map(({ id }) => ({ id, area: area(nodes.get(id).querySelector(".shot")) }))
     : [];

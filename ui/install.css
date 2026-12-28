@@ -1,0 +1,18 @@
+/* Postęp instalacji przy programie (install.js): cienki pasek i zdanie pod nim. */
+.install { flex: 1 1 auto; min-width: 0; font-size: 12px; line-height: 1.4; text-align: left; color: var(--muted); }
+.install:is([hidden], [data-off]) { display: none !important; }
+.install > i { display: block; height: 4px; margin: 5px 0 6px; overflow: hidden; background: var(--edge); border-radius: 2px; }
+.install > i::before { content: ""; display: block; height: 100%; background: var(--accent); border-radius: inherit; transform-origin: 0 50%; }
+/* Nie wiadomo, ile jeszcze: odcinek przesuwa się w kółko, a przy wyłączonych animacjach cały pasek jest przygaszony. */
+.install > i:not(.known)::before { opacity: .45; animation: install-way 1.5s ease-in-out infinite; }
+.install > i.known::before { transform: scaleX(var(--part, 0)); transition: transform .3s linear; }
+@keyframes install-way { from { opacity: 1; transform: translateX(-35%) scaleX(.35); } to { opacity: 1; transform: translateX(100%) scaleX(.35); } }
+.install > p { display: flex; align-items: flex-start; gap: 7px; margin: 0; font-variant-numeric: tabular-nums; }
+.install > p > span { min-width: 0; text-wrap: pretty; overflow-wrap: anywhere; }
+.install > p > svg { display: none; flex: none; width: 16px; height: 16px; fill: none; stroke: var(--good); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; }
+.install[data-state="done"] { color: var(--text); }
+.install[data-state="done"] > p > svg { display: block; animation: install-tick .45s var(--ease) both; }
+@keyframes install-tick { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+.install[data-state="failed"] { color: var(--danger); }
+/* Tylko dla czytnika ekranu. */
+.install > .aloud { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

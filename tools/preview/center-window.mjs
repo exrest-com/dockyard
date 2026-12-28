@@ -13,9 +13,9 @@ const said = (P, name) => P.run(`return calls.filter(([one]) => one === "${name}
 const mouse = (P, type, x, y) => P.send("Input.dispatchMouseEvent", { type, x, y, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1 });
 
 /** The same page and the same fake as in the pop-up; only the label of the window differs. */
-async function open(base, scheme, section = 0) {
+async function open(base, scheme, section = 0, note = {}) {
   const rig = fans({ machine: machine({ on: true, status: "works", ...seen }) });
-  const P = await centre(rig, { scheme, look: styles({ base }), more: { own_spot: { monitor: [0, 0], x: 300, y: 200, width: 2560, height: 1440 }, center_maximized: false, left_note: { section } } });
+  const P = await centre(rig, { scheme, look: styles({ base }), more: { own_spot: { monitor: [0, 0], x: 300, y: 200, width: 2560, height: 1440 }, center_maximized: false, left_note: { section, ...note } } });
   await P.send("Page.addScriptToEvaluateOnNewDocument", { source: `__TAURI_INTERNALS__.metadata.currentWindow.label = "center-window";
     window.full = false; { const { core } = __TAURI__, rest = core.invoke; core.invoke = async (name, args) => { const was = await rest(name, args); return name === "center_maximized" ? window.full : was; }; }
     window.unseen = false; Object.defineProperty(document, "hidden", { get: () => window.unseen });` });
@@ -118,7 +118,7 @@ const stage = `const s = document.getElementById("stage"), a = s.getBoundingClie
 const grown = [];
 for (const [w, h] of SIZES) { await size(P, w, h); await sleep(400); grown.push(await P.run(stage)); }
 ok("the preview is laid out again after a resize", grown.every(({ width, room, inside }) => Math.abs(width - room) < 2 && inside) && grown[0].width < grown[1].width && grown[1].width < grown[2].width, grown);
-await P.run(`fire("center-section", 0)`);
+await P.run(`fire("center-section", 0); dispatchEvent(new Event("focus"))`); // the first press would bring the focus, and with it the real switches
 await sleep(400);
 const where = `const r = document.querySelector('#stage [data-piece="music"]')?.getBoundingClientRect(); return r && { x: r.x + r.width / 2, y: r.y + r.height / 2 }`;
 const from = await P.run(where);
@@ -161,6 +161,10 @@ const kept = await D.run(`fire("center-section", 0); const rest = (ms) => new Pr
   const set = (v) => { r.value = v; r.dispatchEvent(new Event("input", { bubbles: true })); };
   set(5); await rest(40); set(9); await rest(0); const before = n(); dispatchEvent(new KeyboardEvent("keydown", { key: "Alt" })); await rest(0); return [before, n()]`);
 ok("a change still waiting is saved before Alt+F4", kept[1] === kept[0] + 1, kept);
+const G = await open("dockyard", "dark", 2, { at: "music" }), marked = `return [...document.querySelectorAll(".called")].map((n) => document.getElementById(n.closest(".tab-page").getAttribute("aria-labelledby")).textContent).join("; ")`;
+ok("the gear of a pop-up leads a new window to the music", (await G.run(marked)) === "Muzyka", await G.run(marked));
+await G.run(`await new Promise((r) => setTimeout(r, 1900)); document.querySelectorAll(".section")[0].click(); await __TAURI__.core.invoke("leave_note", { note: { at: "limits" } }); fire("center-section", 2); await new Promise((r) => setTimeout(r, 350))`);
+ok("and an open one to the limits", (await G.run(marked)) === "Limity; Limity", await G.run(marked));
 const C = await centre();
 await C.run(`document.querySelectorAll(".section")[2].click(); document.getElementById("enlarge").click()`);
 ok("the pop-up opens the window on its section", (await said(C, "center_window"))[0]?.section === 2);

@@ -1,13 +1,14 @@
 //! Miejsce przy krawędzi ekranu, na które nie wchodzą zmaksymalizowane okna. Rezerwuje je sam Windows, tak samo
 //! jak dla swojego paska, i sam zwalnia, gdy program zniknie, także po awarii.
 
-use crate::win;
+use crate::{style, win};
+use serde::Serialize;
 use std::{ffi::c_void, mem::size_of};
 use windows::Win32::{
     Foundation::{HWND, LPARAM, RECT, WPARAM},
     System::DataExchange::COPYDATASTRUCT,
     UI::{
-        Shell::{SHAllocShared, SHFreeShared, SHLockShared, SHUnlockShared, ABE_BOTTOM, ABE_TOP, ABM_NEW, ABM_QUERYPOS, ABM_REMOVE, ABM_SETPOS},
+        Shell::{SHAllocShared, SHFreeShared, SHLockShared, SHUnlockShared, ABE_BOTTOM, ABE_LEFT, ABE_RIGHT, ABE_TOP, ABM_GETSTATE, ABM_NEW, ABM_QUERYPOS, ABM_REMOVE, ABM_SETPOS, ABM_SETSTATE, ABS_ALWAYSONTOP, ABS_AUTOHIDE},
         WindowsAndMessaging::{SendMessageTimeoutW, SMTO_ABORTIFHUNG, WM_COPYDATA},
     },
 };
@@ -17,10 +18,24 @@ const NOTICE: u32 = 0x8000 + 0x2D1;
 /// Tyle razy upominamy się o miejsce, którego Windows nie oddał. Potem dajemy spokój.
 const TRIES: u32 = 5;
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Debug, Default, Serialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Side {
     Top,
+    #[default]
     Bottom,
+    Left,
+    Right,
+}
+
+impl From<style::Side> for Side {
+    fn from(side: style::Side) -> Self {
+        match side {
+            style::Side::Bottom => Side::Bottom,
+            style::Side::Left => Side::Left,
+            style::Side::Right => Side::Right,
+        }
+    }
 }
 
 struct Held {
@@ -44,6 +59,14 @@ pub struct Strip {
 impl Strip {
     pub fn new(side: Side) -> Self {
         Self { side, held: None, misses: 0, tries: 0, lost: false }
+    }
+
+    /// Pas przechodzi na inną krawędź. Poprzednią oddaje od razu, a nową zajmie dopiero `hold`.
+    pub fn turn(&mut self, side: Side) {
+        if self.side != side {
+            self.free();
+            *self = Self::new(side);
+        }
     }
 
     /// Rezerwuje pas i zwraca ten, który naprawdę dostaliśmy. Bez zmian niczego nie wysyła.
@@ -73,6 +96,8 @@ impl Strip {
         let kept = match self.side {
             Side::Top => work.top >= held.got.bottom,
             Side::Bottom => work.bottom <= held.got.top,
+            Side::Left => work.left >= held.got.right,
+            Side::Right => work.right <= held.got.left,
         };
         self.misses = if kept { 0 } else { self.misses + 1 };
         if kept {
@@ -90,11 +115,13 @@ impl Strip {
 }
 
 /// Windows odsuwa pas od innych pasków przy tej krawędzi. Na górze grubość ma zostać taka, o jaką prosimy,
-/// a na dole wystarcza to, czego nie zajął już ukryty pasek Windows.
+/// a przy pozostałych krawędziach, gdzie stoi dok, wystarcza to, czego nie zajął już ukryty pasek Windows.
 fn settle(side: Side, want: RECT, offered: RECT) -> RECT {
     match side {
         Side::Top => RECT { bottom: offered.top + want.bottom - want.top, ..offered },
         Side::Bottom => RECT { top: want.top.min(offered.bottom), ..offered },
+        Side::Left => RECT { right: want.right.max(offered.left), ..offered },
+        Side::Right => RECT { left: want.left.min(offered.right), ..offered },
     }
 }
 
@@ -123,11 +150,35 @@ struct Request {
 /// `Shell_TrayWnd`, a to jest nasze (zob. `tray`). Położenie podaje mu wtedy jako adres w naszej pamięci, więc
 /// Eksplorator po przekazaniu odpowiada „tak”, ale miejsca nie rezerwuje.
 fn send(message: u32, tray: HWND, hwnd: HWND, side: Side, rc: RECT) -> (bool, RECT) {
-    let edge = if side == Side::Top { ABE_TOP } else { ABE_BOTTOM };
-    let mut bar = Bar { size: size_of::<Bar>() as u32, hwnd: hwnd.0 as u32, callback: NOTICE, edge, rc, param: 0 };
+    let edge = match side {
+        Side::Top => ABE_TOP,
+        Side::Bottom => ABE_BOTTOM,
+        Side::Left => ABE_LEFT,
+        Side::Right => ABE_RIGHT,
+    };
+    let (answer, rc) = deliver(message, tray, Bar { size: size_of::<Bar>() as u32, hwnd: hwnd.0 as u32, callback: NOTICE, edge, rc, param: 0 });
+    (answer.is_some_and(|answer| answer != 0), rc)
+}
+
+/// Czy pasek Windows sam się chowa. Nic, gdy Eksplorator nie odpowiada, bo jego zero znaczy „nie”.
+pub fn autohide(tray: HWND) -> Option<bool> {
+    deliver(ABM_GETSTATE, tray, state(tray, 0)).0.map(|now| now & ABS_AUTOHIDE as usize != 0)
+}
+
+/// Zmienia ustawienie człowieka, więc tylko przez `crate::autohide`, który pamięta, czyje ono było.
+pub fn set_autohide(tray: HWND, hide: bool) {
+    deliver(ABM_SETSTATE, tray, state(tray, ABS_ALWAYSONTOP | if hide { ABS_AUTOHIDE } else { 0 }));
+}
+
+fn state(tray: HWND, state: u32) -> Bar {
+    Bar { size: size_of::<Bar>() as u32, hwnd: tray.0 as u32, callback: 0, edge: 0, rc: RECT::default(), param: state.into() }
+}
+
+/// Odpowiedź Eksploratora albo nic, gdy go nie ma lub milczy, i położenie po jego poprawkach.
+fn deliver(message: u32, tray: HWND, mut bar: Bar) -> (Option<usize>, RECT) {
     let owner = win::pid(tray);
     if owner == 0 {
-        return (false, rc); // Eksplorator właśnie zniknął
+        return (None, bar.rc); // Eksplorator właśnie zniknął
     }
     unsafe {
         let placed = matches!(message, ABM_QUERYPOS | ABM_SETPOS);
@@ -135,7 +186,7 @@ fn send(message: u32, tray: HWND, hwnd: HWND, side: Side, rc: RECT) -> (bool, RE
         let request = Request { bar, message, shared: shared.map_or(0, |s| s.0 as u64), owner };
         let copy = COPYDATASTRUCT { dwData: 0, cbData: size_of::<Request>() as u32, lpData: &request as *const Request as *mut c_void };
         let mut answer = 0;
-        SendMessageTimeoutW(tray, WM_COPYDATA, WPARAM(hwnd.0 as usize), LPARAM(&copy as *const _ as isize), SMTO_ABORTIFHUNG, 2000, Some(&mut answer));
+        let sent = SendMessageTimeoutW(tray, WM_COPYDATA, WPARAM(bar.hwnd as usize), LPARAM(&copy as *const _ as isize), SMTO_ABORTIFHUNG, 2000, Some(&mut answer)).0 != 0;
         if let Some(shared) = shared.filter(|s| !s.0.is_null()) {
             let seen = SHLockShared(shared, owner) as *const Bar;
             if !seen.is_null() {
@@ -144,7 +195,7 @@ fn send(message: u32, tray: HWND, hwnd: HWND, side: Side, rc: RECT) -> (bool, RE
             }
             let _ = SHFreeShared(shared, owner);
         }
-        (answer != 0, bar.rc)
+        (sent.then_some(answer), bar.rc)
     }
 }
 
@@ -171,6 +222,39 @@ mod tests {
         assert_eq!(settle(Side::Bottom, rect(1364, 1440), rect(1364, 1392)), rect(1364, 1392));
         // Dok niższy niż tamten pasek niczego więcej nie potrzebuje.
         assert_eq!(settle(Side::Bottom, rect(1400, 1440), rect(1400, 1392)), rect(1392, 1392));
+    }
+
+    /// Z boku Windows skraca pas pod naszym paskiem u góry, a grubość zostaje.
+    #[test]
+    fn strip_at_the_side_ends_under_the_bar() {
+        let wall = |left, right, top| RECT { left, top, right, bottom: 1440 };
+        assert_eq!(settle(Side::Left, wall(0, 74, 0), wall(0, 74, 32)), wall(0, 74, 32));
+        assert_eq!(settle(Side::Right, wall(2486, 2560, 0), wall(2486, 2560, 32)), wall(2486, 2560, 32));
+        // Pasek Windows bywa w starszych wydaniach także z boku.
+        assert_eq!(settle(Side::Left, wall(0, 74, 0), wall(62, 74, 0)), wall(62, 74, 0));
+        assert_eq!(settle(Side::Left, wall(0, 50, 0), wall(62, 50, 0)), wall(62, 62, 0));
+        assert_eq!(settle(Side::Right, wall(2510, 2560, 0), wall(2510, 2498, 0)), wall(2498, 2498, 0));
+    }
+
+    /// Rezerwacji nie ma dopiero wtedy, gdy okna mogą wejść na nasz pas, licząc od właściwej krawędzi.
+    #[test]
+    fn a_missing_strip_is_noticed_at_every_edge() {
+        let work = RECT { left: 74, top: 32, right: 2486, bottom: 1392 };
+        let whole = RECT { left: 0, top: 0, right: 2560, bottom: 1440 };
+        for (side, got) in [
+            (Side::Top, RECT { bottom: 32, ..whole }),
+            (Side::Bottom, RECT { top: 1392, ..whole }),
+            (Side::Left, RECT { right: 74, ..whole }),
+            (Side::Right, RECT { left: 2486, ..whole }),
+        ] {
+            let mut strip = Strip::new(side);
+            strip.held = Some(Held { hwnd: 0, tray: 0, want: got, got });
+            strip.verify(&work);
+            assert_eq!(strip.misses, 0, "{side:?}");
+            strip.verify(&whole);
+            strip.verify(&whole);
+            assert!(strip.lost, "{side:?}");
+        }
     }
 
     /// Pasek systemowy, a nie okno, które udaje go w działającym właśnie Dockyardzie.
@@ -247,11 +331,13 @@ mod tests {
         };
         let (monitor, before) = (win::screen_of(screen).unwrap().monitor, work());
         let mut seen = Vec::new();
-        for side in [Side::Top, Side::Bottom] {
+        for side in [Side::Top, Side::Bottom, Side::Left, Side::Right] {
             let hwnd = unsafe { CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), w!(""), WS_POPUP, 0, 0, 1, 1, None, None, None, None) }.unwrap();
             let want = match side {
                 Side::Top => RECT { bottom: before.top + 1, top: before.top, ..monitor },
                 Side::Bottom => RECT { top: before.bottom - 1, ..monitor },
+                Side::Left => RECT { right: before.left + 1, ..monitor },
+                Side::Right => RECT { left: before.right - 1, ..monitor },
             };
             let mut strip = Strip::new(side);
             lead();
@@ -263,6 +349,8 @@ mod tests {
             let more = match side {
                 Side::Top => RECT { bottom: want.bottom + 1, ..want },
                 Side::Bottom => RECT { top: want.top - 1, ..want },
+                Side::Left => RECT { right: want.right + 1, ..want },
+                Side::Right => RECT { left: want.left - 1, ..want },
             };
             lead();
             strip.hold(hwnd, system_bar(), more);
@@ -273,6 +361,8 @@ mod tests {
             let less = |by: i32| match side {
                 Side::Top => RECT { top: before.top + by, ..before },
                 Side::Bottom => RECT { bottom: before.bottom - by, ..before },
+                Side::Left => RECT { left: before.left + by, ..before },
+                Side::Right => RECT { right: before.right - by, ..before },
             };
             seen.push(((held, again, misses, grown, after), (less(1), got, 0, less(2), before)));
         }

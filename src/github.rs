@@ -292,7 +292,7 @@ pub async fn github_open(app: AppHandle, url: String) -> Reply<()> {
 
 /// Adres trafia do systemu, który umie też uruchamiać programy, więc przechodzi tylko zwykła strona.
 /// `@` przed adresem serwera i `\` (dla przeglądarki to samo co `/`) służą do udawania innej strony.
-fn page(url: &str) -> bool {
+pub fn page(url: &str) -> bool {
     let host = url.strip_prefix("https://").and_then(|rest| rest.split(['/', '?', '#']).next()).unwrap_or_default();
     let named = host.starts_with(|c: char| c.is_alphanumeric()) && !host.contains('@');
     named && !url.contains(|c: char| c.is_whitespace() || c.is_control() || "\"\\".contains(c))

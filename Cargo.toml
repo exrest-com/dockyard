@@ -38,6 +38,7 @@ voice = { path = "crates/voice" }
 words = { path = "crates/words" }
 windows-registry = "0.6"
 windows-collections = "0.2" # lista plików dla okienka udostępniania
+windows-future = "0.2" # postęp pobierania
 windows-core = "0.61" # wymaga go makro `implement`
 webview2-com = "0.39" # zgoda na mikrofon w oknie rozmowy na żywo
 webview2-core = { package = "windows-core", version = "0.62" } # takiego windows-core używa webview2-com
@@ -59,6 +60,7 @@ features = [
   "Storage_Streams",
   "Web_Http",
   "Web_Http_Filters",
+  "Web_Http_Headers",
   "Win32_Foundation",
   "Win32_Graphics_Dwm",
   "Win32_Graphics_Gdi",
@@ -71,6 +73,7 @@ features = [
   "Win32_Storage_Packaging_Appx",
   "Win32_System_Com",
   "Win32_System_Com_StructuredStorage",
+  "Win32_System_Console",
   "Win32_System_DataExchange",
   "Win32_System_LibraryLoader",
   "Win32_System_Ole",

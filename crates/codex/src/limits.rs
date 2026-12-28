@@ -1,14 +1,13 @@
 //! Limity konta ChatGPT, których pilnuje Codex. Pytanie `account/rateLimits/read` jest opisane w jego dokumentacji.
 
 use crate::{
-    process::{find_codex, Process},
+    process::{briefly, find_codex, Process},
     protocol::{self, text, Message},
 };
 use serde_json::{json, Value};
 use std::{
     path::Path,
-    sync::mpsc::{channel, Receiver, RecvTimeoutError},
-    thread,
+    sync::mpsc::{Receiver, RecvTimeoutError},
     time::{Duration, Instant},
 };
 
@@ -39,38 +38,19 @@ pub enum Lack {
     Unclear,
 }
 
-/// Odpowiedź i adres konta, którego dotyczy. Uruchamia na chwilę Codexa; `dir` to pusty katalog roboczy.
-pub fn limits(dir: &Path, limit: Duration) -> (Result<Limits, Lack>, Option<String>) {
+/// Odpowiedź i adres konta, którego dotyczy. Uruchamia na chwilę Codexa; `home` to katalog osobnego konta (patrz
+/// [`crate::sign_in`]), a `dir` to pusty katalog roboczy.
+pub fn limits(codex: Option<&Path>, home: Option<&Path>, dir: &Path, limit: Duration) -> (Result<Limits, Lack>, Option<String>) {
     let mut who = None;
-    let found = ask(dir, limit, &mut who);
+    let found = codex.map(Path::to_owned).or_else(find_codex).ok_or(Lack::Missing).and_then(|codex| {
+        briefly(Some(&codex), home, dir, |process, lines| talk(process, lines, limit, &mut who)).unwrap_or(Err(Lack::Silent))
+    });
     (found, who)
 }
 
 const HELLO: u64 = 1;
 const ACCOUNT: u64 = 2;
 const LIMITS: u64 = 3;
-/// Tyle ma program na spokojne zakończenie.
-const FAREWELL: Duration = Duration::from_secs(2);
-
-fn ask(dir: &Path, limit: Duration, who: &mut Option<String>) -> Result<Limits, Lack> {
-    let codex = find_codex().ok_or(Lack::Missing)?;
-    let (process, mut output) = Process::start(Some(&codex), dir, "").map_err(|_| Lack::Silent)?;
-    let (sender, lines) = channel();
-    thread::spawn(move || {
-        for line in output.lines() {
-            if sender.send(line).is_err() {
-                return;
-            }
-        }
-    });
-    let found = talk(&process, &lines, limit, who);
-    // Codex mógłby właśnie zapisywać odnowione logowanie, więc najpierw prosimy i chwilę czekamy na koniec jego wyjścia.
-    let held = process.dismiss();
-    let since = Instant::now();
-    while lines.recv_timeout(FAREWELL.saturating_sub(since.elapsed())).is_ok() {}
-    drop(held);
-    found
-}
 
 fn talk(process: &Process, lines: &Receiver<String>, limit: Duration, who: &mut Option<String>) -> Result<Limits, Lack> {
     process.write(protocol::hello(HELLO));
@@ -181,7 +161,7 @@ mod tests {
     #[ignore = "wymaga Codexa"]
     fn asks_the_real_one() {
         let since = Instant::now();
-        let (found, who) = limits(&std::env::temp_dir().join("dockyard-codex"), Duration::from_secs(20));
+        let (found, who) = limits(None, None, &std::env::temp_dir().join("dockyard-codex"), Duration::from_secs(20));
         println!("{found:?}, podpis: {}, {:?}", who.is_some(), since.elapsed());
         assert!(!matches!(found, Err(Lack::Unclear | Lack::Silent)));
     }

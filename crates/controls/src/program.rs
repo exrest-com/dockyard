@@ -73,6 +73,11 @@ fn is_webview(exe: &str) -> bool {
     exe.rsplit('\\').next().is_some_and(|name| name.eq_ignore_ascii_case(WEBVIEW))
 }
 
+/// Plik exe procesu, bez szukania, kto go uruchomił.
+pub(crate) fn exe(pid: u32) -> Option<String> {
+    read(pid).map(|program| program.exe)
+}
+
 fn read(pid: u32) -> Option<Program> {
     unsafe {
         let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;

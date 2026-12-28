@@ -2,10 +2,10 @@
 //! lista otwartych okien pogrupowana według aplikacji i stan dźwięku, sieci i baterii.
 
 use crate::{
-    browsers,
+    autohide, browsers,
     config::{Item, Store},
     edge::{self, Strip},
-    glass, limits, music, native, openbot, own, page,
+    glass, limits, look, music, native, openbot, own, page,
     shell::{self, Com},
     style::Edge,
     win::{self, Cover, Screen},
@@ -128,6 +128,11 @@ impl Taskbar {
         (false, shift.from.take().map(|_| shift.number))
     }
 
+    /// Czy ogłoszona zmiana układu jeszcze czeka, aż strony zjadą z ekranu.
+    pub fn waits(&self) -> bool {
+        self.shift.lock().unwrap().from.is_some()
+    }
+
     pub fn raised(&self) -> bool {
         self.raised.load(Relaxed)
     }
@@ -191,7 +196,8 @@ fn run(app: AppHandle) {
     let mut tracker = Tracker::default();
     let mut guarded = false;
     let mut wallpaper = glass::signature();
-    let mut stood = None; // wysokość paska u góry albo nic, gdy stoi na dole
+    let mut stood = (None, true); // wysokość paska u góry albo nic, gdy stoi na dole, i czy pod nim stoi coś jeszcze
+    let (mut idle, mut tidy) = (None, true); // co ostatnio postanowiliśmy o pasie na dole i czy się udało
 
     for tick in 0u32.. {
         thread::sleep(TICK);
@@ -229,13 +235,15 @@ fn run(app: AppHandle) {
         }
 
         let used = panels.len().min(natives.len());
-        let (wanted, top) = store.peek(|config| {
+        let (wanted, layout) = store.peek(|config| {
             let bar = &config.look.style().bar;
-            (config.replace_taskbar, (bar.edge == Edge::Top).then_some(bar.height))
+            (config.replace_taskbar, ((bar.edge == Edge::Top).then_some(bar.height), look::stands_below(config)))
         });
         let (waits, moved) = bar.turn(Instant::now());
-        let top = if waits { stood } else { top };
-        stood = top;
+        if !waits {
+            stood = layout;
+        }
+        let (top, below) = stood;
         let custom = wanted
             && guarded
             && panels.len() >= natives.len()
@@ -272,6 +280,11 @@ fn run(app: AppHandle) {
                 panel.show(&app, covers[i] != Cover::Fullscreen);
             }
             native::set_hidden(&natives, custom);
+            // Gdy na dole nie stoi nic naszego, ukryty pasek Windows nie musi trzymać tam miejsca.
+            let free = custom && top.is_some() && !below;
+            if idle != Some(free) || ((free || !tidy) && tick % (PING_EVERY * 2) == 0) {
+                (idle, tidy) = (Some(free), autohide::tend(&natives, free));
+            }
         }
         if let Some(number) = moved {
             let _ = app.emit("landed", number);

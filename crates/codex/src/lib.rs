@@ -7,6 +7,7 @@
 mod account;
 pub mod limits;
 mod live;
+mod login;
 mod process;
 mod prompts;
 mod protocol;
@@ -16,6 +17,7 @@ mod trouble;
 
 pub use account::{account, Account};
 pub use live::Live;
+pub use login::{sign_in, sign_out, Page};
 pub use process::find_codex;
 pub use prompts::PLAY;
 use serde_json::Value;

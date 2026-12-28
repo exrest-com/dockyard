@@ -1,6 +1,7 @@
 import { locale, t } from "./words.js";
 import { caption, choices, isList, placeOf, row, start, tabOf, TABS, view as page } from "./browse.js";
 import { ago, count, day, face, GITHUB, sentence, SIGNS, TESTS, what } from "./changes.js";
+import { choice } from "./choice.js";
 import { el, invoke, label, listen, onOpen } from "./common.js";
 import { closeAccounts, drawAccount, showSigning, signIn } from "./github-account.js";
 import { makeOrder } from "./github-order.js";
@@ -11,6 +12,9 @@ const big = label === "github-window"; // ta sama strona w zwykłym, dużym okni
 const ours = { target: { kind: "AnyLabel", label } }; // zdarzenia tylko dla tego okna
 const ALL = ""; // wszystkie konta naraz
 const clock = new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" });
+const branch = choice({ label: t("Gałąź", "Branch"), onpick: (name) => go({ ...here().look, branch: name, path: "" }, true) });
+Object.assign(branch, { id: "branch", title: t("Gałąź", "Branch"), hidden: true });
+$("search").before(branch);
 
 let view = { now: null, trouble: null, unread: [], added: [], order: [], folded: [], pins: null };
 let owner = ALL;
@@ -371,10 +375,11 @@ function drawTools(place) {
     })));
   }
   const branches = look?.what === "files" ? place.data?.branches ?? [] : [];
-  $("branch").hidden = branches.length < 2;
+  branch.hidden = branches.length < 2;
   if (branches.length > 1) {
     const all = branches.includes(place.data.branch) ? branches : [place.data.branch, ...branches];
-    $("branch").replaceChildren(...all.map((name) => el("option", "", { value: name, textContent: /^[0-9a-f]{40}$/.test(name) ? `commit ${name.slice(0, 7)}` : name, selected: name === place.data.branch })));
+    branch.fill(all.map((name) => ({ value: name, name: /^[0-9a-f]{40}$/.test(name) ? `commit ${name.slice(0, 7)}` : name })));
+    branch.value = place.data.branch;
   }
   const listed = !place || look.what === "changes" || (isList(look) && (look.what !== "files" || !place.data || place.data.folder));
   $("search").hidden = !listed;
@@ -693,7 +698,6 @@ for (const button of $("tabs").children) {
   });
 }
 $("search").addEventListener("input", drawContent);
-$("branch").addEventListener("change", ({ target }) => go({ ...here().look, branch: target.value, path: "" }, true));
 $("back").addEventListener("click", () => leave());
 $("refresh").addEventListener("click", refresh);
 addEventListener("keydown", ({ key }) => {

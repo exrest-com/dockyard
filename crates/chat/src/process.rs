@@ -39,7 +39,7 @@ fn missing() -> &'static str {
 pub fn find_claude() -> Option<PathBuf> {
     let installed = env::var_os("USERPROFILE").map(|home| PathBuf::from(home).join(r".local\bin"));
     let path = env::var_os("PATH").unwrap_or_default();
-    installed.into_iter().chain(env::split_paths(&path)).map(|dir| dir.join("claude.exe")).find(|exe| exe.is_file())
+    installed.into_iter().chain(env::split_paths(&path)).map(|dir| dir.join("claude.exe")).find(|exe| exe.is_file()).or_else(|| agent_api::winget::find("Anthropic.ClaudeCode", "claude"))
 }
 
 /// Claude Code bez okna i bez zmiennych innej sesji. `account` to katalog osobnego konta.
