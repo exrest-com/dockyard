@@ -120,11 +120,11 @@ await P.run(`document.querySelector('.use[data-id="dockyard"]').click()`); await
   check("Escape closes the name field", await P.run(`return document.querySelector(".mend form").hidden`));
   await P.run(`press("Zapisz jako własny")`); await P.send("Input.insertText", { text: "Mój pasek" }); await P.run(`press("Zapisz")`); await nap(200);
   check("saved under the given name", same(await P.sent(), [["styles_save", { name: "Mój pasek" }]]));
-  check("the new style is there and in use", await P.run(`return document.querySelector('.use[aria-pressed="true"]').dataset.id === "Mój pasek" && document.querySelector(".mend > div").hidden && document.querySelectorAll(".style").length === 3`));
+  check("the new style is there and in use", await P.run(`return document.querySelector('.use[aria-pressed="true"]').dataset.id === "Mój pasek" && document.querySelector(".mend > div").hidden && document.querySelectorAll(".style").length === 4`));
   await P.shot("s-own");
   await P.run(`document.querySelector(".style .extra").click()`); await P.shot("s-remove"); await P.key("Escape"); check("Escape gives up removing", !(await P.sent()).length && await P.run(`return !document.querySelector(".asking")`));
   await P.run(`document.querySelector(".style .extra").click(); press("Usuń")`); await nap(200);
-  check("removed after a confirmation, the look stays", same(await P.sent(), [["styles_remove", { id: "Mój pasek" }]]) && await P.run(`return document.querySelectorAll(".style").length === 2 && !document.querySelector(".mend > div").hidden`) && (await P.rig()).style.widths.music === 42);
+  check("removed after a confirmation, the look stays", same(await P.sent(), [["styles_remove", { id: "Mój pasek" }]]) && await P.run(`return document.querySelectorAll(".style").length === 3 && !document.querySelector(".mend > div").hidden`) && (await P.rig()).style.widths.music === 42);
   await P.run(`press("Przywróć")`); await nap(200); check("restoring", same(await P.sent(), [["styles_use", { id: "dockyard" }]]) && same((await P.rig()).style, dock));
 }
 
@@ -138,8 +138,8 @@ await P.run(`document.querySelector('.use[data-id="dockyard"]').click()`); await
   await P.run(`window.slow = {}; window.refuseStyles = "Nie udało się zapisać ustawień"`); await slide([10], 0); await nap(200);
   check("after an error the real state comes back", (await P.text("#note")) === "Nie udało się zapisać ustawień" && (await P.run(`return document.querySelector('input[aria-label="Szkło"]').valueAsNumber`)) === 80); await P.run(`window.refuseStyles = null`); await P.sent();
   const parts = () => P.run(`return [...document.querySelectorAll(".heading .chips button")].map((n) => n.textContent + (n.ariaPressed === "true" ? "*" : "")).join() + "|" + [...document.querySelectorAll("#page :is(.use, .swatch, .knob b)")].filter((n) => n.offsetParent && !n.matches(".swatch:not(:first-child)")).map((n) => n.className.split(" ")[0] || n.textContent).join()`);
-  check("styles stand alone", (await parts()) === "Style*,Kolory i szkło,Układ|use,use", await parts());
-  await P.run(`press("Kolory i szkło")`); await nap(150); check("colours and glass have their own part", (await parts()) === "Style,Kolory i szkło*,Układ|Akcent,swatch,Szkło,Zaokrąglenia", await parts()); await P.shot("s-colours");
+  check("styles stand alone", (await parts()) === "Style*,Kolory i szkło,Układ|use,use,use", await parts());
+  await P.run(`press("Kolory i szkło")`); await nap(150); check("colours and glass have their own part", (await parts()) === "Style,Kolory i szkło*,Układ|Akcent,swatch,Materiał,Szkło,Zaokrąglenia,Tło", await parts()); await P.shot("s-colours");
   check("a change can be saved from there", await P.run(`return [...document.querySelectorAll(".mend button")].some((n) => n.offsetParent && n.textContent === "Zapisz jako własny")`));
   await P.run(`press("Układ")`); await nap(150); await P.shot("s-layout");
   await P.run(`document.querySelector('.swatch[title="Zieleń"]').click(); press("U góry"); press("Jeden pas"); press("Na półce")`); await nap(300);

@@ -18,7 +18,7 @@ The interface is in English and Polish, and the code comments are in Polish.
 - **Widgets**: weather, music, changes from GitHub, system load and temperatures, and how much of the limits of Claude, Codex and Gemini is left, and what the agents of OpenBot do next (both off by default).
 - **GitHub in a pop-up**: code, pull requests with file diffs, issues, checks with logs and releases, without a browser. A button in the corner opens the same place in a large window.
   On the left there is every organization of the account, others can be added, and each has its pinned repositories under it. The order of both is changed by dragging or with Alt and the arrow keys (`ui/github-order.js`), and an organization can be folded. The account at the bottom can be changed, and a new one signs in with a code.
-- **Styles**: the bar at the bottom with a shelf, or a thin bar at the top with a dock, as in macOS. Order, widths and colours can be changed on the preview,
+- **Styles**: the bar at the bottom with a shelf, a thin bar at the top with a dock, as in macOS, or a pill at the top that grows into what is clicked. Order, widths and colours can be changed on the preview,
   and a style is one file that can be shared. See [styles.md](styles.md). The picture on the Start button is chosen separately: one of ours or any picture from the disk.
 - **Dockyard Center**: in Overlays and Widgets you can turn each of these parts on and off on a live preview of the desktop. Under it is a row of tiles, and each opens a page of its own with the switch and the settings of that part (`ui/center-tabs.js`).
   Connections (Połączenia) has the same tiles for what Dockyard gets from elsewhere: calendars, and OpenBot, GitHub, the AI accounts and the player, which say how they are and lead to their pages in Widgets.
@@ -122,7 +122,7 @@ A style goes one way: a file, `src/style.rs`, `src/look.rs`, `ui/look.js`, the p
 - `src/style.rs` reads a file and brings every value within limits (`tidy`), so pages never have to check anything. It knows nothing about windows.
 - `src/look.rs` keeps the choice, answers Dockyard Center and sends the `look` event. A built-in style is not copied to the settings until someone changes it,
   so corrections to it reach everyone.
-- `ui/look.js` turns the style into CSS variables and attributes on `<html>` (`data-edge`, `data-look`, `data-docked`, `data-windows`, and `data-side` for a dock at the left or right edge).
+- `ui/look.js` turns the style into CSS variables and attributes on `<html>` (`data-edge`, `data-look`, `data-docked`, `data-windows`, `data-side` for a dock at the left or right edge, `data-island` for the pill and `data-life` for a living background).
 - The field `files` chooses the look of all our own windows, not only of Files: the control center (`data-quick` in `ui/quick.js`), Dockyard Center and the small parts all pages share (switches, sliders, choices, the glint on the glass) read it too, as `data-windows` with `mac` or `own`. The coloured window buttons are shared, in `ui/lights.css` and `ui/lights.js`.
 - The picture on the Start button belongs to the person, not to the style, so it is in the settings (`start_sign`, `src/start_icon.rs`) and travels in the same `look` event. `ui/start-icon.js` draws it on the bar and on the preview.
   A person's own picture is made smaller by the page to 96 pixels and saved as `start.png` in the settings folder. The program checks that it is a readable PNG and never uses the original file again. We do not ship the Apple logo; the apple among our pictures is our own drawing.
@@ -155,6 +155,17 @@ With the bar at the top (`Taskbar::raised`):
 - The Recycle Bin (`src/trash.rs`, `ui/trash.js`) is not an item but a part with its own switch. Files dropped on it go the same way as deleting in Files, so what would be erased for good is refused. Emptying always asks through Windows.
   A hidden window hears about changes from the shell (`SHChangeNotifyRegister`) only while the bin is visible, so nothing is asked on a timer.
 - Pop-ups hang below the bar (`bar_line` in `src/main.rs`) and open next to their button, wherever the style puts it.
+
+**The island** (`bar.island`, `src/pill.rs`, `ui/pill.js`) is the same bar with the same page, gathered into a pill.
+
+- It takes no room from other windows. When a window goes over it, only the clock stays, and the pointer brings the rest back. Which window that is, is judged by the pill at rest, so shrinking to the clock does not change the answer.
+- The sides slide out around the middle part, which stays where it was, so nothing runs away from the pointer. The unfolded pill therefore stands off the middle of the screen (`aside`). Only when a side does not fit in the window does everything move.
+- The window of the bar is 1400 × 490 all the time and is cut to what is visible (`win::clip`), so nothing flickers when the shape changes, and the mouse works right next to the pill. The page tells the shape, because only it knows how wide everything is: once before a movement, with room for both places, and once after it.
+- A pop-up opens exactly on the pill and grows out of it (`ui/grow.js`): `pill_seed` says where the pill, the cover and the clock are, and the page starts as a cut-out of that size. The pill hides under it. On Start it goes to the bottom of the panel and lies there above it, and lets clicks through while it is on its way. The picker of applications and Launchpad open as in other styles.
+- Notes from OpenBot's agents stand right under the pill, or at the right side while something has grown out of it.
+- Work on files (`files::progress` in `crates/files`) shows as a ring in the pill and a line under the icon of Files. It is read four times a second while something is being done, and only this style hears about it.
+
+**Living backgrounds** (`life`, `ui/life.js`) are drawn on a canvas under the content. On the bar they keep the slow pace of `ui/pace.js`, in an open pop-up they are quicker, and what nobody sees stands still. Under a pop-up, and when only the clock is left, nothing in the pill moves, because `ui/pace.js` rests. The wave moves only while music plays. It does not listen to the sound, because that would mean recording it; it makes up the rhythm itself.
 
 ## Files, Launchpad and the Windows key
 
@@ -390,6 +401,7 @@ All windows share one page process. On 26 December 2026 the pages of the macOS s
 - Gauges and rings on the bar move to a new number with `glide` from the same file, in at most 18 steps and fewer when the change is small. Measured on 28 December 2026 with new numbers every two seconds, one bar in a windowless browser at 60 frames a second: 0.5% of a core without any movement, 2% with `glide`, and over 20% with a CSS transition.
 - The weather is asked for at most every four minutes. A new unit or another thing next to the degrees (`weather_option`, kept as `weather_look` in the settings) redraws the pages from the forecast that is already here.
 - Events for one window are sent with `emit_to`, and the page listens under its own label. `emit` wakes up every window.
+- `node tools/preview/cost.mjs island` measures in a real window how much processor the bar takes with each living background. On 28 December 2026 the pill took 3% to 4% of a core with any of them, the same as with none and as the bar of the macOS style; an open Start took about 6%, and next to nothing with a wave at rest. The larger window of the pill costs about 20 MB for a monitor.
 - `node tools/preview/weigh.mjs macos panel-0,bar` weighs a chosen set of pages in real windows that are never shown, and `DEEP=14` says what takes the space.
 - The files in `ui` are not minified. They are compressed inside the program anyway, and the gain is about 27 KB out of 7 MB. Measured on 25 December 2026.
 

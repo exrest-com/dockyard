@@ -12,7 +12,12 @@
 <link rel="stylesheet" href="panel.css">
 <link rel="stylesheet" href="limits-bar.css">
 <link rel="stylesheet" href="start-icon.css">
+<link rel="stylesheet" href="pill.css">
 <body>
+  <!-- W wyspie wszystko leży w pigułce (pill.js), a w pozostałych układach wprost na pasku. -->
+  <div id="pill">
+  <span id="pill-glass" class="glass"></span>
+  <canvas id="life" aria-hidden="true"></canvas>
   <!-- Kolejność i miejsce elementów podaje styl; układa je panel.js. -->
   <div class="area" id="left">
     <span class="island glass" id="title" data-piece="title" hidden><b></b></span>
@@ -55,6 +60,8 @@
     <span class="divider before"></span>
     <div id="apps" data-piece="apps" hidden></div>
     <span class="divider after"></span>
+    <!-- Tylko w wyspie: postęp pracy na plikach. -->
+    <span class="tile" id="copying" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><circle class="rest" cx="10" cy="10" r="7.5"/><circle class="part" cx="10" cy="10" r="7.5" pathLength="1"/></svg></span>
   </div>
 
   <div class="area" id="right">
@@ -82,6 +89,8 @@
       <b id="time"></b><span id="date"></span>
     </button>
     <button class="edge" data-piece="desktop" data-system="desktop" title="Pokaż pulpit" data-en-title="Show desktop" aria-label="Pokaż pulpit" data-en-aria-label="Show desktop"></button>
+  </div>
+  <div id="pill-mini" aria-hidden="true"><b></b></div>
   </div>
   <div id="spare" hidden></div>
   <script type="module" src="panel.js"></script>

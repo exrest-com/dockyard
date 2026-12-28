@@ -17,6 +17,7 @@ use std::{
         mpsc, Mutex,
     },
     thread,
+    time::Duration,
 };
 use tauri::{async_runtime::spawn_blocking, AppHandle, Emitter, Manager, WebviewWindow, WindowEvent};
 use webview2_com::{
@@ -473,11 +474,48 @@ async fn finish<T: Send + 'static>(work: mpsc::Receiver<Reply<T>>) -> Reply<T> {
 /// Zaczyna zmianę na dysku. Osobny wątek, bo Windows trzyma na nim swoje okno z postępem, czasem przez wiele minut.
 /// Asystent zleca tu to samo, co okno, więc jedno „Cofnij” obejmuje zmiany obu.
 pub fn start(app: &AppHandle, owner: isize, act: Act) -> mpsc::Receiver<Reply<Done>> {
-    let app = app.clone();
-    working(move || {
+    let (app, teller) = (app.clone(), app.clone());
+    let done = working(move || {
         win::claim_foreground(); // pytanie Windows ma stanąć przed naszym oknem, a nie za nim
         app.state::<Files>().acts.run(owner, act)
-    })
+    });
+    tell_progress(teller);
+    done
+}
+
+/// Podaje paskowi i półce, ile procent pracy jest już zrobione, a po niej nic. Widać to tylko w wyspie: pierścieniem w pigułce
+/// i kreską pod ikoną „Pliki”. Krótka praca kończy się, zanim ktoś by to zauważył, więc o niej nie mówimy.
+fn tell_progress(app: AppHandle) {
+    static TELLING: AtomicBool = AtomicBool::new(false);
+    if TELLING.swap(true, SeqCst) {
+        return;
+    }
+    let seen = app.clone();
+    let tell = move |part: Option<u8>| {
+        for label in app.webview_windows().into_keys().filter(|label| label.starts_with("panel-") || label.starts_with("bar")) {
+            let _ = app.emit_to(&label, "files-progress", part);
+        }
+    };
+    thread::spawn(move || loop {
+        let mut told = None;
+        thread::sleep(Duration::from_millis(400));
+        while WORKING.load(SeqCst) > 0 {
+            let now = ::files::progress().filter(|_| crate::pill::is_on(&seen)).map(|part| (part * 100.0) as u8);
+            if now != told {
+                told = now;
+                tell(told);
+            }
+            thread::sleep(Duration::from_millis(250));
+        }
+        if told.is_some() {
+            tell(None);
+        }
+        TELLING.store(false, SeqCst);
+        // Praca, która zaczęła się dokładnie w tej chwili, uznała, że już o niej mówimy.
+        if WORKING.load(SeqCst) == 0 || TELLING.swap(true, SeqCst) {
+            break;
+        }
+    });
 }
 
 /// Praca na osobnym wątku. Program nie zamknie się przed jej końcem, także gdy nikt już nie czeka na wynik.

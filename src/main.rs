@@ -38,6 +38,7 @@ mod notices;
 mod openbot;
 mod own;
 mod page;
+mod pill;
 mod pins;
 mod power;
 mod preview;
@@ -151,6 +152,12 @@ impl Popup {
         }
     }
 
+    /// Rozmiar tego, co widać, w obecnym stylu.
+    fn size(self, app: &AppHandle) -> (f64, f64) {
+        let usual = self.shape().2;
+        if pill::is_on(app) { pill::size(self, usual) } else { usual }
+    }
+
     /// Element paska, który je otwiera.
     fn piece(self) -> Option<Piece> {
         Some(match self {
@@ -184,10 +191,11 @@ impl Popup {
     }
 
     fn window(self, app: &AppHandle) -> tauri::Result<WebviewWindow> {
-        let (label, title, size) = self.shape();
+        let (label, title, _) = self.shape();
         if let Some(window) = app.get_webview_window(label) {
             return Ok(window);
         }
+        let size = self.size(app);
         // Od razu taki, jaki będzie po otwarciu, żeby strona miała już gotowy obraz.
         let (width, height) = match self {
             Popup::Launchpad => win::primary_screen().map_or((1.0, 1.0), |screen| {
@@ -257,7 +265,10 @@ pub fn bar_line(app: &AppHandle, screen: &Screen) -> Line {
     if !app.state::<Taskbar>().raised() {
         return Line::Above(screen.work.bottom);
     }
-    let height = app.state::<Store>().peek(|config| config.look.style().bar.height);
+    let height = app.state::<Store>().peek(|config| {
+        let bar = &config.look.style().bar;
+        bar.height + if bar.island { pill::DROP } else { 0.0 }
+    });
     let bar = screen.monitor.top + (height * screen.scale).round() as i32;
     Line::Below(screen.work.top.max(bar)) // Windows mógł nie oddać miejsca na pasek
 }
@@ -559,8 +570,9 @@ pub fn hide_popup(app: &AppHandle) {
     }
     let (label, app) = (popup.shape().0, app.clone());
     let _ = app.emit_to(label, "close", ());
+    let fade = pill::shrink(&app, popup).unwrap_or(FADE);
     std::thread::spawn(move || {
-        std::thread::sleep(FADE);
+        std::thread::sleep(fade);
         spare::put_away(&app, popup);
     });
 }
@@ -606,11 +618,14 @@ fn show_popup_about(app: &AppHandle, popup: Popup, about: Option<String>, screen
         }
         return reveal_popup(app, popup, &window);
     }
-    let (_, title, size) = popup.shape();
+    let (title, size, grows) = (popup.shape().1, popup.size(app), pill::is_on(app) && pill::grows(popup));
     let (screen, side, line) = if popup == Popup::Picker {
         dock::picker_place(app, size).ok_or(tauri::Error::WindowNotFound)?
     } else {
         let screen = screen.or_else(win::primary_screen).ok_or(tauri::Error::WindowNotFound)?;
+        if grows {
+            return grow_popup(app, popup, &window, &screen, size);
+        }
         let line = bar_line(app, &screen);
         let spot = popup.piece().and_then(|piece| app.state::<Store>().peek(|config| config.look.style().holds(piece)));
         (screen, side_of(popup, spot, over), line)
@@ -618,6 +633,19 @@ fn show_popup_about(app: &AppHandle, popup: Popup, about: Option<String>, screen
     place_popup(&window, &screen, size, side, line)?;
     window.set_title(title)?;
     reveal_popup(app, popup, &window)
+}
+
+/// W wyspie każde okienko staje na środku, dokładnie na pigułce, i z niej wyrasta.
+fn grow_popup(app: &AppHandle, popup: Popup, window: &WebviewWindow, screen: &Screen, size: (f64, f64)) -> tauri::Result<()> {
+    let RECT { left, top, right, .. } = screen.monitor;
+    let top = top + ((pill::DROP - Popup::ROOM.1) * screen.scale).round() as i32;
+    place_popup(window, screen, size, Side::Over((left + right) / 2), Line::Below(top))?;
+    window.set_title(popup.shape().1)?;
+    let real = window.outer_size()?.to_logical::<f64>(screen.scale); // na małym ekranie bywa mniejsze
+    pill::grow(app, popup, screen, (real.width - 2.0 * Popup::ROOM.0, real.height - 2.0 * Popup::ROOM.1));
+    reveal_popup(app, popup, window)?;
+    pill::float(app, screen);
+    Ok(())
 }
 
 /// Okienko stoi już na swoim miejscu, więc można je pokazać.
@@ -825,6 +853,10 @@ struct Snapshot {
     status: Option<Status>,
     /// Czy ten pasek jest teraz na ekranie.
     shown: bool,
+    /// Na pigułkę weszło czyjeś okno.
+    covered: bool,
+    /// Okienko, które z niej wyrosło, zanim strona wczytała się od nowa.
+    popup: Option<pill::Open>,
     parts: Map<String, Value>,
 }
 
@@ -840,7 +872,9 @@ fn panel_ready(window: WebviewWindow) -> Snapshot {
     let groups = bar.groups.lock().unwrap().clone();
     let status = bar.status.lock().unwrap().clone();
     let shown = bar.shown.lock().unwrap().contains(window.label());
-    Snapshot { groups, status, shown, parts: center::state(window.app_handle()) }
+    let covered = window.state::<pill::Pills>().is_covered(window.label());
+    let popup = pill::open_on(window.app_handle(), window.label());
+    Snapshot { groups, status, shown, covered, popup, parts: center::state(window.app_handle()) }
 }
 
 /// Funkcje systemowe otwieramy ich własnymi skrótami klawiszowymi.
@@ -1179,6 +1213,8 @@ fn main() {
             show_place,
             weather_option,
             panel_ready,
+            pill::pill_shape,
+            pill::pill_seed,
             center::center_state,
             center::center_set,
             language::language_state,
@@ -1393,6 +1429,7 @@ fn main() {
             app.manage(Icons::default());
             app.manage(Pins::default());
             app.manage(Taskbar::default());
+            app.manage(pill::Pills::default());
             app.manage(Tray::default());
             app.manage(load::Meter::default());
             app.manage(Cache::default());

@@ -44,6 +44,33 @@ pub enum Side {
     Right,
 }
 
+/// Żywe tło pod treścią: w pigułce i w tym, co z niej wyrasta, a bez niej na całym pasku.
+#[derive(Clone, Copy, PartialEq, Debug, Default, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Life {
+    #[default]
+    None,
+    /// Idzie za muzyką.
+    Wave,
+    Aurora,
+    Light,
+    /// Prawdziwa pogoda za oknem.
+    Weather,
+}
+
+/// Tła, którego ta wersja nie zna, po prostu nie ma; reszta stylu zostaje.
+impl<'de> Deserialize<'de> for Life {
+    fn deserialize<D: Deserializer<'de>>(from: D) -> Result<Self, D::Error> {
+        Ok(match Value::deserialize(from)?.as_str() {
+            Some("wave") => Life::Wave,
+            Some("aurora") => Life::Aurora,
+            Some("light") => Life::Light,
+            Some("weather") => Life::Weather,
+            _ => Life::None,
+        })
+    }
+}
+
 /// Co otwiera klawisz Win i przycisk programów.
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -99,6 +126,9 @@ impl Piece {
 pub struct Bar {
     pub edge: Edge,
     pub look: Look,
+    /// Pas szkła zebrany w pigułkę na środku, tylko u góry. Widać w niej `center`, a `left` i `right` wysuwają się po najechaniu.
+    /// Program sprzed tego pola pokaże zwykły pas.
+    pub island: bool,
     pub height: f64,
     #[serde(deserialize_with = "known")]
     pub left: Vec<Piece>,
@@ -110,7 +140,7 @@ pub struct Bar {
 
 impl Default for Bar {
     fn default() -> Self {
-        Self { edge: Edge::default(), look: Look::default(), height: 48.0, left: Vec::new(), center: Vec::new(), right: Vec::new() }
+        Self { edge: Edge::default(), look: Look::default(), island: false, height: 48.0, left: Vec::new(), center: Vec::new(), right: Vec::new() }
     }
 }
 
@@ -171,6 +201,7 @@ pub struct Style {
     /// Bez wartości w pliku ustala je `tidy`.
     pub launcher: Option<Launcher>,
     pub files: Option<Files>,
+    pub life: Life,
     /// Jak mocno szkło przykrywa tapetę, w procentach.
     pub glass: Option<f64>,
     pub corners: f64,
@@ -190,6 +221,7 @@ impl Default for Style {
             dock: Dock::default(),
             launcher: None,
             files: None,
+            life: Life::None,
             glass: None,
             corners: 12.0,
             colors: Colors::default(),
@@ -204,21 +236,22 @@ fn known<'de, D: Deserializer<'de>>(from: D) -> Result<Vec<Piece>, D::Error> {
 }
 
 /// Style wbudowane w program, w kolejności, w jakiej pokazuje je centrum.
-static BUILT_IN: LazyLock<[(&str, Style); 2]> = LazyLock::new(|| {
+static BUILT_IN: LazyLock<[(&str, Style); 3]> = LazyLock::new(|| {
     let read = |text: &str| parse(text).expect("wbudowany styl");
-    [("dockyard", read(include_str!("../styles/dockyard.json"))), ("macos", read(include_str!("../styles/macos.json")))]
+    [("dockyard", read(include_str!("../styles/dockyard.json"))), ("macos", read(include_str!("../styles/macos.json"))), ("island", read(include_str!("../styles/island.json")))]
 });
 
 /// Styl, od którego program zaczyna i do którego wraca, gdy wybranego już nie ma.
 pub const FIRST: &str = "dockyard";
 
-/// Opis wbudowanego stylu w języku programu; w pliku jest po polsku.
+/// Nazwa i opis wbudowanego stylu w języku programu; w pliku są po polsku.
 fn spoken(id: &str, style: &Style) -> Style {
-    let about = match id {
-        "dockyard" => "Bar at the bottom, shelf above it",
-        _ => "Thin bar at the top, dock at the bottom",
+    let (name, about) = match id {
+        "dockyard" => ("Dockyard", "Bar at the bottom, shelf above it"),
+        "macos" => ("macOS", "Thin bar at the top, dock at the bottom"),
+        _ => ("Island", "A pill at the top that grows into what you click"),
     };
-    Style { about: words::pick(style.about.clone(), about.into()), ..style.clone() }
+    Style { name: words::pick(style.name.clone(), name.into()), about: words::pick(style.about.clone(), about.into()), ..style.clone() }
 }
 
 fn built_in(id: &str) -> Option<&'static Style> {
@@ -267,6 +300,7 @@ impl Style {
         self.about = line(&self.about, 120);
 
         let bar = &mut self.bar;
+        bar.island &= bar.edge == Edge::Top && bar.look == Look::Strip;
         bar.height = within(bar.height, 28.0, 48.0);
         let mut placed: Vec<Piece> = Vec::new();
         for area in [&mut bar.left, &mut bar.center, &mut bar.right] {
@@ -541,7 +575,7 @@ mod tests {
     /// Plik w `styles/` ma być dokładnie tym, co program z niego rozumie, bo autorzy biorą go za wzór.
     #[test]
     fn built_in_styles_need_no_tidying() {
-        for (id, text) in [("dockyard", include_str!("../styles/dockyard.json")), ("macos", include_str!("../styles/macos.json"))] {
+        for (id, text) in [("dockyard", include_str!("../styles/dockyard.json")), ("macos", include_str!("../styles/macos.json")), ("island", include_str!("../styles/island.json"))] {
             let raw: Style = serde_json::from_str(text).unwrap();
             assert_eq!(&raw, built_in(id).unwrap(), "{id}");
         }
@@ -564,7 +598,7 @@ mod tests {
     /// Styl sprzed widgetów z limitami, z OpenBotem i z powiadomieniami ma je tam, gdzie wbudowany, więc nie pokaże się jako zmieniony.
     #[test]
     fn style_from_before_a_widget_is_still_the_same_style() {
-        for (id, style) in BUILT_IN.iter() {
+        for (id, style) in &BUILT_IN[..2] { // wyspa przyszła po wszystkich
             for new in [&["notices"][..], &["openbot", "notices"], &["limits", "openbot", "notices"]] {
                 let older = json_without(style, new);
                 assert!(!new.iter().any(|piece| older.contains(&format!("\"{piece}\""))));
@@ -619,6 +653,19 @@ mod tests {
         assert!(side(r#"{ "dock": { "side": "top" } }"#).is_err());
     }
 
+    /// Pigułka jest odmianą pasa u góry, więc gdzie indziej jej nie ma. Tło z nowszego programu nie psuje stylu.
+    #[test]
+    fn a_pill_stands_only_at_the_top() {
+        let island = |bar: &str| parse(&format!(r#"{{ "bar": {{ {bar}, "island": true }} }}"#)).unwrap().bar.island;
+        assert!(island(r#""edge": "top", "look": "strip""#));
+        assert!(!island(r#""edge": "bottom", "look": "strip""#) && !island(r#""edge": "top", "look": "islands""#));
+        assert!(BUILT_IN.iter().map(|(id, style)| (*id, style.bar.island)).eq([("dockyard", false), ("macos", false), ("island", true)]));
+        for (text, life) in [(r#""wave""#, Life::Wave), (r#""weather""#, Life::Weather), (r#""lawa""#, Life::None), ("7", Life::None)] {
+            assert_eq!(parse(&format!(r#"{{ "life": {text} }}"#)).unwrap().life, life);
+        }
+        assert_eq!(parse("{}").unwrap().life, Life::None);
+    }
+
     #[test]
     fn broken_files_are_named_and_do_not_hide_the_good_ones() {
         let shelf = shelf("broken");
@@ -627,8 +674,8 @@ mod tests {
         }
         let state = shelf.state(&Choice::default(), false);
         let ids: Vec<_> = state.styles.iter().map(|entry| (entry.id.as_str(), entry.own)).collect();
-        assert_eq!(ids, [("dockyard", false), ("macos", false), ("dobry", true)]);
-        assert_eq!(state.styles[2].style.name, "dobry");
+        assert_eq!(ids, [("dockyard", false), ("macos", false), ("island", false), ("dobry", true)]);
+        assert_eq!(state.styles[3].style.name, "dobry");
         let broken: Vec<_> = state.broken.iter().map(|broken| broken.file.as_str()).collect();
         assert_eq!(broken, ["macos.json", "nowszy.json", "typ.json", "zepsuty.json"]);
         assert!(!state.changed && state.base == "dockyard");

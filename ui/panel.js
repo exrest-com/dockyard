@@ -3,12 +3,14 @@ import { ago, count, face, GITHUB, sentence, SIGNS } from "./changes.js";
 import { el, iconFor, invoke, label, listen, onLook, onShift, reconcile, warms } from "./common.js";
 import { onWheel } from "./level.js";
 import { createNext } from "./events-next.js";
+import { createLife, skyOf } from "./life.js";
 import { createLimits, shapeOf } from "./limits-bar.js";
 import { createMeters } from "./meters.js";
 import { createBell } from "./notices-bar.js";
 import { createOpenbot } from "./openbot-bar.js";
 import { CALM, pace, rest } from "./pace.js";
 import { createMemory } from "./panel-memory.js";
+import { createPill } from "./pill.js";
 import { follow, NEXT, NOTE, paintCover, position, press, PREVIOUS, TOGGLE } from "./player.js";
 import { beside, degrees, describe, facts, slowly, useUnit } from "./sky.js";
 import { paint as paintSign } from "./start-icon.js";
@@ -128,6 +130,11 @@ const pieces = Object.fromEntries([...document.querySelectorAll("[data-piece]")]
 const dividers = [...document.querySelectorAll(".divider")];
 const isles = new Map(); // pierwszy element → wyspa rodziny
 let cell = 34; // wysokość przycisku
+/** Wyspa: to samo, co na pasku, ale w pigułce (pill.js). */
+const pill = createPill({ areas, changed: () => (moveMusic(), runMeters(), showLife(), calmDown()) });
+const sideOf = (name) => look?.style.bar.center.includes(name) ? "center" : look?.style.bar.left.includes(name) ? "left" : "right";
+/** Czy ten element paska teraz widać. */
+const sees = (name) => visible && pill.sees(sideOf(name));
 
 /** `moveBefore` przenosi bez przerywania ruchu, a zwykłe wstawienie zaczęłoby go od nowa. */
 function fill(box, list) {
@@ -212,7 +219,8 @@ function measured(node) {
   const name = node.dataset.piece;
   if (name === "meters") {
     const list = meterSizes(node);
-    return { name, node, want: list[0], min: list.at(-1), fit: (room) => list.find((width) => width <= room) };
+    // W pigułce podpisy zajęłyby połowę miejsca; mówią je dymki.
+    return { name, node, want: list[look.style.bar.island ? 1 : 0], min: list.at(-1), fit: (room) => list.find((width) => width <= Math.min(room, look.style.bar.island ? list[1] : Infinity)) };
   }
   if (name === "limits") {
     const list = meterSizes(node);
@@ -225,7 +233,8 @@ function measured(node) {
   }
   if (name === "music" || name === "github") {
     const small = cell + 8;
-    const chosen = widths[name] ?? (name === "music" ? 232 : 300);
+    const quiet = name === "music" && look.style.bar.island && node.classList.contains("idle"); // w pigułce szkoda miejsca na „Nic nie gra”
+    const chosen = quiet ? small : widths[name] ?? (name === "music" ? 232 : 300);
     const want = chosen < TIGHT ? small : chosen;
     return { name, node, want, min: small, fit: (room) => (Math.min(want, room) < TIGHT ? small : Math.min(want, room)) };
   }
@@ -290,6 +299,7 @@ function lay() {
   const { apps } = pieces;
   const tile = apps.firstElementChild?.offsetWidth ?? 0;
   apps.style.width = `${apps.childElementCount * tile}px`;
+  const island = look.style.bar.island;
   const [left, center, right] = Object.values(areas).map((box) => {
     const all = [...box.children]
       .filter((node) => !node.hidden && (node.dataset.piece || node.offsetWidth))
@@ -302,6 +312,7 @@ function lay() {
   const rows = [left, center, right];
   const inner = whole - 2 * (EDGE + APART);
   const span = (load) => Math.max(0, load - gap); // bez odstępu za ostatnią wyspą
+  if (island) return layPill(rows, { gap, tile, whole });
 
   const over = rows.reduce((all, { load }) => all + span(load), 0) - inner;
   if (over > 0 && tile) {
@@ -340,6 +351,30 @@ function lay() {
   const grown = span(sum(center.all.filter(({ width }) => width), ({ width }) => width)) - middle;
   align(left.all, center.all, right.all, { gap, whole, start: EDGE + share + APART - grown / 2 });
   for (const { name, node, width } of [left, center, right].flatMap(({ all }) => all)) if (width && !node.classList.contains("loud")) memory.keep(name, width);
+  runMeters();
+}
+
+/** W pigułce wszystko stoi obok siebie, więc jest jedna wspólna reszta miejsca, a pustych miejsc nie ma. */
+function layPill(rows, { gap, tile, whole }) {
+  const { apps } = pieces;
+  const room = pill.room(whole) + gap - rows.reduce((all, { load }) => all + load, 0);
+  const least = rows.reduce((all, { load, least }) => all + least - load, 0);
+  if (room < least && tile) {
+    const lost = Math.min(apps.childElementCount, Math.ceil((least - room) / tile)) * tile;
+    apps.style.width = `${apps.childElementCount * tile - lost}px`;
+    const isle = rows.flatMap(({ all }) => all).find(({ node }) => node.contains(apps));
+    if (isle) isle.width -= lost;
+  }
+  // Szersza nowość z GitHuba zmieniałaby kształt całej pigułki.
+  allot(rows.flatMap(({ widgets }) => widgets), room, gap);
+  for (const one of rows.flatMap(({ widgets }) => widgets)) place(one, 0);
+  const seen = (row) => row.all.filter(({ width }) => width).map(({ node, width }) => ({ node, width: Math.round(width * 100) / 100 }));
+  for (const box of Object.values(areas)) box.style.minWidth = "";
+  for (const { name, node, width } of rows.flatMap(({ all }) => all)) {
+    node.style.marginRight = "";
+    if (width) memory.keep(name, width);
+  }
+  pill.fit({ left: seen(rows[0]), center: seen(rows[1]), right: seen(rows[2]) });
   runMeters();
 }
 
@@ -439,6 +474,7 @@ const write = (node, what, text) => node[what] !== text && (node[what] = text);
 function tick() {
   const now = new Date();
   write($("time"), "textContent", time.format(now));
+  write($("pill-mini").firstElementChild, "textContent", time.format(now));
   write($("date"), "textContent", date.format(now));
   write($("clock"), "title", [full.format(now), next(now)].filter(Boolean).join("\n"));
   setTimeout(tick, 1000 - now.getMilliseconds());
@@ -486,6 +522,8 @@ function showAssistant() {
   button.hidden = !parts.assistant && !foreign;
   // Pasek Windows jest schowany, więc tylko ta kropka i podpowiedź mówią, że mikrofon działa.
   button.classList.toggle("mic", Boolean(mic));
+  $("pill").classList.toggle("mic", Boolean(mic)); // w pigułce ten przycisk bywa schowany
+  pill.hold(foreign);
   const name = phrase.charAt(0).toUpperCase() + phrase.slice(1);
   const phases = { waiting: t(`Czeka na „${name}”`, `Waiting for “${name}”`), connecting: t("Łączy się", "Connecting"), listening: t("Słucha", "Listening"), thinking: t("Pracuje", "Working"), speaking: t("Mówi", "Speaking"), dictating: t("Zapisuje, co mówisz", "Writing down what you say") };
   const hearing = problem || phases[phase] || "";
@@ -515,6 +553,35 @@ function hark(next) {
 }
 invoke("agent_state").then((state) => hark(state?.voice));
 
+/* ---- żywe tło ---- */
+
+const life = createLife($("life"), { span: () => pill.span($("life").clientWidth) });
+/** Pod okienkiem pigułki nie widać, a na Starcie nie ma ona własnego szkła. */
+/** Pod okienkiem i pod cudzym oknem widać najwyżej zegar, więc reszta nie ma dla kogo się ruszać. */
+function calmDown() {
+  rest(!visible || ["mini", "under"].includes(pill.mode));
+}
+
+function showLife() {
+  life.show(visible && look?.style.bar.look === "strip" && !["under", "sunk"].includes(pill.mode));
+}
+
+/* ---- praca na plikach ---- */
+
+let copied = null; // procent, o ile coś się kopiuje, przenosi albo usuwa
+function showCopying() {
+  const ring = $("copying");
+  const gone = copied === null || !look?.style.bar.island;
+  if (!gone) {
+    ring.style.setProperty("--done", copied / 100);
+    ring.title = t(`Praca na plikach: ${copied}%`, `Working on files: ${copied}%`);
+  }
+  if (ring.hidden === gone) return;
+  ring.hidden = gone;
+  if (look) lay();
+}
+listen("files-progress", ({ payload }) => ((copied = payload), showCopying()), { target: { kind: "AnyLabel", label } });
+
 /* ---- pogoda ---- */
 
 let drawn = "";
@@ -534,6 +601,7 @@ async function showWeather() {
     const { icon } = describe(now.weather_code, now.is_day);
     useUnit(options?.unit);
     const known = facts(weather);
+    life.sky(skyOf(now.weather_code, Boolean(now.is_day)));
     if (icon !== drawn) { // ten sam obrazek nie zaczyna ruchu od nowa
       $("weather-icon").innerHTML = drawn = icon;
       slowly($("weather-icon"));
@@ -590,7 +658,7 @@ function moveMusic() {
   const line = () => $("music-line").style.setProperty("--at", track.duration ? position(track) / track.duration : 0);
   line();
   const bars = [...$("music-waves").children];
-  if (!track.playing || !visible || $("music").matches(".small, :hover, :focus-within")) return; // tu słupków nie widać
+  if (!track.playing || !sees("music") || $("music").matches(".small, :hover, :focus-within")) return; // tu słupków nie widać
   ticking = setInterval(line, 1000);
   if (calm.matches) return bars.forEach((bar, i) => (bar.style.transform = `scaleY(${[0.5, 0.9, 0.65][i]})`));
   still = pace((now) => {
@@ -608,7 +676,9 @@ function showMusic(next) {
   music = next;
   const { track, starting } = music;
   const box = $("music");
+  const before = box.classList.contains("idle");
   box.classList.toggle("idle", !track);
+  life.play(Boolean(track?.playing));
   box.classList.toggle("starting", starting);
   box.classList.toggle("playing", Boolean(track?.playing));
   box.classList.toggle("timed", Boolean(track?.duration));
@@ -630,6 +700,7 @@ function showMusic(next) {
     keys.previous.disabled = !can.previous;
     keys.next.disabled = !can.next;
   }
+  if (before === Boolean(track) && look?.style.bar.island) lay(); // pusta muzyka to w pigułce sama nuta
   moveMusic();
 }
 
@@ -785,7 +856,7 @@ function showMeters(on) {
 /** Mierzy tylko wtedy, gdy jest co i komu pokazać. */
 let measuring = false;
 function runMeters() {
-  const wanted = visible && !$("meters").hidden && !$("meters").classList.contains("gone");
+  const wanted = sees("meters") && !$("meters").hidden && !$("meters").classList.contains("gone");
   if (wanted === measuring) return;
   measuring = wanted;
   if (wanted) meters.start();
@@ -798,15 +869,21 @@ for (const node of [document.body, pieces.tray, pieces.status, pieces.notices, p
 onLook((next) => {
   paintSign(document.querySelector('[data-piece="start"]'), next);
   look = next;
-  const { height, look: kind } = look.style.bar;
+  pill.use(look.style);
+  const { height, look: kind, island } = look.style.bar;
   const strip = kind === "strip";
   cell = Math.min(34, height - (strip ? 6 : 10));
   document.documentElement.style.setProperty("--cell", `${cell}px`);
   document.documentElement.classList.toggle("low", height < LOW);
-  document.body.classList.toggle("glass", strip);
+  document.body.classList.toggle("glass", strip && !island);
   if (memory.width("github")) $("github").hidden = false; // czy jest włączony, wiadomo dopiero po chwili
   arrange();
   showGroups();
+  life.use(look.style);
+  showLife();
+  showCopying();
+  calmDown(); // w wyspie część z tego stoi, a po wyjściu z niej ma ruszyć
+  moveMusic();
 });
 
 /** Po zmianie układu elementy wjeżdżają od środka paska ku bokom. */
@@ -823,9 +900,10 @@ onShift(() => {
 await listen("shown", ({ payload }) => {
   visible = payload;
   told = true;
-  rest(!visible);
+  calmDown();
   moveMusic();
   runMeters();
+  showLife();
   if (visible) limits.draw();
   if (visible) openbot.draw();
   if (visible && queue.length && !showing) nextNews();
@@ -860,8 +938,10 @@ function showParts(next) {
 await listen("parts", ({ payload }) => showParts(payload));
 const ready = await invoke("panel_ready");
 if (!told) visible = ready.shown; // zdarzenie, które przyszło w międzyczasie, jest nowsze
-rest(!visible);
+calmDown();
 moveMusic();
+showLife();
+pill.begin(Boolean(ready.covered), ready.popup ?? null);
 groups = ready.groups;
 showParts(ready.parts);
 showStatus(ready.status);

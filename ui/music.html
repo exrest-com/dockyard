@@ -6,10 +6,11 @@
 <link rel="stylesheet" href="popup.css">
 <link rel="stylesheet" href="player.css">
 <link rel="stylesheet" href="music.css">
+<link rel="stylesheet" href="music-island.css">
 <body class="glass">
   <header><b data-en="Music">Muzyka</b><button id="setup" class="gear" title="Ustawienia widgetu" data-en-title="Widget settings" aria-label="Ustawienia widgetu" data-en-aria-label="Widget settings"></button></header>
   <main id="now" hidden>
-    <div id="stage"><button id="cover" aria-label="Pokaż odtwarzacz" data-en-aria-label="Show the player"><span id="loud" aria-hidden="true" hidden><b></b><i></i></span></button></div>
+    <div id="stage"><button id="cover" data-fly="cover" aria-label="Pokaż odtwarzacz" data-en-aria-label="Show the player"><span id="loud" aria-hidden="true" hidden><b></b><i></i></span></button></div>
     <section id="names"><b id="title"></b><span id="artist"></span></section>
     <section id="line">
       <input type="range" id="seek" class="thin" min="0" step="1000" aria-label="Miejsce w utworze" data-en-aria-label="Position in the track">

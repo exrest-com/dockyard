@@ -13,14 +13,16 @@ export const spark = draw('<path d="M10 3c.6 4.2 2.8 6.4 7 7-4.2.6-6.4 2.8-7 7-.
 
 let apps = [];
 let loadedAt = 0;
+let loading = null; // lista w drodze; kto zapyta w tym czasie, też na nią czeka
 let assistant = false; // czy asystent może przyjąć polecenie
 
 /** Nowo zainstalowane programy pojawiają się bez restartu, bo lista odświeża się co minutę. */
 export async function loadApps() {
   if (Date.now() - loadedAt > 60_000) {
     loadedAt = Date.now();
-    apps = (await invoke("list_apps")).sort(byName);
+    loading = invoke("list_apps").then((list) => (apps = list.sort(byName))).finally(() => (loading = null));
   }
+  await loading;
   const [{ problem }, parts] = await Promise.all([invoke("agent_state"), invoke("center_state")]);
   assistant = parts.assistant && !problem;
   return apps;

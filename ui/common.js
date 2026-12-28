@@ -1,3 +1,4 @@
+import { ask, forget, grow, grown, listening, shrink } from "./grow.js";
 import { onLook, onShift } from "./look.js";
 import "./words.js"; // tłumaczy napisy z HTML, zanim strona ruszy
 import { hide as hideTip } from "./tips.js";
@@ -46,6 +47,22 @@ export function warms(button, name, dwell = 40) {
 /** Okienko właśnie się otwiera: `handler("start" | "search" | …)`. Strona żyje dalej po zamknięciu.
  *  `from` i `to` to ruch przy wejściu i zejściu; bez nich okienko wyjeżdża od strony paska. */
 export async function onOpen(handler, { from = () => `translateY(${away(14)}) scale(.98)`, to = () => `translateY(${away(8)})` } = {}) {
+  // Żywe tło wczytuje się tylko wtedy, gdy styl je ma (life.js).
+  let life = null;
+  let lit = false;
+  onLook(({ style }) => {
+    if (!life && style.life && style.life !== "none" && document.body.classList.contains("glass")) {
+      life = import("./life.js").then(({ backdrop }) => {
+        const show = backdrop();
+        show(lit);
+        return show;
+      });
+    }
+  });
+  const light = (on) => {
+    lit = on;
+    life?.then((show) => show(on));
+  };
   // Przeglądarka nie wie, że okno schowano, i animowałaby je dalej, więc usypiamy ruch sami.
   const sleep = (on) => document.documentElement.classList.toggle("asleep", on);
   sleep(true);
@@ -55,30 +72,40 @@ export async function onOpen(handler, { from = () => `translateY(${away(14)}) sc
     if (screenKey && screenKey !== key) paintGlass(); // inny monitor, więc inna tapeta
     screenKey = key;
     sleep(false);
+    light(true);
     // Okienko staje przy swoim przycisku, więc tapeta za szkłem przesuwa się razem z nim. 8 px to zapas z popup.css.
     invoke("popup_corner").then((corner) => {
       document.body.style.setProperty("--at-x", `${-(corner?.[0] ?? 0) - 8}px`);
     });
     handler(popup);
+    if (grown()) return grow();
+    forget();
     document.body.animate(
       [{ opacity: 0, transform: from() }, { opacity: 1, transform: "none" }],
       { duration: 190, easing: "cubic-bezier(.2, .8, .2, 1)", fill: "both" },
     );
   };
   // Znika przed schowaniem okna. Inaczej następne otwarcie zaczęłoby od mignięcia starą treścią.
+  let told = ""; // ostatnie zdarzenie, które tu dotarło
   await listen("close", () => {
+    told = "close";
     hideTip();
-    document.body.animate([{ opacity: 0, transform: to() }], { duration: 90, fill: "forwards" });
+    if (grown()) shrink();
+    else document.body.animate([{ opacity: 0, transform: to() }], { duration: 90, fill: "forwards" });
     sleep(true);
+    light(false);
     dispatchEvent(new Event("popup-close"));
   }, here);
-  let told = false;
+  await listening;
   await listen("open", ({ payload }) => {
-    told = true;
+    told = "open";
     open(payload);
   }, here);
+  if (told === "close") told = ""; // było przed pytaniem, a odpowiedź i tak będzie nowsza
   const current = await invoke("current_popup"); // otwarte, zanim strona zdążyła się wczytać
-  if (current === label && !told) open(current);
+  if (current !== label || told) return;
+  await ask();
+  if (!told) open(current);
 }
 
 const icons = new Map(); // target → Promise<string | null>

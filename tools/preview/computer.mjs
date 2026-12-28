@@ -109,6 +109,7 @@ function styled(rig) {
     if (widths.weather !== null) widths.weather = within(widths.weather, 64, 360);
     for (const name of ["music", "github"]) if (widths[name] !== null) widths[name] = widths[name] < 96 ? 42 : within(widths[name], 150, 480);
     for (const name of ["limits", "openbot"]) if ((widths[name] ??= null) !== null) widths[name] = widths[name] < 86 ? 42 : within(widths[name], 130, 360);
+    bar.island = Boolean(bar.island) && bar.edge === "top" && bar.look === "strip";
     dock.apps = dock.apps && bar.edge === "top";
     if (!dock.apps || !["left", "right"].includes(dock.side)) dock.side = "bottom";
     style.launcher ??= dock.apps ? "launchpad" : "menu";
@@ -158,10 +159,10 @@ function styled(rig) {
   };
 }
 /** In English the program gives its own descriptions (src/style.rs). */
-const spoken = { dockyard: "Bar at the bottom, shelf above it", macos: "Thin bar at the top, dock at the bottom" };
-/** A file may leave out the edge of the dock; the program always gives it, right after `apps`. */
-const sided = ({ dock: { apps, side = "bottom", ...dock }, ...rest }) => ({ ...rest, dock: { apps, side, ...dock } });
-const builtIn = () => ["dockyard", "macos"].map((id) => ({ id, own: false, style: { ...sided(style(id)), ...(process.env.PREVIEW_LANG === "en" && { about: spoken[id] }) } }));
+const spoken = { dockyard: "Bar at the bottom, shelf above it", macos: "Thin bar at the top, dock at the bottom", island: "A pill at the top that grows into what you click" };
+/** A file may leave out the edge of the dock, the pill and the living background; the program always gives them. */
+const sided = ({ bar: { edge, look, island = false, ...bar }, dock: { apps, side = "bottom", ...dock }, life = "none", ...rest }) => ({ ...rest, bar: { edge, look, island, ...bar }, dock: { apps, side, ...dock }, life });
+const builtIn = () => ["dockyard", "macos", "island"].map((id) => ({ id, own: false, style: { ...sided(style(id)), ...(process.env.PREVIEW_LANG === "en" && { about: spoken[id] }) } }));
 /** The state of styles; `base` is the one in use. */
 export const styles = ({ base = "dockyard", own = [], broken = [] } = {}) => {
   const all = [...builtIn(), ...own.map(({ id, ...more }) => ({ id, own: true, style: { ...sided(style("dockyard")), author: "", about: "", name: id, ...more } }))];

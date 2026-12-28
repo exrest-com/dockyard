@@ -3,6 +3,7 @@ import { el, invoke, label, listen, onOpen } from "./common.js";
 import { createEvents } from "./events.js";
 import { locale, plural, t } from "./words.js";
 import { monthDays } from "./month.js";
+import { createToday } from "./today.js";
 
 const $ = (id) => document.getElementById(id);
 const format = (options) => new Intl.DateTimeFormat(locale, options);
@@ -13,6 +14,7 @@ const months = (date) => date.getFullYear() * 12 + date.getMonth();
 let offset = 0; // miesiące od bieżącego
 let drawn = "";
 const events = createEvents({ changed: draw });
+const today = createToday();
 
 function draw() {
   const now = new Date();
@@ -111,12 +113,13 @@ new ResizeObserver(fit).observe(document.body);
 
 let timer = 0;
 draw();
-await listen("close", () => clearInterval(timer), { target: { kind: "AnyLabel", label } });
+await listen("close", () => (clearInterval(timer), today.close()), { target: { kind: "AnyLabel", label } });
 onOpen(() => {
   clearTimeout(settled);
   settled = 0;
   fit();
   events.open();
+  today.open();
   turn(0);
   clearInterval(timer);
   timer = setInterval(events.draw, 20_000); // to, co się skończyło, schodzi z listy, a to, co się zaczęło, się wyróżnia

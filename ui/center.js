@@ -672,6 +672,7 @@ const running = (groups) => styles.fill({ groups: (groups ?? []).map(({ target, 
 /** Od teraz ktoś na to patrzy: okno się otworzyło albo wróciło na ekran. */
 function wake() {
   open = true;
+  styles.watch(true);
   if (greets) invoke("leave_note", { note: { news: false } });
   shown.start?.();
   refresh(); // autostart można zmienić też w Menedżerze zadań
@@ -681,6 +682,7 @@ function wake() {
 }
 function rest() {
   open = false;
+  styles.watch(false);
   shown.stop?.();
   pad.flush();
 }

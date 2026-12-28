@@ -9,6 +9,7 @@ body { justify-content: flex-end; gap: 8px; }
 /* Pasek u góry: pole jest pod nim, a wyniki rosną w dół, znów od najlepszego. */
 [data-edge="top"] body { flex-direction: column-reverse; }
 [data-edge="top"] #results { --at-y: calc(-74px - var(--bar)); }
+[data-island] #results { --at-y: -74px; }
 #results { flex: none; max-height: calc(100% - 64px); height: 0; overflow: hidden; border-radius: 24px; transition: height .22s var(--ease); --at-y: calc(100% + 124px); }
 #content { max-height: 100%; height: 100%; padding: 4px 8px 8px; }
 /* Najlepsze trafienie jest większe. Pierwszym dzieckiem listy jest nagłówek, stąd druga pozycja. */

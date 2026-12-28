@@ -6,6 +6,7 @@ use crate::{
     config::{Item, Store},
     edge::{self, Strip},
     glass, limits, look, music, native, notices, openbot, own, page,
+    pill::{self, Pills},
     shell::{self, Com},
     style::Edge,
     win::{self, Cover, Screen},
@@ -208,12 +209,14 @@ fn run(app: AppHandle) {
     let _com = Com::new();
     let bar = app.state::<Taskbar>();
     let store = app.state::<Store>();
+    let pills = app.state::<Pills>();
     let mut panels: Vec<Panel> = Vec::new();
     let mut covers: Vec<Cover> = Vec::new();
     let mut tracker = Tracker::default();
     let mut guarded = false;
     let mut wallpaper = glass::signature();
-    let mut stood = (None, true); // wysokość paska u góry albo nic, gdy stoi na dole, i czy pod nim stoi coś jeszcze
+    // Wysokość paska u góry albo nic, gdy stoi na dole, czy pod nim stoi coś jeszcze i czy jest wyspą.
+    let mut stood = (None, true, false);
     let (mut idle, mut tidy) = (None, true); // co ostatnio postanowiliśmy o pasie na dole i czy się udało
 
     for tick in 0u32.. {
@@ -254,13 +257,13 @@ fn run(app: AppHandle) {
 
         let (wanted, layout) = store.peek(|config| {
             let bar = &config.look.style().bar;
-            (config.replace_taskbar, ((bar.edge == Edge::Top).then_some(bar.height), look::stands_below(config)))
+            (config.replace_taskbar, ((bar.edge == Edge::Top).then_some(bar.height), look::stands_below(config), bar.island))
         });
         let (waits, moved) = bar.turn(Instant::now());
         if !waits {
             stood = layout;
         }
-        let (top, below) = stood;
+        let (top, below, island) = stood;
         let stands = stands(panels.iter().map(Panel::healthy), natives.len(), wanted && guarded);
         let custom = stands.contains(&true);
 
@@ -276,6 +279,10 @@ fn run(app: AppHandle) {
                     continue;
                 };
                 let area = match top {
+                    Some(_) if island => {
+                        panel.strip.free(); // wyspa leży na oknach i nie zabiera im miejsca
+                        pill::window(&screen)
+                    }
                     Some(height) => {
                         if tick % (PING_EVERY * 2) == 0 {
                             panel.strip.verify(&screen.work);
@@ -289,8 +296,21 @@ fn run(app: AppHandle) {
                     }
                 };
                 win::place(panel.hwnd, &area);
+                let reshaped = if island { pills.stand(&panel.label, panel.hwnd, area, screen.scale) } else { pills.leave(&panel.label) };
+                if reshaped {
+                    pill::trim_soon(&app, &panel.label);
+                }
                 if tick % 6 == 0 {
-                    covers[i] = win::cover(&area, &screen.monitor);
+                    let spot = if island { pills.rest(&panel.label, &area, screen.scale) } else { area };
+                    covers[i] = win::cover(&spot, &screen.monitor);
+                    let covered = island && covers[i] == Cover::Window;
+                    if pills.cover(&panel.label, covered) {
+                        let _ = app.emit_to(&panel.label, "covered", covered);
+                    }
+                }
+                // Start wychodzi na wierzch po kliknięciu, a pigułka ma leżeć na jego dole.
+                if island && pills.sunk(&panel.label) && pills.now(&panel.label).is_some_and(|spot| win::is_under_own(panel.hwnd, &spot)) {
+                    win::raise(panel.hwnd);
                 }
                 panel.show(&app, covers[i] != Cover::Fullscreen);
             }

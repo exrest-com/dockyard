@@ -31,6 +31,12 @@ export function createList(content) {
     }
   }, { root: content, rootMargin: "200px" });
 
+  /** Grupa programów: do czterech małych ikon zamiast jednej. */
+  function bunch(icon, list) {
+    icon.classList.add("bunch");
+    icon.append(...list.slice(0, 4).map(iconFor));
+  }
+
   const run = (item) => (item.run ? item.run() : open(item));
 
   function create(item) {
@@ -38,6 +44,7 @@ export function createList(content) {
     const icon = el("span", "icon");
     node.append(icon, el("span", "name"), el("small"));
     if (item.drawing) icon.innerHTML = item.drawing;
+    else if (item.bunch) bunch(icon, item.bunch);
     else lazy.observe(node);
     node.addEventListener("click", () => run(items.get(node)));
     node.addEventListener("pointermove", () => {
@@ -55,6 +62,7 @@ export function createList(content) {
     items.set(node, item);
     const [, name, place] = node.children;
     node.title = item.place ? item.target : item.name;
+    node.classList.toggle("runs", Boolean(item.runs));
     if (name.textContent !== item.name) name.textContent = item.name;
     if (place.textContent !== (item.place ?? "")) place.textContent = item.place ?? "";
     place.hidden = !item.place;
