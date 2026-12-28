@@ -82,11 +82,9 @@ impl SignIn {
         let refresh = answer["refresh_token"].as_str().filter(|token| is_token(token));
         let (Some(refresh), Some(access)) = (refresh, access(&answer)) else { return Err(No::Trouble(Trouble::Unclear)) };
         let mut account = Account::at(self.servers, Pass { refresh: refresh.into(), whose: String::new() }, Some(access));
-        let found = look_around(&mut account, &self.client, answer["scope"].as_str(), stop);
-        if found.is_err() {
-            account.revoke(CALL); // zgoda, z której nic nie wynikło, nie ma po co zostawać
-        }
-        found.map(|found| (account, found))
+        // Po kłopocie przepustka po prostu przepada. Cofnięcie zgody wylogowałoby też Dockyard na innym komputerze i logowanie zaczęte zaraz po „Anuluj”.
+        let found = look_around(&mut account, &self.client, answer["scope"].as_str(), stop)?;
+        Ok((account, found))
     }
 }
 
@@ -116,7 +114,7 @@ fn random() -> io::Result<String> {
     Ok(URL_SAFE_NO_PAD.encode(bytes))
 }
 
-fn digest(text: &str) -> String {
+pub(super) fn digest(text: &str) -> String {
     URL_SAFE_NO_PAD.encode(Sha256::digest(text))
 }
 
@@ -226,11 +224,11 @@ mod tests {
     }
 
     #[test]
-    fn one_missing_consent_is_named_and_the_other_given_back() {
+    fn one_missing_consent_is_named() {
         for (scope, no) in [(LIST, No::Partly { list: false, events: true }), (EVENTS, No::Partly { list: true, events: false }), ("openid", No::Partly { list: true, events: true })] {
             let google = google(move |asked| (asked.path == "/token").then(|| (200, json!({ "access_token": "a", "refresh_token": "1//b", "scope": scope }))));
             assert_eq!(sign_in(&google, "state={state}&code=x").err(), Some(no));
-            assert_eq!(paths(&google), ["/token", "/revoke"]);
+            assert_eq!(paths(&google), ["/token"], "zgoda mogła być wcześniejsza i z innego komputera, więc jej nie cofamy");
         }
         assert_eq!((missing(None), missing(Some(&format!("{LIST}  {EVENTS} openid")))), (Ok(()), Ok(())));
     }
@@ -239,7 +237,7 @@ mod tests {
     fn a_failure_on_the_way_leaves_nothing_behind() {
         let turned_off = google(|asked| asked.path.starts_with("/api/").then(|| (403, fault("accessNotConfigured"))));
         assert_eq!(sign_in(&turned_off, "state={state}&code=x").err(), Some(No::Trouble(Trouble::TurnedOff)));
-        assert_eq!(paths(&turned_off), ["/token", "/api/users/me/calendarList", "/revoke"]);
+        assert_eq!(paths(&turned_off), ["/token", "/api/users/me/calendarList"]);
         for (status, body, trouble) in [
             (401, json!({ "error": "invalid_client" }), Trouble::Stranger), (400, json!({ "error": "invalid_grant" }), Trouble::Unclear), (503, Value::Null, Trouble::Away),
             (200, json!({ "access_token": "a" }), Trouble::Unclear), (200, json!({ "refresh_token": "b" }), Trouble::Unclear), (200, Value::Null, Trouble::Unclear),
@@ -263,6 +261,6 @@ mod tests {
         let browser = browser(&course.page(), "state={state}&code=x");
         assert_eq!(course.finish(SECOND, &stop, || {}).err(), Some(No::Cancelled));
         browser.join().unwrap();
-        assert_eq!(paths(&google).last().map(String::as_str), Some("/revoke"));
+        assert_eq!(paths(&google).last().map(String::as_str), Some("/api/users/me/calendarList"));
     }
 }

@@ -4,7 +4,7 @@
 //! Dockyard przedstawia się w Google plikiem google-client.json z folderu ustawień (docs/google-sign-in.md). Bez niego
 //! i bez klienta wpisanego przy budowaniu strona nie wspomina o logowaniu.
 
-use super::{credential, free_id, free_tone, open, seconds, sorry, tell, tidy, wake, Board, Calendars, Entry, LIMIT, MOST};
+use super::{credential, free_id, free_tone, open, put_back, seconds, sorry, tell, tidy, wake, Board, Calendars, Entry, LIMIT, MOST};
 use crate::{config::Store, Reply};
 use ::calendar::{
     google::{Account, Client, Listed, No, Place, SignIn},
@@ -125,6 +125,11 @@ impl Desk {
         }
     }
 
+    /// Ktoś odłączył kalendarz, więc „nie zmieściły się” nie musi być już prawdą.
+    pub fn has_room(&self) {
+        self.course.lock().unwrap().left = 0;
+    }
+
     /// `some`: na liście jest kalendarz z Google.
     pub fn seen(&self, store: &Store, some: bool) -> Seen {
         let account = match self.account() {
@@ -148,10 +153,7 @@ pub fn load(app: &AppHandle, place: &Place) -> Result<Calendar, Trouble> {
     let state = app.state::<Calendars>();
     let account = state.google.account().ok_or(Trouble::SignedOut)?;
     let client = client(app.state::<Store>().folder()).ok_or(Trouble::Stranger)?;
-    account.events(&client, place, seconds() as i64, LIMIT).map_err(|trouble| match trouble {
-        Trouble::SignedOut if state.google.works() => Trouble::Away, // tamto już się skończyło, ale w tym czasie ktoś zalogował się jeszcze raz
-        other => other,
-    })
+    account.events(&client, place, seconds() as i64, LIMIT)
 }
 
 /// Nazwa, dopóki nie ma lepszej. Główny kalendarz Google nazywa adresem e-mail, a tego nie ma po co pokazywać.
@@ -219,9 +221,7 @@ fn watch(app: &AppHandle, sign_in: SignIn, stop: &Arc<AtomicBool>) {
     };
     let ended = sign_in.finish(PATIENCE, stop, answered).map_err(Why::No).and_then(|(account, found)| {
         let account = Arc::new(account);
-        settle(&app.state::<Store>(), &state, stop, &account, found).inspect_err(|_| {
-            account.revoke(FAREWELL);
-        })
+        settle(&app.state::<Store>(), &state, stop, &account, found)
     });
     state.google.change(stop, |course| {
         *course = match ended {
@@ -262,7 +262,7 @@ fn entries(kept: &[Entry], new: &[Listed]) -> Vec<Entry> {
     list.split_off(kept.len())
 }
 
-/// Zapisuje logowanie i kalendarze. Oddaje, ile się nie zmieściło; przy kłopocie nie zostaje nic.
+/// Zapisuje logowanie i kalendarze. Oddaje, ile się nie zmieściło; przy kłopocie zostaje to, co było.
 fn settle(store: &Store, state: &Calendars, stop: &AtomicBool, account: &Arc<Account>, found: Vec<Listed>) -> Result<usize, Why> {
     let _turn = state.turn.lock().unwrap();
     if stop.load(SeqCst) {
@@ -270,15 +270,20 @@ fn settle(store: &Store, state: &Calendars, stop: &AtomicBool, account: &Arc<Acc
     }
     let listed = store.peek(|config| config.calendars.clone());
     let old = state.of_google();
-    let same = state.google.account().is_some_and(|before| before.pass.is_of(&account.pass));
+    // Bez poprzedniej przepustki, na przykład usuniętej w Windows, o tym, czyje to konto, mówi główny kalendarz na liście.
+    let same = state.google.account().map_or_else(
+        || state.boards.lock().unwrap().values().any(|board| matches!(&board.source, Some(Source::Google(place)) if account.pass.owns(place))),
+        |before| before.pass.is_of(&account.pass),
+    );
     let others = listed.iter().filter(|entry| !old.contains(&entry.id)).count();
     let Plan { gone, new, left } = plan(old, others, same, found);
     let kept: Vec<_> = listed.into_iter().filter(|entry| !gone.contains(&entry.id)).collect();
     let fresh: Vec<_> = entries(&kept, &new).into_iter().zip(new.into_iter().map(|one| Source::Google(one.place))).collect();
 
+    let (pass, sources) = (secret::read_pass(&pass_name()), fresh.iter().map(|(entry, _)| (entry.id, secret::read(&credential(entry.id)))).collect::<Vec<_>>());
     let undo = || {
-        let _ = secret::forget(&pass_name());
-        fresh.iter().for_each(|(entry, _)| drop(secret::forget(&credential(entry.id))));
+        let _ = pass.map_or_else(|| secret::forget(&pass_name()), |pass| secret::write_pass(&pass_name(), &pass));
+        sources.into_iter().for_each(|(id, before)| put_back(id, before));
     };
     let saved = secret::write_pass(&pass_name(), &account.pass).and_then(|()| fresh.iter().try_for_each(|(entry, source)| secret::write(&credential(entry.id), source)));
     if let Err(e) = saved {
@@ -307,17 +312,20 @@ fn settle(store: &Store, state: &Calendars, stop: &AtomicBool, account: &Arc<Acc
 #[tauri::command]
 pub async fn calendars_sign_out(app: AppHandle) -> Reply<bool> {
     spawn_blocking(move || {
-        let account = leave(&app.state::<Store>(), &app.state::<Calendars>());
+        let left = leave(&app.state::<Store>(), &app.state::<Calendars>());
         tell(&app);
         wake(&app, false);
-        // Najpierw znika tutaj, bo na to internet nie jest potrzebny.
-        Ok(account?.is_none_or(|account| account.is_out() || account.revoke(FAREWELL)))
+        // Najpierw znika tutaj, bo na to internet nie jest potrzebny. Zgodę cofamy także wtedy, gdy nie zapisały się ustawienia: potem nie byłoby już czym.
+        let (account, saved) = left?;
+        let confirmed = account.is_none_or(|account| account.is_out() || account.revoke(FAREWELL));
+        saved.map(|()| confirmed)
     })
     .await
     .map_err(|e| e.to_string())?
 }
 
-fn leave(store: &Store, state: &Calendars) -> Reply<Option<Arc<Account>>> {
+/// Konto, które trzeba jeszcze pożegnać w Google, i czy zapisały się ustawienia.
+fn leave(store: &Store, state: &Calendars) -> Reply<(Option<Arc<Account>>, Reply<()>)> {
     let _turn = state.turn.lock().unwrap();
     state.google.call_off(); // rozpoczęte ponowne logowanie nie ma już komu przywracać kalendarzy
     let ours = state.of_google();
@@ -327,8 +335,8 @@ fn leave(store: &Store, state: &Calendars) -> Reply<Option<Arc<Account>>> {
     }
     let account = state.google.account.lock().unwrap().take();
     state.boards.lock().unwrap().retain(|id, _| !ours.contains(id));
-    store.update(|config| config.calendars.retain(|entry| !ours.contains(&entry.id)))?;
-    Ok(account)
+    let saved = store.update(|config| config.calendars.retain(|entry| !ours.contains(&entry.id))).map(drop);
+    Ok((account, saved))
 }
 
 #[cfg(test)]
@@ -339,6 +347,9 @@ mod tests {
 
     /// Tak zapisuje je Google Cloud.
     const CLIENT: &str = r#"{"installed":{"client_id":"12-ab.apps.googleusercontent.com","client_secret":"tajne"}}"#;
+
+    /// Skrót z „ada@example.org”.
+    const ADA: &str = "z-AN3kbvlCYB_6-54oJegChYtGDlhrgwWzRMHrgmNX0";
 
     fn listed(id: &str, name: &str) -> Listed {
         let place = Place::read(&if id.contains('@') { format!("google-main:{id}") } else { format!("google:{id}") }).unwrap();
@@ -411,13 +422,13 @@ mod tests {
 
         assert!(!state.google.offered(&store));
         assert_eq!(state.google.seen(&store, false), Seen { ready: false, account: None, step: None, trouble: None, left: 0 });
-        assert_eq!(settle(&store, &state, &AtomicBool::new(true), &account("ada"), found()), Err(Why::No(No::Cancelled)));
+        assert_eq!(settle(&store, &state, &AtomicBool::new(true), &account(ADA), found()), Err(Why::No(No::Cancelled)));
         assert!(list().len() == 1 && secret::read_pass(&pass_name()).is_none(), "przerwane niczego nie zapisuje");
 
-        assert_eq!(settle(&store, &state, &go, &account("ada"), found()), Ok(0));
+        assert_eq!(settle(&store, &state, &go, &account(ADA), found()), Ok(0));
         assert_eq!(list(), [(1, "Szkoła".into()), (2, String::new()), (3, "Praca".into())]);
         assert!(state.google.works() && state.of_google() == [2, 3]);
-        assert!(secret::read_pass(&pass_name()) == Some(account("ada").pass.clone()));
+        assert!(secret::read_pass(&pass_name()) == Some(account(ADA).pass.clone()));
         assert_eq!(secret::read(&credential(3)), Some(Source::Google(listed("praca", "").place)));
         let saved = fs::read_to_string(folder.join("config.json")).unwrap();
         assert!(!saved.contains('@') && !saved.contains("przepustka") && !saved.to_lowercase().contains("google"), "{saved}");
@@ -426,9 +437,28 @@ mod tests {
         store.update(|config| config.calendars[2].name = "Biuro".into()).unwrap();
         state.boards.lock().unwrap().get_mut(&3).unwrap().take(Err(Trouble::SignedOut));
         assert_eq!(state.boards.lock().unwrap()[&3].until(true), None);
-        assert_eq!(settle(&store, &state, &go, &account("ada"), [found(), vec![listed("nowy", "Nowy")]].concat()), Ok(0));
+        assert_eq!(settle(&store, &state, &go, &account(ADA), [found(), vec![listed("nowy", "Nowy")]].concat()), Ok(0));
         assert_eq!(list(), [(1, "Szkoła".into()), (2, String::new()), (3, "Biuro".into())]);
         assert_eq!(state.boards.lock().unwrap()[&3].until(true), Some(Duration::ZERO));
+        // Tak samo, gdy samo logowanie zniknęło z Windows.
+        *state.google.account.lock().unwrap() = None;
+        assert_eq!((settle(&store, &state, &go, &account(ADA), found()), list().len(), list()[2].1.as_str()), (Ok(0), 3, "Biuro"));
+
+        // Ustawień nie da się zapisać: wszystko zostaje, jak było, także pod numerami, które miały dostać nowe kalendarze.
+        let kept = || (list(), state.of_google(), [2, 3, 4].map(|id| secret::read(&credential(id))), secret::read_pass(&pass_name()).map(|pass| pass.is_of(&account(ADA).pass)));
+        let lost = Source::Link(::calendar::Link::new("https://example.org/zapomniany.ics").unwrap());
+        secret::write(&credential(4), &lost).unwrap();
+        let before = kept();
+        let (config, aside) = (folder.join("config.json"), folder.join("na-bok.json"));
+        fs::rename(&config, &aside).unwrap();
+        fs::create_dir(&config).unwrap();
+        let other = || ["ola@example.org", "b", "c"].map(|id| listed(id, "")).to_vec();
+        assert!(matches!(settle(&store, &state, &go, &account("ola"), other()), Err(Why::Settings(_))));
+        assert_eq!(kept(), before);
+        assert!(before.2[2] == Some(lost) && before.3 == Some(true));
+        fs::remove_dir(&config).unwrap();
+        fs::rename(&aside, &config).unwrap();
+        secret::forget(&credential(4)).unwrap();
 
         // Inne konto: poprzednie kalendarze znikają razem z tym, co pamiętał o nich Windows.
         assert_eq!(settle(&store, &state, &go, &account("ola"), vec![listed("ola@example.org", "")]), Ok(0));
@@ -444,12 +474,12 @@ mod tests {
 
         let begun = Arc::new(AtomicBool::new(false));
         state.google.course.lock().unwrap().stop = Some(begun.clone());
-        assert!(leave(&store, &state).unwrap().is_some());
+        assert!(matches!(leave(&store, &state), Ok((Some(_), Ok(())))));
         assert!(begun.load(SeqCst), "zaczęte logowanie też się kończy");
         assert_eq!((list(), state.of_google(), state.google.works()), (vec![(1, "Szkoła".into())], vec![], false));
         assert!(secret::read_pass(&pass_name()).is_none() && secret::read(&credential(2)).is_none());
         assert_eq!(store.peek(|config| config.calendars[0].clone()), school);
-        assert!(leave(&store, &state).unwrap().is_none(), "drugi raz nie szkodzi");
+        assert!(matches!(leave(&store, &state), Ok((None, Ok(())))), "drugi raz nie szkodzi");
         fs::remove_dir_all(folder).unwrap();
     }
 

@@ -17,7 +17,8 @@ const NAP: Duration = Duration::from_millis(40);
 /// Przeglądarka otwiera czasem połączenia na zapas i nic nimi nie mówi, więc słuchamy kilku naraz i niezbyt długo.
 const GUESTS: usize = 16;
 const PATIENCE: Duration = Duration::from_secs(10);
-const LONGEST: usize = 8 * 1024;
+/// Przeglądarka dokłada tu ciasteczka wszystkich serwerów z tego komputera, niezależnie od portu.
+const LONGEST: usize = 64 * 1024;
 
 pub struct Door {
     listener: TcpListener,

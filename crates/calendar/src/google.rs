@@ -11,6 +11,7 @@ mod fake;
 mod sign_in;
 
 pub use sign_in::{No, SignIn};
+use sign_in::digest;
 
 use crate::{line::plain, web, Calendar, Trouble};
 use serde_json::Value;
@@ -117,6 +118,11 @@ impl Pass {
     pub fn read(text: &str) -> Option<Self> {
         let (whose, refresh) = text.split_once(' ')?;
         is_token(refresh).then(|| Self { refresh: refresh.into(), whose: whose.into() })
+    }
+
+    /// Czy to główny kalendarz tego konta.
+    pub fn owns(&self, place: &Place) -> bool {
+        place.main && self.whose == digest(&place.id)
     }
 
     /// Czy to to samo konto. Bez skrótu nie wiadomo, więc nie.

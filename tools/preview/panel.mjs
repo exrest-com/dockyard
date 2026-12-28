@@ -267,7 +267,8 @@ for (const [name, width, height, id, change, more, scheme, expect] of [
   ["openbot five agents", 2560, 48, "dockyard", {}, { openbot: agents(NOW - 60, later, later, false, null) }, "dark", (s) => !s.text && s.faces === 5 && !s.more && s.inside],
   ["openbot forty agents", 3440, 48, "dockyard", {}, { openbot: many(40) }, "dark", (s) => s.faces > 12 && (s.faces === 40 ? !s.more : s.more === `+${40 - s.faces}`) && s.inside],
   ["openbot forty agents in 200", 2560, 48, "dockyard", { widths: { openbot: 200 } }, { openbot: many(40) }, "light", (s) => s.faces > 3 && s.width <= 200 && s.width > 160 && s.more === `+${40 - s.faces}` && s.inside],
-  ["openbot not known yet", 2560, 48, "dockyard", {}, {}, "dark", (s) => s.text === "OpenBot" && !s.dot],
+  // Its own setting, because the bar remembers the width of a widget and the pages checked at the same time share that memory.
+  ["openbot not known yet", 2560, 48, "dockyard", { widths: { openbot: 301 } }, {}, "dark", (s) => s.text === "OpenBot" && !s.dot],
   ["openbot narrow", 2560, 48, "dockyard", { widths: { openbot: 42 } }, { openbot: crew }, "dark", (s) => s.width === 42 && !s.text && s.off < 0.6 && s.faces === 1 && !s.more && s.inside],
   ["openbot narrow light", 2560, 48, "dockyard", { widths: { openbot: 42 } }, { openbot: botOf({ running: false }) }, "light", (s) => s.width === 42 && !s.text && s.off < 0.6],
   ["openbot at 94", 2560, 48, "dockyard", { widths: { openbot: 94 } }, { openbot: agents(false, false, false, false, false) }, "light", (s) => s.width <= 94 && s.faces === 2 && s.more === "+3" && s.inside],

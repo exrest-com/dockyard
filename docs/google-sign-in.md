@@ -69,4 +69,4 @@ The privacy policy has to say what is true of Dockyard: the calendars are read s
 | Google signed Dockyard out | in testing it comes every 7 days. Otherwise the consent was taken back, or the password was changed |
 | one consent is missing | the person left one of the two boxes empty on Google's page |
 
-Signing out in Dockyard asks Google to take the consent back. Google describes it as the consent of the person for the program, so Dockyard on another computer with the same account and client is most likely signed out as well **(not confirmed)**.
+Signing out in Dockyard asks Google to take the consent back. Google describes it as the consent of the person for the program, so Dockyard on another computer with the same account and client is most likely signed out as well **(not confirmed)**. For the same reason Dockyard does not do it after a sign-in that was cancelled or failed: the pass is forgotten, and the consent stays on the person's Google account page until they take it back or sign in and out.

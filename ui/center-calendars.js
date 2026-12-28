@@ -249,7 +249,7 @@ export function createCalendars({ row, option, say, turnOn, changed }) {
     say("");
     doubt(false);
     const told = await invoke("calendars_sign_out").catch((reason) => void say(String(reason)));
-    const held = node.contains(document.activeElement) || document.activeElement === document.body;
+    const held = [leave, document.body].includes(document.activeElement); // Google odpowiada długo i ktoś mógł zacząć już co innego
     await ask();
     going = false;
     dress();

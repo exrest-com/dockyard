@@ -92,6 +92,12 @@ fn credential(id: u8) -> String {
     if cfg!(test) { format!("Dockyard test {}: Calendar {id}", std::process::id()) } else { format!("Dockyard: Calendar {id}") }
 }
 
+/// Oddaje wpisowi to, co było w nim przed nieudaną zmianą. Pod nowym numerem mógł leżeć adres, o którym ustawienia akurat nie wiedzą.
+fn put_back(id: u8, before: Option<Source>) {
+    let name = credential(id);
+    let _ = before.map_or_else(|| secret::forget(&name), |source| secret::write(&name, &source));
+}
+
 /// Co wiemy o jednym kalendarzu. Wydarzenia są tylko tu, w pamięci.
 #[derive(Default)]
 struct Board {
@@ -289,8 +295,12 @@ fn ask(app: &AppHandle, id: u8, source: &Source) {
         Source::Google(place) => google::load(app, place),
     };
     // W tym czasie kalendarz mogli odłączyć, a pod jego numerem może już być inny.
-    if let Some(board) = app.state::<Calendars>().boards.lock().unwrap().get_mut(&id).filter(|board| board.source.as_ref() == Some(source)) {
-        board.take(found);
+    let state = app.state::<Calendars>();
+    if let Some(board) = state.boards.lock().unwrap().get_mut(&id).filter(|board| board.source.as_ref() == Some(source)) {
+        board.take(match found {
+            Err(Trouble::SignedOut) if state.google.works() => Err(Trouble::Away), // tamto już się skończyło, ale w tym czasie ktoś zalogował się jeszcze raz
+            other => other,
+        });
     }
     tell(app);
     wake(app, false); // wątek ma policzyć, kiedy zapyta następnym razem
@@ -437,9 +447,10 @@ pub async fn calendars_add(app: AppHandle, address: String) -> Reply<u8> {
         let board = Board::with(link.clone(), events);
         let entry = Entry { id: free_id(&entries), name: board.usual_name(), color: free_tone(&entries), on: true };
         let id = entry.id;
+        let before = secret::read(&credential(id));
         secret::write(&credential(id), &Source::Link(link)).map_err(|e| words::say!("Windows nie zapisał adresu: {}", "Windows did not save the address: {}", e.message()))?;
         if let Err(message) = app.state::<Store>().update(|config| config.calendars.push(entry)) {
-            let _ = secret::forget(&credential(id));
+            put_back(id, before);
             return Err(message);
         }
         state.boards.lock().unwrap().insert(id, board);
@@ -503,6 +514,7 @@ pub async fn calendars_remove(app: AppHandle, id: u8) -> Reply<()> {
     let _turn = state.turn.lock().unwrap();
     secret::forget(&credential(id)).map_err(|e| words::say!("Windows nie usunął adresu: {}", "Windows did not remove the address: {}", e.message()))?;
     state.boards.lock().unwrap().remove(&id);
+    state.google.has_room();
     let kept = app.state::<Store>().update(|config| config.calendars.retain(|entry| entry.id != id));
     tell(&app);
     wake(&app, false);
