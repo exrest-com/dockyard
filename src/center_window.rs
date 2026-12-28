@@ -36,7 +36,7 @@ pub fn open(app: &AppHandle, section: Option<usize>) -> Reply<()> {
 
 /// Kursor stoi na zębatce, więc zaraz może paść kliknięcie.
 pub fn prepare(app: &AppHandle) -> tauri::Result<()> {
-    WINDOW.prepare(app, |window| window, rest_when_minimized)
+    WINDOW.prepare(app, || (), |window| window, rest_when_minimized)
 }
 
 /// Otwiera okno z miejsca, które nie może na to czekać, np. z menu.

@@ -193,7 +193,10 @@ pub fn open(app: &AppHandle, place: Option<String>, select: Option<String>) -> R
 /// Kursor stoi na ikonie Pliki, więc zaraz może paść kliknięcie.
 pub fn prepare(app: &AppHandle) -> tauri::Result<()> {
     match is_on(app) {
-        true => WINDOW.prepare(app, |window| window.disable_drag_drop_handler(), made),
+        true => {
+            let fresh = || *app.state::<Files>().want.lock().unwrap() = Want::default(); // folder z poprzedniego otwarcia już nikogo nie obchodzi
+            WINDOW.prepare(app, fresh, |window| window.disable_drag_drop_handler(), made)
+        }
         false => Ok(()),
     }
 }

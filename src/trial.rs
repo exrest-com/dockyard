@@ -311,7 +311,7 @@ fn clock() -> f64 {
 const WATCH: &str = r#"(() => {
   const mark = (what, at = performance.now()) => window.__TAURI_INTERNALS__.invoke("trial_mark", { what, at: performance.timeOrigin + at });
   mark("skrypt");
-  addEventListener("DOMContentLoaded", () => mark("strona"));
+  addEventListener("DOMContentLoaded", () => mark(document.hidden ? "strona (schowana)" : "strona"));
   const animate = Element.prototype.animate;
   Element.prototype.animate = function (frames, ...rest) {
     if (this === document.body && frames.length === 2) { mark("otwiera"); requestAnimationFrame(() => requestAnimationFrame(() => mark("widać"))); }
@@ -391,6 +391,14 @@ fn how_soon_a_popup_is_there() {
                     }
                     std::thread::sleep(Duration::from_millis(300));
                 }
+                // Zrobione na zapas od początku wie, że nikt go nie widzi.
+                SEEN.lock().unwrap().clear();
+                center_window::prepare(&app).unwrap();
+                std::thread::sleep(Duration::from_millis(1500));
+                let seen: Vec<_> = SEEN.lock().unwrap().iter().filter(|(who, ..)| who == center_window::LABEL).map(|(_, what, _)| what.clone()).collect();
+                assert_or_leave(&app, seen.iter().any(|what| what == "strona (schowana)") && !center_window::WINDOW.exists(), &format!("Centrum na zapas: {seen:?}"));
+                center_window::WINDOW.give_up(&app, |window| window.destroy().unwrap());
+                std::thread::sleep(Duration::from_millis(400));
                 // Duże okna mają najwięcej plików, a te idą przez wątek okien.
                 for turn in 1..=3 {
                     for (label, file) in [("center-window", "center.html"), ("files", "files.html"), ("github-window", "github.html")] {

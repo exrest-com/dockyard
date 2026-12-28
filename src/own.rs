@@ -199,11 +199,14 @@ impl Own {
         Ok(())
     }
 
-    /// Buduje okno na zapas. Nikt go nie widzi i nie ma go na pasku.
-    pub fn prepare(&'static self, app: &AppHandle, shape: Shape, made: impl FnOnce(&WebviewWindow)) -> tauri::Result<()> {
+    /// Buduje okno na zapas. Nikt go nie widzi i nie ma go na pasku. `before` woła tylko wtedy, gdy okna jeszcze nie ma.
+    pub fn prepare(&'static self, app: &AppHandle, before: impl FnOnce(), shape: Shape, made: impl FnOnce(&WebviewWindow)) -> tauri::Result<()> {
         let _turn = self.turn.lock().unwrap();
         if app.get_webview_window(self.label).is_none() {
-            made(&self.build(app, false, shape)?);
+            before();
+            let window = self.build(app, false, shape)?;
+            page::cover(&window);
+            made(&window);
         }
         Ok(())
     }
@@ -247,6 +250,7 @@ impl Own {
             .background_color(back)
             .decorations(false)
             .visible(false)
+            .focused(asked) // zrobione na zapas zabrałoby klawiaturę oknu, w którym człowiek właśnie pisze
             .on_document_title_changed(|window, title| {
                 let _ = window.set_title(&title);
             })

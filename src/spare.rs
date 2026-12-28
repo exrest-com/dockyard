@@ -92,8 +92,8 @@ fn is_ours(app: &AppHandle, popup: Popup) -> bool {
 
 /// Człowiek otworzył to okienko. Do ustawień trafia tylko zmiana składu, a nie każde kliknięcie.
 pub fn used(app: &AppHandle, popup: Popup) {
-    if kept(app) == Some(popup) {
-        return;
+    if popup == Popup::Launchpad || kept(app) == Some(popup) {
+        return; // menu, które styl ma, czeka zawsze
     }
     let (recent, gone) = {
         let spare = app.state::<Spare>();
@@ -107,6 +107,8 @@ pub fn used(app: &AppHandle, popup: Popup) {
         let app = app.clone();
         // Zapis na dysk nie może opóźnić okienka, które właśnie się otwiera.
         thread::spawn(move || {
+            static SAVING: Mutex<()> = Mutex::new(());
+            let _turn = SAVING.lock().unwrap();
             let recent = app.state::<Spare>().recent.lock().unwrap().clone(); // tymczasem mogło dojść następne
             if let Err(e) = app.state::<Store>().update(|config| config.ready = recent) {
                 eprintln!("okienka: {e}");
@@ -300,17 +302,21 @@ fn sweep(app: &AppHandle) {
         };
         thread::sleep(next.saturating_duration_since(Instant::now()));
         when_free(app);
+        let (large, small): (Vec<_>, Vec<_>) = due(&mut spare.waiting.lock().unwrap().since, Instant::now()).into_iter().partition(|label| own::labeled(label).is_some());
+        // Duże mają własną blokadę, a trwa ona tak długo, jak budowa okna. Okienka nie mogą na to czekać.
+        for own in large.into_iter().filter_map(own::labeled) {
+            own.give_up(app, |window| close(app, window)); // otwarte zamyka tylko człowiek
+        }
         let turn = app.state::<PopupTurn>();
         let _turn = turn.0.lock().unwrap();
-        let due = due(&mut spare.waiting.lock().unwrap().since, Instant::now());
-        for label in due {
-            if let Some(own) = own::labeled(label) {
-                own.give_up(app, |window| close(app, window)); // otwarte zamyka tylko człowiek
-                continue;
-            }
+        for label in small {
             let Some(window) = app.get_webview_window(label) else { continue };
             if is_ready(app, label) {
-                continue; // gdy przestanie być potrzebne, ktoś powie to jeszcze raz
+                // Zostaje, a gdy przestanie być potrzebne, ktoś powie to jeszcze raz. Zrobione tylko przez najechanie jeszcze nie śpi.
+                if Popup::ALL.iter().any(|popup| popup.shape().0 == label) && !is_open(app, label) {
+                    page::sleep(&window, true);
+                }
+                continue;
             }
             if is_open(app, label) {
                 unused(app, label); // zajrzymy tu jeszcze raz, bo nie każde okno mówi, że skończyło
