@@ -193,6 +193,21 @@ fn unused_popups_leave_and_come_back() {
                     let size = app.get_webview_window("launchpad").unwrap().outer_size().unwrap();
                     assert_or_leave(&app, size.width <= 1 && size.height <= 1, "uśpiony Launchpad jest mały");
                 }
+                // To, co człowiek otwiera, czeka gotowe. Duże okno powstaje na zapas, nikt go nie widzi i znika nieotwarte.
+                spare::used(&app, Popup::Weather);
+                for label in ["weather", "calendar", "center-window"] {
+                    spare::warm(&app, label).unwrap();
+                }
+                let hidden = |label: &str| !app.get_webview_window(label).unwrap().is_visible().unwrap();
+                assert_or_leave(&app, here("center-window") && hidden("center-window") && !center_window::WINDOW.exists(), "Centrum na zapas jest ukryte i się nie liczy");
+                wait("nieużywane zniknęły, a z nimi Centrum", &|| !here("calendar") && !here("center-window"));
+                std::thread::sleep(Duration::from_secs(4));
+                assert_or_leave(&app, here("weather"), "używane czeka gotowe");
+                assert_or_leave(&app, app.state::<Store>().peek(|config| config.ready == [Popup::Weather]), "i jest w ustawieniach");
+                app.get_webview_window("weather").unwrap().destroy().unwrap();
+                wait("pogoda zamknięta", &|| !here("weather"));
+                spare::start(&app);
+                assert_or_leave(&app, here("weather") && hidden("weather"), "po starcie też");
                 app.exit(0);
             });
             Ok(())
@@ -261,6 +276,11 @@ fn pages_wait_to_be_weighed() {
                 for popup in Popup::ALL {
                     if spare::kept(&app) == Some(popup) {
                         spare::put_away(&app, popup);
+                    } else if std::env::var("TRIAL_SMALL").is_ok() && app.get_webview_window(popup.shape().0).is_some() {
+                        let window = app.get_webview_window(popup.shape().0).unwrap();
+                        win::shrink(HWND(window.hwnd().unwrap().0));
+                        std::thread::sleep(Duration::from_millis(300));
+                        page::sleep(&window, true);
                     } else if let Some(window) = app.get_webview_window(popup.shape().0) {
                         page::sleep(&window, true); // uśpione, ale nie zamknięte, bo chcemy znać ich wagę
                     }
@@ -273,4 +293,134 @@ fn pages_wait_to_be_weighed() {
         .build(tauri::generate_context!())
         .unwrap();
     assert_eq!(app.run_return(|_, _| {}), 0);
+}
+
+/// Co strona zdążyła zrobić i kiedy, w milisekundach od 1970 roku.
+static SEEN: Mutex<Vec<(String, String, f64)>> = Mutex::new(Vec::new());
+
+#[tauri::command]
+fn trial_mark(window: WebviewWindow, what: String, at: f64) {
+    SEEN.lock().unwrap().push((window.label().to_owned(), what, at));
+}
+
+fn clock() -> f64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs_f64() * 1000.0
+}
+
+/// Mówi, kiedy strona się zaczęła, kiedy zaczęła wjeżdżać i kiedy naprawdę ją narysowano.
+const WATCH: &str = r#"(() => {
+  const mark = (what, at = performance.now()) => window.__TAURI_INTERNALS__.invoke("trial_mark", { what, at: performance.timeOrigin + at });
+  mark("skrypt");
+  addEventListener("DOMContentLoaded", () => mark("strona"));
+  const animate = Element.prototype.animate;
+  Element.prototype.animate = function (frames, ...rest) {
+    if (this === document.body && frames.length === 2) { mark("otwiera"); requestAnimationFrame(() => requestAnimationFrame(() => mark("widać"))); }
+    return animate.call(this, frames, ...rest);
+  };
+  const set = CSSStyleDeclaration.prototype.setProperty;
+  CSSStyleDeclaration.prototype.setProperty = function (name, ...rest) { if (name === "--wall") mark("tapeta"); return set.call(this, name, ...rest); };
+})()"#;
+
+/// Jak szybko okienko jest gotowe po kliknięciu: świeże, uśpione i zaraz po poprzednim. Okna stoją poza ekranem i nie biorą klawiatury.
+#[test]
+#[ignore]
+fn how_soon_a_popup_is_there() {
+    let room = std::env::temp_dir().join(format!("dockyard-soon-{}", std::process::id()));
+    fs::create_dir_all(&room).unwrap();
+    fs::write(room.join("config.json"), r#"{ "look": { "base": "macos" }, "replace_taskbar": true }"#).unwrap();
+    std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", room.join("przegladarka"));
+    std::env::set_var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,CalculateNativeWinOcclusion");
+    let home = room.clone();
+    let app = tauri::Builder::default()
+        .any_thread()
+        .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec![AUTOSTART])))
+        .plugin(tauri::plugin::Builder::<Wry>::new("zegar").js_init_script(WATCH.to_owned()).build())
+        .invoke_handler(generate_handler![
+            agent_state, trial_mark, icon, big_icon, list_apps, backdrop, popup_corner, current_popup, recent_files, look::look, center::center_state, user::user, weather,
+            launchpad::launchpad_state, launchpad::launchpad_grid_kept, spare::leave_note, spare::left_note, tray_icons, close_popup, start_icon::start_sign, agent_sign::agent_sign
+        ])
+        .setup(move |app| {
+            app.manage(Store::open(home.clone()));
+            app.manage(Dock::default());
+            app.manage(Icons::default());
+            app.manage(Pins::default());
+            app.manage(Taskbar::default());
+            app.manage(Tray::default());
+            app.manage(Cache::default());
+            app.manage(Located::default());
+            app.manage(PopupTurn::default());
+            app.manage(spare::Spare::default());
+            app.manage(files::Files::quiet());
+            let app = app.handle().clone();
+            std::thread::spawn(move || {
+                let open = |popup: Popup, how: &str| {
+                    SEEN.lock().unwrap().clear();
+                    let label = popup.shape().0;
+                    let start = clock();
+                    let window = make_for_trial(&app, popup);
+                    let made = clock() - start;
+                    *app.state::<Dock>().popup.lock().unwrap() = Some(popup);
+                    page::sleep(&window, false);
+                    let _ = app.emit_to(label, "open", popup);
+                    win::set_visible(HWND(window.hwnd().unwrap().0), true);
+                    let since = Instant::now();
+                    while since.elapsed() < Duration::from_secs(6) && !SEEN.lock().unwrap().iter().any(|(who, what, _)| who == label && what == "widać") {
+                        std::thread::sleep(Duration::from_millis(3));
+                    }
+                    std::thread::sleep(Duration::from_millis(250));
+                    let seen: Vec<_> = SEEN.lock().unwrap().iter().filter(|(who, ..)| who == label).map(|(_, what, at)| format!("{what} {:.0}", at - start)).collect();
+                    println!("{how:<8} {label:<10} okno {made:.0}  {}", seen.join("  "));
+                    let _ = app.emit_to(label, "close", ());
+                    *app.state::<Dock>().popup.lock().unwrap() = None;
+                    std::thread::sleep(FADE);
+                    let _ = window.hide();
+                    page::sleep(&window, true);
+                };
+                let all = [Popup::Start, Popup::Calendar, Popup::Weather, Popup::Tray];
+                open(Popup::Search, "rozgrzewka");
+                for _ in 0..3 {
+                    for popup in all {
+                        open(popup, "świeże");
+                    }
+                    std::thread::sleep(Duration::from_millis(600));
+                    for popup in all {
+                        open(popup, "uśpione");
+                    }
+                    for popup in all {
+                        app.get_webview_window(popup.shape().0).unwrap().destroy().unwrap();
+                    }
+                    std::thread::sleep(Duration::from_millis(300));
+                }
+                // Duże okna mają najwięcej plików, a te idą przez wątek okien.
+                for turn in 1..=3 {
+                    for (label, file) in [("center-window", "center.html"), ("files", "files.html"), ("github-window", "github.html")] {
+                        SEEN.lock().unwrap().clear();
+                        let start = clock();
+                        let window = page::window(&app, label, file).inner_size(1180.0, 800.0).position(-20000.0, -20000.0).decorations(false).focused(false).skip_taskbar(true).build().unwrap();
+                        let made = clock() - start;
+                        let since = Instant::now();
+                        while since.elapsed() < Duration::from_secs(6) && !SEEN.lock().unwrap().iter().any(|(who, what, _)| who == label && what == "strona") {
+                            std::thread::sleep(Duration::from_millis(3));
+                        }
+                        let seen: Vec<_> = SEEN.lock().unwrap().iter().filter(|(who, ..)| who == label).map(|(_, what, at)| format!("{what} {:.0}", at - start)).collect();
+                        println!("{turn}. {label:<14} okno {made:.0}  {}", seen.join("  "));
+                        window.destroy().unwrap();
+                        std::thread::sleep(Duration::from_millis(400));
+                    }
+                }
+                app.exit(0);
+            });
+            Ok(())
+        })
+        .build(tauri::generate_context!())
+        .unwrap();
+    let code = app.run_return(|_, event| outlive(&event));
+    let _ = (0..40).find(|_| fs::remove_dir_all(&room).is_ok() || (std::thread::sleep(Duration::from_millis(100)), false).1);
+    assert_eq!(code, 0);
+}
+
+fn make_for_trial(app: &AppHandle, popup: Popup) -> WebviewWindow {
+    let window = popup.window(app).unwrap();
+    win::place(HWND(window.hwnd().unwrap().0), &RECT { left: -20000, top: -20000, right: -19560, bottom: -19300 });
+    window
 }

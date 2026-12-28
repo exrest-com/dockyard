@@ -379,6 +379,7 @@ function createNode(type, { name, target }) {
     menu(button);
   });
   button.addEventListener("pointerenter", () => hover(button));
+  if (target === "dockyard:files") warms(button, "files", 90); // duże okno, więc dopiero gdy kursor się zatrzyma
   button.addEventListener("pointerdown", (event) => {
     if (event.button === 0) grab(event, button, button.querySelector(".icon"));
   });

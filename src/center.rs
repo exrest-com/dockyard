@@ -132,6 +132,9 @@ pub fn set(app: &AppHandle, part: Part, on: bool) -> Reply<()> {
             spare::settle(app);
         }
     }
+    if matches!(part, Part::Github | Part::Limits | Part::Openbot | Part::Notices) {
+        spare::settle(app); // okienko wyłączonego widgetu nie musi już czekać gotowe
+    }
     if matches!(part, Part::Shelf | Part::Trash) {
         trash::settle(app);
     }

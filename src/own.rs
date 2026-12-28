@@ -72,7 +72,19 @@ pub struct Own {
     window: AtomicIsize,
     /// Drugie szybkie kliknięcie nie może otworzyć drugiego okna.
     turn: Mutex<()>,
+    stage: Mutex<Stage>,
 }
+
+/// Okno można zbudować na zapas, gdy kursor stoi na jego ikonie. Czeka wtedy ukryte, aż człowiek naprawdę je otworzy.
+#[derive(Clone, Copy, Default)]
+struct Stage {
+    asked: bool,
+    loaded: bool,
+    /// Które to z kolei okno. Wieść o zniknięciu poprzedniego może przyjść, gdy następne już powstaje.
+    number: u32,
+}
+
+type Shape = fn(WebviewWindowBuilder<'_, Wry, AppHandle>) -> WebviewWindowBuilder<'_, Wry, AppHandle>;
 
 /// Wszystkie takie okna programu.
 pub static ALL: [&Own; 3] = [&github_window::WINDOW, &files::WINDOW, &center_window::WINDOW];
@@ -118,13 +130,14 @@ impl Own {
         least: (f64, f64),
         frame: fn(&mut Config) -> &mut Option<Frame>,
     ) -> Self {
-        Self { label, page, target, names, icon, size, least, frame, window: AtomicIsize::new(0), turn: Mutex::new(()) }
+        Self { label, page, target, names, icon, size, least, frame, window: AtomicIsize::new(0), turn: Mutex::new(()), stage: Mutex::new(Stage { asked: false, loaded: false, number: 0 }) }
     }
 
     pub fn name(&self) -> &'static str {
         words::pick(self.names.0, self.names.1)
     }
 
+    /// Okno zbudowane tylko na zapas się nie liczy.
     pub fn exists(&self) -> bool {
         self.window.load(SeqCst) != 0
     }
@@ -158,7 +171,7 @@ impl Own {
         &'static self,
         app: &AppHandle,
         before: impl FnOnce(bool),
-        shape: impl FnOnce(WebviewWindowBuilder<'_, Wry, AppHandle>) -> WebviewWindowBuilder<'_, Wry, AppHandle>,
+        shape: Shape,
         made: impl FnOnce(&WebviewWindow),
     ) -> Reply<()> {
         let _turn = self.turn.lock().unwrap();
@@ -166,25 +179,67 @@ impl Own {
         let window = app.get_webview_window(self.label);
         before(window.is_some());
         hide_popup(app);
-        if let Some(window) = window {
+        let failed = |e: tauri::Error| say!("Nie udało się otworzyć okna {}: {e}", "The {} window could not be opened: {e}", self.name());
+        let Some(window) = window else {
+            let window = self.build(app, true, shape).map_err(failed)?;
+            self.enter(app, &window, screen).map_err(failed)?;
+            made(&window);
+            return Ok(());
+        };
+        if std::mem::replace(&mut self.stage.lock().unwrap().asked, true) {
             win::activate(HWND(window.hwnd().map_err(|e| e.to_string())?.0));
             return Ok(());
         }
-        let window = self.build(app, screen, shape).map_err(|e| say!("Nie udało się otworzyć okna {}: {e}", "The {} window could not be opened: {e}", self.name()))?;
-        made(&window);
+        self.enter(app, &window, screen).map_err(failed)?;
+        page::sleep(&window, false);
+        // Niewczytane pokaże się samo, jak zwykle.
+        if self.stage.lock().unwrap().loaded {
+            self.show(&window).map_err(failed)?;
+        }
+        Ok(())
+    }
+
+    /// Buduje okno na zapas. Nikt go nie widzi i nie ma go na pasku.
+    pub fn prepare(&'static self, app: &AppHandle, shape: Shape, made: impl FnOnce(&WebviewWindow)) -> tauri::Result<()> {
+        let _turn = self.turn.lock().unwrap();
+        if app.get_webview_window(self.label).is_none() {
+            made(&self.build(app, false, shape)?);
+        }
+        Ok(())
+    }
+
+    /// Oddaje okno zbudowane na zapas, którego nikt nie otworzył.
+    pub fn give_up(&self, app: &AppHandle, close: impl FnOnce(&WebviewWindow)) {
+        let _turn = self.turn.lock().unwrap();
+        if let Some(window) = app.get_webview_window(self.label).filter(|_| !self.stage.lock().unwrap().asked) {
+            close(&window);
+        }
+    }
+
+    /// Od teraz to zwykłe okno: staje tam, gdzie było ostatnio, i trafia na pasek.
+    fn enter(&self, app: &AppHandle, window: &WebviewWindow, screen: Option<Screen>) -> tauri::Result<()> {
+        let hwnd = HWND(window.hwnd()?.0);
+        if let Some(frame) = self.kept(app).or(screen.map(|screen| self.middle(&screen))) {
+            win::set_frame(hwnd, &frame);
+        }
+        self.window.store(hwnd.0 as isize, SeqCst);
         Ok(())
     }
 
     fn build(
         &'static self,
         app: &AppHandle,
-        screen: Option<Screen>,
-        shape: impl FnOnce(WebviewWindowBuilder<'_, Wry, AppHandle>) -> WebviewWindowBuilder<'_, Wry, AppHandle>,
+        asked: bool,
+        shape: Shape,
     ) -> tauri::Result<WebviewWindow> {
+        let number = {
+            let mut stage = self.stage.lock().unwrap();
+            *stage = Stage { asked, loaded: false, number: stage.number.wrapping_add(1) };
+            stage.number
+        };
         // Strona rysuje się chwilę po oknie; bez tego przy powiększaniu widać by było biały brzeg.
         let light = app.webview_windows().into_values().find_map(|window| window.theme().ok()) == Some(Theme::Light);
         let back = if light { Color(244, 244, 245, 255) } else { Color(28, 28, 30, 255) };
-        let frame = self.kept(app).or(screen.map(|screen| self.middle(&screen)));
         let mut builder = shape(page::window(app, self.label, self.page))
             .title(self.name())
             .inner_size(self.size.0, self.size.1)
@@ -196,24 +251,28 @@ impl Own {
                 let _ = window.set_title(&title);
             })
             .on_page_load(|window, page| {
-                if page.event() == PageLoadEvent::Finished {
-                    let _ = self.show(&window).inspect_err(|e| eprintln!("okno {}: {e}", self.label));
+                if page.event() != PageLoadEvent::Finished {
+                    return;
+                }
+                let asked = {
+                    let mut stage = self.stage.lock().unwrap();
+                    stage.loaded = true;
+                    stage.asked
+                };
+                match asked {
+                    true => drop(self.show(&window).inspect_err(|e| eprintln!("okno {}: {e}", self.label))),
+                    false => page::sleep(&window, true),
                 }
             });
         if let Some(icon) = shell::window_icon(self.icon) {
             builder = builder.icon(icon)?;
         }
         let window = builder.build()?;
-        let hwnd = HWND(window.hwnd()?.0);
-        if let Some(frame) = frame {
-            win::set_frame(hwnd, &frame);
-        }
-        self.window.store(hwnd.0 as isize, SeqCst);
         self.follow(&window);
         let app = app.clone();
         window.on_window_event(move |event| match event {
             WindowEvent::CloseRequested { .. } => self.remember(&app),
-            WindowEvent::Destroyed => self.window.store(0, SeqCst),
+            WindowEvent::Destroyed if self.stage.lock().unwrap().number == number => self.window.store(0, SeqCst),
             _ => {}
         });
         Ok(window)

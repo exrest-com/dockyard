@@ -544,7 +544,7 @@ fn current_popup(window: WebviewWindow) -> Option<String> {
 fn prepare_popups(app: AppHandle) {
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(1500));
-        spare::settle(&app);
+        spare::start(&app);
     });
 }
 
@@ -624,6 +624,7 @@ fn show_popup_about(app: &AppHandle, popup: Popup, about: Option<String>, screen
 fn reveal_popup(app: &AppHandle, popup: Popup, window: &WebviewWindow) -> tauri::Result<()> {
     *app.state::<Dock>().popup.lock().unwrap() = Some(popup);
     page::sleep(window, false);
+    spare::used(app, popup);
     if popup == Popup::Limits {
         limits::tell(app); // okienko mogło zapamiętać, że było o jednym koncie
     }

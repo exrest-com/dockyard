@@ -34,6 +34,11 @@ pub fn open(app: &AppHandle, section: Option<usize>) -> Reply<()> {
     WINDOW.open(app, before, |window| window, rest_when_minimized)
 }
 
+/// Kursor stoi na zębatce, więc zaraz może paść kliknięcie.
+pub fn prepare(app: &AppHandle) -> tauri::Result<()> {
+    WINDOW.prepare(app, |window| window, rest_when_minimized)
+}
+
 /// Otwiera okno z miejsca, które nie może na to czekać, np. z menu.
 pub fn open_soon(app: &AppHandle) {
     let app = app.clone();

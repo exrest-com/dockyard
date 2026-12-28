@@ -92,6 +92,11 @@ fn memory() -> Space {
     Space { used: now.ullTotalPhys - now.ullAvailPhys, total: now.ullTotalPhys }
 }
 
+/// Ile pamięci ma komputer, w bajtach.
+pub fn total_memory() -> u64 {
+    memory().total
+}
+
 /// Dyski wbudowane. Sieciowe i wymienne potrafią odpowiadać sekundami.
 fn disks() -> Vec<Disk> {
     let present = unsafe { GetLogicalDrives() };

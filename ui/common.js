@@ -35,10 +35,10 @@ export async function onFiles(handlers) {
 const away = (px) => `${document.documentElement.dataset.edge === "top" ? -px : px}px`;
 
 /** Okienko powstaje, gdy kursor wejdzie na jego przycisk, i zwykle jest gotowe przed kliknięciem (src/spare.rs). */
-export function warms(button, name) {
+export function warms(button, name, dwell = 40) {
   let wait = 0;
   const now = () => invoke("warm_popup", { name });
-  button.addEventListener("pointerenter", () => (wait = setTimeout(now, 40))); // przelot nad paskiem to jeszcze nie zamiar
+  button.addEventListener("pointerenter", () => (wait = setTimeout(now, dwell))); // przelot nad paskiem to jeszcze nie zamiar
   button.addEventListener("pointerleave", () => clearTimeout(wait));
   button.addEventListener("pointerdown", now);
 }

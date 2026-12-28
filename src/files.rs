@@ -187,25 +187,35 @@ pub fn open(app: &AppHandle, place: Option<String>, select: Option<String>) -> R
             go(app, place, select);
         }
     };
-    WINDOW.open(app, before, |window| window.disable_drag_drop_handler(), |window| {
-        catch_drops(window);
-        hear_drives(window);
-        let app = app.clone();
-        window.on_window_event(move |event| {
-            if let WindowEvent::CloseRequested { api, .. } = event {
-                // Okienko postępu Windows należy do naszego okna i zniknęłoby razem z nim.
-                if let Err(words) = finished() {
-                    api.prevent_close();
-                    crate::report(&app, words);
-                }
+    WINDOW.open(app, before, |window| window.disable_drag_drop_handler(), made)
+}
+
+/// Kursor stoi na ikonie Pliki, więc zaraz może paść kliknięcie.
+pub fn prepare(app: &AppHandle) -> tauri::Result<()> {
+    match is_on(app) {
+        true => WINDOW.prepare(app, |window| window.disable_drag_drop_handler(), made),
+        false => Ok(()),
+    }
+}
+
+fn made(window: &WebviewWindow) {
+    catch_drops(window);
+    hear_drives(window);
+    let app = window.app_handle().clone();
+    window.on_window_event(move |event| {
+        if let WindowEvent::CloseRequested { api, .. } = event {
+            // Okienko postępu Windows należy do naszego okna i zniknęłoby razem z nim.
+            if let Err(words) = finished() {
+                api.prevent_close();
+                crate::report(&app, words);
             }
-            if let WindowEvent::Destroyed = event {
-                let files = app.state::<Files>();
-                files.search.fetch_add(1, SeqCst);
-                *files.watch.lock().unwrap() = None;
-            }
-        });
-    })
+        }
+        if let WindowEvent::Destroyed = event {
+            let files = app.state::<Files>();
+            files.search.fetch_add(1, SeqCst);
+            *files.watch.lock().unwrap() = None;
+        }
+    });
 }
 
 /// Mówi otwartemu oknu, dokąd ma przejść.

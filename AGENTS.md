@@ -178,7 +178,7 @@ windows, off the screen, with the real disk and without starting Dockyard: `carg
 It works only on files it makes itself (`src/trial.rs`).
 
 Memory is weighed the same way: `node tools\preview\weigh.mjs macos panel-0,panel-1,bar,bar-1,launchpad` (`WAIT=20` for steady numbers). Whether windows made on demand come and go is checked by
-`cargo test -p dockyard -- --ignored --exact trial::unused_popups_leave_and_come_back --nocapture`, about 35 seconds, also off the screen.
+`cargo test -p dockyard -- --ignored --exact trial::unused_popups_leave_and_come_back --nocapture`, about 50 seconds, also off the screen. How soon a pop-up is drawn after a click is timed by `trial::how_soon_a_popup_is_there` in the same way; add `--release` for true numbers.
 
 After changing the look of Dockyard Center, refresh the README images: `node tools\preview\readme.mjs` writes them to `docs/images`.
 
@@ -212,7 +212,7 @@ of errors at the end means trouble. A preview stops after 58 seconds; `PREVIEW_L
 - Do not call `SHAppBarMessage` in the program. It writes to the first `Shell_TrayWnd` window, which is ours (`src/tray.rs`), and then gives the position as an address in our own memory. Explorer answers “yes” and reserves nothing. `send` in `src/edge.rs` writes straight to the Windows taskbar. A trial from another process does not show this problem.
 - Nothing in `crates/files` may delete a person's files for good, also when undoing. The one exception is `Acts::erase`: it takes only what `bin::find` sees in the Recycle Bin, and the Files window calls it after the person's answer. It is not an `Act` on purpose, so the assistant cannot reach it. Windows cannot be trusted with it: for a file larger than the Recycle Bin it reports the flag for recycling and still erases it, even with
   `FOF_WANTNUKEWARNING` (tried on 25 December). So `bin::refuses` counts first (kind of drive, size and limits of the bin, length of paths), and the progress sink is only the second line. Do not replace `IFileOperation` with `std::fs`.
-- Do not count on a window being there. Pop-ups, the assistant's island, its glow and the window previews are made on demand and closed when unused (`src/spare.rs`), so `get_webview_window` may give nothing and `emit_to` may reach nobody. A page asks for its state when it loads.
+- Do not count on a window being there. Pop-ups, the assistant's island, its glow and the window previews are made on demand and, apart from the pop-ups a person uses, closed when unused (`src/spare.rs`), so `get_webview_window` may give nothing and `emit_to` may reach nobody. A page asks for its state when it loads.
 - `PopupTurn` is taken before any other lock and never on the main thread: creating a window waits for that thread. Commands without `async` run on it.
 - An open context menu stops the main thread. Creating or destroying a window then waits until the menu closes, so `spare::when_free` comes before taking `PopupTurn`.
 - While the pointer is over an element its `title` is empty, because `ui/tips.js` holds it. Do not compare with `title` to find out whether something has changed.
@@ -253,6 +253,7 @@ of errors at the end means trouble. A preview stops after 58 seconds; `PREVIEW_L
 
 - English: changing the language in the running program, the assistant speaking and listening in English, and Dockyard on a Windows that is not Polish.
 - Accounts of GitHub: signing in with a code from start to end, changing between two real accounts, and the same while the pop-up is closed. An agent never does it, because it changes the person's own `gh`.
+- Pop-ups kept ready: how much memory they take after a day of use, and Files and Dockyard Center opened from a window built ahead.
 - Windows made on demand: a very quick click right after the pointer enters a button, the first window preview after a break, the right-click menu, and typing in one of our windows while the pointer passes over the bar.
 - The macOS style: full screen, previews over the dock and an Explorer restart.
 - The dock at the left and right edge: the space Windows gives it, maximised windows next to it, the previews and the picker beside it, moving it while the program runs, and a second monitor.
