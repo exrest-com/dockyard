@@ -2,10 +2,12 @@ import { orb } from "./agent.js";
 import { ago, count, face, GITHUB, sentence, SIGNS } from "./changes.js";
 import { el, iconFor, invoke, label, listen, onLook, onShift, reconcile, warms, warmsMenu } from "./common.js";
 import { onWheel } from "./level.js";
+import { createNext } from "./events-next.js";
 import { createLimits, shapeOf } from "./limits-bar.js";
 import { createMeters } from "./meters.js";
+import { createBell } from "./notices-bar.js";
 import { createOpenbot } from "./openbot-bar.js";
-import { pace, rest } from "./pace.js";
+import { CALM, pace, rest } from "./pace.js";
 import { createMemory } from "./panel-memory.js";
 import { follow, NEXT, NOTE, paintCover, position, press, PREVIOUS, TOGGLE } from "./player.js";
 import { beside, degrees, describe, facts, slowly, useUnit } from "./sky.js";
@@ -47,14 +49,20 @@ function updateApp(button, { name, windows, active }) {
   button.classList.toggle("many", windows.length > 1);
 }
 
-function showGroups(next = groups) {
-  groups = next;
+let laid = "";
+/** Bez `next` układa pasek od nowa, na przykład po zmianie stylu. */
+function showGroups(next) {
+  groups = next ?? groups;
   const here = look?.docked ? [] : groups; // resztę trzyma dok
   $("apps").hidden = !here.length;
   reconcile($("apps"), nodes, here, createApp, updateApp);
   const name = groups.find(({ active }) => active)?.name ?? "";
   $("title").hidden = !name;
   $("title").title = $("title").firstElementChild.textContent = name;
+  // Tytuły okien zmieniają się nieraz co chwilę, jak postęp pobierania, a miejsca na pasku od nich nie zależą.
+  const shape = JSON.stringify([here.map(({ target }) => target), name]);
+  if (next && shape === laid) return;
+  laid = shape;
   lay();
 }
 
@@ -71,6 +79,7 @@ function showStatus(next) {
   $("sound").dataset.level = silent ? "mute" : volume < 50 ? "low" : "high";
 
   const cell = $("battery");
+  const other = cell.hidden !== (battery === null);
   cell.hidden = battery === null;
   cell.classList.toggle("charging", charging);
   cell.classList.toggle("low", battery !== null && battery <= 20 && !charging);
@@ -83,6 +92,7 @@ function showStatus(next) {
   drawHint();
 
   $("level").textContent = volume === null ? "–" : muted ? 0 : volume;
+  if (other) lay(); // bateria poszerza swoją wyspę
 }
 
 /** Głośność samego odtwarzacza; kreska, gdy nie ma czego ściszać. */
@@ -103,7 +113,7 @@ const TIGHT = 150; // węższa muzyka i GitHub pokazywałyby strzępki tekstu, w
 const SCRAP = 30; // na krótszy skrawek tekstu szkoda miejsca
 const LOUD = 420; // tyle zajmuje nowość z GitHuba, o ile jest miejsce
 /** Elementy z jednej rodziny dzielą wyspę, gdy stoją obok siebie. Pozostałe są wyspami same. */
-const KIN = { start: "nav", search: "nav", assistant: "nav", apps: "nav", tray: "aside", status: "aside", clock: "aside", desktop: "aside" };
+const KIN = { start: "nav", search: "nav", assistant: "nav", apps: "nav", tray: "aside", status: "aside", notices: "aside", clock: "aside", desktop: "aside" };
 const KIN_NAMES = { nav: t("Aplikacje", "Apps"), aside: "System" };
 /** Kto pierwszy dostaje miejsce. Gdy brakuje go nawet na najmniejsze widgety, znikają od końca. */
 const ORDER = ["title", "weather", "music", "github", "limits", "openbot", "meters"];
@@ -224,7 +234,14 @@ function measured(node) {
   const natural = widthOf(node);
   if (name === "openbot") {
     const small = cell + 8;
-    const want = widths.openbot === null ? natural : widths.openbot < LONE ? small : widths.openbot;
+    const chosen = widths.openbot ?? Infinity;
+    const list = openbot.widths([cell, look.style.bar.height < LOW, look.style.bar.look].join());
+    if (list) {
+      // Widget jest tak szeroki jak twarze, które się w nim mieszczą, bo zapas zostawiałby puste szkło.
+      const fit = (room) => (chosen <= small ? small : (list.find((width) => width <= Math.min(chosen, room)) ?? small));
+      return { name, node, natural: Infinity, want: fit(Infinity), min: small, fit };
+    }
+    const want = widths.openbot === null ? natural : widths.openbot < LONE ? small : Math.min(widths.openbot, natural);
     const least = Math.min(natural, BRIEF);
     return { name, node, natural, want, min: small, fit: (room) => (Math.min(want, room) < least ? small : Math.min(want, room)) };
   }
@@ -350,8 +367,11 @@ function place(one, free) {
     if (width !== natural) node.style.width = `${width}px`;
     const text = $("weather-text");
     if (name === "openbot") {
-      node.classList.toggle("small", width === cell + 8);
-      node.classList.toggle("tight", width < natural); // napis jest ważniejszy od drugiej i trzeciej twarzy
+      const small = width === cell + 8;
+      node.classList.toggle("small", small);
+      const list = openbot.widths([cell, look.style.bar.height < LOW, look.style.bar.look].join());
+      const count = small || !list ? 1 : list.length - Math.max(0, list.findIndex((one) => one <= width + 0.5));
+      openbot.show(count, small);
     }
     if (name === "weather") node.classList.toggle("small", text.hidden ? width < Math.floor(natural) : text.clientWidth < Math.min(SCRAP, text.scrollWidth));
   }
@@ -409,12 +429,16 @@ const drops = Object.fromEntries(Object.entries(wheels).map(([id, send]) => [id,
 const time = new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" });
 const date = new Intl.DateTimeFormat(locale, { weekday: "short", day: "numeric", month: "short" });
 const full = new Intl.DateTimeFormat(locale, { dateStyle: "full" });
+const next = createNext(); // następne wydarzenie dzisiaj, gdy jest połączony kalendarz
+
+/** Ten sam napis wpisany drugi raz też kosztuje, a zegar pyta co sekundę. */
+const write = (node, what, text) => node[what] !== text && (node[what] = text);
 
 function tick() {
   const now = new Date();
-  $("time").textContent = time.format(now);
-  $("date").textContent = date.format(now);
-  $("clock").title = full.format(now);
+  write($("time"), "textContent", time.format(now));
+  write($("date"), "textContent", date.format(now));
+  write($("clock"), "title", [full.format(now), next(now)].filter(Boolean).join("\n"));
   setTimeout(tick, 1000 - now.getMilliseconds());
 }
 
@@ -423,7 +447,7 @@ for (const button of document.querySelectorAll("[data-system]")) {
 }
 /** `about`: o kim ma być okienko, które umie być o jednym koncie. */
 function opens(button, name, about = null) {
-  button.addEventListener("click", () => invoke("open_popup", { name, area: areaOf(button), about }));
+  button.addEventListener("click", (event) => invoke("open_popup", { name, area: areaOf(button), about: name === "openbot" ? openbot.agentAt(event) : about }));
   warms(button, name);
 }
 for (const button of document.querySelectorAll("[data-popup]")) {
@@ -562,7 +586,7 @@ function moveMusic() {
   const line = () => $("music-line").style.setProperty("--at", track.duration ? position(track) / track.duration : 0);
   line();
   const bars = [...$("music-waves").children];
-  if (!track.playing || !visible || $("music").classList.contains("small")) return;
+  if (!track.playing || !visible || $("music").matches(".small, :hover, :focus-within")) return; // tu słupków nie widać
   ticking = setInterval(line, 1000);
   if (calm.matches) return bars.forEach((bar, i) => (bar.style.transform = `scaleY(${[0.5, 0.9, 0.65][i]})`));
   still = pace((now) => {
@@ -571,8 +595,10 @@ function moveMusic() {
       const wave = Math.sin(t * (5.1 + i * 1.7) + i * 2) + Math.sin(t * (8.3 - i * 1.3) + i);
       bar.style.transform = `scaleY(${(0.58 + wave * 0.2).toFixed(3)})`;
     });
-  });
+  }, CALM);
 }
+
+for (const name of ["pointerenter", "pointerleave", "focusin", "focusout"]) $("music").addEventListener(name, () => requestAnimationFrame(moveMusic)); // po zmianie `:hover`
 
 function showMusic(next) {
   music = next;
@@ -733,6 +759,10 @@ setInterval(() => visible && parts.limits && limits.draw(), 30_000);
 const openbot = createOpenbot($("openbot"), () => lay(), () => memory.settle("openbot"));
 setInterval(() => visible && parts.openbot && openbot.draw(), 30_000);
 
+/* ---- powiadomienia ---- */
+
+createBell($("notices")).catch((reason) => console.error(reason));
+
 /* ---- zegary ---- */
 
 const meters = createMeters(["CPU", "RAM", t("Dysk", "Disk"), "CPU °C", "GPU °C"], {
@@ -758,7 +788,7 @@ function runMeters() {
   else meters.stop();
 }
 const watch = new ResizeObserver(lay);
-for (const node of [document.body, pieces.tray, pieces.status, pieces.clock]) watch.observe(node);
+for (const node of [document.body, pieces.tray, pieces.status, pieces.notices, pieces.clock]) watch.observe(node);
 
 // Dopiero tutaj, bo układ sięga po wszystko, co powyżej.
 onLook((next) => {
@@ -818,6 +848,7 @@ function showParts(next) {
   $("music").hidden = !parts.music;
   $("limits").hidden = !parts.limits;
   $("openbot").hidden = !parts.openbot;
+  $("notices").hidden = !parts.notices;
   showAssistant();
   showMeters(parts.meters);
   showGroups();

@@ -77,6 +77,7 @@ pub enum Piece {
     Meters,
     Limits,
     Openbot,
+    Notices,
     Tray,
     Status,
     Clock,
@@ -280,16 +281,24 @@ impl Style {
         ] {
             area.extend(usual.iter().filter(|piece| !piece.optional() && !placed.contains(piece)));
         }
+        // Dzwonek należy do zegara i styl sprzed jego czasów ma go tam, gdzie zegar.
+        if !placed.contains(&Notices) {
+            for area in [&mut bar.left, &mut bar.center, &mut bar.right] {
+                if let Some(clock) = area.iter().position(|piece| *piece == Clock) {
+                    area.insert(clock, Notices);
+                }
+            }
+        }
 
         // Muzyka i GitHub mają albo sam obrazek, albo tyle miejsca, żeby zmieścił się tekst.
         let wide = |width: f64| if width < 96.0 { 42.0 } else { within(width, 150.0, 480.0) };
         self.widths.weather = self.widths.weather.map(|width| within(width, 64.0, 360.0));
         self.widths.music = self.widths.music.map(wide);
         self.widths.github = self.widths.github.map(wide);
-        // Limity mają jedno kółko albo tyle miejsca, żeby zmieściły się dwa, a OpenBot sam znak albo znak z napisem.
+        // Limity mają jedno kółko albo tyle miejsca, żeby zmieściły się dwa, a OpenBot jedną twarz albo tyle, ile się zmieści.
         let some = |width: f64| if width < 86.0 { 42.0 } else { within(width, 130.0, 360.0) };
         self.widths.limits = self.widths.limits.map(some);
-        self.widths.openbot = self.widths.openbot.map(some);
+        self.widths.openbot = self.widths.openbot.map(|width| if width < 60.0 { 42.0 } else { within(width, 60.0, 900.0) });
 
         self.dock.apps &= self.bar.edge == Edge::Top;
         if !self.dock.apps {
@@ -544,34 +553,40 @@ mod tests {
     #[test]
     fn nothing_is_lost_or_doubled_whatever_the_file_says() {
         let style = parse(r#"{ "bar": { "edge": "top", "left": ["clock", "clock", "lodówka", 7], "center": ["clock", "title"], "right": ["apps"] } }"#).unwrap();
-        assert_eq!(style.bar.left[0], Piece::Clock);
+        assert_eq!(style.bar.left[..2], [Piece::Notices, Piece::Clock]);
         assert_eq!(style.bar.center[0], Piece::Title);
         let mut all = pieces(&style);
-        assert_eq!(all.len(), 14); // trzynaście stałych i `title`
+        assert_eq!(all.len(), 15); // czternaście stałych i `title`
         all.dedup();
         assert_eq!(all.iter().filter(|p| **p == Piece::Clock).count(), 1);
     }
 
-    /// Styl sprzed widgetów z limitami i z OpenBotem ma je tam, gdzie wbudowany, więc nie pokaże się jako zmieniony.
+    /// Styl sprzed widgetów z limitami, z OpenBotem i z powiadomieniami ma je tam, gdzie wbudowany, więc nie pokaże się jako zmieniony.
     #[test]
     fn style_from_before_a_widget_is_still_the_same_style() {
         for (id, style) in BUILT_IN.iter() {
-            for new in [&["openbot"][..], &["limits", "openbot"]] {
+            for new in [&["notices"][..], &["openbot", "notices"], &["limits", "openbot", "notices"]] {
                 let older = json_without(style, new);
-                assert!(!new.iter().any(|piece| older.contains(piece)));
+                assert!(!new.iter().any(|piece| older.contains(&format!("\"{piece}\""))));
                 assert!(parse(&older).unwrap().looks_like(style), "{id} {new:?}");
             }
         }
+        for (width, tidy) in [(1.0, 42.0), (59.0, 42.0), (60.0, 60.0), (300.4, 300.0), (9999.0, 900.0)] {
+            let style = Style { widths: Widths { openbot: Some(width), ..Widths::default() }, ..Style::default() }.tidy();
+            assert_eq!(style.widths.openbot, Some(tidy));
+        }
         for (width, tidy) in [(1.0, 42.0), (85.0, 42.0), (90.0, 130.0), (200.4, 200.0), (999.0, 360.0)] {
-            let style = Style { widths: Widths { limits: Some(width), openbot: Some(width), ..Widths::default() }, ..Style::default() }.tidy();
-            assert_eq!((style.widths.limits, style.widths.openbot), (Some(tidy), Some(tidy)));
+            let style = Style { widths: Widths { limits: Some(width), ..Widths::default() }, ..Style::default() }.tidy();
+            assert_eq!(style.widths.limits, Some(tidy));
         }
     }
 
     fn json_without(style: &Style, pieces: &[&str]) -> String {
         let mut file = serde_json::to_value(style).unwrap();
         for name in pieces {
-            file["bar"]["left"].as_array_mut().unwrap().retain(|piece| piece != name);
+            for area in ["left", "center", "right"] {
+                file["bar"][area].as_array_mut().unwrap().retain(|piece| piece != name);
+            }
             file["widths"].as_object_mut().unwrap().remove(*name);
         }
         file.to_string()

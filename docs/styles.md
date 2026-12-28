@@ -39,7 +39,7 @@ Do not name the file `dockyard.json` or `macos.json`, because those names belong
     "height": 32,
     "left": ["start", "title", "weather", "music", "github", "limits", "openbot"],
     "center": ["apps"],
-    "right": ["meters", "tray", "search", "assistant", "status", "clock"]
+    "right": ["meters", "tray", "search", "assistant", "status", "notices", "clock"]
   },
   "widths": { "weather": null, "music": 220, "github": 260, "limits": null, "openbot": null },
   "dock": { "apps": true, "side": "bottom", "icon": 44, "zoom": 1.5 },
@@ -66,7 +66,7 @@ Do not name the file `dockyard.json` or `macos.json`, because those names belong
 | `widths.weather` | 64 to 360, or `null` | width of the weather widget; `null` means automatic |
 | `widths.music`, `widths.github` | 42, 150 to 480, or `null` | the same; 42 leaves only the picture |
 | `widths.limits` | 42, 130 to 360, or `null` | the most the limits may take; with less room they show less, and spare room stays empty. 42 leaves one account, the one closest to its limit |
-| `widths.openbot` | 42, 130 to 360, or `null` | the same; 42 leaves only the picture |
+| `widths.openbot` | 42, 60 to 900, or `null` | the most the agents may take; as many faces are shown as fit, and the rest are counted. 42 leaves one, `null` shows all that fit on the bar |
 | `dock.apps` | `true`, `false` | whether running programs stand in the dock. Works only with the bar at the top |
 | `dock.side` | `bottom`, `left`, `right` | the edge of the screen where the dock stands. At the left and at the right it is a column under the bar. Works only with `dock.apps`; without it the shelf stays at the bottom |
 | `dock.icon` | 24 to 64 | size of the icons on the shelf or in the dock |
@@ -93,11 +93,12 @@ Do not name the file `dockyard.json` or `macos.json`, because those names belong
 | `openbot` | the agents of OpenBot, what they are doing and what they do next. Switched on and skipped in the same way |
 | `tray` | hidden icons |
 | `status` | network, sound and battery |
+| `notices` | a bell with the notifications of Windows. Each person can switch it off, and an older Dockyard skips it |
 | `clock` | time and date |
 | `title` | name of the program in use |
 | `desktop` | a thin edge that shows the desktop |
 
-Everything except `title` and `desktop` always has a place: a piece you leave out is added at the end of its usual area. Those two appear only when you list them.
+Everything except `title` and `desktop` always has a place: a piece you leave out is added at the end of its usual area, and `notices` right before the clock, wherever that stands. Those two appear only when you list them.
 Whether a piece is visible is not part of a style. Each person turns pieces on and off in Dockyard Center. The same goes for the picture on the Start button and the grid of Launchpad.
 
 After editing a file by hand, click its card in Dockyard Center to load it again.

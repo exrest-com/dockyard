@@ -1,8 +1,8 @@
 /** Dział „Asystent” w Centrum: konto, model, głos i zgody. Wszystko pamięta program, a strona tylko pyta i zapisuje,
  *  więc logowanie i pobieranie trwają dalej za zamkniętym oknem i widać je też w drugim Centrum. */
 import { choice as dropdown } from "./choice.js";
-import { MARKS, markOf, sample } from "./agent-sign.js";
-import { el, invoke, listen, onLook } from "./common.js";
+import { createMarks } from "./center-marks.js";
+import { el, invoke, listen } from "./common.js";
 import { createInstall, TERMS } from "./install.js";
 import { locale, t } from "./words.js";
 
@@ -120,14 +120,7 @@ export async function createAssistant({ row, group, say, ours, on }) {
 
   /* ---- znak ---- */
 
-  const marks = el("div", "marks", { role: "group", ariaLabel: t("Ikona asystenta", "Assistant icon") });
-  for (const [mark, name] of MARKS) {
-    const button = el("button", "mark-pick", { type: "button" });
-    button.append(sample(mark), el("span", "", { textContent: name }));
-    button.addEventListener("click", () => invoke("agent_sign", { mark }).then(() => complain(""), complain));
-    marks.append(button);
-  }
-  onLook((look) => [...marks.children].forEach((button, at) => (button.ariaPressed = String(MARKS[at][0] === markOf(look)))));
+  const marks = createMarks({ say: complain });
 
   /* ---- konto ---- */
 
@@ -511,7 +504,7 @@ export async function createAssistant({ row, group, say, ours, on }) {
 
   const node = el("div", "pair");
   const [left, right] = [el("div"), el("div")];
-  left.append(group(t("Ikona asystenta", "Assistant icon"), [marks], "panel"), accounts, group(t("Model", "Model"), models, "panel"), group(t("Kiedy asystent ma pytać o zgodę", "When the assistant should ask for permission"), consents, "panel"));
+  left.append(group(t("Ikona asystenta", "Assistant icon"), [marks.node], "panel"), accounts, group(t("Model", "Model"), models, "panel"), group(t("Kiedy asystent ma pytać o zgodę", "When the assistant should ask for permission"), consents, "panel"));
   right.append(voice, outside);
   node.append(left, right);
   for (const input of [...models, ...consents].map((box) => box.firstChild).concat(others)) input.addEventListener("change", save);
@@ -558,6 +551,7 @@ export async function createAssistant({ row, group, say, ours, on }) {
     if (node.hidden) asked = false;
     if (node.hidden || !looking || asked) return;
     asked = true;
+    marks.ask();
     askLogin();
     askOptions();
     askVoice();

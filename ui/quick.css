@@ -59,16 +59,17 @@ button.knob:active { scale: .9; }
 
 /* Gruby suwak z ikoną w środku. Wypełnienie rysuje wiersz, a przeglądarka daje samą obsługę i uchwyt.
    Uchwyt rusza dopiero za ikoną, żeby na samym początku nie chował się pod przyciskiem wyciszania. */
-.strip { position: relative; display: flex; align-items: center; min-width: 0; height: var(--tall); overflow: hidden; background: var(--track); border-radius: var(--bend); --begin: var(--tall); }
-.strip::before { content: ""; position: absolute; inset: 0 auto 0 0; width: calc(var(--begin) + var(--thumb) + (100% - var(--begin) - var(--thumb)) * var(--at, 0)); border-radius: inherit; background: var(--full); transition: background .2s; }
+.strip { position: relative; display: flex; align-items: center; min-width: 0; height: var(--tall); overflow: hidden; background: var(--track); border-radius: var(--bend); --begin: var(--tall); --reach: calc(var(--begin) + var(--thumb) + (100% - var(--begin) - var(--thumb)) * var(--at, 0)); }
+.strip::before { content: ""; position: absolute; inset: 0 auto 0 0; width: var(--reach); border-radius: inherit; background: var(--full); transition: background .2s; }
 .strip.muted::before { background: var(--quiet); }
 .strip > * { position: relative; }
 .strip .lead { flex: none; display: grid; place-items: center; width: var(--tall); height: 100%; border-radius: inherit; color: var(--ink); transition: color .2s, scale .12s; }
 .strip.muted .lead { color: inherit; }
 button.lead:active svg { scale: .86; }
 .lead svg { width: 18px; height: 18px; }
-.strip output { position: absolute; right: 12px; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--muted); pointer-events: none; transition: color .2s; }
-.strip.far:not(.muted) output { color: var(--ink); }
+/* Procenty leżą na całym suwaku, więc tam, gdzie doszło wypełnienie, zmieniają kolor co do piksela. */
+.strip output { position: absolute; inset: 0; display: grid; align-items: center; justify-items: end; padding-right: 12px; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; color: transparent; background: linear-gradient(90deg, var(--ink) var(--reach), var(--muted) var(--reach)) text; pointer-events: none; }
+.strip.muted output { color: var(--muted); }
 [type="range"] { appearance: none; flex: 1; min-width: 0; height: 100%; margin: 0; background: none; }
 [type="range"]::-webkit-slider-runnable-track { height: var(--tall); }
 [type="range"]::-webkit-slider-thumb { appearance: none; width: var(--thumb); height: var(--tall); background: var(--grip); border-radius: var(--grip-bend, 0); box-shadow: var(--grip-shade, none); }
@@ -93,19 +94,6 @@ h2 { flex: none; font-size: 13px; font-weight: 600; }
 .to::after { content: ""; flex: none; width: 5px; height: 5px; margin: 0 2px 0 3px; border: solid currentColor; border-width: 1.5px 1.5px 0 0; rotate: 45deg; transition: translate .2s var(--ease); }
 .to:hover { color: var(--text); }
 .to:hover::after { translate: 2px; }
-
-/* ---- muzyka ---- */
-
-#now { display: flex; align-items: center; gap: 4px; padding: 9px 10px 9px 9px; }
-#cover { position: relative; flex: none; display: grid; place-items: center; width: 42px; height: 42px; margin-right: 8px; overflow: hidden; color: var(--muted); background: var(--raised); border-radius: 9px; }
-#cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-#track { flex: 1; min-width: 0; text-align: left; border-radius: 6px; }
-#track :is(b, small) { display: block; }
-#track b { font-weight: 600; }
-.key { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; transition: background .14s, opacity .14s; }
-.key:not(:disabled):hover { background: var(--raised); }
-.key:disabled { opacity: .35; }
-.idle #track b { color: var(--muted); }
 
 /* ---- strony kafelków ---- */
 
@@ -132,7 +120,7 @@ button.item:not(:disabled):hover { background: var(--raised); }
 [data-bars="1"] .bar1, [data-bars="2"] :is(.bar1, .bar2), [data-bars="3"] [class^="bar"] { opacity: 1; }
 .app { display: flex; align-items: center; gap: 10px; padding: 6px 8px 8px; --tall: 22px; --begin: 0px; }
 .app .strip { --begin: 0px; border-radius: 8px; }
-.app .strip output { font-size: 11px; right: 9px; }
+.app .strip output { padding-right: 9px; font-size: 11px; }
 .app .middle { flex: 1; min-width: 0; }
 .app .name { margin-bottom: 3px; }
 .glyph { --icon: 24px; flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 11px; transition: background .14s; }
@@ -185,7 +173,7 @@ html:not([data-quick="mac"]) {
   .tile > div.open, .tile > span.open { height: auto; }
   .trouble { order: 0; }
   .round { display: none; }
-  .card:not(#now) { display: grid; gap: 9px; padding: 11px 12px 12px; }
+  .card { display: grid; gap: 9px; padding: 11px 12px 12px; }
   .lamp > .name { margin-bottom: 4px; }
   .page > footer { border-color: var(--line); }
 }
@@ -235,20 +223,17 @@ html[data-quick="mac"] {
 
   #screens { order: 1; }
   #sound { order: 2; }
-  #now { order: 3; }
-  .card:not(#now) { padding: 9px 12px 12px; }
+  .card { padding: 9px 12px 12px; }
   .cap { margin-bottom: 7px; }
   .cap .to { display: none; }
   .lamp > .name { margin: 0 0 4px 2px; }
   .strip .lead { width: 26px; margin-right: -2px; }
   .strip .lead svg { width: 15px; height: 15px; stroke-width: 1.7; }
-  .strip output { display: none; }
+  .strip output { padding-right: 10px; font-size: 11px; }
   .strip:has(.lead)::before { min-width: 48px; }
   .round { width: 26px; height: 26px; background: rgb(255 255 255 / 15%); transition: background .14s; }
   .round:hover { background: rgb(255 255 255 / 24%); }
   .round svg { width: 14px; height: 14px; stroke-width: 1.8; }
-  #previous { display: none; }
-  #cover { width: 40px; height: 40px; border-radius: 8px; }
 
   .page > header { padding: 11px 14px 6px 8px; }
   .page h2 { font-size: 13px; }
@@ -257,7 +242,7 @@ html[data-quick="mac"] {
   .chip { width: 26px; height: 26px; background: rgb(255 255 255 / 15%); }
   .item[aria-current="true"] .chip { background: var(--lit); }
   .chip svg { width: 14px; height: 14px; }
-  .app { --tall: 16px; --thumb: 16px; }
+  .app { --tall: 18px; --thumb: 18px; }
   h3 { font-size: 11px; }
   footer { margin: 0 14px; padding: 5px 0 7px; }
   footer .link { width: calc(100% + 16px); margin: 0 -8px; padding: 6px 8px; text-align: left; border-radius: 8px; }

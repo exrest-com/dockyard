@@ -70,6 +70,36 @@ export function bytes(size) {
   return `${tenth.format(size < 10 && unit ? size : Math.round(size))} ${UNITS[unit]}`;
 }
 
+const digits = new Intl.NumberFormat(locale);
+const hundredth = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 });
+/** Dokładnie, do dymka: 259,31 GB (278 432 123 904 B). */
+function exact(size) {
+  const unit = Math.min(UNITS.length - 1, Math.max(0, Math.floor(Math.log2(size || 1) / 10)));
+  return unit ? `${hundredth.format(size / 1024 ** unit)} ${UNITS[unit]} (${digits.format(size)} B)` : bytes(size);
+}
+
+const SCARCE = { part: 0.1, size: 100 * 1024 ** 3 }; // na dysku z 8 TB dziesiąta część to jeszcze dużo miejsca
+
+/** Litera dysku, o ile nie ma jej już w nazwie. */
+export const letterOf = ({ name, path }) => (name.includes(path.slice(0, 2)) ? "" : path.slice(0, 2));
+
+/** Co powiedzieć o miejscu na dysku: krótko (`words`), dokładnie (`hint`), i czy zostało go mało (`low`). `used` to zajęta część, od 0 do 1. */
+export function roomOf(drive) {
+  const { kind, free, total, asked, portable, name } = drive;
+  const letter = letterOf(drive);
+  const kinds = { fixed: portable ? t("Dysk przenośny", "Portable drive") : t("Dysk lokalny", "Local drive"), removable: t("Dysk wymienny", "Removable drive"), network: t("Dysk sieciowy", "Network drive"), disc: t("Napęd płyt", "Disc drive") };
+  const about = [letter ? `${name} (${letter})` : name, kinds[kind]];
+  if (!total) {
+    const words = asked ? t("sprawdzam…", "checking…") : { network: t("nie odpowiada", "not responding"), disc: t("bez płyty", "no disc") }[kind] ?? t("nie da się odczytać", "cannot be read");
+    return { words, low: false, used: null, hint: [...about, words].join("\n") };
+  }
+  if (kind === "disc") return { words: t(`${bytes(total)} na płycie`, `${bytes(total)} on the disc`), low: false, used: null, hint: [...about, exact(total)].join("\n") }; // płyta jest zawsze pełna
+  const used = 1 - free / total;
+  const low = free < total * SCARCE.part && free < SCARCE.size;
+  const lines = [t(`Wolne: ${exact(free)}`, `Free: ${exact(free)}`), t(`Zajęte: ${exact(total - free)}, ${Math.round(used * 100)}%`, `Used: ${exact(total - free)}, ${Math.round(used * 100)}%`), t(`Razem: ${exact(total)}`, `Total: ${exact(total)}`)];
+  return { words: t(`${bytes(free)} wolne z ${bytes(total)}`, `${bytes(free)} free of ${bytes(total)}`), low, used, hint: [...about, ...(low ? [t("Zostało mało miejsca.", "Little space is left.")] : []), ...lines].join("\n") };
+}
+
 /** Długość nagrania: 0:42, 1:03:20. */
 export function length(seconds) {
   const all = Math.round(seconds);

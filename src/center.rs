@@ -1,14 +1,12 @@
 //! Centrum Dockyard: jedno miejsce, w którym włącza się i wyłącza każdą część programu.
 //! Tych samych przełączników używają okno centrum, menu paska i asystent.
 
-use crate::{agent, center_window, config::{Config, Store}, github, keys, limits, look, openbot, spare, trash, win, Dock, Popup, Reply};
+use crate::{agent, autostart, center_window, config::{Config, Store}, github, keys, limits, look, notices, openbot, spare, trash, win, Dock, Popup, Reply};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
-use std::{path::Path, sync::Mutex};
+use std::sync::Mutex;
 use tauri::{async_runtime::spawn_blocking, AppHandle, Emitter, Manager, WebviewWindow};
-use tauri_plugin_autostart::ManagerExt;
 use windows::Win32::Foundation::HWND;
-use windows_registry::CURRENT_USER;
 
 /// To, co da się włączyć i wyłączyć. Nazwy zna też ui/center.js.
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
@@ -44,17 +42,19 @@ pub enum Part {
     Limits,
     /// OpenBot i jego agenci.
     Openbot,
+    /// Dzwonek z powiadomieniami przy zegarze.
+    Notices,
     Assistant,
     Autostart,
 }
 
 impl Part {
-    pub const ALL: [Part; 21] = {
+    pub const ALL: [Part; 22] = {
         use Part::*;
-        [Bar, Shelf, Always, Trash, Start, Search, Quick, Calendar, Launchpad, Winkey, Files, Fileskey, Preview, Weather, Music, Github, Meters, Limits, Openbot, Assistant, Autostart]
+        [Bar, Shelf, Always, Trash, Start, Search, Quick, Calendar, Launchpad, Winkey, Files, Fileskey, Preview, Weather, Music, Github, Meters, Limits, Openbot, Notices, Assistant, Autostart]
     };
 
-    /// Miejsce w ustawieniach. Autostart pamięta sam Windows.
+    /// Miejsce w ustawieniach. Autostart pamięta sam Windows, zobacz `autostart`.
     fn slot(self, config: &mut Config) -> Option<&mut bool> {
         let parts = &mut config.parts;
         Some(match self {
@@ -77,6 +77,7 @@ impl Part {
             Part::Meters => &mut config.meters,
             Part::Limits => &mut parts.limits,
             Part::Openbot => &mut parts.openbot,
+            Part::Notices => &mut parts.notices,
             Part::Assistant => &mut parts.assistant,
             Part::Autostart => return None,
         })
@@ -96,7 +97,7 @@ pub fn is_on(app: &AppHandle, part: Part) -> bool {
 }
 
 fn read(app: &AppHandle, part: Part, config: &mut Config) -> bool {
-    part.slot(config).map(|on| *on).unwrap_or_else(|| app.autolaunch().is_enabled().unwrap_or(false))
+    part.slot(config).map(|on| *on).unwrap_or_else(|| autostart::is_on(app))
 }
 
 /// Wszystkie przełączniki: nazwa i czy włączone.
@@ -111,13 +112,7 @@ static TURN: Mutex<()> = Mutex::new(());
 pub fn set(app: &AppHandle, part: Part, on: bool) -> Reply<()> {
     let _turn = TURN.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     if part == Part::Autostart {
-        let auto = app.autolaunch();
-        let change = if on { auto.enable() } else { auto.disable() };
-        change.map_err(|e| words::say!("Nie udało się zmienić autostartu: {e}", "Starting with Windows could not be changed: {e}"))?;
-        // Wpis zrobiony przez administratora zostaje, a system nie zgłasza błędu.
-        if auto.is_enabled().is_ok_and(|now| now != on) {
-            return Err(words::pick("Autostart ustawił administrator. Zmień go w Menedżerze zadań, na karcie Aplikacje autostartu.", "An administrator set this. Change it in Task Manager, under Startup apps.").into());
-        }
+        autostart::set(app, on)?;
     } else {
         app.state::<Store>().update(|config| {
             if let Some(slot) = part.slot(config) {
@@ -129,6 +124,7 @@ pub fn set(app: &AppHandle, part: Part, on: bool) -> Reply<()> {
         Part::Github => github::switched(app),
         Part::Limits => limits::look(app),
         Part::Openbot => openbot::look(app),
+        Part::Notices => notices::look(app),
         Part::Assistant => agent::switched(app, on)?,
         // Od tych dwóch zależy, gdzie stoją otwarte programy i z której strony otwierają się okienka.
         Part::Bar | Part::Shelf | Part::Launchpad => look::announce(app),
@@ -145,9 +141,10 @@ pub fn set(app: &AppHandle, part: Part, on: bool) -> Reply<()> {
 
 /// Okienko i duże okno Centrum.
 pub const WINDOWS: [&str; 2] = ["center", center_window::LABEL];
-/// Które z kolei w menu jest „Asystent”. Kolejność ustala `SECTIONS` w ui/center.js.
-pub const ASSISTANT: usize = 4;
+/// Które z kolei w menu są te działy. Kolejność ustala `SECTIONS` w ui/center.js.
+pub const ASSISTANT: usize = 5;
 pub const WIDGETS: usize = 2;
+pub const CONNECTIONS: usize = 3;
 
 /// Otwiera Centrum w tym dziale: w dużym oknie, jeśli stoi na ekranie, a inaczej w okienku na tym monitorze.
 /// `at` to miejsce w dziale, do którego strona ma się przewinąć.
@@ -168,13 +165,16 @@ pub fn open_at(app: &AppHandle, section: usize, at: Option<&str>, screen: Option
     Ok(())
 }
 
-/// Widgety, których okienko ma zębatkę. Nazwy znają też `gear` w ui/gear.js i `SPOTS` w ui/center.js.
+/// To, czego okienko ma zębatkę. Nazwy znają też `gear` w ui/gear.js i `SPOTS` w ui/center.js.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Widget {
     Music,
     Limits,
     Openbot,
+    Notices,
+    /// Kalendarz pod zegarem: połączone kalendarze.
+    Calendar,
 }
 
 impl Widget {
@@ -183,16 +183,25 @@ impl Widget {
             Widget::Music => "music",
             Widget::Limits => "limits",
             Widget::Openbot => "openbot",
+            Widget::Notices => "notices",
+            Widget::Calendar => "calendar",
+        }
+    }
+
+    fn section(self) -> usize {
+        match self {
+            Widget::Calendar => CONNECTIONS,
+            _ => WIDGETS,
         }
     }
 }
 
-/// Zębatka w okienku widgetu: od razu jego ustawienia, na tym samym monitorze.
+/// Zębatka w okienku: od razu jego ustawienia, na tym samym monitorze.
 #[tauri::command]
 pub async fn widget_settings(window: WebviewWindow, widget: Widget) -> Reply<()> {
     let app = window.app_handle().clone();
     let screen = window.hwnd().ok().and_then(|h| win::screen_of(HWND(h.0)));
-    spawn_blocking(move || open_at(&app, WIDGETS, Some(widget.at()), screen)).await.map_err(|e| e.to_string())?
+    spawn_blocking(move || open_at(&app, widget.section(), Some(widget.at()), screen)).await.map_err(|e| e.to_string())?
 }
 
 /// Wieści o asystencie dla jego ustawień. Osobno od `agent`, bo tam lecą też słowa i głośność, po kilkanaście razy na sekundę.
@@ -226,52 +235,6 @@ pub async fn center_set(app: AppHandle, part: Part, on: bool) -> Reply<()> {
     set(&app, part, on)
 }
 
-const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
-const APPROVED: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
-/// Pod tą nazwą program uruchamiał się z Windows, zanim nazwał się Dockyard.
-const FORMER: &str = "Polka";
-
-/// Przenosi autostart na nową nazwę. Wyłączony w Menedżerze zadań zostaje wyłączony.
-pub fn carry_autostart(app: &AppHandle) {
-    let open = |path| CURRENT_USER.options().read().write().open(path).ok();
-    let Some(run) = open(RUN).filter(|run| run.get_value(FORMER).is_ok()) else { return };
-    let approved = open(APPROVED);
-    let choice = approved.as_ref().and_then(|key| key.get_value(FORMER).ok());
-    if allowed(choice.as_deref()) {
-        if let Err(message) = app.autolaunch().enable() {
-            return eprintln!("autostart: {message}"); // stary wpis zostaje do następnego razu
-        }
-    }
-    let _ = run.remove_value(FORMER);
-    let _ = approved.map(|key| key.remove_value(FORMER));
-}
-
-/// Po przeniesieniu programu w inne miejsce wpis wskazywałby plik, którego już nie ma.
-pub fn mend_autostart(app: &AppHandle) {
-    let Ok(run) = CURRENT_USER.open(RUN) else { return };
-    let Ok(command) = run.get_string(&app.package_info().name) else { return };
-    if !program(&command).exists() && is_on(app, Part::Autostart) {
-        if let Err(message) = app.autolaunch().enable() {
-            eprintln!("autostart: {message}");
-        }
-    }
-}
-
-/// Plik z wpisu autostartu: w cudzysłowie albo do pierwszego argumentu.
-fn program(command: &str) -> &Path {
-    let command = command.trim();
-    let path = match command.strip_prefix('"') {
-        Some(rest) => rest.split('"').next(),
-        None => command.split(" --").next(),
-    };
-    Path::new(path.unwrap_or(command))
-}
-
-/// Menedżer zadań zapisuje wyłączony program nieparzystą liczbą na początku.
-fn allowed(choice: Option<&[u8]>) -> bool {
-    choice.and_then(|bytes| bytes.first()).is_none_or(|first| first % 2 == 0)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -295,12 +258,12 @@ mod tests {
 
     /// Numer działu zna strona i program, a rozjechałyby się po cichu.
     #[test]
-    fn the_assistant_has_its_place_in_the_menu() {
+    fn sections_have_their_places_in_the_menu() {
         let page = include_str!("../ui/center.js");
         let menu = page.split_once("const SECTIONS = [").unwrap().1.split_once("\n];").unwrap().0;
         let names: Vec<_> = menu.lines().filter_map(|line| line.trim().strip_prefix("{ name: t(\"")?.split('"').next()).collect();
-        assert_eq!(names, ["Wygląd", "Nakładki", "Widgety", "Wentylatory", "Asystent", "Program"]);
-        assert_eq!((names[ASSISTANT], names[WIDGETS]), ("Asystent", "Widgety"));
+        assert_eq!(names, ["Wygląd", "Nakładki", "Widgety", "Połączenia", "Wentylatory", "Asystent", "Program"]);
+        assert_eq!((names[ASSISTANT], names[WIDGETS], names[CONNECTIONS]), ("Asystent", "Widgety", "Połączenia"));
     }
 
     /// Nazwa, której strona nie zna, otworzyłaby dział, ale nie pokazała miejsca.
@@ -309,8 +272,9 @@ mod tests {
         let page = include_str!("../ui/center.js");
         let spots = page.split_once("const SPOTS = {").unwrap().1.split_once("\n};").unwrap().0;
         let names: Vec<_> = spots.lines().filter_map(|line| line.trim().split_once(": ").map(|(name, _)| name)).collect();
-        assert_eq!(names, [Widget::Music, Widget::Limits, Widget::Openbot].map(Widget::at));
-        for widget in [Widget::Music, Widget::Limits, Widget::Openbot] {
+        let all = [Widget::Music, Widget::Limits, Widget::Openbot, Widget::Notices, Widget::Calendar];
+        for widget in all {
+            assert!(names.contains(&widget.at()), "{}", widget.at()); // strona sama prowadzi też w inne miejsca
             assert_eq!(json!(widget), widget.at());
         }
     }
@@ -321,18 +285,5 @@ mod tests {
             assert_eq!(Part::named(&part.name()), Some(part));
         }
         assert_eq!(Part::named("lodówka"), None);
-    }
-
-    #[test]
-    fn finds_the_program_in_an_autostart_entry() {
-        for command in [r#""C:\Moje programy\Dockyard.exe" --autostart"#, r"C:\Moje programy\Dockyard.exe --autostart", r#""C:\Moje programy\Dockyard.exe""#] {
-            assert_eq!(program(command), Path::new(r"C:\Moje programy\Dockyard.exe"), "{command}");
-        }
-    }
-
-    #[test]
-    fn autostart_switched_off_in_task_manager_stays_off() {
-        assert!(allowed(None) && allowed(Some(&[2, 0, 0])) && allowed(Some(&[6])) && allowed(Some(&[])));
-        assert!(!allowed(Some(&[3, 0, 0, 0, 1, 2])) && !allowed(Some(&[7])));
     }
 }

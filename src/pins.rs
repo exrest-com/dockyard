@@ -1,7 +1,7 @@
 //! Pozycje na półce i to, które otwarte programy każda z nich oznacza. Skrót z pulpitu i okno tego samego programu
 //! mają różne adresy, a w doku mają być jedną ikoną.
 
-use crate::{config::{Config, Item, Store}, launchpad, own, shell::{Com, APPS_FOLDER}};
+use crate::{config::{Config, Item, Store}, launchpad, own, shell::{Com, APPS_FOLDER}, taskbar::{Group, Taskbar}};
 use serde::Serialize;
 use std::{collections::HashMap, ffi::c_void, sync::Mutex, thread};
 use tauri::{AppHandle, Emitter, Manager};
@@ -127,6 +127,14 @@ pub fn publish(app: &AppHandle, config: Config) {
     let kept = |target: &String| config.items.iter().any(|item| item.target == *target);
     app.state::<Pins>().0.lock().unwrap().retain(|target, _| kept(target)); // pod tą ścieżką może się pojawić co innego
     let _ = app.emit("items", list(app));
+}
+
+/// Działający program, do którego prowadzi ten adres. Na pasku bywa pod ścieżką swojego pliku, a nie pod adresem z menu Start.
+pub fn running(app: &AppHandle, target: &str) -> Option<Group> {
+    let _com = Com::new();
+    let (own, also) = (target.to_lowercase(), groups_of(target));
+    let groups = app.state::<Taskbar>().groups.lock().unwrap().clone();
+    groups.into_iter().find(|group| group.target.to_lowercase() == own || also.iter().any(|address| fits(address, &group.target.to_lowercase())))
 }
 
 /// Pozycja, pod którą stoi ta grupa okien.

@@ -8,8 +8,8 @@ const MOST = 20 * 2 ** 20;
 const plus = '<svg viewBox="0 0 20 20" class="plus" aria-hidden="true"><path d="M10 4.5v11M4.5 10h11"/></svg>';
 const UNREADABLE = t("Nie udało się odczytać tego obrazka. Wybierz plik PNG, SVG, JPG albo ICO.", "The picture could not be read. Choose a PNG, SVG, JPG or ICO file.");
 
-/** Zmniejsza obrazek do kwadratu z zachowaniem proporcji. */
-async function shrink(file) {
+/** Wczytuje obrazek z pliku albo ze schowka. */
+export async function pictureFrom(file) {
   if (file.size > MOST) throw UNREADABLE;
   const uri = await new Promise((done, fail) => {
     const reader = new FileReader();
@@ -20,9 +20,15 @@ async function shrink(file) {
   const image = new Image();
   image.src = uri;
   await image.decode().catch(() => Promise.reject(UNREADABLE));
+  if (!image.naturalWidth || !image.naturalHeight) throw UNREADABLE;
+  return image;
+}
+
+/** Zmniejsza obrazek do kwadratu z zachowaniem proporcji. */
+async function shrink(file) {
+  const image = await pictureFrom(file);
   const canvas = Object.assign(document.createElement("canvas"), { width: SIDE, height: SIDE });
   const scale = SIDE / Math.max(image.naturalWidth, image.naturalHeight);
-  if (!Number.isFinite(scale)) throw UNREADABLE;
   const [w, h] = [image.naturalWidth * scale, image.naturalHeight * scale];
   const pen = canvas.getContext("2d");
   pen.imageSmoothingQuality = "high";

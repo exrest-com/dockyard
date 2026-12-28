@@ -47,7 +47,12 @@ main { display: flex; min-width: 0; }
 .tile .words { flex: 1; min-width: 0; overflow: visible; }
 .tile .name { font-weight: 600; }
 .tile small, .card small { display: block; min-height: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tile .meter { margin-top: 5px; height: 4px; }
+.tile .meter { margin: 7px 0 5px; }
+.icons .meter { width: 100px; height: 4px; }
+.icons:has(.meter) { gap: 5px; }
+.icons small { font-size: 11.5px; text-align: center; white-space: pre-line; }
+.icons:has(small) .name { flex: none; }
+.name[data-letter]:not([data-letter=""])::after { content: attr(data-letter); margin-left: 7px; font-size: 11px; font-weight: 400; opacity: .62; }
 .tile:hover { background: color-mix(in srgb, var(--raised), var(--text) 5%); }
 .card { padding: 8px; border-radius: 14px; transition: background .14s; }
 .card .art { height: 104px; margin-bottom: 8px; overflow: hidden; border-radius: 10px; background: var(--raised); }

@@ -9,7 +9,14 @@ setTimeout(() => { console.log(`TIME LIMIT, waiting for ${waiting()}`); process.
 const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css" };
 const PORT = Number(process.env.PREVIEW_PORT ?? 9555); // two previews at once need different ports
 const server = http.createServer((q, a) => { const f = path.join(UI, q.url.split("?")[0]); if (!f.startsWith(UI) || !fs.existsSync(f)) return a.writeHead(404).end(); a.writeHead(200, { "content-type": types[path.extname(f)] ?? "application/octet-stream" }).end(fs.readFileSync(f)); }).listen(PORT, "127.0.0.1");
-const edge = spawn("C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe", ["--headless=new", `--remote-debugging-port=${PORT + 1}`, `--user-data-dir=${path.join(OUT, `profile-${PORT}`)}`, "--no-first-run", "--hide-scrollbars", "--force-prefers-color-scheme=dark", "about:blank"], { stdio: "ignore" });
+/** While the browser of the previous preview is still closing, a new one on the same profile ends at once, so it is started again. */
+let edge, over = false;
+function browse() {
+  edge = spawn("C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe", ["--headless=new", `--remote-debugging-port=${PORT + 1}`, `--user-data-dir=${path.join(OUT, `profile-${PORT}`)}`, "--no-first-run", "--hide-scrollbars", "--force-prefers-color-scheme=dark", "about:blank"], { stdio: "ignore" });
+  edge.on("exit", () => over || setTimeout(browse, 250));
+}
+browse();
+process.on("exit", () => { over = true; edge.kill(); }); // also after the time limit, or it would stay and take the next preview's place
 const wall = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="960" height="540"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3b2a4a"/><stop offset=".5" stop-color="#8a6b5a"/><stop offset="1" stop-color="#c9a58c"/></linearGradient></defs><rect width="960" height="540" fill="url(#g)"/></svg>');
 export const style = (id) => JSON.parse(fs.readFileSync(path.resolve(`styles/${id}.json`), "utf8"));
 const mock = (answers, label) => `(() => { const on = {}; const answers = ${JSON.stringify(answers)}; window.calls = []; window.LANGUAGE = ${JSON.stringify(process.env.PREVIEW_LANG ?? "pl")};
@@ -41,4 +48,7 @@ export async function look(file, answers, label, w, h, scheme = "dark") {
   return { log, send, run, go, calm, close,
     async shot(name, clip) { const { result } = await send("Page.captureScreenshot", { format: "png", ...(clip && { clip: { ...clip, scale: clip.scale ?? 1 } }) }); fs.writeFileSync(path.join(OUT, `${name}.png`), Buffer.from(result.data, "base64")); } };
 }
-export function end() { edge.kill(); server.close(); setTimeout(() => process.exit(process.exitCode ?? 0), 200); }
+export function end() {
+  const leave = () => process.exit(process.exitCode ?? 0);
+  over = true; edge.once("exit", () => setTimeout(leave, 100)); edge.kill(); server.close(); setTimeout(leave, 3000);
+}

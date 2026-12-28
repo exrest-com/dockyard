@@ -1,17 +1,25 @@
 <!doctype html>
-<html lang="pl">
+<html lang="pl" class="hug">
 <meta charset="utf-8">
 <title data-en="Calendar">Kalendarz</title>
 <link rel="stylesheet" href="theme.css">
 <link rel="stylesheet" href="popup.css">
+<link rel="stylesheet" href="calendar-tones.css">
 <link rel="stylesheet" href="calendar.css">
+<link rel="stylesheet" href="events.css">
 <body class="glass">
   <main id="calendar">
     <p id="today"></p>
     <header><h1 id="month" title="Wróć do dzisiaj" data-en-title="Back to today"></h1><button id="back" aria-label="Poprzedni miesiąc" data-en-aria-label="Previous month">‹</button><button id="forward" aria-label="Następny miesiąc" data-en-aria-label="Next month">›</button></header>
     <div id="dates"></div>
   </main>
-  <footer><button id="notifications" data-en="Windows notifications">Powiadomienia Windows</button></footer>
+  <!-- Wydarzenia z połączonych kalendarzy (events.js). -->
+  <section id="events" aria-labelledby="when" hidden>
+    <header><h2 id="when"></h2><button id="near" data-en="Upcoming">Najbliższe</button><button id="setup" class="gear" title="Połączone kalendarze" data-en-title="Connected calendars" aria-label="Połączone kalendarze" data-en-aria-label="Connected calendars"></button></header>
+    <div id="agenda"></div>
+    <p id="fault" role="status" hidden></p>
+  </section>
+  <footer><button id="notifications" data-en="Notifications">Powiadomienia</button></footer>
   <script type="module" src="calendar.js"></script>
 </body>
 </html>

@@ -3,18 +3,23 @@
 import { orb } from "./agent.js";
 import { GITHUB } from "./changes.js";
 import { createAccounts } from "./center-accounts.js";
+import { createCalendars } from "./center-calendars.js";
+import { createLinks } from "./center-links.js";
 import { createLimitsLook } from "./center-limits.js";
 import { createTabs } from "./center-tabs.js";
 import { createWeather } from "./center-weather.js";
 import { choice } from "./choice.js";
 import { createPad } from "./center-launchpad.js";
 import { createStyles } from "./center-look.js";
-import { el, invoke, label, listen, onOpen, warms } from "./common.js";
+import { el, invoke, label, listen, onAway, onOpen, warms } from "./common.js";
 import { createHeat } from "./heat.js";
 import { CONSENT, createInstall, TERMS } from "./install.js";
 import { rings } from "./limits-ring.js";
 import { SIGN } from "./limits-words.js";
+import { createFaces } from "./center-faces.js";
+import { createServer } from "./center-openbot.js";
 import { HOW, SIGN as BOT } from "./openbot-words.js";
+import { BELL } from "./notices-words.js";
 import { AERI_SWITCH, NOTE, paintCover } from "./player.js";
 import { beside, degrees, describe, useUnit } from "./sky.js";
 import { locale, t } from "./words.js";
@@ -47,6 +52,7 @@ const PARTS = {
   meters: { name: t("Obciążenie", "Load"), on: t("Procesor, pamięć, dysk", "Processor, memory, disk"), off: t("W ukrytych ikonach", "In hidden icons"), needs: "bar", icon: '<path d="M4.6 15a7 7 0 1 1 10.8 0"/><path d="m10 11 3-3.4"/>' },
   limits: { name: t("Limity", "Limits"), on: t("Claude, Codex i Gemini", "Claude, Codex and Gemini"), off: t("Schowane", "Hidden"), needs: "bar", icon: SIGN },
   openbot: { name: t("OpenBot", "OpenBot"), on: t("Agenci i ich zadania", "Agents and their routines"), off: t("Schowany", "Hidden"), needs: "bar", icon: BOT },
+  notices: { name: t("Powiadomienia", "Notifications"), on: t("Dzwonek przy zegarze", "A bell next to the clock"), off: t("Bez dzwonka", "No bell"), needs: "bar", icon: BELL },
   assistant: { name: t("Asystent", "Assistant"), on: t("Rozmowa i sterowanie", "Talk and control"), off: t("Nie słucha i nie działa", "Not listening or working"), icon: '<path d="M10 3c.6 4.2 2.8 6.4 7 7-4.2.6-6.4 2.8-7 7-.6-4.2-2.8-6.4-7-7 4.2-.6 6.4-2.8 7-7Z"/>' },
   autostart: { name: t("Autostart", "Start with Windows"), on: t("Rusza razem z Windows", "Starts with Windows"), off: t("Uruchamiasz ręcznie", "You start it yourself"), icon: '<path d="M10 3v6.5"/><path d="M6 5.4a6 6 0 1 0 8 0"/>' },
 };
@@ -59,11 +65,12 @@ const styles = createStyles({ stage, say, on: (part) => state[part] !== false, f
 /** Menu z boku. Nowy dział to nowy wpis: `page` buduje jego treść, `stage` pokazuje nad nią podgląd pulpitu,
  *  `start` i `stop` mówią, od kiedy do kiedy ktoś na niego patrzy, a `leave`, że poszedł do innego działu.
  *  `load` doczytuje to, czego nie warto trzymać, zanim ktoś tu zajrzy.
- *  Miejsce działu „Asystent” zna też src/center.rs. */
+ *  Kolejność działów zna też src/center.rs. */
 const SECTIONS = [
   { name: t("Wygląd", "Look"), stage: true, keys: true, page: () => styles.nodes, stop: styles.stop, icon: '<path d="M10 3a7 7 0 1 0 0 14c1.4 0 1.9-.9 1.5-1.9-.5-1.3.2-2.4 1.6-2.4h1.5c1.5 0 2.4-1 2.4-2.6C17 6.1 13.9 3 10 3Z"/><circle class="dot" cx="6.7" cy="9.8" r="1.1"/><circle class="dot" cx="9.3" cy="6.5" r="1.1"/><circle class="dot" cx="13" cy="7.5" r="1.1"/>' },
   { name: t("Nakładki", "Overlays"), stage: true, page: overlays, start: () => pad.ask(), icon: '<rect x="2.8" y="3.5" width="14.4" height="13" rx="2.4"/><path d="M6 13.3h8"/>' },
   { name: t("Widgety", "Widgets"), stage: true, page: widgets, start: lookAround, icon: '<rect x="3" y="3" width="6" height="8" rx="1.7"/><rect x="11" y="3" width="6" height="4.6" rx="1.7"/><rect x="3" y="13" width="6" height="4" rx="1.7"/><rect x="11" y="9.6" width="6" height="7.4" rx="1.7"/>' },
+  { name: t("Połączenia", "Connections"), stage: true, page: connections, start: () => [calendars, links].forEach((part) => part.ask()), icon: '<path d="M8.400 11.600a3.300 3.300 0 0 0 4.700 0l2.500-2.500a3.300 3.300 0 0 0-4.700-4.700l-1.300 1.300"/><path d="M11.600 8.400a3.300 3.300 0 0 0-4.700 0l-2.500 2.500a3.300 3.300 0 0 0 4.700 4.700l1.300-1.300"/>' },
   { name: t("Wentylatory", "Fans"), page: () => heat.nodes, start: heat.start, stop: heat.stop, icon: '<circle cx="10" cy="10" r="1.6"/><path d="M10 8.4c-1.6-1.7-1.7-5 .6-5.3 2.500-.3 2.800 3.300.9 5.600M11.400 10.800c2.300-.5 5.100 1.100 4.200 3.200-1 2.300-4.300.8-5.300-2M8.600 10.800c-.7 2.200-3.500 3.900-4.900 2.100-1.500-2 1.400-4.100 4.300-3.500"/>' },
   { name: t("Asystent", "Assistant"), page: assistant, load: meet, start: () => meet().then((mind) => mind.start()), stop: () => mind?.then((mind) => mind.stop()), leave: () => mind?.then((mind) => mind.leave()), icon: PARTS.assistant.icon },
   { name: t("Program", "Program"), stage: true, page: program, start: () => heard(), icon: PARTS.autostart.icon },
@@ -133,8 +140,7 @@ leave.addEventListener("click", () => {
   if (!asked) return doubt(true);
   if (performance.now() - asked > READ) invoke("quit").catch((reason) => ($("note").textContent = String(reason)));
 });
-leave.addEventListener("blur", () => doubt(false));
-leave.addEventListener("pointerleave", () => doubt(false));
+onAway(leave, () => doubt(false));
 function doubt(on) {
   asked = on ? performance.now() : 0;
   leave.classList.toggle("sure", on);
@@ -218,9 +224,27 @@ function lookAround() {
   programs.then(install.check);
   const limits = limitState.ask();
   people.ask();
+  bots.ask();
+  noteState.ask();
+  bellState.ask();
   limits.then(() => state.limits && invoke("limits_check", { now: false }));
   looked = Promise.all([programs, limits]);
 }
+const botTip = el("p", "tip", { textContent: HOW });
+const bots = createServer({ row, say, changed: (host) => (botTip.hidden = Boolean(host)) }); // z serwerem ustawienia tego komputera nic nie zmieniają
+const looks = group(t("Wygląd agentów", "How the agents look"), [], "whole");
+const faces = createFaces({ say, changed: (some) => (looks.hidden = !some) });
+looks.append(faces.node);
+const botNotes = option(t("Karteczki od agentów", "Notes from agents"));
+const noteState = follow("openbot_notices_state", (on) => ([botNotes.disabled, botNotes.checked] = [on === null, Boolean(on)]));
+botNotes.addEventListener("change", () => noteState.change("openbot_notices_set", { on: botNotes.checked }));
+listen("openbot-notices", () => noteState.ask()); // drugie Centrum
+const noteRow = row(t("Karteczki od agentów", "Notes from agents"), t("Gdy agent odpowie, skończy pracę albo czeka na Ciebie", "When an agent answers, finishes or needs you"), '<path d="M4 5.500a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2h-3.500L7 16.500v-3H6a2 2 0 0 1-2-2z"/><path d="M7.300 7.300h5.400M7.300 10h3.400"/>', botNotes);
+const bellNumber = option(t("Liczba zamiast kropki", "A number instead of the dot"));
+const bellState = follow("notices_sign", (sign) => ([bellNumber.disabled, bellNumber.checked] = [!sign, Boolean(sign?.number)]));
+bellNumber.addEventListener("change", () => bellState.change("notices_number", { on: bellNumber.checked }));
+listen("notices-sign", ({ payload }) => bellState.tell(payload)); // drugie Centrum
+const bellRow = row(t("Liczba zamiast kropki", "A number instead of the dot"), t("Ile powiadomień przyszło, odkąd ostatnio je oglądano", "How many have come since they were last looked at"), '<circle cx="10" cy="10" r="7"/><path d="M8.300 7.800 10.200 6.500v7M8.300 13.500h3.800"/>', bellNumber);
 const botTerms = el("p", "terms", { textContent: TERMS });
 function fetching() {
   install.dress(aeri, "aeri");
@@ -366,24 +390,34 @@ const limitState = follow("limits_state", (view) => {
   people.show(view);
 });
 
-/** Dokąd prowadzi zębatka z okienka widgetu: kafelek i to, co podświetlić. Nazwy zna też `Widget` w src/center.rs. */
+/** Dokąd prowadzi zębatka z okienka i guzik z Połączeń: kafelek i to, co podświetlić. Nazwy zębatek zna też `Widget` w src/center.rs. */
 const SPOTS = {
+  calendar: () => [calendars.spot()],
+  github: () => [cards.get("github")],
   music: () => [sound],
   limits: () => [limitsLook.cards, limitsLook.panel],
-  openbot: () => [openbotRow.hidden ? cards.get("openbot") : openbotRow],
+  openbot: () => [openbotRow.hidden || bots.joined() ? bots.node.firstChild : openbotRow],
+  notices: () => [bellRow],
 };
 let sound; // ustawienia muzyki
 
 /** Program zostawił w notatce, czyje ustawienia pokazać. Bierze je strona, na którą ktoś już patrzy. */
 async function arrive() {
-  if (shown.page !== widgets) return;
+  if (![widgets, connections].includes(shown.page)) return;
   const at = (await invoke("left_note"))?.at;
   if (!Object.hasOwn(SPOTS, at ?? "")) return;
   invoke("leave_note", { note: { at: null } });
-  pieces.open(at);
+  lead(at);
+}
+
+/** Otwiera stronę widgetu albo kalendarza i pokazuje na niej właściwe miejsce. */
+async function lead(at) {
+  const [page, tabs] = at === "calendar" ? [connections, links] : [widgets, pieces];
+  visit(SECTIONS.find((section) => section.page === page));
+  tabs.open(at);
   // Wiersze nad tym miejscem dopiero przybywają. Szukanie programów bywa długie, więc nie czekamy bez końca.
   await Promise.race([Promise.all([looked, played]), new Promise((done) => setTimeout(done, 700))]);
-  if (!open || shown.page !== widgets) return;
+  if (!open || shown.page !== page) return;
   const nodes = SPOTS[at]();
   const box = nodes[0].closest(".tab-page");
   box.tabIndex = -1;
@@ -427,9 +461,18 @@ function widgets() {
     tab("limits", limitsLook.sample, limitsLook.cards, pair),
     tab("meters", settings(t("Które zegary widać", "Which gauges are shown"), Object.entries(GAUGES).map(([key, [name, about, icon]]) => row(name, about, icon, gauges[key])))),
     tab("github", el("p", "tip", { textContent: t("Konto, organizacje i przypięte repozytoria ustawisz w oknie GitHuba: kliknij widget, a potem powiększ okienko.", "The account, organizations and pinned repositories are set in the GitHub window: click the widget, then enlarge the pop-up.") })),
-    tab("openbot", openbotRow, botTerms, el("p", "tip", { textContent: HOW })),
+    tab("openbot", openbotRow, botTerms, group(t("Agenci z serwera", "Agents from a server"), [bots.node], "whole"), botTip, settings(t("Powiadomienia", "Notifications"), [noteRow]), looks),
+    tab("notices", settings(t("Na dzwonku", "On the bell"), [bellRow]), el("p", "tip", { textContent: t("Okienko otwiera też guzik w kalendarzu, także bez dzwonka. Treść powiadomień widać tylko w nim i Dockyard nigdzie jej nie zapisuje. Wyskakujące dymki dalej pokazuje Windows.", "The button in the calendar opens the pop-up too, even without the bell. Only the pop-up shows what notifications say, and Dockyard saves it nowhere. Windows still shows its own banners.") })),
   ], { label: t("Widgety", "Widgets"), hover: point });
   return [pieces.node];
+}
+
+let calendars, links;
+
+function connections() {
+  calendars = createCalendars({ row, option, say, turnOn: (part) => flip(part, true), changed: (some) => links?.mark("calendar", some) });
+  links = createLinks({ row, icons: (part) => PARTS[part].icon, calendar: calendars.node, go: lead, hover: point });
+  return [links.node];
 }
 
 /** Zmiana wczytuje wszystkie strony od nowa, także tę. */
@@ -522,6 +565,7 @@ for (const [kind, session, week] of [["codex", 26, 48], ["claude", 44, 62]]) { /
   bits.get("limits").prepend(both.node);
 }
 bits.get("openbot").insertAdjacentHTML("afterbegin", draw(BOT));
+bits.get("notices").innerHTML = draw(BELL);
 $("cover").innerHTML = NOTE;
 $("hub").innerHTML = GITHUB;
 stage.querySelector(".start .squares").append(...Array.from({ length: 15 }, () => el("i")));
@@ -582,6 +626,7 @@ function show() {
   add.hidden = split.hidden = !state.shelf;
   pieces.mark(state);
   layers.mark(state);
+  calendars.lacks(["bar", "calendar"].find((part) => state[part] === false) ?? null);
   styles.refresh();
   pad.refresh();
   tell();

@@ -1,5 +1,5 @@
 /** Dział „Wentylatory”, widok ogólny: temperatury, dwa przełączniki, a pod każdym jego wentylatory. */
-import { el, invoke } from "./common.js";
+import { el, invoke, onAway } from "./common.js";
 import { asks, control, draw, FAN, holder, least, put, reading, same, stranger, within } from "./heat-common.js";
 import { thumb } from "./heat-curve.js";
 import { locale, t } from "./words.js";
@@ -34,7 +34,7 @@ export function createOverview({ order, say, open }) {
     sure = 0;
     order("card", card, "fans_remove", undefined, t("Usuwam pomocnika. Windows zapyta o zgodę administratora…", "Removing the helper. Windows will ask for administrator permission…"));
   });
-  for (const away of ["blur", "pointerleave"]) remove.addEventListener(away, () => sure && doubt(false));
+  onAway(remove, () => sure && doubt(false));
   card.input.before(renew, remove);
 
   const watch = (on) => order("board", board, "fans_machine", { on }, on ? starts() : t("Zamykam odczyt…", "Closing the reading…"));

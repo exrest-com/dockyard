@@ -194,6 +194,8 @@ In Dockyard Center these should be **two separate switches**: graphics card (wit
    - `known: false` means that it is not known what is on the header. It may be a pump, so the limit is higher.
    - A reading makes at most one write, the same as LibreHardwareMonitor: on NCT6791D and newer it unlocks the measurement ports,
      and on the NCT668x chips we can control it turns on measurements that went out.
+   - Suspected, not proven: with two NVIDIA cards, when the fans of one cannot be read for a moment, `give_back_all` may forget that it holds them (`crates/fans/src/engine.rs`).
+     It takes such a card for one that was taken out. A fix changes the service, so it needs a new `VERSION`.
 6. AMD, then Intel and coolers on USB. Without hardware to check them on, they have to be marked as unchecked.
 
 Laptops usually have the manufacturer's own control and often will not work. The program should say so.

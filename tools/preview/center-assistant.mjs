@@ -14,7 +14,7 @@ const TOOLS = `const box = document.getElementById("page"), shown = (node) => Bo
   const sent = (name) => calls.filter(([one]) => one === name).map(([, args]) => args), put = (node, value) => { node.value = value; node.dispatchEvent(new Event("change", { bubbles: true })); };
   const problem = () => box.querySelector(".tip.fault").textContent;`;
 /** Opens the pop-up on the assistant's section. */
-async function open({ section = 4, ...more } = {}) {
+async function open({ section = 5, ...more } = {}) {
   const P = await centre(undefined, more);
   if (section !== null) await P.run(`document.querySelectorAll(".section")[${section}].click(); await new Promise((r) => setTimeout(r, 400))`);
   // The rest of the section comes with its own file, and a busy computer needs longer for it.
@@ -30,7 +30,7 @@ const again = async (P, more = {}) => open({ section: null, assistant: await P.r
   const loaded = `performance.getEntriesByType("resource").filter(({ name }) => name.includes("center-assistant")).length`;
   const cold = await P.run(`return [${loaded}, sent("agent_accounts").length, sent("voice_state").length]`);
   ok("the section is not loaded before the first visit", same(cold, [0, 0, 0]), cold);
-  const warm = await P.run(`document.querySelectorAll(".section")[4].click(); await rest(400); return [${loaded}, sent("agent_accounts").length, sent("voice_state").length, sent("agent_connections").length]`);
+  const warm = await P.run(`document.querySelectorAll(".section")[5].click(); await rest(400); return [${loaded}, sent("agent_accounts").length, sent("voice_state").length, sent("agent_connections").length]`);
   ok("the first visit loads it and asks once", same(warm, [2, 1, 1, 1]), warm);
   const count = `["agent_accounts", "voice_state", "agent_connections", "agent_state", "agent_login"].reduce((sum, name) => sum + sent(name).length, 0)`;
   const quiet = await P.run(`fire("close"); await rest(); const before = ${count}; for (const kind of ["accounts", "options", "links", "voice-set", "voice-over", "login"]) fire("assistant", { kind }); fire("parts", { ...(await __TAURI__.core.invoke("center_state")) }); await rest(200); return ${count} - before`);
@@ -73,7 +73,7 @@ const again = async (P, more = {}) => open({ section: null, assistant: await P.r
     deny("voice_remove"); button("Usuń pliki").click(); await rest(); seen.push([Boolean(button("Usuń pliki")), problem()]); return seen`);
   ok("each one", said.every(([fine]) => fine) && same(said.map(([, why]) => why), ["agent_set refused", "agent_use_account refused", "agent_connect refused", "voice_set refused", "voice_set refused", "voice_set refused", "voice_remove refused"]), said);
   await P.shot("ca-refused");
-  const kept = await P.run(`window.deny = { agent_connect: "Nie ma pliku." }; button("Połącz").click(); await rest(); fire("close"); fire("open", "center"); await rest(200); const after = note(); window.deny = {}; document.querySelectorAll(".section")[5].click(); await rest(); document.querySelectorAll(".section")[4].click(); await rest(200); return [after, note(), problem()]`);
+  const kept = await P.run(`window.deny = { agent_connect: "Nie ma pliku." }; button("Połącz").click(); await rest(); fire("close"); fire("open", "center"); await rest(200); const after = note(); window.deny = {}; document.querySelectorAll(".section")[6].click(); await rest(); document.querySelectorAll(".section")[5].click(); await rest(200); return [after, note(), problem()]`);
   ok("the reason waits for the person and goes away with another section", same(kept, ["Nie ma pliku.", "", ""]), kept);
   const live = await P.run(`fire("assistant", { kind: "voice", problem: "Brak mikrofonu" }); const mic = problem(); fire("assistant", { kind: "voice", problem: null }); fire("assistant", { kind: "voice-live", ready: false, problem: "Zaloguj się w Codexie.", login: true, voices: ["marin"] }); return [mic, problem(), small("OpenAI"), card("OpenAI").querySelector("small").matches(".wrong")]`);
   ok("trouble with the microphone and with Codex", same(live, ["Brak mikrofonu", "", "Zaloguj się w Codexie.", true]), live);
@@ -110,7 +110,7 @@ const again = async (P, more = {}) => open({ section: null, assistant: await P.r
   ok("standing in the field does not bring back an old phrase", same(phrase, ["Hej domku", 0, "Hej domku"]), phrase);
   await P.send("Page.addScriptToEvaluateOnNewDocument", { source: `{ const { core } = __TAURI__, invoke = core.invoke; window.lag = {}; core.invoke = async (name, args) => { const answer = await invoke(name, args); if (lag[name]) await new Promise((r) => setTimeout(r, lag[name])); return answer; }; }` });
   await P.go(null, 700);
-  await P.run(`document.querySelectorAll(".section")[4].click(); await rest(400)`);
+  await P.run(`document.querySelectorAll(".section")[5].click(); await rest(400)`);
   const late = await P.run(`lag = { agent_state: 300, voice_state: 300 }; fire("close"); fire("open", "center"); await rest(100); input("Częściej").click(); const wake = !input("Reaguj").checked; input("Reaguj").click(); await rest(500);
     return [input("Częściej").checked, helperRig.options.trust_basic, input("Reaguj").checked === wake, helperRig.voice.options.wake === wake, sent("agent_state").length > 1]`);
   ok("an answer from before a click does not undo it", same(late, [true, false, true, true, true]), late);
@@ -143,7 +143,7 @@ const again = async (P, more = {}) => open({ section: null, assistant: await P.r
   ok("turned on, the rest comes", same(on, [[{ part: "assistant", on: true }], 1, true]), on);
 
   await P.send("Emulation.setDeviceMetricsOverride", { width: 1096, height: 430, deviceScaleFactor: 1, mobile: false });
-  const at = await P.run(`document.querySelectorAll(".section")[2].click(); await rest(); await __TAURI__.core.invoke("leave_note", { note: { at: "voice" } }); fire("center-section", 4); await rest(400); const group = [...box.querySelectorAll(".group")].find((node) => node.textContent.startsWith("Rozmowa głosowa")); return { title: document.getElementById("title").textContent, top: Math.round(group.getBoundingClientRect().top - box.getBoundingClientRect().top), focus: document.activeElement === group, left: helperRig.note.at }`);
+  const at = await P.run(`document.querySelectorAll(".section")[2].click(); await rest(); await __TAURI__.core.invoke("leave_note", { note: { at: "voice" } }); fire("center-section", 5); await rest(400); const group = [...box.querySelectorAll(".group")].find((node) => node.textContent.startsWith("Rozmowa głosowa")); return { title: document.getElementById("title").textContent, top: Math.round(group.getBoundingClientRect().top - box.getBoundingClientRect().top), focus: document.activeElement === group, left: helperRig.note.at }`);
   ok("asked for the voice, it goes straight there", at.title === "Asystent" && Math.abs(at.top) < 30 && at.focus && at.left === null, at);
 }
 

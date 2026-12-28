@@ -1,20 +1,22 @@
 // A fake computer for trying out Dockyard Center.
 import { look, sleep, style } from "./preview.mjs";
-export const all = Object.fromEntries("bar shelf always trash start search quick calendar launchpad winkey files preview weather music github meters assistant autostart".split(" ").map((k) => [k, true]).concat([["fileskey", false], ["limits", false], ["openbot", false]]));
+export const all = Object.fromEntries("bar shelf always trash start search quick calendar launchpad winkey files preview weather music github meters notices assistant autostart".split(" ").map((k) => [k, true]).concat([["fileskey", false], ["limits", false], ["openbot", false]]));
 const icon = (c) => "data:image/svg+xml," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="${c}"/></svg>`);
 /** What src/limits.rs says: one entry for every account. `more` adds to or replaces the usual options. */
 export const limitsOf = (sources, more = {}) => ({ sources: sources.map((one) => ({ kind: one.id.replace(/-\d+$/, ""), on: !/-\d+$/.test(one.id), chosen: false, who: null, usage: null, trouble: null, seen: null, busy: false, ...one })), options: { show: {}, detail: "full", windows: "both", size: "normal", reset: false, name: false, brand: false, apart: true, ...more }, about: null });
 /** Programs Dockyard can install or update: everything is here and fresh, except what `more` says. */
 export const programs = (more = {}) => ["claude", "codex", "gemini", "openbot", "aeri"].map((id) => ({ id, there: true, can: !["openbot", "aeri"].includes(id), newer: null, busy: false, trouble: null, ...more[id] }));
 /** What src/openbot.rs says. Without `more` OpenBot is running, but keeps its agents to itself. */
-export const botOf = (more = {}) => ({ installed: true, version: "0.95.0", running: true, scripts: false, agents: null, trouble: null, ...more });
+export const botOf = (more = {}) => ({ installed: true, version: "0.95.0", running: true, scripts: false, agents: null, trouble: null, server: false, ...more });
 /** One agent; each routine is its name and the next run, or `false` when it is paused. */
 export const agentOf = (name, ...routines) => ({ id: `id-${name}`, name, status: null, since: null, unsure: false, routines: routines.map(([name, next]) => ({ name, active: next !== false, next: next || null })) });
+/** One connected calendar, as src/calendars.rs shows it. */
+export const calendarOf = (id, name, color, more = {}) => ({ id, name, color, on: true, host: "calendar.google.com", seen: Math.floor(Date.now() / 1000) - 60, busy: false, trouble: null, ...more });
 /** The numbers of one account: how much is used and when it renews. */
 export const usageOf = (session, week, more = {}) => ({ plan: null, session, week, models: [], hours: 5, days: 7, warning: 75, critical: 90, ...more });
 /** How the weather looks: `Options` in src/weather.rs. */
 export const sight = (more = {}) => ({ unit: "celsius", beside: "text", details: true, hours: true, days: true, ...more });
-export const answers = (parts) => ({ center_state: parts, gauges_state: { cpu: true, memory: true, disk: true, cpu_heat: true, gpu_heat: true }, install_state: programs(), accounts_state: { turn: 1, courses: {} }, limits_state: limitsOf([{ id: "claude", who: "ania@example.com", usage: usageOf({ used: 41, resets: null }, { used: 9, resets: null }) }, { id: "claude-1", who: "praca@example.com" }, { id: "codex", trouble: "signedOut" }, { id: "gemini", trouble: "missing" }]), openbot_state: botOf(), language_state: { chosen: "system", now: "pl" }, current_popup: "center", icon: icon("#4a8fe0"), items: ["Kod", "Notatki", "Poczta", "Muzyka", "Pliki"].map((name) => ({ name, target: name, also: name === "Kod" ? ["code.exe"] : [] })),
+export const answers = (parts) => ({ center_state: parts, gauges_state: { cpu: true, memory: true, disk: true, cpu_heat: true, gpu_heat: true }, install_state: programs(), accounts_state: { turn: 1, courses: {} }, limits_state: limitsOf([{ id: "claude", who: "ania@example.com", usage: usageOf({ used: 41, resets: null }, { used: 9, resets: null }) }, { id: "claude-1", who: "praca@example.com" }, { id: "codex", trouble: "signedOut" }, { id: "gemini", trouble: "missing" }]), openbot_state: botOf(), openbot_server: null, openbot_faces: {}, agent_apps: [], agent_picture: null, openbot_unread: [], openbot_notices_state: true, notices_sign: { fresh: 2, total: 5, number: false }, calendars_state: { calendars: [], most: 8 }, calendar_events: [], language_state: { chosen: "system", now: "pl" }, current_popup: "center", icon: icon("#4a8fe0"), items: ["Kod", "Notatki", "Poczta", "Muzyka", "Pliki"].map((name) => ({ name, target: name, also: name === "Kod" ? ["code.exe"] : [] })),
   groups: [["code.exe", "Kod", true], ["Pliki", "Pliki", false], ["edge.exe", "Edge", false], ["term.exe", "Terminal", false]].map(([target, name, active], i) => ({ target, name, active, windows: [{ id: i + 1, title: name }] })),
   weather: { place: { name: "Przykładowo" }, show_place: true, options: sight(), data: { current: { temperature_2m: 3.4, apparent_temperature: 1, wind_speed_10m: 9, relative_humidity_2m: 80, weather_code: 3, is_day: 1 }, daily: { temperature_2m_min: [-3], temperature_2m_max: [5.4], precipitation_probability_max: [20] } } }, place_kept: { place: "Przykładowo", region: "mazowieckie, Polska", auto: false, show_place: true, options: sight() }, music_state: { place: "aeri", others: false, places: [{ id: "aeri", name: "Aeri" }, { id: "edge", name: "Microsoft Edge" }, { id: "own", name: "Osobne okno" }], track: { title: "Przykładowy utwór", artist: "Ktoś" } }, load_state: { cpu: 9, cpu_heat: null, memory: { used: 1, total: 2 }, disks: [], gpu: { name: "NVIDIA GeForce RTX 5070", heat: 60, fan: 0 } }, github_news: { on: true, ready: true, latest: { repo: "acme/panel" } } });
 
@@ -102,6 +104,7 @@ function styled(rig) {
     const style = structuredClone(from), { bar, widths, dock } = style, placed = new Set();
     for (const area of Object.keys(usual)) bar[area] = bar[area].filter((piece) => !placed.has(piece) && placed.add(piece));
     for (const area of Object.keys(usual)) bar[area].push(...usual[area].filter((piece) => !placed.has(piece)));
+    if (!placed.has("notices")) for (const area of Object.keys(usual)) if (bar[area].includes("clock")) bar[area].splice(bar[area].indexOf("clock"), 0, "notices");
     bar.height = within(bar.height, 28, 48);
     if (widths.weather !== null) widths.weather = within(widths.weather, 64, 360);
     for (const name of ["music", "github"]) if (widths[name] !== null) widths[name] = widths[name] < 96 ? 42 : within(widths[name], 150, 480);

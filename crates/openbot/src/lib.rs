@@ -3,9 +3,13 @@
 //!
 //! Polecenie działa, gdy człowiek sam włączył w OpenBocie „Local scripts”. Powstaje wtedy folder z hasłem do OpenBota.
 //! Dockyard do niego nie zagląda: sprawdza tylko, czy jest.
+//!
+//! Agentów z innego komputera podaje `server`, adresem i kluczem, które człowiek sam tworzy w OpenBocie.
 
 mod install;
 mod process;
+pub mod secret;
+pub mod server;
 
 pub use install::{find, scripts_allowed, version, FILE};
 
@@ -71,6 +75,10 @@ pub enum Trouble {
     NotAllowed,
     /// Nie odpowiedział na czas albo nie dał się uruchomić.
     Silent,
+    /// Serwer nie przyjmuje klucza: unieważniony, zły albo adres już nie istnieje.
+    Refused,
+    /// Serwer jest wyłączony albo nie ma z nim połączenia.
+    Away,
     /// Odpowiedź, której nie rozumiemy.
     Unclear,
 }

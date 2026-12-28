@@ -28,6 +28,7 @@ static RELEASED: AtomicBool = AtomicBool::new(false);
 
 /// Systemowe paski: główny (zawsze pierwszy) i po jednym na każdym dodatkowym monitorze.
 /// Pomija nasze własne okno tej samej klasy z modułu `tray`.
+/// Dodatkowe idą według położenia monitorów: kolejność okien w systemie zmienia się i zamieniałaby nasze paski miejscami.
 pub fn bars() -> Vec<HWND> {
     let mut found = Vec::new();
     for class in [w!("Shell_TrayWnd"), w!("Shell_SecondaryTrayWnd")] {
@@ -39,19 +40,24 @@ pub fn bars() -> Vec<HWND> {
             last = Some(hwnd);
         }
     }
+    if let Some((_, others)) = found.split_first_mut() {
+        others.sort_by_cached_key(|bar| win::screen_of(*bar).map(|screen| (screen.monitor.left, screen.monitor.top)));
+    }
     found
 }
 
-pub fn set_hidden(bars: &[HWND], hidden: bool) {
-    for bar in bars {
-        win::set_visible(*bar, !(hidden && !RELEASED.load(SeqCst)));
+/// Chowa pasek systemowy tam, gdzie stoi nasz (`ours`), a na pozostałych monitorach go zostawia.
+pub fn set_hidden(bars: &[HWND], ours: &[bool]) {
+    for (i, bar) in bars.iter().enumerate() {
+        let ours = ours.get(i) == Some(&true) && !RELEASED.load(SeqCst);
+        win::set_visible(*bar, !ours);
     }
 }
 
 /// Przywraca pasek na stałe, przed zakończeniem programu.
 pub fn release() {
     RELEASED.store(true, SeqCst);
-    set_hidden(&bars(), false);
+    set_hidden(&bars(), &[]);
     autohide::release(process::id(), Duration::from_secs(1));
 }
 

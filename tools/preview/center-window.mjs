@@ -2,7 +2,7 @@
 import { end, sleep } from "./preview.mjs";
 import { centre, fans, machine, seen, styles } from "./computer.mjs";
 
-const NAMES = ["look", "overlays", "widgets", "fans", "assistant", "program"];
+const NAMES = ["look", "overlays", "widgets", "links", "fans", "assistant", "program"];
 const SIZES = [[760, 520], [1180, 800], [1920, 1040]];
 const ok = (what, fine, seen = "") => {
   console.log(fine ? "ok " : "BAD", what, typeof seen === "string" ? seen : JSON.stringify(seen));
@@ -79,10 +79,10 @@ for (const base of ["dockyard", "macos"]) for (const scheme of ["dark", "light"]
   const [a, b] = [await small.run(menu), await big.run(menu)];
   const differs = Object.keys(a.seen).flatMap((part) => Object.keys(a.seen[part]).filter((key) => a.seen[part][key] !== b.seen[part][key]).map((key) => `${part} ${key}: ${a.seen[part][key]} / ${b.seen[part][key]}`));
   for (const key of ["nav", "places", "h1", "names"]) if (JSON.stringify(a[key]) !== JSON.stringify(b[key])) differs.push(`${key}: ${JSON.stringify(a[key])} / ${JSON.stringify(b[key])}`);
-  ok(`${base}, ${scheme}: the same menu as in the pop-up`, !differs.length && a.names.length === 6, differs.slice(0, 12));
+  ok(`${base}, ${scheme}: the same menu as in the pop-up`, !differs.length && a.names.length === 7, differs.slice(0, 12));
 }
 
-const P = await open("macos", "dark", 3);
+const P = await open("macos", "dark", 4);
 ok("opens on the section from the pop-up", (await P.run(`return document.getElementById("title").textContent`)) === "Wentylatory");
 await P.run(`fire("center-section", 2)`);
 ok("an open window moves to the section asked for", (await P.run(`return document.getElementById("title").textContent`)) === "Widgety");
@@ -106,7 +106,7 @@ ok("Escape does not close it", !(await said(P, "close_popup")).length);
 // The fans are asked about only while somebody can see them.
 const asks = async (act) => { const before = (await said(P, "fans_state")).length; await P.run(act); await sleep(2600); return (await said(P, "fans_state")).length - before; };
 const see = (on) => `window.unseen = ${!on}; document.dispatchEvent(new Event("visibilitychange"))`;
-const counts = { watched: await asks(`${see(true)}; fire("center-section", 3)`), hidden: await asks(see(false)), back: await asks(see(true)), elsewhere: await asks(`fire("center-section", 2)`) };
+const counts = { watched: await asks(`${see(true)}; fire("center-section", 4)`), hidden: await asks(see(false)), back: await asks(see(true)), elsewhere: await asks(`fire("center-section", 2)`) };
 ok("asks about the fans only when they are seen", counts.watched > 1 && !counts.hidden && counts.back > 1 && !counts.elsewhere, counts);
 
 // What happens in the pop-up reaches the window.

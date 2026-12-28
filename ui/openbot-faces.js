@@ -1,8 +1,9 @@
 /**
  * Twarze agentów OpenBota, wspólne dla paska i okienka. OpenBot nie mówi, jak wyglądają u niego, więc rysujemy własne:
  * kształt, kolor i oczy wynikają z numeru agenta, dlatego ten sam agent wygląda wszędzie i zawsze tak samo.
+ * Człowiek może wkleić w Centrum obrazek agenta i wtedy widać ten obrazek (src/openbot/faces.rs).
  */
-import { el } from "./common.js";
+import { el, invoke, listen } from "./common.js";
 import { pace } from "./pace.js";
 
 const BODIES = [
@@ -28,7 +29,29 @@ function pick(list, id, salt) {
   return list[sum % list.length];
 }
 
+let pictures = {};
+const watching = new Set();
+let turn = 0;
+async function load() {
+  const mine = (turn += 1);
+  const found = await invoke("openbot_faces").catch(() => null);
+  if (mine !== turn || !found || JSON.stringify(found) === JSON.stringify(pictures)) return;
+  pictures = found;
+  for (const tell of watching) tell();
+}
+listen("openbot-faces", load);
+load();
+
+/** Woła `tell` po każdej zmianie obrazków. */
+export const onFaces = (tell) => watching.add(tell);
+export const hasPicture = (id) => Object.hasOwn(pictures, id);
+
 export function faceOf({ id, status }) {
+  if (hasPicture(id)) {
+    const face = el("span", `bot-face picture ${status ?? ""}`);
+    face.append(el("img", "", { src: pictures[id], alt: "", draggable: false }));
+    return face;
+  }
   const face = el("span", `bot-face ${status ?? ""}`, { innerHTML: `<svg viewBox="0 0 24 24" aria-hidden="true"><g class="body">${pick(BODIES, id, 7)}</g><g class="look">${pick(EYES, id, 101)}</g></svg>` });
   face.style.setProperty("--skin", pick(COLORS, id, 53));
   return face;

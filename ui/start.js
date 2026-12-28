@@ -101,6 +101,16 @@ async function showUser() {
 }
 showUser();
 
+/** Kafelki wchodzą raz przy każdym otwarciu, a to, co dojdzie później, już bez ruchu. */
+let entering = 0;
+function enter() {
+  clearTimeout(entering);
+  document.body.classList.remove("fresh");
+  document.body.offsetWidth; // otwarcie zaraz po zamknięciu zaczyna ruch od nowa
+  document.body.classList.add("fresh");
+  entering = setTimeout(() => document.body.classList.remove("fresh"), 900);
+}
+
 let known = "";
 async function refresh() {
   const data = await Promise.all([loadApps(), invoke("recent_files")]);
@@ -118,9 +128,8 @@ onOpen(() => {
   search.value = "";
   $("letters").hidden = false;
   list.forget();
-  document.body.classList.add("fresh");
-  setTimeout(() => document.body.classList.remove("fresh"), 900); // późniejsze odświeżenia już bez wejścia
   showHome();
+  enter();
   content.scrollTop = 0;
   search.focus();
   refresh();

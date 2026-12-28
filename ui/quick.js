@@ -1,6 +1,5 @@
 import { el, iconFor, invoke, listen, onLook, onOpen, reconcile } from "./common.js";
 import { notches, slides, SPEAKER, waves } from "./level.js";
-import { follow, NEXT, NOTE, paintCover, press, PREVIOUS, TOGGLE } from "./player.js";
 import { english, t } from "./words.js";
 
 const $ = (id) => document.getElementById(id);
@@ -126,9 +125,8 @@ function strip({ lead, label, send, held = false }) {
 
   function draw(level, muted) {
     row.style.setProperty("--at", level / 100);
-    row.classList.toggle("far", level > 88); // wypełnienie wjechało pod liczbę
     range.ariaValueText = `${level}%${muted ? t(", wyciszone", ", muted") : ""}`;
-    value.textContent = level;
+    value.textContent = `${level}%`;
     row.classList.toggle("muted", muted || level === 0);
   }
   const { show } = slides(range, { draw, send, held });
@@ -432,41 +430,6 @@ function showScreens(screens) {
   }, (row, screen) => strips.get(row).show(screen));
 }
 
-/* ---- muzyka ---- */
-
-let music = null;
-let wanted = false; // widget muzyki jest włączony w centrum
-$("cover").innerHTML = NOTE;
-$("previous").innerHTML = PREVIOUS;
-$("toggle").innerHTML = TOGGLE;
-$("next").innerHTML = NEXT;
-
-function showMusic(state = music) {
-  music = state;
-  const track = music?.track;
-  $("now").hidden = !track && !wanted;
-  $("now").classList.toggle("idle", !track);
-  $("now").classList.toggle("playing", Boolean(track?.playing));
-  const [title, artist] = $("track").querySelectorAll("b, small");
-  title.textContent = track?.title ?? (music?.starting ? t("Uruchamiam…", "Starting…") : t("Nic nie gra", "Nothing is playing"));
-  artist.textContent = track ? track.artist : "";
-  artist.hidden = !artist.textContent;
-  $("track").title = track ? [track.title, track.artist].filter(Boolean).join("\n") : t("Otwórz odtwarzacz", "Open the player");
-  $("toggle").title = $("toggle").ariaLabel = track?.playing ? t("Pauza", "Pause") : track ? t("Graj", "Play") : t("Puść muzykę", "Play music");
-  $("toggle").disabled = track ? !(track.playing ? track.can.pause : track.can.play) : Boolean(music?.starting);
-  $("previous").disabled = !track?.can.previous;
-  $("next").disabled = !track?.can.next;
-  paintCover($("cover"), track?.cover);
-}
-$("toggle").addEventListener("click", async () => {
-  const { track } = music;
-  if (!track) return run("music", () => invoke("music_play"));
-  $("now").classList.toggle("playing", !track.playing); // przycisk reaguje od razu, a prawdziwy stan przyjdzie zdarzeniem
-  if (!await run("music", () => press(track, track.playing ? "pause" : "play"))) showMusic();
-});
-for (const id of ["previous", "next"]) $(id).addEventListener("click", () => run("music", () => press(music.track, id)));
-for (const id of ["cover", "track"]) $(id).addEventListener("click", () => run("music", () => invoke("music_open", { id: music?.track?.id ?? null })));
-
 /* ---- bateria ---- */
 
 let minutes = null; // na ile starczy baterii; zna to tylko pełny odczyt
@@ -514,13 +477,6 @@ await listen("status", ({ payload }) => {
   const { battery, charging } = payload ?? {};
   showBattery(battery === null || battery === undefined ? null : { level: battery, charging });
 });
-const heed = (parts) => {
-  wanted = Boolean(parts?.music);
-  showMusic();
-};
-await listen("parts", ({ payload }) => heed(payload));
-heed(await invoke("center_state"));
-await follow(showMusic);
 show(await invoke("quick_state"));
 
 onOpen(async () => {

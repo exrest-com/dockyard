@@ -5,7 +5,9 @@ mod aeri;
 mod agent;
 mod agent_sign;
 mod autohide;
+mod autostart;
 mod browsers;
+mod calendars;
 mod center;
 mod center_window;
 mod computer;
@@ -32,6 +34,7 @@ mod music;
 mod load;
 mod look;
 mod native;
+mod notices;
 mod openbot;
 mod own;
 mod page;
@@ -45,6 +48,7 @@ mod spare;
 mod start_icon;
 mod style;
 mod taskbar;
+mod tip;
 mod trash;
 mod tray;
 #[cfg(test)]
@@ -112,13 +116,14 @@ pub enum Popup {
     Github,
     Limits,
     Openbot,
+    Notices,
     Center,
     Launchpad,
 }
 
 impl Popup {
-    const ALL: [Popup; 13] = [
-        Popup::Start, Popup::Search, Popup::Launchpad, Popup::Weather, Popup::Calendar, Popup::Quick, Popup::Music, Popup::Tray, Popup::Github, Popup::Limits, Popup::Openbot, Popup::Center, Popup::Picker,
+    const ALL: [Popup; 14] = [
+        Popup::Start, Popup::Search, Popup::Launchpad, Popup::Weather, Popup::Calendar, Popup::Quick, Popup::Music, Popup::Tray, Popup::Github, Popup::Limits, Popup::Openbot, Popup::Notices, Popup::Center, Popup::Picker,
     ];
     /// Przezroczysty zapas wokół okienka na cień i zaokrąglone rogi, taki sam jak w popup.css.
     const ROOM: (f64, f64) = (8.0, 10.0);
@@ -130,7 +135,8 @@ impl Popup {
             Popup::Start => ("start", "Start", (780.0, 660.0)),
             Popup::Search => ("search", words::pick("Szukaj", "Search"), (660.0, 620.0)),
             Popup::Weather => ("weather", words::pick("Pogoda", "Weather"), (360.0, 464.0)),
-            Popup::Calendar => ("calendar", words::pick("Kalendarz", "Calendar"), (340.0, 384.0)),
+            // Najwyższe, na ile pozwalamy, jak centrum sterowania. Bez połączonego kalendarza karta ma 384.
+            Popup::Calendar => ("calendar", words::pick("Kalendarz", "Calendar"), (340.0, 760.0)),
             // Najwyższe, na ile pozwalamy; do treści przycina je `quick::quick_fit`.
             Popup::Quick => ("quick", words::pick("Centrum sterowania", "Control center"), (360.0, 760.0)),
             // Tak samo: karta zajmuje tyle, ile trzeba.
@@ -140,6 +146,7 @@ impl Popup {
             // Najwyższe, na ile pozwalamy, jak muzyka.
             Popup::Limits => ("limits", words::pick("Limity", "Limits"), (340.0, 560.0)),
             Popup::Openbot => ("openbot", "OpenBot", (340.0, 560.0)),
+            Popup::Notices => ("notices", words::pick("Powiadomienia", "Notifications"), (384.0, 620.0)),
             Popup::Center => ("center", "Dockyard", (1080.0, 610.0)),
             // Zajmuje cały ekran, a ile dokładnie, mówi `launchpad::area`.
             Popup::Launchpad => ("launchpad", "Launchpad", (0.0, 0.0)),
@@ -159,6 +166,7 @@ impl Popup {
             Popup::Github => Piece::Github,
             Popup::Limits => Piece::Limits,
             Popup::Openbot => Piece::Openbot,
+            Popup::Notices => Piece::Notices,
             Popup::Picker | Popup::Center | Popup::Launchpad => return None,
         })
     }
@@ -539,8 +547,11 @@ fn prepare_popups(app: AppHandle) {
 pub fn hide_popup(app: &AppHandle) {
     let dock = app.state::<Dock>();
     let Some(popup) = dock.popup.lock().unwrap().take() else { return };
-    if popup == Popup::Limits {
-        limits::aim(app, None);
+    match popup {
+        Popup::Limits => drop(limits::aim(app, None)),
+        Popup::Openbot => drop(openbot::aim(app, None)),
+        Popup::Notices => notices::closed(app),
+        _ => {}
     }
     let (label, app) = (popup.shape().0, app.clone());
     let _ = app.emit_to(label, "close", ());
@@ -555,13 +566,18 @@ fn show_popup(app: &AppHandle, popup: Popup, screen: Option<Screen>, over: Optio
     show_popup_about(app, popup, None, screen, over)
 }
 
-/// `about`: jedyne konto w okienku limitów.
+/// `about`: jedyne konto w okienku limitów albo agent, z którym otwiera się rozmowa.
 fn show_popup_about(app: &AppHandle, popup: Popup, about: Option<String>, screen: Option<Screen>, over: Option<i32>) -> tauri::Result<()> {
     let turn = app.state::<PopupTurn>();
     let _turn = turn.0.lock().unwrap();
     let dock = app.state::<Dock>();
-    if popup == Popup::Limits && limits::aim(app, about) {
-        // Okienko o innym koncie przesuwa się nad kliknięte pole, a nie zamyka.
+    let other = match popup {
+        Popup::Limits => limits::aim(app, about),
+        Popup::Openbot => openbot::aim(app, about),
+        _ => false,
+    };
+    if other {
+        // Okienko o kimś innym przesuwa się nad kliknięte pole, a nie zamyka.
         dock.popup.lock().unwrap().take_if(|open| *open == popup);
     }
     let before = *dock.popup.lock().unwrap();
@@ -695,10 +711,18 @@ async fn recent_files() -> Reply<Vec<Found>> {
     spawn_blocking(search::recent).await.map_err(|e| e.to_string())
 }
 
+/// Wyłączenie urwałoby plik w połowie kopiowania, a ten zostałby pod właściwą nazwą. Tak samo program w trakcie instalowania.
+pub fn at_rest(app: &AppHandle, action: power::Action) -> Reply<()> {
+    match action {
+        power::Action::Lock => Ok(()),
+        _ => files::finished().and_then(|_| install::idle(app)),
+    }
+}
+
 #[tauri::command]
 async fn power(window: WebviewWindow, action: power::Action) -> Reply<()> {
     hide_popup(window.app_handle());
-    let done = power::run(action);
+    let done = at_rest(window.app_handle(), action).and_then(|_| power::run(action));
     done.inspect_err(|message| report(window.app_handle(), message.clone()))
 }
 
@@ -923,6 +947,13 @@ async fn show_menu(window: WebviewWindow, target: Option<String>) -> Reply<()> {
     popup(&window, menu).map_err(|e| e.to_string())
 }
 
+static MENU: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Otwarte menu trzyma główny wątek, więc zdarzenia do stron czekają, aż się zamknie.
+pub fn menu_open() -> bool {
+    MENU.load(Relaxed)
+}
+
 /// Pokazuje menu przy kursorze i wraca dopiero po jego zamknięciu.
 fn popup(window: &WebviewWindow, menu: tauri::Result<Menu<Wry>>) -> tauri::Result<()> {
     let menu = menu?;
@@ -931,7 +962,9 @@ fn popup(window: &WebviewWindow, menu: tauri::Result<Menu<Wry>>) -> tauri::Resul
     let from_dock = dock::is_shelf(window.label());
     let before = unsafe { GetForegroundWindow() }.0 as isize;
     dock.menu_open.store(from_dock, Relaxed);
+    MENU.store(true, Relaxed);
     let result = window.popup_menu(&menu);
+    MENU.store(false, Relaxed);
     dock.menu_open.store(false, Relaxed);
     // Menu musi na chwilę dostać fokus. Jeśli nic go potem nie przejęło, oddajemy go z powrotem.
     // Robimy to na wątku głównym, żeby najpierw wykonał się wybór z menu.
@@ -1110,7 +1143,11 @@ fn main() {
         .plugin(page::revive())
         .on_page_load(|page, load| {
             if load.event() == PageLoadEvent::Finished && page.label() != music::PLAYER {
-                update::alive();
+                // Autostart dopiero teraz: gdyby ta wersja nie wstała, wróci poprzednia, a ona zna tylko dawny wpis. Kopie do prób go nie ruszają.
+                if update::alive() && !cfg!(debug_assertions) {
+                    let app = page.app_handle().clone();
+                    std::thread::spawn(move || autostart::settle(&app));
+                }
             }
         })
         .invoke_handler(music::fenced(tauri::generate_handler![
@@ -1127,6 +1164,9 @@ fn main() {
             start_icon::start_own,
             start_icon::start_picture,
             agent_sign::agent_sign,
+            agent_sign::agent_own,
+            agent_sign::agent_picture,
+            agent_sign::agent_apps,
             set_layout,
             dock_ready,
             icon,
@@ -1185,6 +1225,10 @@ fn main() {
             system,
             click_app,
             preview::hover_app,
+            tip::tip_show,
+            tip::tip_state,
+            tip::tip_drawn,
+            tip::tip_hide,
             preview::place_preview,
             preview::pick_window,
             preview::close_window,
@@ -1213,6 +1257,40 @@ fn main() {
             openbot::openbot_state,
             openbot::openbot_check,
             openbot::openbot_open,
+            openbot::openbot_about,
+            openbot::openbot_turn,
+            openbot::talks::openbot_talk,
+            openbot::talks::openbot_unread,
+            openbot::talks::openbot_say,
+            openbot::talks::openbot_say_again,
+            openbot::talks::openbot_talk_end,
+            openbot::notice::openbot_notes,
+            openbot::notice::openbot_note_gone,
+            openbot::notice::openbot_notes_shape,
+            openbot::notice::openbot_show,
+            openbot::notice::openbot_notices_state,
+            openbot::notice::openbot_notices_set,
+            openbot::faces::openbot_face,
+            openbot::faces::openbot_faces,
+            openbot::openbot_server,
+            openbot::openbot_connect,
+            openbot::openbot_disconnect,
+            notices::notices_state,
+            notices::notices_sign,
+            notices::notices_check,
+            notices::notices_remove,
+            notices::notices_clear,
+            notices::notices_allow,
+            notices::notices_number,
+            notices::notices_open,
+            calendars::calendars_state,
+            calendars::calendars_check,
+            calendars::calendars_add,
+            calendars::calendars_change,
+            calendars::calendars_remove,
+            calendars::calendars_google,
+            calendars::calendar_events,
+            calendars::calendar_join,
             github::github_news,
             github::github_state,
             github::github_refresh,
@@ -1325,11 +1403,6 @@ fn main() {
             words::set(words::Language::System); // ustawienia z pierwszego uruchomienia mają w sobie słowa, na przykład zwrot wywołujący asystenta
             app.manage(Store::open(app.path().app_config_dir()?));
             language::start(app.handle());
-            // Kopie do prób nie ruszają autostartu prawdziwego programu.
-            if !cfg!(debug_assertions) {
-                center::carry_autostart(app.handle());
-                center::mend_autostart(app.handle());
-            }
             app.manage(Dock::default());
             app.manage(Icons::default());
             app.manage(Pins::default());
@@ -1350,6 +1423,7 @@ fn main() {
             trash::settle(app.handle());
             taskbar::start(app.handle().clone());
             preview::start(app.handle().clone());
+            tip::start(app.handle().clone());
             tray::start(app.handle().clone());
             quick::start(app.handle());
             music::start(app.handle());
@@ -1357,6 +1431,8 @@ fn main() {
             accounts::start(app.handle());
             limits::start(app.handle());
             openbot::start(app.handle());
+            notices::start(app.handle());
+            calendars::start(app.handle());
             fans::start(app.handle());
             update::start(app.handle());
             voice::start(app.handle())?;

@@ -26,27 +26,35 @@ If there is a `CLAUDE.local.md` next to this file, read it too. It holds private
   Other programs keep their buttons on the right: Windows has no setting for it, and many programs draw their own.
 - **Apple's design kits** may be used only for mock-ups of software for Apple systems, and their licence forbids putting any of it into a program. Nothing from them is in the project: no files, icons,
   measurements or colour values. The macOS style follows only the general character, and everything is drawn by us. Keep it that way.
-- **Dockyard Center menu:** Wygląd, Nakładki, Widgety, Wentylatory, Asystent and Program, flat, with a bar next to the current section. It looks the same in the pop-up and in the large window. In Nakładki and Widgety every item has its own page, chosen from a row of tiles; no long lists. The assistant's settings are there, not in the assistant's own window.
+- **Dockyard Center menu:** Wygląd, Nakładki, Widgety, Połączenia, Wentylatory, Asystent and Program, flat, with a bar next to the current section. It looks the same in the pop-up and in the large window. In Nakładki, Widgety and Połączenia every item has its own page, chosen from a row of tiles; no long lists. The assistant's settings are there, not in the assistant's own window.
 - **The dock** may stand at the bottom, left or right (`dock.side`), only in a style with a dock. The bar stays at the top or at the bottom, never at the side.
 - **Files and Launchpad:** the file window has two looks that change with the style, Dockyard (tiles) and macOS (columns). It is called “Pliki”, so that it is not confused with the
   “Eksplorator plików” of Windows. Deleting always goes to the Recycle Bin. Only from inside the bin can things be deleted for good, after a question that starts on Cancel; emptying all of it is asked about by Windows. Windows Explorer stays; Win+E opens our window only after a switch is turned on. Launchpad exists only in the macOS style.
   The Windows key opens our menu in every style. Tabs, network drives and coloured labels were left for later.
 - **The Recycle Bin** stands at the right end of the shelf and the dock, after its own line, and can be hidden.
 - **The README** is short and visual: a header with containers standing on the bar, six tiles and Dockyard Center. Technical details go to docs/architecture.md.
-- **Volume over the music widget** and in its pop-up changes only the player, not the whole system.
+- **Volume over the music widget** and in its pop-up changes only the player, not the whole system. The control center has no player, because there is one on the bar, and shows a percentage next to every slider.
+- **Tooltips** are our own everywhere (`ui/tips.js`), never those of Windows. Write them in `title` as usual.
 - **Shuffle and repeat** go through Windows. Aeri does not offer them there, so for it Dockyard uses the connection that a person turns on in Aeri (Settings › Connections › Stream Deck). It is never turned on for them, and the pop-up says that other programs can use it too.
 - **Window previews** appear only when a program has at least two windows.
 - **GitHub** shows everything in our own window. The GitHub website opens only from a button.
 - **Limits:** a widget on the bar, off by default, for every Claude and Codex account and for Gemini. The numbers come from the installed programs (Claude Code, Codex, Antigravity CLI), for the accounts they are signed in to. Dockyard never touches a token, the files of those programs or anyone's servers. More Claude and Codex accounts are added next to the limits: the official program signs in by itself, in a folder that Dockyard makes for that account, never looks into, and deletes whole after the official sign-out. The usual `~/.claude` and `~/.codex` stay untouched. The Antigravity CLI keeps one account at a time and has no official way to have more, so the page says so and nothing goes around it. Both windows are two joined rings with the logo in the middle, without an hourglass. The rings have the colour of the style; the colour of the logo is a switch. Every account has a field of its own on the bar, with its own hint and pop-up; one field for all is a switch. There are three looks: only the rings, rings with numbers, everything with labels. A narrow widget keeps the rings of all accounts, not of one.
 - **Limits show what is left**, in numbers, rings and texts, not what is used. The programs give what is used, and `remaining` in `ui/limits-words.js` is the only place that turns it around.
 - **Installing other programs:** only from the closed list in `src/install.rs`, only after a click, from winget or, for Aeri, from its makers' releases with the sum checked. An agent never really installs anything while testing.
-- **OpenBot:** a widget on the bar, off by default, that only shows: whether it is running, its agents with what each is doing now, and their next routines. OpenBot does not say how its agents look, so their faces are our own (`ui/openbot-faces.js`). Only its official command is run, and only `list` and `routine list`. Dockyard never opens `%APPDATA%\OpenBot\automation`, where its token is, never turns on Local scripts and starts OpenBot only after a click.
+- **OpenBot:** a widget on the bar, off by default, that shows whether it is running, its agents with what each is doing now, and their next routines. On the bar there are only faces, as many as fit. OpenBot does not say how its agents look, so their faces are our own (`ui/openbot-faces.js`), and a person can paste a picture for each agent in Dockyard Center. OpenBot's own drawings are never put into the project. Only its official command is run, and only `list` and `routine list`. Dockyard never opens `%APPDATA%\OpenBot\automation`, where its token is, never turns on Local scripts and starts OpenBot only after a click.
+  Agents from another computer come through a connection that the person makes in OpenBot (MCP access) and pastes once in Dockyard Center. This key is the only one of OpenBot that Dockyard keeps: in Windows Credential Manager, never in `config.json`, a log or a page. With it Dockyard asks for the list of agents, and sends an agent only what a person has written in the pop-up and sent with a click or Enter, then asks for the answer. Nothing else is asked, although the key may allow more. The assistant and other programs have no way to it, and a question for consent is answered only in OpenBot. An agent never asks a person for the key and never sends a real order while testing.
+  Small notes by the bar say that an agent has answered, needs a person or has finished. They are on by default with a switch, and stay away during games and on a full screen.
   Nothing is copied from it, neither code nor texts nor the logo (PolyForm Noncommercial).
+- **Notifications:** a pop-up of our own, separate from the calendar, with the list that Windows keeps, by program. A bell next to the clock opens it, on by default with a switch, and so does the button in the calendar. A dot in the colour of the style, or a number, says that something has come since the last look. Windows still shows the banners, and nobody's notification settings are changed.
+  What notifications say is private: in memory only, never in a log, in `config.json` or on the disk, and no tool of the assistant gives it. A trial on a real computer prints only counts and error codes, never removes anything and never asks Windows for the permission.
+- **Connections (Połączenia)** is where Dockyard is joined with other applications. Only what has no page elsewhere is set there, for now calendars. OpenBot, GitHub, the AI accounts and the player keep their pages in Widgety: here they say in one line how they are, and a button leads there. Nothing is set in two places.
+- **Calendars** are read-only, from an iCal address that a person pastes (in Google “Secret address in iCal format”). No signing in, no Google Cloud key, no other rights. Whoever knows the address sees the whole calendar, so it is kept only in Windows Credential Manager, never in `config.json`, a log, an event or a page, and the page does not show it again. Events are only in memory. The assistant and other programs have no way to either. An agent never asks a person for the address and never uses a real one while testing.
+  Without a calendar the pop-up under the clock looks as it always did.
 - **Assistant:** does ordinary things on its own and asks about serious ones (such as those needing an administrator). The voice is from OpenAI, through Codex.
   For managing the computer it has two tools with a closed list of orders, `computer` and `files`. These two ask before turning off the network or the computer, ending a program and touching files outside the person's own folders even when questions are turned off.
   It is not true of `act` and `open`: with questions turned off, the same done by clicking or typing in other programs is not asked about. Do not promise more than that anywhere.
   Other applications connected over MCP are asked about every change these tools make. The whole table is in docs/architecture.md, under “What the assistant can do with the computer”.
-- **The assistant's icon** is chosen in the Asystent section from our own drawings (`ui/agent-sign.js`). The usual one is Buddy, a small face; the old glossy ball stays only as the last choice. It moves only under the pointer, while the assistant works and from the voice. The large sphere shown during a conversation is a separate thing.
+- **The assistant's icon** is chosen in the Asystent section from our own drawings (`ui/agent-sign.js`). The usual one is Buddy, a small face; the old glossy ball stays only as the last choice. A person can also choose their own picture, or the icon of another assistant installed on their computer (a closed list in `src/agent_sign.rs`), taken live from that program. Nobody else's logo or drawing is ever put into the project, and pictures never go into a style file. When a picture is missing or broken, Buddy comes back. It moves only under the pointer, while the assistant works and from the voice. The large sphere shown during a conversation is a separate thing.
 - **Fans** are off by default. Nobody's agent makes the first speed change on a motherboard: a person does.
 - **Other people's designs** may inspire, but nothing is copied from them, above all from paid sets. We write our own.
 - **The YouTube Music player** ([Aeri](https://aerimusic.app)) is a separate project with its own authors. Do not copy its code here without asking, although it is GPL-3.0 as well.
@@ -78,7 +86,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\swap.ps1
 it only says what it would do. There is also `-Folder`, which moves the program elsewhere.
 
 > **Where the program lives.** It runs from `%LOCALAPPDATA%\Programs\Dockyard`, and autostart launches it from there, so swap it without `-Folder`.
-> After moving it elsewhere, turn Autostart off and on in Dockyard Center: the program fixes the entry on its own only once the old file is gone.
+> Autostart is a task in the Task Scheduler (`Dockyard-…`), not an entry in `Run`. After moving the program elsewhere, turn Autostart off and on in Dockyard Center: it fixes the path on its own only once the old file is gone.
 > Settings are kept separately, in `%APPDATA%\app.polka.launcher`, and stay.
 
 - The person you work for may be using the program right now. Stop it by process number, not every `Dockyard.exe`: the second one is the guard that
@@ -125,6 +133,11 @@ node tools\preview\center-clicks.mjs
 node tools\preview\center-window.mjs
 node tools\preview\center-assistant.mjs
 node tools\preview\center-weather.mjs
+node tools\preview\center-openbot.mjs
+node tools\preview\start.mjs
+node tools\preview\tips.mjs
+node tools\preview\center-links.mjs
+node tools\preview\calendar.mjs
 node tools\preview\start-icon.mjs
 node tools\preview\agent-sign.mjs
 node tools\preview\quick.mjs tiles
@@ -135,6 +148,8 @@ node tools\preview\weather.mjs
 node tools\preview\limits.mjs
 node tools\preview\accounts.mjs
 node tools\preview\openbot.mjs
+node tools\preview\openbot-talk.mjs
+node tools\preview\notices.mjs
 node tools\preview\github.mjs
 node tools\preview\panel.mjs
 node tools\preview\dock.mjs
@@ -153,6 +168,7 @@ node tools\preview\files-moves.mjs
 node tools\preview\files-late.mjs
 node tools\preview\files-found.mjs
 node tools\preview\files-bin.mjs
+node tools\preview\files-side.mjs
 ```
 
 These use a made-up program and a made-up disk, so they do not see a mismatch between a page and Rust. For Files and Launchpad there is also a trial in real
@@ -197,6 +213,7 @@ of errors at the end means trouble. A preview stops after 58 seconds; `PREVIEW_L
 - Do not count on a window being there. Pop-ups, the assistant's island, its glow and the window previews are made on demand and closed when unused (`src/spare.rs`), so `get_webview_window` may give nothing and `emit_to` may reach nobody. A page asks for its state when it loads.
 - `PopupTurn` is taken before any other lock and never on the main thread: creating a window waits for that thread. Commands without `async` run on it.
 - An open context menu stops the main thread. Creating or destroying a window then waits until the menu closes, so `spare::when_free` comes before taking `PopupTurn`, and `show_menu` creates Dockyard Center before the menu appears.
+- While the pointer is over an element its `title` is empty, because `ui/tips.js` holds it. Do not compare with `title` to find out whether something has changed.
 - Windows made in advance need `.focused(false)`. Without it WebView2 takes the keyboard from another of our windows, even when the new one is hidden.
 - CSS animations start again when an element is hidden and shown or moved in the page. `slowly` in `ui/sky.js` looks for them on every beat for this reason. Taking the list once made the weather icon redraw 279 times a second.
 - A message a page posts to WebView2 has to be a string. For an object the window library returns an error, and the browser stops asking the other listeners, ours included.
@@ -214,6 +231,7 @@ of errors at the end means trouble. A preview stops after 58 seconds; `PREVIEW_L
 - A list of shelf items can hold Launchpad in a style that does not show it. Indexes and orders that come from a page count only what is seen, so they go through `pins::place` and `pins::arrange`.
 - Winget 1.30 and newer shows how much it has downloaded only when it sees a console, so it runs in a hidden one (`src/install/terminal.rs`). In a pipe it writes only plain lines, and the page would have nothing to show but the stage.
   `Reader` in `crates/agent-api/src/winget.rs` looks for no words, because those depend on the language. What it cannot read stays without a number: do not make one up.
+- Windows tells an unpackaged program nothing about new notifications, and the folder with their database stays silent. `Signal` in `src/notices/source.rs` waits for a write in the registry instead. Do not replace it with asking in a loop, and never open the files of that folder.
 - No native `<select>`: its list is drawn by Windows in its own style. Use `choice` from `ui/choice.js`.
 - Windows are created with `page::window`, so that all pages share one process.
 - The GitHub window's own title bar is `decorations(false)` and CSS `app-region: drag`. Buttons in it need `no-drag`.
@@ -237,6 +255,9 @@ of errors at the end means trouble. A preview stops after 58 seconds; `PREVIEW_L
 - The macOS style: full screen, previews over the dock and an Explorer restart.
 - The dock at the left and right edge: the space Windows gives it, maximised windows next to it, the previews and the picker beside it, moving it while the program runs, and a second monitor.
 - Giving back the empty strip of the hidden Windows taskbar (`src/autohide.rs`, switched off with `ON`): whether the taskbar flashes at the bottom edge, whether the space comes back, and whether the setting returns after a crash and an Explorer restart. It changes the person's own Windows setting, so an agent does not try it without their word.
+- Starting with Windows as a task: how soon after signing in the bar comes, and starting before Explorer. Making, finding and deleting such a task was tried, but nobody has signed in with it yet.
+- Our own tooltips by the real bar, shelf and dock, and on two monitors of different scales.
+- The Windows key pressed twice quickly, or when the computer is busy: whether ours comes instead of the Start menu of Windows.
 - The Windows key: whether our menu opens and the Windows one stays closed, Win+E, and a game on the full screen. The rules of the hook are covered by tests, but real keys were never pressed.
 - The assistant's tools `computer` and `files`, `close_all` and `minimize_all`, and saving a screenshot: all of them with a real model and on the real computer. The rules are covered by tests with a made-up computer and disk, but no volume, brightness, network, theme, power or program was really changed,
   and it was not seen whether the models choose these tools on their own. Signing out and ending somebody's program were never tried at all.
@@ -244,17 +265,23 @@ of errors at the end means trouble. A preview stops after 58 seconds; `PREVIEW_L
 - More accounts: a real second Codex account was never signed in, with the browser or with a code, and never signed out or removed. Only a made-up Codex was tried. The same goes for adding a Claude account from the limits instead of the Assistant section. An agent never does it, because it needs a person's account.
 - Shuffle, repeat and the volume of the player in the music pop-up: Aeri with its switch really on, Spotify, and changing the level of a real player. Only made-up players were tried.
 - Installing and updating programs from Dockyard: only questions about the newest versions went to the real winget and GitHub. The progress of a real installation was never seen, only recorded and made-up ones.
+- Talking to the agents of a real server: an order, its answer, a further message, an agent that needs a person, and the limits of the connection. Only a made-up server was tried. The notes by the bar on the real screen, and a picture pasted from a real screenshot.
+- Calendars: a real address from Google, Outlook or iCloud, with real events, a changed or reset address, joining a call, and the height of the pop-up on the real screen. Only made-up files and a server on this computer were tried.
+- OpenBot on a server: a revoked key and a server that is turned off. With a real address and key the agents were seen on the bar.
 - OpenBot: the widget and the pop-up next to a running OpenBot, the list of agents and what they are doing from its real command (only a made-up one was tried), and whether the button brings its window to the front.
+- The side panel of Files: plugging in and taking out a real USB drive, a network drive that does not answer, a card reader and a disc drive. Only made-up ones were tried.
+- Notifications: the bell and the pop-up on the real screen, removing real ones, the question of Windows about the permission, and opening programs by a click. Only reading was tried on a real computer: counts, times and the signal.
 - Files: dragging out to other programs, dropping from outside, the questions Windows asks about conflicts, sharing, and drives other than the system one.
 - Launchpad on the real screen: the dock above it, two monitors, opening with the Windows key and with the icon.
 - The movement when the layout changes: the bar and the dock leaving and coming back, and Dockyard Center stepping aside. Checked only in the windowless browser, and the windows themselves only by tests.
 - Arranging widgets in the Wygląd section with a real mouse. In the windowless browser it works.
-- The Dockyard Center menu (Wygląd, Nakładki, Widgety, Wentylatory, Asystent, Program), and in Asystent: signing in to another account from start to end, downloading speech recognition and choosing a voice.
+- The Dockyard Center menu (Wygląd, Nakładki, Widgety, Połączenia, Wentylatory, Asystent, Program), and in Asystent: signing in to another account from start to end, downloading speech recognition and choosing a voice.
 - The Recycle Bin: deleting for good from the Files window, the question before emptying, its right-click menu, dropping files from the desktop, from Files and from Explorer, what Windows writes next to the cursor, and an Explorer restart. Separators: dragging them and the menus.
 - Dockyard Center as a large window: dragging, double-click, resizing, snapping to the edges, its icon on the shelf, both Centers open at once, and whether a minimised one really rests.
 - The new control center with real devices: joining a network, Bluetooth, choosing speakers and microphones, brightness.
 - The grid of Launchpad on two monitors of different sizes and with touch.
 - A person's own picture on the Start button, from choosing the file to seeing it after a restart.
+- A picture as the assistant's icon: choosing one from a program or a file, pasting a real screenshot, and seeing it on the bar, in the conversation and after a restart. Only the icons of installed programs were read for real.
 - Changing speeds on motherboard headers, going back to the BIOS and disconnecting during a game. The list of trials is in [docs/fans.md](docs/fans.md).
 - The card: whether speeds follow the curve, and whether the card takes its fans back after switching off, a crash and sleep.
 - Motherboards other than MSI X670E GAMING PLUS WIFI and cards other than GeForce RTX 5070. Their chips were checked only on fake ones.

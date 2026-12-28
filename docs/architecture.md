@@ -7,12 +7,13 @@ The interface is in English and Polish, and the code comments are in Polish.
 ## What it does
 
 - **Bar and shelf**: open programs with window previews, and shortcuts dragged straight from the desktop. Separators split the shelf into groups, and the Recycle Bin stands at its right end.
-- **Pop-ups**: Start, search, calendar, hidden icons. The Windows key opens our Start, or Launchpad where the style has it.
+- **Pop-ups**: Start, search, calendar, notifications, hidden icons. The Windows key opens our Start, or Launchpad where the style has it.
+  With a connected calendar (Google Calendar or any other with an iCal address) the one under the clock also shows the events: dots under the days and a list under the month.
 - **Launchpad**: every program on the whole screen, in pages and folders. It belongs to styles like macOS; the dock stays above it. The size of the icons and the number of columns
   and rows are set in Launchpad itself (the button next to the search field, or a right click on an empty place) and in Dockyard Center.
 - **Files** (Pliki): our own file window, with tiles in the Dockyard style and columns in the macOS style. Windows itself copies, moves and asks about conflicts,
   and deleting always means the Recycle Bin, which can be emptied there. Windows Explorer stays, and other programs still open it.
-- **Control center** (Centrum sterowania): network, Bluetooth, volume, microphone, brightness, volume of each program and music, in two looks that change with the style. The mouse wheel over the network and sound icons changes
+- **Control center** (Centrum sterowania): network, Bluetooth, volume, microphone, brightness and volume of each program, each with its number in percent, in two looks that change with the style. The player is only on the bar. The mouse wheel over the network and sound icons changes
   the volume without opening anything, and over the music widget or the cover in its pop-up it turns down only the player.
 - **Widgets**: weather, music, changes from GitHub, system load and temperatures, and how much of the limits of Claude, Codex and Gemini is left, and what the agents of OpenBot do next (both off by default).
 - **GitHub in a pop-up**: code, pull requests with file diffs, issues, checks with logs and releases, without a browser. A button in the corner opens the same place in a large window.
@@ -20,6 +21,7 @@ The interface is in English and Polish, and the code comments are in Polish.
 - **Styles**: the bar at the bottom with a shelf, or a thin bar at the top with a dock, as in macOS. Order, widths and colours can be changed on the preview,
   and a style is one file that can be shared. See [styles.md](styles.md). The picture on the Start button is chosen separately: one of ours or any picture from the disk.
 - **Dockyard Center**: in Overlays and Widgets you can turn each of these parts on and off on a live preview of the desktop. Under it is a row of tiles, and each opens a page of its own with the switch and the settings of that part (`ui/center-tabs.js`).
+  Connections (Połączenia) has the same tiles for what Dockyard gets from elsewhere: calendars, and OpenBot, GitHub, the AI accounts and the player, which say how they are and lead to their pages in Widgets.
   Fans (Wentylatory) opens on temperatures and one tile per fan: its revolutions and who steers it. A tile opens that fan alone, with its curve as a chart and as exact numbers.
   Dockyard can drive the fans of the graphics card along these curves (NVIDIA only for now, off by default).
   A second switch reads temperatures and speeds from the motherboard and processor, and lets you take selected fan and pump headers
@@ -97,7 +99,8 @@ The choice is in the Program section of Dockyard Center (`src/language.rs`). Unt
 | `crates/link` | the MCP server (`Dockyard.exe --mcp`) through which other applications can take control |
 | `crates/chat`, `crates/codex` | conversation through Claude Code and through Codex; `usage.rs`, `gemini.rs` and `crates/codex/src/limits.rs` read the limits |
 | `crates/voice` | listening and speaking on the computer, without the internet |
-| `crates/openbot` | OpenBot: where it is, its version, and its agents with their routines, through its own command |
+| `crates/openbot` | OpenBot: where it is, its version, and its agents with their routines, through its own command, or from a server, with an address and a key |
+| `crates/calendar` | calendars from iCal addresses: getting the file, reading it, and working out repeated events and time zones |
 | `crates/controls` | volume, brightness, Wi-Fi, Bluetooth, music, system load |
 | `crates/files` | files and folders for the Files window: lists, search, copying, moving and undo through Windows, clipboard, dragging |
 | `crates/fans` | fans: curves, safeguards and the service that changes speeds |
@@ -124,6 +127,8 @@ A style goes one way: a file, `src/style.rs`, `src/look.rs`, `ui/look.js`, the p
 - The picture on the Start button belongs to the person, not to the style, so it is in the settings (`start_sign`, `src/start_icon.rs`) and travels in the same `look` event. `ui/start-icon.js` draws it on the bar and on the preview.
   A person's own picture is made smaller by the page to 96 pixels and saved as `start.png` in the settings folder. The program checks that it is a readable PNG and never uses the original file again. We do not ship the Apple logo; the apple among our pictures is our own drawing.
 - The assistant's icon travels the same way: `agent_sign` in the settings (`src/agent_sign.rs`), `agent` in the `look` event. `ui/agent-sign.js` has the drawings, and every element made by its `orb()` changes by itself. A new drawing needs a name in `Mark` at the same place in the list; a test compares the two. The movement is in `ui/agent.css`.
+  Instead of a drawing it can be a picture, `own` or `app` in `Mark`. The person's own one is `assistant.png` in the settings folder and the icon of another program is `assistant-app.png`, so one does not remove the other. They are checked and saved by the same code as the picture on the Start button. `agent_picture` in the settings has the number of the last change and the program the icon came from, and travels in the `look` event too; the pages ask for the file only when the number changes.
+  `agent_apps` offers assistants from the Start menu that are in the closed list `KNOWN`, with the icons Windows gives for them. A shortcut whose program is gone is left out. `rounded` in `ui/center-marks.js` puts a picture on a circle: a full one fills it, a sign without a background fits in it whole, and a white or black one gets a circle behind it, so that it can be seen on any glass.
 
 When the bar or the dock changes its place or what it is made of (`rebuilds` in `src/look.rs`), the change has a number, and the `look` event carries it as `shift`:
 
@@ -159,11 +164,16 @@ With the bar at the top (`Taskbar::raised`):
 - Everything that changes the disk goes through `IFileOperation`, so questions, progress and the administrator prompt are those of Windows. Deleting is refused when a file would not fit in the Recycle Bin or the drive has none, because Windows would erase it for good.
   In the Recycle Bin itself the window deletes the chosen things for good (`Acts::erase`) after its own question, and empties the whole bin after the one of Windows. The assistant has neither.
 - A page may not know where a dropped file lies. It sends the dropped files back with `postMessageWithAdditionalObjects`, and `catch_drops` in `src/files.rs` reads their paths. The message has to be a string: for anything else the window library reports an error, and the browser stops asking the other listeners.
+- The side panel (`ui/files-side.js`) shows every drive at once and its space when the drive answers. `places::drives` in `crates/files` asks each drive on a thread of its own and waits at most 150 ms for all of them together. A later answer comes as `files-drive`, and a drive that is silent is never asked a second time while the first question waits.
+  Nothing is asked on a timer: the panel reads again when the window opens or comes to the front, after a change made in it, and when Windows says that a drive was plugged in or taken away (`hear_drives` in `src/files.rs`). The free space that comes with every opened folder is used too.
+  The number next to the Recycle Bin is the one `src/trash.rs` already has. When the bin is not on the shelf, nobody counts, and there is no number until the bin is opened.
+- `roomOf` in `ui/files-words.js` is the only place that says how much is left on a drive and whether it is little: less than a tenth and less than 100 GB. Little space is shown with weight and contrast, never with red, yellow or orange.
 - Dragging files out blocks the window thread until the mouse button is released. Events for pages wait that long and then arrive in order.
 - Launchpad is one of the pop-ups (`Popup::Launchpad`), only as large as the screen. `src/dock.rs` keeps the dock above it. Its page is loaded in advance only when the style has it.
 - `ui/launchpad-grid.js` works out the grid (`arrange`) for Launchpad and for its picture in Dockyard Center. A size that does not fit the screen gets smaller, down to 40 pixels, and then the number of rows or columns drops. The settings keep what the person asked for (`launchpad_grid`), always within limits.
 - Windows gives nobody the Windows key through ordinary shortcuts, so `src/keys.rs` listens to the keyboard with a low-level hook. The hook exists only while one of its switches is on, looks at the Windows key
   and at what is pressed together with it, and stores nothing. Shortcuts such as Win+D pass through untouched, and so does the key itself in a full-screen game or over a window running as administrator.
+- Windows leaves out a hook that does not answer in time, for example on a busy computer, and then opens its own Start. So the thread of the hook has the highest priority, and `on_front` watches which window comes to the front: when it is the Start menu of Windows, ours opens in its place. It does not when a program sent the Windows key itself, after Ctrl+Esc, over a game, or while a taskbar of Windows is on the screen, because then its Start may have been clicked. Only the rule is covered by a test; it was never tried with real keys.
 - The icons of Files and Launchpad are put on the shelf once (`own_tiles` in the settings). Removed, they do not come back, but the list of applications has them.
 
 ## What the assistant can do with the computer
@@ -261,7 +271,7 @@ Some widgets need a program that may not be there. Each of them then has a butto
 
 ## OpenBot
 
-[OpenBot](https://github.com/openbot-hub/openbot) is a separate program with a team of AI agents. The widget shows the agents that allow Local scripts, who of them needs a person or is working, and when their next routine starts. Other agents are not on OpenBot's list, and the pop-up says so. It only shows: it never gives an agent anything to do.
+[OpenBot](https://github.com/openbot-hub/openbot) is a separate program with a team of AI agents. The widget shows the agents that allow Local scripts, who of them needs a person or is working, and when their next routine starts. Other agents are not on OpenBot's list, and the pop-up says so. Agents of this computer are only shown. Agents of a server can also be written to, see below.
 Its licence is PolyForm Noncommercial, so nothing of it is here, neither code nor texts nor the logo. Only its commands and the names of its fields are used, and the picture is ours.
 
 - `crates/openbot` finds the program in its usual folder, or where its installer wrote it down, and reads the version from the file. Agents come only from the official command, `resources\cli\openbot-cli.mjs`, run with the `node.exe` found in `PATH`. Of its commands only `list` and `routine list` are ever used, and a test watches over it.
@@ -269,11 +279,51 @@ Its licence is PolyForm Noncommercial, so nothing of it is here, neither code no
   The setting lets every program of the same Windows account give orders to that agent. So the pop-up says where it is, says this too, and leaves the choice to the person. Without it the widget still shows whether OpenBot is running.
 - `src/openbot.rs` looks at the list of processes every 15 seconds and asks about agents and the times of their routines every 5 minutes, at once when OpenBot starts, and when the pop-up opens with a list older than a minute. After a failure the first three tries come every 30 seconds. All of it only while the widget is on a visible bar or the pop-up is open. Otherwise nothing is started or checked.
 - What each agent is doing (`status` in the answer of `list`) comes from OpenBot 0.96.6 and newer. With it `list` alone is asked every 15 seconds, about 0.1 s of Node.js each time, and the times known already are kept (`known` in `agents`). An older OpenBot is asked only every 5 minutes, and the pop-up says what is missing. Without an answer, or after a break in asking (a hidden bar), nobody is shown as working.
-- The faces are drawn by us from the number of the agent (`ui/openbot-faces.js`), because OpenBot does not give their look. Agents that need a person come first, then those at work, and the bar has room for three. Working ones look around through `ui/pace.js`.
+- The faces are drawn by us from the number of the agent (`ui/openbot-faces.js`), because OpenBot does not give their look. A person can paste or choose a picture for each agent in Dockyard Center (`ui/center-faces.js`). `ui/cutout.js` takes a plain background away and makes it 96 × 96, and `src/openbot/faces.rs` keeps it in `openbot-faces.json` next to the settings. Agents that need a person come first, then those at work, and the bar shows as many as fit in the chosen width, then “+4”. Working ones look around through `ui/pace.js`.
 - Times come from `routine list`, asked for at most 20 agents that have an active routine. When some times could not be had, the pop-up says it by that agent, and nothing is called the next one. All questions together have 10 seconds, one runs after another, and a job object ends each with everything it started, also when Dockyard is closed or crashes.
 - Every field may be missing. A time that has passed is not shown, because nobody knows whether the routine has started. When OpenBot closes, its agents disappear from the widget.
 - The button starts `OpenBot.exe` like any other program. Only one OpenBot can run, so a second start brings its window to the front.
 - `ui/openbot-words.js` has the sign and the texts shared by the bar, the pop-up and Dockyard Center.
+
+**OpenBot on another computer.** In OpenBot 0.96.6 and newer a person can make a connection for an app “on another computer or in the cloud” (Server Settings, MCP access) and gets an address and a key. Pasted in Dockyard Center (`ui/center-openbot.js`), they bring the agents of that server to the bar. Local scripts, Node.js and OpenBot on this computer are not needed then, and agents of this computer are not shown.
+
+- `crates/openbot/src/server.rs` calls the MCP tools of OpenBot, each as a single `POST`: `list_agents`, `start_task` and `send_task_message` for what a person has written, and `wait_for_task` and `get_task_result` for the answer. Nothing else can be asked from there. It takes only `https`, follows no redirects, so the key goes nowhere but to the pasted address, keeps no cookies or cache, and stops after 20 seconds (45 when the server waits with us for an answer) or 2 MB.
+- The key may also allow giving agents tasks, and OpenBot does not offer a weaker one. So the page says it, and also that the questions and answers pass through OpenBot's servers.
+- `src/openbot/talks.rs` keeps the conversations in `openbot-talks.json` next to the settings: up to 40 messages for an agent, long answers cut. OpenBot shows a connection only the tasks it has started itself, so conversations held in OpenBot are not here. Disconnecting, or connecting again, deletes the file.
+  Every message has a number of its own, and one sent again goes exactly where it went the first time, so OpenBot can tell it is the same one. Messages to one agent go one after another. For the first 10 minutes the server itself waits with us for the answer, 25 seconds at a time. Then it is asked every minute, after an hour every 5 minutes, after a day every hour, and after a week only once after each start. A break in the network never marks a task as failed. Waiting goes on with the pop-up closed and after a restart.
+  Only the commands of our own pages lead there, never the assistant's tools. A question for consent cannot be answered this way: the pop-up says that it waits in OpenBot. Answers are drawn as text (`ui/format.js`), never as HTML.
+- `src/openbot/notice.rs` shows the notes by the bar, at most three, one for an agent. Their window is made with the first note, never takes the keyboard and closes when unused. They come with an answer to a message sent from here, and when the list shows that an agent has finished or needs a person. Nothing is shown while the pop-up is open or when Windows says that a game, a presentation or a full screen is on. The switch is `openbot_notices`.
+- `crates/openbot/src/secret.rs` keeps both in Windows Credential Manager as “Dockyard: OpenBot”. They are saved only after the server has answered. A page gets the name of the server and nothing more, and `Link` does not print the key. “Disconnect” removes them here; the key itself is revoked in OpenBot.
+- The server is asked every minute, and every 15 seconds while the pop-up is open, only when the widget is on a visible bar or the pop-up is open. Not more often, because OpenBot writes every question on its Recent activity list and keeps only the newest 200 entries, so Dockyard slowly pushes the others out. Dockyard Center says so. After more than three failures it is asked every 5 minutes, or every 30 seconds with the pop-up open. A break in the network keeps the list, but nobody is shown as working. A refused key takes the list away.
+- The server says only whether an agent is busy, so nobody is shown as waiting for a person, and there are no routines. The pop-up says so.
+
+## Notifications
+
+The bell next to the clock opens our own list of what Windows keeps in its notification centre, by program. The button in the calendar opens it too, also when the bell is off. Banners are still shown by Windows, and nobody's notification settings are changed.
+
+- `src/notices/source.rs` asks Windows through `UserNotificationListener`: whether reading is allowed, the list, and the removal of chosen ones. Asking for the permission may show a question of Windows, so it happens only after a click on “Allow”, and from the thread of the windows, as Windows requires. When Windows refuses, the pop-up says so and opens the right page of its settings, or the list of Windows itself.
+- The event `NotificationChanged` is only for packaged programs; ours gets the error 0x80070490. The folder with the database of notifications gave no sign when one arrived (tried on 27 December 2026). Windows writes in the registry when each program last sent something, under `Notifications\Settings`, so `Signal` sleeps until anything changes there. It reads nothing from that place. Then the list is asked for once, 0.6 s later, so that a series is one question, and not more often than every 3 seconds. One question takes about half a second. Whether every removal made elsewhere gives a sign is not known, so the list is also asked for whenever the pop-up opens.
+- All of it works only while the bell is on a visible bar or the pop-up is open. Otherwise the signal is closed and the list is forgotten.
+- What notifications say is private. It is kept in memory only, never in `config.json` or the log, and goes to the page `notices` alone. The bar and Dockyard Center get two numbers (`notices-sign`). The settings keep only `number` and `seen`, the time of the last look. No tool of the assistant gives the list, and its `dockyard` tool does not open the pop-up. A screenshot taken while the pop-up is open does show it, like anything else on the screen.
+- The page gets at most 200 notifications, titles up to 140 characters and texts up to 800, without control characters and those that turn the direction of writing. It writes them with `textContent`.
+- “Clear all” removes, by their numbers, the notifications that the page showed and the older ones it only counted. `ClearNotifications` is not used, because it would also take one that came a moment ago and that nobody has seen. The time of the last look moves only once the page says that it is open, so what comes while it loads is still marked as new. Two seconds later the list is asked for again, and what Windows has kept comes back.
+- A click opens the program, or brings its window to the front. Windows gives other programs no way to “click” a notification, so it does not lead to a particular conversation.
+- `ui/notices-words.js` has the bell and the texts shared by the bar, the pop-up and Dockyard Center, `ui/notices-bar.js` the bell on the bar.
+
+## Calendars
+
+A person pastes the address of a calendar in the Connections section of Dockyard Center (`ui/center-calendars.js`), up to eight of them. For Google Calendar it is the “Secret address in iCal format” ([Google's help](https://support.google.com/calendar/answer/37648)),
+and any other calendar published in this format works too. There is no signing in and no key of Google Cloud, and such an address allows only reading.
+
+- Anyone who knows the address can see the whole calendar, so it is kept like a password: in Windows Credential Manager, as “Dockyard: Calendar 1” and so on (`crates/calendar/src/secret.rs`). It is saved only after a calendar was really found there. `config.json` has the number, name, colour and switch of each calendar. A page, an event and a log get the name of the server and nothing more, and `Link` does not print the address. The assistant and other programs have no way to it, nor to the events. When `config.json` is lost, the addresses that are still in Windows come back to the list, so that they can be seen and removed.
+- `crates/calendar/src/link.rs` asks through `Windows.Web.Http`: only HTTPS (`webcal://` becomes `https://`), no names or passwords in the address, at most three redirects, each checked the same way, 32 MB and 60 seconds.
+- `src/calendars.rs` has one thread that only waits, and every question goes on a thread of its own, so a silent server does not hold the other calendars. Every switched on calendar is asked every 30 minutes, and at once when the pop-up or the page opens and the answer is older than 5 minutes. After a failure it waits 1, 2, 4… up to 30 minutes from the end of the last try, the last events stay, and the pages say what is wrong. Without a calendar it sleeps and nothing is asked. How soon a change gets into the file is up to the calendar's own server.
+- The events are only in memory. `Calendar::between` works out the ones between two moments, also from repeated events, and the pages ask for the month they show and for the next two weeks. Times without a zone and whole days belong to the clock of the person who looks, so these come with a day to spare and `ui/agenda.js` picks the right ones.
+- The file is written by somebody else. The parser never stops the program, skips what it does not understand, and the work on repeated events has a limit, as has the number of changes to single dates. Titles and places are put on the page only as text, and “Join” opens only an address that starts with `https://meet.google.com/`.
+- A repeated event keeps its local hour when the clocks change, by the rules of the zone given in the file (`VTIMEZONE`). A zone that the file does not describe is read as the time of this computer, also when the end of the repeating or an exception is given in UTC.
+- Not supported, so only the first date of such an event is shown: weeks of the year and days of the year (`BYWEEKNO`, `BYYEARDAY`), repeating more often than daily, several hours in one rule, and calendars other than the Gregorian one. A change made to “this and following events” is read as a change of that one event.
+- The pop-up has a fixed window and a card as high as its content (`hug`, `quick_fit`). Choosing a day does not change the height, because the card stands by the bar and the days would move away from under the pointer. The colours of calendars are in `ui/calendar-tones.css`, and the program knows only their names.
+- The hint of the clock on the bar has a second line with the next event of today (`ui/events-next.js`).
 
 ## Dockyard Center in two places
 
@@ -282,7 +332,7 @@ Both can be open at once, so a change made in one has to be sent as an event tha
 The menu on the left is the same in both, and `center-window.mjs` compares it down to every computed style. A section that is large and rarely visited can load its code on the first visit (`load` in `SECTIONS`), as the assistant's does (`ui/center-assistant.js`).
 
 `center::open_at` in `src/center.rs` opens Dockyard Center on a chosen section: in the large window when it can be seen, otherwise in the pop-up. The number of the section is written twice, in `SECTIONS` and in `src/center.rs`, and a test compares them.
-The pop-ups of music, limits and OpenBot have a gear in the corner (`ui/gear.js`) and no settings of their own. It calls `widget_settings` with a name from a closed list. The name waits in the note of the window as `at`, and `arrive` in `ui/center.js` takes it once somebody looks at the page: it scrolls to the settings of that widget and marks them for a moment. So it works the same for an open Center, a closed one and a page that is still loading. A new gear is one entry in `Widget` and one in `SPOTS`, and a test compares them.
+The pop-ups of music, limits, OpenBot and, once a calendar is connected, the calendar have a gear in the corner (`ui/gear.js`) and no settings of their own. It calls `widget_settings` with a name from a closed list. The name waits in the note of the window as `at`, and `arrive` in `ui/center.js` takes it once somebody looks at the page: it scrolls to the settings of that widget and marks them for a moment. The buttons in Connections lead to Widgets through the same `lead`. So it works the same for an open Center, a closed one and a page that is still loading. A new gear is one entry in `Widget` and one in `SPOTS`, and a test compares them.
 Where YouTube Music opens, what Aeri is and whether music from other programs is shown are only in the Widgets section. When a player cannot be opened, the music pop-up says so and has a button that leads there.
 
 The music pop-up can also shuffle, repeat and change the volume of the player:
@@ -303,11 +353,25 @@ All windows share one page process. On 26 December 2026 the pages of the macOS s
 - A new pop-up is added to `Popup`, and its button gets `warms(button, name)` from `ui/common.js`. A click or a shortcut without the pointer also works, only the page loads a moment later.
 - A page can be closed whenever it is hidden. Whatever a person should find there again goes through `leave_note` and `left_note`, or is asked for when the page loads.
 - The assistant's island, its glow, the click ring and the window previews are created the same way, but the island and the glow stay while the assistant waits for its wake phrase, because the answer has to be seen at once. Events from before the island's page has loaded wait in `MISSED` (`src/island.rs`).
+- Tooltips are our own (`ui/tips.js`, loaded with `ui/common.js`). A page still writes them in `title`. While the pointer is there the script takes the `title` away, so that the browser has nothing to show, and draws it itself. A button with only an icon and no `title` says its `aria-label`; an empty `title` means silence. The bar, the shelf and the dock are too low for that, so they ask for one small window (`src/tip.rs`, `ui/tip.html`), which lets clicks through, is made on demand and leaves like the other ones.
+- The titles of windows can change many times a second. The bar and the dock change the text of a button then, but share out their room again only when programs come, go or take turns.
 - Anything that moves all day goes through `ui/pace.js`. A plain endless CSS animation redraws on every screen refresh, up to 280 times a second. Weather icons on the bar go through `slowly` in `ui/sky.js`.
 - The weather is asked for at most every four minutes. A new unit or another thing next to the degrees (`weather_option`, kept as `weather_look` in the settings) redraws the pages from the forecast that is already here.
 - Events for one window are sent with `emit_to`, and the page listens under its own label. `emit` wakes up every window.
 - `node tools/preview/weigh.mjs macos panel-0,bar` weighs a chosen set of pages in real windows that are never shown, and `DEEP=14` says what takes the space.
 - The files in `ui` are not minified. They are compressed inside the program anyway, and the gain is about 27 KB out of 7 MB. Measured on 25 December 2026.
+
+## Starting with Windows
+
+`src/autostart.rs` keeps one task in the Task Scheduler for the person's own account, without an administrator. Windows runs the programs from the `Run` key one after another, some time after signing in, so Dockyard waited for all that stood before it. A task starts at the sign-in itself.
+
+- It starts with the ordinary rights of the person, also on battery, and nothing ends it after some time. An old entry in `Run` is moved to the task at the next start, once a page has shown: after a failed update the previous version comes back, and it knows only the entry. One that a person has turned off in Task Manager stays off, and one that starts another copy of the program is left to it. The list of startup apps in Windows no longer shows Dockyard; the switch is in Dockyard Center, under Program.
+- When Windows does not take the task, the entry in `Run` is used as before. There is never both.
+- So early there may be no Windows taskbar yet. `src/tray.rs` waits for it for up to a minute before it makes its own window for the icons of programs.
+
+## One bar for each monitor
+
+`src/taskbar.rs` asks every bar whether its page is alive. The Windows taskbar is hidden only on a monitor where ours stands and answers, so one broken page does not take the bar away from the other monitors. Silence does not count while a menu is open or files are being dragged, because the pages cannot answer then. When a page stays silent for two minutes the program ends, so that it can be started again, but never while it copies files or installs something.
 
 ## Settings
 
@@ -315,3 +379,5 @@ They are in `%APPDATA%\app.polka.launcher\config.json`. The folder keeps the pro
 or signed-in accounts after the change to Dockyard. The `polka:muzyka` identifier in saved shortcuts stays for the same reason.
 
 What this version does not know in the file goes back into it at every save, so that nothing is lost after a return to a newer version. A broken entry looks the same, so each part is read back on trial (`with_foreign` in `src/config.rs`): when the unknown entry would change what is read, it is left out. Headers of the motherboard (`fans.sockets`) never go back this way.
+
+A value of the wrong kind loses only itself (`salvage`): the rest is read, and the file as it was is put aside.

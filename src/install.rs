@@ -146,6 +146,8 @@ enum What {
     Updated,
     /// Była odświeżana, ale wersja jest ta sama.
     Same,
+    /// Program nie podał wersji sprzed albo po, więc nie wiadomo, czy coś się zmieniło.
+    Done,
 }
 
 #[derive(Default)]
@@ -430,9 +432,15 @@ fn version_of(tool: Tool, exe: &Path) -> Option<String> {
     }
 }
 
-/// `before`: wersja sprzed odświeżenia, a bez niej program dopiero się pojawił.
+/// `there`: program już był. `before`: jego wersja sprzed odświeżenia. Winget kończy się dobrze także wtedy, gdy nie ma nic nowszego,
+/// więc że coś się zmieniło, mówią dopiero dwie znane i różne wersje.
 fn finished(there: bool, before: Option<&String>, version: Option<String>) -> Ended {
-    let what = if !there { What::Installed } else if before.is_some() && before == version.as_ref() { What::Same } else { What::Updated };
+    let what = match (before, version.as_ref()) {
+        _ if !there => What::Installed,
+        (Some(before), Some(version)) if before == version => What::Same,
+        (Some(_), Some(_)) => What::Updated,
+        _ => What::Done,
+    };
     Ended { what, version }
 }
 
@@ -601,11 +609,10 @@ pub fn install_start(app: AppHandle, id: Tool, stale: bool) -> Reply<()> {
             change(&app, id, |state| state.busy = false);
             return tell(&app);
         }
-        let before = change(&app, id, |state| {
-            (state.step, state.sent, state.ended) = (Some(Stage::Waiting.into()), Some((Instant::now(), Stage::Waiting.into())), None);
-            state.version.clone()
-        });
+        change(&app, id, |state| (state.step, state.sent, state.ended) = (Some(Stage::Waiting.into()), Some((Instant::now(), Stage::Waiting.into())), None));
         note(&app, id, None);
+        // Pytamy teraz, bo zapamiętana wersja mogła się zmienić bez nas albo nigdy nie być znana.
+        let before = exe.as_deref().and_then(|exe| version_of(id, exe));
         let install = app.state::<Install>();
         let turn = install.turn.try_lock().unwrap_or_else(|_| {
             note(&app, id, Some(words::pick("Czeka, aż skończy się inna instalacja.", "Waiting for another installation to finish.")));
@@ -842,7 +849,8 @@ mod tests {
         assert_eq!(finished(false, None, new.clone()), Ended { what: What::Installed, version: new.clone() });
         assert_eq!(finished(true, Some(&old), new).what, What::Updated);
         assert_eq!(finished(true, Some(&old), Some(old.clone())).what, What::Same);
-        assert_eq!(finished(true, None, None), Ended { what: What::Updated, version: None });
+        assert_eq!(finished(true, None, None), Ended { what: What::Done, version: None });
+        assert_eq!((finished(true, Some(&old), None).what, finished(true, None, Some(old.clone())).what), (What::Done, What::Done));
     }
 
     #[test]

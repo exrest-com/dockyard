@@ -1,10 +1,23 @@
 /** Lista pozycji do otwarcia: ikony, zaznaczenie i strzałki. Wspólna dla Startu i wyszukiwarki. */
 import { el, iconFor, invoke } from "./common.js";
 
+/** Wstawia tylko to, co nowe albo na złym miejscu. `moveBefore` przenosi bez przerywania ruchu. */
+function fill(box, list) {
+  const wanted = new Set(list);
+  for (const node of [...box.childNodes]) if (!wanted.has(node)) node.remove();
+  list.forEach((node, index) => {
+    const next = box.childNodes[index] ?? null;
+    if (next === node) return;
+    if (box.moveBefore && node.isConnected) box.moveBefore(node, next);
+    else box.insertBefore(node, next);
+  });
+}
+
 export const open = ({ target }) => invoke("open_from_popup", { target });
 
 export function createList(content) {
   const items = new WeakMap(); // przycisk → pozycja
+  const kept = new Map(); // działy z ekranu: rodzaj i nagłówek → { head, box, nodes }
   let current = null;
   let chosen = false; // zaznaczenie wskazał człowiek, a nie program
 
@@ -20,31 +33,51 @@ export function createList(content) {
 
   const run = (item) => (item.run ? item.run() : open(item));
 
-  function entry(item) {
-    const node = el("button", "entry", { tabIndex: -1, title: item.place ? item.target : item.name });
+  function create(item) {
+    const node = el("button", "entry", { tabIndex: -1 });
     const icon = el("span", "icon");
-    node.append(icon, el("span", "name", { textContent: item.name }));
-    if (item.place) node.append(el("small", "", { textContent: item.place }));
-    items.set(node, item);
+    node.append(icon, el("span", "name"), el("small"));
     if (item.drawing) icon.innerHTML = item.drawing;
     else lazy.observe(node);
-    node.addEventListener("click", () => run(item));
+    node.addEventListener("click", () => run(items.get(node)));
     node.addEventListener("pointermove", () => {
       chosen = true;
       select(node);
     });
-    if (!item.fixed) node.addEventListener("contextmenu", () => {
-      invoke("entry_menu", { item: { name: item.name, target: item.target } });
+    node.addEventListener("contextmenu", () => {
+      const { name, target, fixed } = items.get(node);
+      if (!fixed) invoke("entry_menu", { item: { name, target } });
     });
     return node;
   }
 
+  function dress(node, item) {
+    items.set(node, item);
+    const [, name, place] = node.children;
+    node.title = item.place ? item.target : item.name;
+    if (name.textContent !== item.name) name.textContent = item.name;
+    if (place.textContent !== (item.place ?? "")) place.textContent = item.place ?? "";
+    place.hidden = !item.place;
+  }
+
+  /** Dział z tym samym nagłówkiem zachowuje swoje przyciski. Nowe zaczęłyby wejście od początku i wczytywały ikony jeszcze raz. */
   function section(title, className, list) {
     if (!list.length) return [];
-    const box = el("div", className);
-    box.append(...list.map(entry));
-    [...box.children].forEach((node, n) => node.style.setProperty("--n", n)); // kolejność wejścia
-    return [el("h2", "", { textContent: title }), box];
+    const key = `${className}\n${title}`;
+    if (!kept.has(key)) kept.set(key, { head: el("h2", "", { textContent: title }), box: el("div", className), nodes: new Map() });
+    const one = kept.get(key);
+    const nodes = new Map();
+    list.forEach((item, n) => {
+      const id = `${item.target}\n${item.icon ?? ""}`;
+      const old = nodes.has(id) ? null : one.nodes.get(id);
+      const node = old ?? create(item);
+      dress(node, item);
+      if (!old || !node.getAnimations().length) node.style.setProperty("--n", n); // kolejność wejścia; trwającego nie zmieniamy
+      nodes.set(nodes.has(id) ? `${id}\n${n}` : id, node);
+    });
+    one.nodes = nodes;
+    fill(one.box, [...nodes.values()]);
+    return [one.head, one.box];
   }
 
   function select(node, scroll = false) {
@@ -61,7 +94,8 @@ export function createList(content) {
   /** Podmienia zawartość. `first` wybiera zaznaczenie, o ile człowiek nie wskazał już czegoś sam. */
   function show(nodes, first) {
     const before = chosen && items.get(current)?.target; // dochodzące pliki tego nie zmienią
-    content.replaceChildren(...nodes);
+    fill(content, nodes);
+    for (const [key, { box }] of kept) if (!box.isConnected) kept.delete(key);
     const all = entries();
     select(all.find((node) => items.get(node).target === before) ?? (first ? first(all) : null));
   }

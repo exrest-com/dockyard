@@ -3,7 +3,7 @@
 
 use crate::{
     consent::{self, plain, text, Weight},
-    files, load, power,
+    load, power,
     quick::{self, Change, Quick},
     taskbar, win, Reply,
 };
@@ -682,9 +682,7 @@ impl Machine for Real {
 
     fn power(&self, action: power::Action) -> Reply<()> {
         self.act(|| {
-            if !matches!(action, power::Action::Lock) {
-                files::finished()?; // plik urwany w połowie kopiowania zostałby pod właściwą nazwą
-            }
+            crate::at_rest(&self.0, action)?;
             power::run(action)
         })
     }

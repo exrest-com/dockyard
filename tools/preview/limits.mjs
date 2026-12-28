@@ -25,7 +25,7 @@ async function until(page, what) {
 }
 const read = (page) => page.run(`const seen = (n) => n && n.offsetWidth > 0 ? n.innerText.replaceAll("\\n", " ").trim() : null, $ = (s) => document.querySelector(s), b = document.body.getBoundingClientRect(), all = [...document.querySelectorAll(".limit")];
   const cut = [...document.querySelectorAll("header b, .limit :is(b, span), #empty :is(b, p, button), .source > p, #seen, #check")].filter((n) => n.offsetWidth && n.scrollWidth > n.clientWidth + 1).map((n) => n.innerText);
-  return { rows: all.map((n) => ["b", "strong", "small"].map((s) => n.querySelector(s).innerText).concat(n.classList.contains("hot") ? "hot" : n.classList.contains("warm") ? "warm" : "").join(" | ")), plan: seen($(".plan")), who: [...document.querySelectorAll(".source")].map((n) => ["b", "small"].map((s) => n.querySelector("header " + s).innerText).join(" ")).join("; "), button: seen($(".source > button")), empty: seen($("#empty b")), text: seen($("#empty p")), get: seen($("#get")), trouble: seen($(".source > p")), when: seen($("#seen")), check: $("#check").disabled ? "off" : seen($("#check")),
+  return { rows: all.map((n) => ["b", "strong", "small"].map((s) => n.querySelector(s).innerText).concat(n.classList.contains("hot") ? "hot" : n.classList.contains("warm") ? "warm" : "").join(" | ")), plan: seen($(".plan")), who: [...document.querySelectorAll(".source")].map((n) => ["b", "small"].map((s) => n.querySelector("header " + s).innerText).join(" ")).join("; "), button: seen($(".source > button")), empty: seen($("#empty b")), text: seen($("#empty p")), get: seen($("#get")), trouble: seen($(".source > p")), when: seen($("#seen")), check: $("#check").disabled ? "off" : $("#check").title,
     top: Math.round(b.top), below: Math.round(innerHeight - b.bottom), height: Math.round(b.height), fit: calls.filter(([n, a]) => n === "quick_fit" && a.height).at(-1)?.[1].height, cut, asked: calls.filter(([n]) => n === "limits_check").map(([, a]) => a.now) }`);
 
 /* ---- numbers ---- */
@@ -82,7 +82,7 @@ for (const [name, extra, scheme] of [["dark", {}, "dark"], ["mac-light", top, "l
 /* ---- without numbers ---- */
 for (const [trouble, title] of [["signedOut", "Claude Code czeka na logowanie"], ["noLimits", "To konto nie ma limitów"], ["offline", "Brak połączenia"], ["silent", "Claude Code nie odpowiada"], ["unclear", "Nie da się odczytać limitów"]]) {
   const page = await open(view({ trouble }), ["signedOut", "unclear"].includes(trouble) ? top : {}, trouble === "noLimits" ? "light" : "dark"), seen = await read(page);
-  ok(`without numbers: ${trouble}`, seen.trouble?.startsWith(`${title}. `) && seen.empty === null && !seen.rows.length && seen.check === "Sprawdź teraz" && !seen.cut.length && seen.height < 300 && seen.button === (trouble === "unclear" ? "Zaktualizuj Claude Code" : null) && seen.fit === seen.height, seen);
+  ok(`without numbers: ${trouble}`, seen.trouble?.startsWith(`${title}. `) && seen.empty === null && !seen.rows.length && seen.check === "Odśwież" && !seen.cut.length && seen.height < 300 && seen.button === (trouble === "unclear" ? "Zaktualizuj Claude Code" : null) && seen.fit === seen.height, seen);
   await page.shot(`limits-${trouble}`);
 }
 {
@@ -134,7 +134,7 @@ for (const [name, scheme, extra] of [["dark", "dark", {}], ["light", "light", to
 const C = await open(view({ busy: true })); const first = await read(C);
 ok("the first check says that it is going on", first.trouble === "Sprawdzam limity…" && first.check === "off" && first.when === "Sprawdzam…", first); await C.shot("limits-first");
 await C.run(`fire("limits", ${JSON.stringify(view({ usage: usage(41, 9), seen: NOW }))})`); await until(C, `calls.filter(([n, a]) => n === "quick_fit" && a.height).at(-1)[1].height === document.body.offsetHeight && document.querySelector(".limit")`);
-const after = await read(C); ok("numbers replace it", after.rows.length === 2 && after.trouble === null && after.check === "Sprawdź teraz" && after.fit === after.height, after);
+const after = await read(C); ok("numbers replace it", after.rows.length === 2 && after.trouble === null && after.check === "Odśwież" && after.fit === after.height, after);
 await C.run(`document.querySelector("#check").click()`); ok("the button asks for a check now", (await read(C)).asked.join() === "false,true", (await read(C)).asked);
 await C.run(`fire("limits", ${JSON.stringify(view({ usage: usage(41, 9), seen: NOW - 900, trouble: "offline" }))})`);
 const old = await read(C); ok("without a connection the last numbers stay, with a note", old.rows.length === 2 && old.trouble.startsWith("Brak połączenia.") && old.when === "Sprawdzono o 9:00" && !old.cut.length, old); await C.shot("limits-old");
@@ -143,7 +143,7 @@ ok("a number from before the renewal is not shown", passed.rows[0].startsWith("5
 await C.run(`dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }))`); ok("Escape closes it", await C.run(`return calls.some(([n]) => n === "close_popup")`));
 const many = Array.from({ length: 6 }, (_, i) => ({ name: `Bardzo długa nazwa modelu numer ${i} i jeszcze trochę`, used: i * 20, resets: at(26, 4) }));
 await C.run(`window.ahead = 0; fire("limits", ${JSON.stringify(view({ usage: usage(41, 9, { models: many }), seen: NOW }))})`); await sleep(600);
-const full = await read(C); ok("many limits stay inside the window", full.rows.length === 8 && full.height <= 560 && await C.run(`const f = document.querySelector("footer").getBoundingClientRect(); return f.bottom <= innerHeight`), { height: full.height }); await C.shot("limits-many");
+const full = await read(C); ok("many limits stay inside the window", full.rows.length === 8 && full.height <= 560 && await C.run(`const f = document.body.getBoundingClientRect(), h = document.querySelector("#check").getBoundingClientRect(), g = document.querySelector("#setup").getBoundingClientRect(); return f.bottom <= innerHeight && h.right <= g.left + 1 && Math.abs(h.top - g.top) < 1`), { height: full.height }); await C.shot("limits-many");
 
 console.log(pages.flatMap(({ log }) => log).filter((line) => !line.includes("favicon")));
 if (bad) process.exitCode = 1;

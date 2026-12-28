@@ -1,7 +1,7 @@
 // The bar: today's look against the last commit, the macOS style, and pieces in other places and widths. Nothing may overlap or stick out.
 // The comparison takes the old page from git: `node tools/preview/panel.mjs <commit>`, HEAD without it. After a deliberate change of the look it says BAD until the commit.
 import http from "node:http"; import fs from "node:fs"; import path from "node:path"; import { execFileSync } from "node:child_process";
-import { look, style, sleep, end } from "./preview.mjs"; import { agentOf, all, botOf, limitsOf, usageOf } from "./computer.mjs";
+import { look, style, sleep, end } from "./preview.mjs"; import { agentOf, all, botOf, calendarOf, limitsOf, usageOf } from "./computer.mjs";
 const ok = (name, good, extra = "") => console.log(good ? "ok  " : "BAD ", name, extra);
 const logs = [];
 
@@ -13,7 +13,7 @@ const answers = (more = {}) => ({
   panel_ready: { groups: groups(more.apps ?? 6, more.active), shown: true, parts: { ...all, ...more.parts }, status: { volume: 60, muted: false, network: "wifi", battery: more.battery ?? null, charging: false } },
   weather: more.offline ? null : { place: { name: more.town ?? "Przykładowo" }, show_place: true, options: { unit: "celsius", beside: "text", details: true, hours: true, days: true, ...more.sky }, data: { current: { temperature_2m: more.cold ? -12 : 3.4, apparent_temperature: 1, weather_code: 2, is_day: 1 }, daily: { temperature_2m_min: [-3], temperature_2m_max: [5.4], precipitation_probability_max: [more.dry ?? 20] } } },
   music_state: { starting: false, track: { id: "t", title: "Nocny kurs przez całe miasto", artist: "Zespół", cover: "c", playing: true, position: 60_000, duration: 200_000, rate: 0, can: { play: true, pause: true, next: true, previous: true } } },
-  music_cover: icon("#5fb3a3"), music_volume: { player: "a", level: 40, muted: false }, github_news: news, limits_state: more.limits ?? null, openbot_state: more.openbot ?? null, icon: icon("#4a8fe0"), agent_state: null,
+  music_cover: icon("#5fb3a3"), music_volume: { player: "a", level: 40, muted: false }, github_news: news, limits_state: more.limits ?? null, openbot_state: more.openbot ?? null, openbot_faces: more.openbot_faces ?? {}, notices_sign: more.notices ?? { fresh: 0, total: 0, number: false }, calendars_state: more.calendars ?? null, calendar_events: more.events ?? [], icon: icon("#4a8fe0"), agent_state: null,
   load_state: { cpu: 16, memory: { used: 18 * 2 ** 30, total: 32 * 2 ** 30 }, disks: [{ letter: "C", used: 5e11, total: 1e12 }], cpu_heat: more.heat ?? null, gpu: { name: "Karta", heat: 53 } },
   look: { style: more.style ?? style("dockyard"), docked: more.docked ?? false },
 });
@@ -57,7 +57,8 @@ async function check(name, page, expect = () => true) {
 function made(id, change = {}) {
   const one = structuredClone(style(id)); Object.assign(one.bar, change.bar); Object.assign(one.widths, change.widths); if (change.corners !== undefined) one.corners = change.corners;
   const usual = style("dockyard").bar, placed = [...one.bar.left, ...one.bar.center, ...one.bar.right];
-  for (const side of ["left", "center", "right"]) one.bar[side].push(...usual[side].filter((piece) => piece !== "desktop" && !placed.includes(piece)));
+  for (const side of ["left", "center", "right"]) one.bar[side].push(...usual[side].filter((piece) => !["desktop", "notices"].includes(piece) && !placed.includes(piece)));
+  if (!placed.includes("notices")) for (const side of ["left", "center", "right"]) if (one.bar[side].includes("clock")) one.bar[side].splice(one.bar[side].indexOf("clock"), 0, "notices");
   return one;
 }
 
@@ -108,6 +109,8 @@ const shuffled = { left: ["clock", "github", "start", "apps"], center: ["music",
 const apart = { left: ["search", "weather", "start", "clock"], center: ["apps", "assistant"], right: ["music", "tray", "github", "meters", "status", "desktop"] };
 const crowd = { left: ["start", "search", "assistant", "apps", "title", "weather", "music", "github", "meters", "tray", "status", "clock", "desktop"], center: [], right: [] };
 const wide = { weather: 360, music: 480, github: 480 }, narrow = { weather: 64, music: 42, github: 42 };
+{ const page = await open(1920, 48, { style: made("dockyard", { bar: apart }) }), seen = await page.run(`fire("status", { volume: 60, muted: false, network: "wifi", battery: 15, charging: false }); ${measure}`);
+  ok("a battery that comes later gets its room at once", !seen.trouble.length, seen.trouble.join("; ")); logs.push(...page.log); await page.close(); }
 for (const [name, width, height, id, change, more, scheme, expect] of [
   ["shuffled islands", 2560, 48, "dockyard", { bar: shuffled }, {}, "dark"],
   ["shuffled islands 1366", 1366, 48, "dockyard", { bar: shuffled }, {}, "light"],
@@ -126,7 +129,12 @@ for (const [name, width, height, id, change, more, scheme, expect] of [
   ["everything on the left 1366", 1366, 48, "dockyard", { bar: crowd }, { apps: 12 }, "dark"],
   ["everything on the left in a strip 1366", 1366, 32, "macos", { bar: crowd }, { apps: 12 }, "light"],
   ["too many programs 1366", 1366, 48, "dockyard", {}, { apps: 40 }, "dark"],
-  ["almost nothing on", 1366, 32, "macos", {}, { docked: true, active: -1, parts: { weather: false, music: false, meters: false, assistant: false } }, "dark", ({ order }) => order === "start github tray+search status+clock" || order === "start github tray search status+clock"],
+  ["new notifications", 2560, 48, "dockyard", {}, { notices: { fresh: 3, total: 7, number: false } }, "dark", ({ order }) => order.endsWith("tray+status+notices+clock+desktop")],
+  ["new notifications on a strip", 1920, 32, "macos", {}, { docked: true, notices: { fresh: 3, total: 7, number: false } }, "light", ({ order }) => order.endsWith("status+notices+clock")],
+  ["counted notifications", 2560, 48, "dockyard", {}, { notices: { fresh: 12, total: 40, number: true } }, "light"],
+  ["counted notifications on the lowest strip", 1920, 28, "macos", { bar: { height: 28 } }, { docked: true, notices: { fresh: 340, total: 400, number: true } }, "dark"],
+  ["no bell", 2560, 48, "dockyard", {}, { parts: { notices: false } }, "dark", ({ order }) => order.endsWith("tray+status+clock+desktop")],
+  ["almost nothing on", 1366, 32, "macos", {}, { docked: true, active: -1, parts: { weather: false, music: false, meters: false, assistant: false } }, "dark", ({ order }) => order === "start github tray+search status+notices+clock" || order === "start github tray search status+notices+clock"],
 ]) {
   if (process.env.ONLY && !name.includes(process.env.ONLY)) continue;
   queue.push(async () => { const page = await open(width, height, { style: made(id, change), ...more }, scheme); await check(name, page, expect); await page.close(); });
@@ -236,42 +244,39 @@ for (const [name, width, height, id, change, more, scheme, expect] of [
 /* ---- OpenBot ---- */
 const agents = (...times) => botOf({ scripts: true, agents: times.map((time, i) => agentOf(["Ada", "Bruno", "Celina", "Darek", "Ewa"][i], ["Raport dzienny", time])) });
 const doing = (...states) => { const all = agents(...states.map(() => soon)); return { ...all, agents: all.agents.map((agent, i) => ({ ...agent, status: states[i], since: states[i] === "working" ? NOW - 330 : null })) }; };
-const named = (name) => { const all = doing("needsPerson", "ready", "ready"); all.agents[0].name = name; return all; };
+const many = (count) => { const [one] = agents(false).agents; return botOf({ scripts: true, agents: Array.from({ length: count }, (_, i) => ({ ...one, id: `agent-${i}`, name: `Agent ${i + 1}` })) }); };
 const robot = `const box = document.querySelector("#openbot"), seen = (n) => n.getBoundingClientRect().width > 0, dot = getComputedStyle(box.querySelector(".bot"), "::after"), text = box.querySelector("small"), faces = [...box.querySelectorAll(".bot-face")].filter(seen), face = (faces[0] ?? box.querySelector(".bot svg")).getBoundingClientRect(), home = box.getBoundingClientRect();
-  return { text: [...box.querySelectorAll(".names > *")].filter(seen).map((n) => n.innerText).join(" | "), cut: seen(text) && text.scrollWidth > text.clientWidth, dot: seen(box.querySelector(".bot")) && dot.content !== "none" && dot.backgroundColor, faces: faces.length, more: box.querySelector(".faces i")?.innerText ?? null, marks: faces.map((n) => n.className.replace("bot-face", "").trim()), inside: [...box.querySelectorAll(".faces > *, .names")].filter(seen).every((n) => { const r = n.getBoundingClientRect(); return r.left >= home.left && r.right <= home.right + 1 && r.top >= home.top && r.bottom <= home.bottom; }), dim: getComputedStyle(box.querySelector(".bot svg")).opacity < 1, off: Math.abs((face.left + face.right - home.left - home.right) / 2), title: box.title, width: box.offsetWidth }`;
+  return { text: [...box.querySelectorAll(".names > *")].filter(seen).map((n) => n.innerText).join(" | "), cut: seen(text) && text.scrollWidth > text.clientWidth, dot: seen(box.querySelector(".bot")) && dot.content !== "none" && dot.backgroundColor, faces: faces.length, more: [...box.querySelectorAll(".faces i")].filter(seen)[0]?.innerText ?? null, tips: faces.map((n) => n.title), pictures: faces.filter((n) => n.querySelector("img")?.naturalWidth).length, away: box.classList.contains("away"), marks: faces.map((n) => n.className.replace("bot-face", "").replace("picture", "").trim()), inside: [...box.querySelectorAll(".faces > *, .names")].filter(seen).every((n) => { const r = n.getBoundingClientRect(); return r.left >= home.left && r.right <= home.right + 1 && r.top >= home.top && r.bottom <= home.bottom; }), dim: getComputedStyle(box.querySelector(".bot svg")).opacity < 1, off: Math.abs((face.left + face.right - home.left - home.right) / 2), title: box.title, width: box.offsetWidth }`;
 const bot = { parts: { openbot: true } }, crew = agents(soon, later, false), beside = { left: ["weather", "music", "github", "openbot"], center: ["start", "search", "assistant", "apps", "meters"], right: ["tray", "status", "clock"] };
 const told = (s, text) => s.text === `OpenBot | ${text}` && !s.cut;
 for (const [name, width, height, id, change, more, scheme, expect] of [
-  ["openbot with agents", 2560, 48, "dockyard", {}, { openbot: crew }, "dark", (s) => told(s, `3 agentów, następne ${clockOf(soon)}`) && !s.dim && s.title.startsWith("OpenBot 0.95.0\nDziała\nAda: Raport dzienny, o ") && s.faces === 3 && !s.dot && s.inside],
-  ["openbot with agents light", 2560, 48, "dockyard", {}, { openbot: crew }, "light", (s) => told(s, `3 agentów, następne ${clockOf(soon)}`) && s.faces === 3 && !s.dot && s.inside],
+  ["openbot with agents", 2560, 48, "dockyard", {}, { openbot: crew }, "dark", (s) => !s.text && s.title.startsWith("OpenBot 0.95.0\nDziała\nAda: Raport dzienny, o ") && s.faces === 3 && !s.more && !s.dot && s.inside && s.width < 130],
+  ["openbot with agents light", 2560, 48, "dockyard", {}, { openbot: crew }, "light", (s) => !s.text && s.faces === 3 && !s.dot && s.inside],
   ["openbot running", 2560, 48, "dockyard", {}, { openbot: botOf() }, "light", (s) => told(s, "Działa") && s.dot && !s.dim],
-  ["openbot without some times", 2560, 48, "dockyard", {}, { openbot: { ...agents(soon), agents: [...agents(soon).agents, { ...agentOf("Bruno", ["Raport", null]), unsure: true }] } }, "dark", (s) => told(s, "2 agentów") && s.faces === 2 && !s.dot && s.inside],
+  ["openbot on a server", 2560, 48, "dockyard", {}, { openbot: { ...doing("ready", "working"), installed: false, running: false, server: true } }, "dark", (s) => !s.text && s.faces === 2 && s.marks.join() === "working,ready" && s.tips.join("; ") === "Bruno, pracuje od 5 min; Ada" && s.inside],
+  ["openbot on a silent server", 2560, 48, "dockyard", {}, { openbot: { ...doing(null, null), installed: false, running: false, server: true, trouble: "away" } }, "light", (s) => !s.text && s.faces === 2 && s.away && s.title.includes("Serwer nie odpowiada") && s.inside],
+  ["openbot on a server without access", 2560, 48, "dockyard", {}, { openbot: botOf({ installed: false, running: false, server: true, trouble: "refused" }) }, "dark", (s) => told(s, "Brak dostępu") && s.dim && s.inside],
   ["openbot closed", 2560, 48, "dockyard", {}, { openbot: botOf({ running: false }) }, "dark", (s) => told(s, "Wyłączony") && !s.dot && s.dim],
   ["openbot missing", 2560, 48, "dockyard", {}, { openbot: botOf({ installed: false, version: null, running: false }) }, "light", (s) => told(s, "Nie zainstalowany") && !s.dot && s.dim],
-  ["openbot one agent", 2560, 48, "dockyard", {}, { openbot: agents(false) }, "dark", (s) => told(s, "1 agent") && s.faces === 1 && !s.dot && s.inside],
-  ["openbot five agents", 2560, 48, "dockyard", {}, { openbot: agents(NOW - 60, later, later, false, null) }, "dark", (s) => /^OpenBot \| 5 agentów, następne \S+ \d+:\d\d$/.test(s.text) && !s.cut && s.faces === 3 && !s.dot && s.more === "+2" && s.inside],
+  ["openbot one agent", 2560, 48, "dockyard", {}, { openbot: agents(false) }, "dark", (s) => !s.text && s.faces === 1 && !s.more && s.inside],
+  ["openbot five agents", 2560, 48, "dockyard", {}, { openbot: agents(NOW - 60, later, later, false, null) }, "dark", (s) => !s.text && s.faces === 5 && !s.more && s.inside],
+  ["openbot forty agents", 3440, 48, "dockyard", {}, { openbot: many(40) }, "dark", (s) => s.faces > 12 && (s.faces === 40 ? !s.more : s.more === `+${40 - s.faces}`) && s.inside],
+  ["openbot forty agents in 200", 2560, 48, "dockyard", { widths: { openbot: 200 } }, { openbot: many(40) }, "light", (s) => s.faces > 3 && s.width <= 200 && s.width > 160 && s.more === `+${40 - s.faces}` && s.inside],
   ["openbot not known yet", 2560, 48, "dockyard", {}, {}, "dark", (s) => s.text === "OpenBot" && !s.dot],
-  ["openbot narrow", 2560, 48, "dockyard", { widths: { openbot: 42 } }, { openbot: crew }, "dark", (s) => s.width === 42 && !s.text && s.off < 0.6 && s.faces === 1 && !s.dot && s.inside],
+  ["openbot narrow", 2560, 48, "dockyard", { widths: { openbot: 42 } }, { openbot: crew }, "dark", (s) => s.width === 42 && !s.text && s.off < 0.6 && s.faces === 1 && !s.more && s.inside],
   ["openbot narrow light", 2560, 48, "dockyard", { widths: { openbot: 42 } }, { openbot: botOf({ running: false }) }, "light", (s) => s.width === 42 && !s.text && s.off < 0.6],
-  ["openbot at its narrowest with words", 2560, 48, "dockyard", { widths: { openbot: 130 } }, { openbot: crew }, "light", (s) => s.width === 130 && s.cut && s.faces === 1 && !s.dot && s.inside],
-  ["openbot wide", 3440, 48, "dockyard", { widths: { openbot: 360 } }, { openbot: crew }, "dark", (s) => s.width === 360 && !s.cut && s.faces === 3 && !s.dot && s.inside],
-  ["openbot on a strip", 2560, 32, "macos", {}, { docked: true, openbot: crew }, "dark", (s) => told(s, `3 agentów, następne ${clockOf(soon)}`) && s.faces === 3 && !s.dot && s.inside],
+  ["openbot at 94", 2560, 48, "dockyard", { widths: { openbot: 94 } }, { openbot: agents(false, false, false, false, false) }, "light", (s) => s.width <= 94 && s.faces === 2 && s.more === "+3" && s.inside],
+  ["openbot wide", 3440, 48, "dockyard", { widths: { openbot: 900 } }, { openbot: crew }, "dark", (s) => s.width < 130 && s.faces === 3 && !s.more && s.inside],
+  ["openbot on a strip", 2560, 32, "macos", {}, { docked: true, openbot: crew }, "dark", (s) => !s.text && s.faces === 3 && !s.more && s.inside],
   ["openbot on a strip light", 2560, 32, "macos", {}, { docked: true, openbot: botOf({ running: false }) }, "light", (s) => told(s, "Wyłączony") && s.dim],
-  ["openbot narrow on a strip", 1920, 32, "macos", { widths: { openbot: 42 } }, { docked: true, openbot: crew }, "light", (s) => !s.text && s.width < 42 && s.off < 0.6 && s.faces === 1 && !s.dot && s.inside],
-  ["openbot on the lowest strip", 1920, 28, "macos", { bar: { height: 28 } }, { docked: true, openbot: crew }, "dark", (s) => s.text.startsWith("OpenBot | 3") && s.faces === 3 && !s.dot && s.inside],
-  ["openbot with little room", 1366, 48, "dockyard", { bar: beside }, { apps: 9, openbot: crew }, "dark", (s) => s.width >= 42 && s.faces === 1 && !s.dot && s.inside],
-  ["openbot next to limits", 3440, 48, "dockyard", {}, { parts: { limits: true, openbot: true }, limits: limits(41, 9), openbot: crew }, "dark", (s) => told(s, `3 agentów, następne ${clockOf(soon)}`) && s.faces === 3 && !s.dot && s.inside],
-  ["openbot at work", 2560, 48, "dockyard", {}, { openbot: doing(null, "working", "ready") }, "dark", (s) => s.text === "Bruno | pracuje" && !s.cut && s.faces === 3 && s.marks[0] === "working" && s.title.includes("Bruno pracuje od 5 min") && s.inside],
-  ["openbot at work light", 2560, 48, "dockyard", {}, { openbot: doing("working", "working", "ready", "ready") }, "light", (s) => s.text === "2 agentów | pracuje" && !s.cut && s.more === "+1" && s.inside],
-  ["openbot needs a person", 2560, 48, "dockyard", {}, { openbot: doing("working", "ready", "needsPerson") }, "dark", (s) => s.text === "Celina | czeka na Ciebie" && !s.cut && s.marks.join() === "needsPerson,working,ready" && s.inside],
-  ["openbot needs a person light", 2560, 48, "dockyard", {}, { openbot: doing("needsPerson", "needsPerson") }, "light", (s) => s.text === "2 agentów | czeka na Ciebie" && !s.cut && s.inside],
-  ["openbot with a queue", 2560, 48, "dockyard", {}, { openbot: doing("ready", "queued") }, "dark", (s) => s.text === "Bruno | ma coś w kolejce" && s.marks[0] === "queued"],
-  ["openbot with nothing to do", 2560, 48, "dockyard", {}, { openbot: doing("ready", "ready") }, "light", (s) => told(s, `2 agentów, następne ${clockOf(soon)}`) && s.marks.join() === "ready,ready"],
-  ["openbot at work on a strip", 2560, 32, "macos", {}, { docked: true, openbot: doing("needsPerson", "working", "ready", "ready", "ready") }, "dark", (s) => s.text === "Ada | czeka na Ciebie" && s.more === "+2" && !s.cut && s.inside],
-  ["openbot at work on a strip light", 2560, 28, "macos", { bar: { height: 28 } }, { docked: true, openbot: doing("working", "ready") }, "light", (s) => s.text === "Ada | pracuje" && !s.cut && s.inside],
-  ["openbot long name", 2560, 48, "dockyard", {}, { openbot: named("Asystent do spraw marketingu i raportów kwartalnych") }, "dark", (s) => s.width < 300 && !s.cut && s.inside],
-  ["openbot long name on a strip", 2560, 32, "macos", {}, { docked: true, openbot: named("Asystent do spraw marketingu i raportów kwartalnych") }, "dark", (s) => s.width < 400 && s.text.endsWith("czeka na Ciebie") && !s.cut && s.inside],
-  ["openbot long name in little room", 2560, 32, "macos", { widths: { openbot: 160 } }, { docked: true, openbot: named("Asystent do spraw marketingu i raportów kwartalnych") }, "light", (s) => s.width <= 160 && s.text.endsWith("czeka na Ciebie") && !s.cut && s.inside],
+  ["openbot narrow on a strip", 1920, 32, "macos", { widths: { openbot: 42 } }, { docked: true, openbot: crew }, "light", (s) => !s.text && s.width < 42 && s.off < 0.6 && s.faces === 1 && !s.more && s.inside],
+  ["openbot on the lowest strip", 1920, 28, "macos", { bar: { height: 28 } }, { docked: true, openbot: crew }, "dark", (s) => !s.text && s.faces === 3 && s.inside],
+  ["openbot with little room", 1366, 48, "dockyard", { bar: beside }, { apps: 9, openbot: many(12) }, "dark", (s) => s.width >= 42 && s.faces >= 1 && s.faces < 12 && s.inside],
+  ["openbot next to limits", 3440, 48, "dockyard", {}, { parts: { limits: true, openbot: true }, limits: limits(41, 9), openbot: crew }, "dark", (s) => s.faces === 3 && s.inside],
+  ["openbot needs a person", 2560, 48, "dockyard", {}, { openbot: doing("working", "ready", "needsPerson") }, "dark", (s) => s.marks.join() === "needsPerson,working,ready" && s.tips[0] === "Celina, czeka na Ciebie" && s.inside],
+  ["openbot with a queue", 2560, 48, "dockyard", {}, { openbot: doing("ready", "queued") }, "light", (s) => s.marks[0] === "queued" && s.inside],
+  ["openbot with pictures", 2560, 48, "dockyard", {}, { openbot: doing("ready", "working"), openbot_faces: { "id-Ada": icon("#d07a4f") } }, "dark", (s) => s.faces === 2 && s.pictures === 1 && s.inside],
+  ["openbot with pictures on a strip", 2560, 32, "macos", {}, { docked: true, openbot: doing("needsPerson", "working", "ready", "ready", "ready"), openbot_faces: { "id-Ada": icon("#d07a4f"), "id-Ewa": icon("#4a8fe0") } }, "light", (s) => s.faces === 5 && s.pictures === 2 && s.inside],
   ["openbot narrow at work", 1920, 32, "macos", { widths: { openbot: 42 } }, { docked: true, openbot: doing("ready", "needsPerson") }, "dark", (s) => s.faces === 1 && s.marks[0] === "needsPerson" && s.off < 0.6 && s.inside],
 ]) {
   if (process.env.ONLY && !name.includes(process.env.ONLY)) continue;
@@ -283,6 +288,15 @@ for (const [name, width, height, id, change, more, scheme, expect] of [
   });
 }
 await Promise.all(Array.from({ length: 5 }, async () => { while (queue.length) await queue.shift()(); }));
+
+/* ---- the hint of the clock says what comes next today ---- */
+if (!process.env.ONLY) {
+  const now = Date.UTC(2026, 11, 25, 12, 34, 20), from = (title, start, more = {}) => ({ calendar: 1, title, place: null, meeting: null, start: new Date(now + start * 60000).toISOString(), end: new Date(now + (start + 30) * 60000).toISOString(), whole: false, ...more });
+  const events = [from("Trwa", -10), from("Później", 90), from("Rozmowa", 45), from("Jutro", 24 * 60), { ...from("Święto", 0), start: "2026-12-25T00:00:00", end: "2026-12-26T00:00:00", whole: true }], some = (on) => ({ calendars: [calendarOf(1, "Praca", "teal", { on })], most: 8 });
+  const page = await open(1920, 48, { calendars: some(true), events }), lines = () => page.run(`await new Promise((r) => setTimeout(r, 1200)); return document.querySelector("#clock").title.split("\\n")`), hour = new Date(now + 45 * 60000).toLocaleTimeString("pl", { hour: "2-digit", minute: "2-digit" });
+  let seen = await lines(); ok("the clock says what comes next today", seen.length === 2 && seen[0].includes("25 grudnia 2026") && seen[1] === `Następne: ${hour} Rozmowa`, JSON.stringify(seen));
+  await page.run(`fire("calendars", ${JSON.stringify(some(false))})`); seen = await lines(); ok("and only the day, when no calendar is on", seen.length === 1, JSON.stringify(seen)); await page.close();
+}
 
 /* ---- changing the style in a running bar ---- */
 if (!process.env.ONLY) {
@@ -301,7 +315,11 @@ if (!process.env.ONLY) {
   const sky = `[...document.querySelector("#weather-icon").getAnimations({ subtree: true })]`;
   const at = await page.run(`return ${sky}.map((m) => m.currentTime)`); await sleep(600);
   ok("the weather icon moves, but only in the slow rhythm", await page.run(`const before = ${JSON.stringify(at)}, now = ${sky}; return now.length > 0 && now.every((m) => m.playState === "paused") && now.some((m, i) => m.currentTime !== before[i])`), JSON.stringify(await page.run(`const now = ${sky}; return now.map((m, i) => [m.animationName, m.playState, ${JSON.stringify(at)}[i], m.currentTime])`)));
-  ok("back to today's order", (await page.run(measure)).order === "weather music github start+search+assistant+|+apps meters tray+status+clock+desktop");
+  ok("back to today's order", (await page.run(measure)).order === "weather music github start+search+assistant+|+apps meters tray+status+notices+clock+desktop");
+  // The bell: its hint, the dot and the number, the ringing only when something new comes, and the same width all the time.
+  { const bell = (sign) => page.run(`${sign ? `fire("notices-sign", ${JSON.stringify(sign)}); ` : ""}const n = document.querySelector("#notices"), i = n.querySelector("i"), rings = n.classList.contains("rings"); await new Promise((r) => setTimeout(r, 1100)); return { title: n.title, name: n.ariaLabel, dot: getComputedStyle(i).opacity > 0.9, text: i.textContent, rings, width: n.offsetWidth }`);
+    const seen = []; for (const sign of [null, { fresh: 0, total: 4, number: false }, { fresh: 2, total: 6, number: false }, { fresh: 2, total: 6, number: true }, { fresh: 130, total: 140, number: true }, { fresh: 0, total: 140, number: true }]) seen.push(await bell(sign));
+    ok("the bell says how many, rings for new ones, and only a number makes it wider", seen.map(({ title, dot, text, rings }) => [title, dot, text, rings].join("|")).join("; ") === "Nie ma nowych powiadomień|false||false; Powiadomienia: 4|false||false; Powiadomienia: 2 nowe|true||true; Powiadomienia: 2 nowe|true|2|false; Powiadomienia: 130 nowych|true|99+|true; Powiadomienia: 140|false|99+|false" && seen.every((s, i) => s.width === (i > 2 ? 38 : 32) && s.name === s.title), JSON.stringify(seen)); }
   // Limits: switched on while running, new numbers, a click; then off again, so that the rest stays as it was.
   const parts = (limits) => page.run(`fire("parts", ${JSON.stringify({ ...all, limits })}); await new Promise((r) => setTimeout(r, 60))`);
   ok("limits are off until switched on", !(await page.run(measure)).order.includes("limits")); await parts(true);
@@ -313,11 +331,11 @@ if (!process.env.ONLY) {
   const show = (openbot) => page.run(`fire("parts", ${JSON.stringify({ ...all, openbot, music: !openbot, github: !openbot })}); await new Promise((r) => setTimeout(r, 60))`), say = async (view) => (await page.run(`fire("openbot", ${JSON.stringify(view)}); await new Promise((r) => setTimeout(r, 300))`), page.run(robot));
   ok("OpenBot is off until switched on", !(await page.run(measure)).order.includes("openbot")); await show(true);
   const steps = [await say(botOf({ running: false })), await say(botOf()), await say(crew), await say(botOf({ running: false }))];
-  ok("OpenBot follows the program", steps[0].dim && !steps[0].dot && steps[1].text === "OpenBot | Działa" && steps[1].dot && steps[2].text.includes("3 agentów") && steps[2].width > steps[1].width && steps[3].text === "OpenBot | Wyłączony" && steps.every(({ cut }) => !cut), JSON.stringify(steps));
+  ok("OpenBot follows the program", steps[0].dim && !steps[0].dot && steps[1].text === "OpenBot | Działa" && steps[1].dot && !steps[2].text && steps[2].faces === 3 && steps[3].text === "OpenBot | Wyłączony" && steps.every(({ cut }) => !cut), JSON.stringify(steps));
   await click("#openbot"); ok("click opens: openbot", (await last("open_popup"))?.name === "openbot"); await show(false);
   await put("macos", {}, true); await page.send("Emulation.setDeviceMetricsOverride", { width: 1920, height: 32, screenWidth: 1920, screenHeight: 1440, deviceScaleFactor: 1, mobile: false }); await sleep(150);
   await check("switched to macos while running", page, ({ order }) => !order.includes("apps"));
-  for (const [selector, name] of [["#weather", "weather"], ["#music-cover", "music"], ["#github", "github"], ["#toggle", "tray"], ["#status", "quick"], ["#clock", "calendar"], ['[data-popup="start"]', "start"], ['[data-popup="search"]', "search"]]) {
+  for (const [selector, name] of [["#weather", "weather"], ["#music-cover", "music"], ["#github", "github"], ["#toggle", "tray"], ["#status", "quick"], ["#notices", "notices"], ["#clock", "calendar"], ['[data-popup="start"]', "start"], ['[data-popup="search"]', "search"]]) {
     await click(selector); const sent = await last("open_popup");
     const inside = await page.run(`const n = document.querySelector('[data-popup="${name}"]').getBoundingClientRect(); return ${sent?.area?.x ?? -1} >= n.x - 1 && ${(sent?.area?.x ?? 0) + (sent?.area?.width ?? 0)} <= n.right + 1`);
     ok(`click opens: ${name}`, sent?.name === name && inside, JSON.stringify(sent?.area));

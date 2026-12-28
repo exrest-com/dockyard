@@ -47,11 +47,13 @@ pub struct Parts {
     pub limits: bool,
     /// OpenBot na pasku. Wyłączony, bo to osobny program, którego mało kto ma.
     pub openbot: bool,
+    /// Dzwonek z powiadomieniami na pasku.
+    pub notices: bool,
 }
 
 impl Default for Parts {
     fn default() -> Self {
-        Self { shelf: true, trash: true, start: true, search: true, quick: true, calendar: true, preview: true, weather: true, music: true, assistant: true, launchpad: true, winkey: true, files: true, fileskey: false, limits: false, openbot: false }
+        Self { shelf: true, trash: true, start: true, search: true, quick: true, calendar: true, preview: true, weather: true, music: true, assistant: true, launchpad: true, winkey: true, files: true, fileskey: false, limits: false, openbot: false, notices: true }
     }
 }
 
@@ -80,6 +82,14 @@ pub struct Config {
     /// Czyje limity są na pasku i co przy nich widać.
     #[serde(deserialize_with = "crate::limits::options_from_file")]
     pub limits: crate::limits::Options,
+    /// Karteczki od agentów OpenBota.
+    pub openbot_notices: bool,
+    /// Dzwonek z powiadomieniami Windows. Ich treści tu nie ma i nie może być.
+    #[serde(deserialize_with = "crate::notices::options_from_file")]
+    pub notices: crate::notices::Options,
+    /// Połączone kalendarze, bez adresów: te są tajne i leżą w Menedżerze poświadczeń.
+    #[serde(deserialize_with = "crate::calendars::list_from_file")]
+    pub calendars: Vec<crate::calendars::Entry>,
     /// Gdzie ostatnio stało duże okno GitHuba.
     pub github_frame: Option<crate::win::Frame>,
     /// Miejscowość dla pogody.
@@ -106,6 +116,9 @@ pub struct Config {
     /// Znak asystenta.
     #[serde(deserialize_with = "crate::agent_sign::from_file")]
     pub agent_sign: crate::agent_sign::Mark,
+    /// Obrazek zamiast rysunku asystenta; sam leży obok, w folderze ustawień.
+    #[serde(deserialize_with = "crate::agent_sign::picture_from_file")]
+    pub agent_picture: crate::agent_sign::Picture,
     /// Układ programów w Launchpadzie.
     #[serde(deserialize_with = "crate::launchpad::slots_from_file")]
     pub launchpad: Vec<crate::launchpad::Slot>,
@@ -141,7 +154,7 @@ fn enough_from_file<'de, D: Deserializer<'de>>(from: D) -> Result<BTreeMap<Strin
 
 impl Default for Config {
     fn default() -> Self {
-        Self { language: Default::default(), replace_taskbar: true, always_visible: false, parts: Parts::default(), meters: true, gauges: Default::default(), github: true, github_seen: String::new(), github_more: Default::default(), limits: Default::default(), github_frame: None, place: None, show_place: true, weather_look: Default::default(), agent: Options::default(), voice: Default::default(), music: Default::default(), curve: Default::default(), fans: Default::default(), look: Default::default(), start_sign: Default::default(), agent_sign: Default::default(), launchpad: Vec::new(), launchpad_grid: Default::default(), files: Default::default(), files_frame: None, center_frame: None, items: Vec::new(), enough_versions: BTreeMap::new(), own_tiles: false }
+        Self { language: Default::default(), replace_taskbar: true, always_visible: false, parts: Parts::default(), meters: true, gauges: Default::default(), github: true, github_seen: String::new(), github_more: Default::default(), limits: Default::default(), openbot_notices: true, notices: Default::default(), calendars: Vec::new(), github_frame: None, place: None, show_place: true, weather_look: Default::default(), agent: Options::default(), voice: Default::default(), music: Default::default(), curve: Default::default(), fans: Default::default(), look: Default::default(), start_sign: Default::default(), agent_sign: Default::default(), agent_picture: Default::default(), launchpad: Vec::new(), launchpad_grid: Default::default(), files: Default::default(), files_frame: None, center_frame: None, items: Vec::new(), enough_versions: BTreeMap::new(), own_tiles: false }
     }
 }
 
@@ -229,20 +242,56 @@ fn with_foreign(config: &Config, rest: &Value) -> serde_json::Result<Value> {
     Ok(all)
 }
 
+/// Ustawienia z pliku, w którym coś ma zły kształt: przepada tylko to, a nie wszystko. Oddaje też sam plik bez tych wpisów.
+fn salvage(bytes: &[u8]) -> Option<(Config, Value)> {
+    let Ok(Value::Object(file)) = serde_json::from_slice(bytes) else { return None };
+    let reads = |key: &str, value: &Value| serde_json::from_value::<Config>(Value::Object(Map::from_iter([(key.to_owned(), value.clone())]))).is_ok();
+    let sound = file.into_iter().filter_map(|(key, value)| Some((key.clone(), sift(value, &|value| reads(&key, value))?))).collect();
+    let sound = Value::Object(sound);
+    Some((serde_json::from_value(sound.clone()).ok()?, sound))
+}
+
+/// Zostawia z wartości to, co da się odczytać. Zły element listy albo grupy odpada sam, bez pozostałych.
+fn sift(value: Value, reads: &dyn Fn(&Value) -> bool) -> Option<Value> {
+    if reads(&value) {
+        return Some(value);
+    }
+    let rest = match value {
+        Value::Array(all) => Value::Array(all.into_iter().filter(|one| reads(&Value::Array(vec![one.clone()]))).collect()),
+        Value::Object(all) => Value::Object(all.into_iter().filter(|(key, one)| reads(&Value::Object(Map::from_iter([(key.clone(), one.clone())])))).collect()),
+        _ => return None,
+    };
+    reads(&rest).then_some(rest)
+}
+
 impl Store {
     pub fn open(dir: PathBuf) -> Self {
+        let mut saved = true;
         let (data, writable, file) = match read_patiently(&dir.join("config.json")) {
             Ok(Some(bytes)) => match serde_json::from_slice(&bytes) {
                 Ok(config) => (config, true, serde_json::from_slice(&bytes).ok()),
                 // Uszkodzonego pliku nie nadpisujemy, żeby dało się go odratować.
-                Err(_) => (Config::default(), set_aside(&dir), None),
+                Err(_) => match salvage(&bytes) {
+                    Some((config, sound)) => {
+                        saved = false;
+                        (config, fs::copy(dir.join("config.json"), aside(&dir)).is_ok(), Some(sound))
+                    }
+                    None => (Config::default(), fs::rename(dir.join("config.json"), aside(&dir)).is_ok(), None),
+                },
             },
             Ok(None) => (Config::default(), true, None),
             // Plik jest, ale nie da się go odczytać. Zapis skasowałby całą półkę.
             Err(_) => (Config::default(), false, None),
         };
         let foreign = file.and_then(|file: Value| worth_keeping(&file, &data));
-        Self { dir, writable, foreign, data: Mutex::new(data) }
+        let store = Self { dir, writable, foreign, data: Mutex::new(data) };
+        // Uratowane ustawienia od razu wracają do pliku. Gdy to się nie uda, zostaje ten zepsuty i następny start uratuje je tak samo.
+        if !saved && writable {
+            if let Err(e) = store.write(&store.get()) {
+                eprintln!("ustawienia: {e}");
+            }
+        }
+        store
     }
 
     /// Zagląda do ustawień bez kopiowania; dla pętli, które robią to wiele razy na sekundę.
@@ -361,11 +410,10 @@ pub fn read_patiently(path: &Path) -> std::io::Result<Option<Vec<u8>>> {
     }
 }
 
-/// Odkłada uszkodzony plik pod unikalną nazwą. `false` oznacza, że został na miejscu.
-fn set_aside(dir: &Path) -> bool {
+/// Pod taką nazwą zostaje obok uszkodzony plik.
+fn aside(dir: &Path) -> PathBuf {
     let stamp = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |t| t.as_secs());
-    let copy = dir.join(format!("config.uszkodzony-{stamp}.json"));
-    fs::rename(dir.join("config.json"), copy).is_ok()
+    dir.join(format!("config.uszkodzony-{stamp}.json"))
 }
 
 #[cfg(test)]
@@ -396,7 +444,7 @@ mod tests {
         let config = Store::open(dir).get();
         assert!(config.always_visible && config.replace_taskbar && !config.music.others);
         assert!(config.parts.shelf && config.parts.trash && config.parts.start && config.parts.assistant); // nic samo nie zniknęło
-        assert!(config.parts.winkey && config.parts.files && !config.parts.fileskey && !config.parts.limits && !config.parts.openbot);
+        assert!(config.parts.winkey && config.parts.files && !config.parts.fileskey && !config.parts.limits && !config.parts.openbot && config.parts.notices);
         assert_eq!((config.items.len(), config.music.last), (1, None));
     }
 
@@ -505,6 +553,32 @@ mod tests {
         }
         let names: Vec<_> = store.get().items.into_iter().map(|i| i.name).collect();
         assert_eq!(names, ["a", "b", "c", "d"]);
+    }
+
+    /// Wcześniej jedna taka wartość zabierała półkę, styl i krzywe wentylatorów.
+    #[test]
+    fn a_value_of_the_wrong_kind_takes_only_itself() {
+        let dir = temp_dir("zla-wartosc");
+        let file = r#"{ "always_visible": true, "meters": "tak", "github_frame": 7, "voice": { "engine": "gołąb", "wake": true }, "agent": { "ask_first": 3, "trust_basic": true },
+            "place": { "name": "Gdzieś" }, "parts": { "music": "nie", "weather": false }, "look": { "base": "macos" }, "later": 5,
+            "items": [{ "name": "Gra", "target": "C:\\gra.exe" }, { "name": "Bez celu" }, 4, { "name": "Druga", "target": "C:\\druga.exe" }] }"#;
+        fs::write(dir.join("config.json"), file).unwrap();
+        let store = Store::open(dir.clone());
+        let config = store.get();
+        assert!(config.always_visible && config.meters && config.github_frame.is_none() && config.place.is_none());
+        assert!(config.voice.wake && config.voice.engine == Default::default() && config.agent.ask_first && config.agent.trust_basic);
+        assert!(config.parts.music && !config.parts.weather);
+        assert_eq!(serde_json::to_value(&config.look).unwrap()["base"], "macos");
+        assert_eq!(config.items.iter().map(|item| item.name.as_str()).collect::<Vec<_>>(), ["Gra", "Druga"]);
+        // Uratowane zostaje także wtedy, gdy nikt niczego nie zmieni przed następnym uruchomieniem.
+        assert_eq!(serde_json::to_value(Store::open(dir.clone()).get()).unwrap(), serde_json::to_value(&config).unwrap());
+        // Cały plik leży obok, a nowy ma też to, czego ta wersja nie zna.
+        store.update(|config| config.meters = false).unwrap();
+        let names: Vec<_> = fs::read_dir(&dir).unwrap().flatten().map(|one| one.file_name().to_string_lossy().into_owned()).collect();
+        let aside = names.iter().find(|name| name.starts_with("config.uszkodzony-")).expect("odłożony plik");
+        assert_eq!(fs::read(dir.join(aside)).unwrap(), file.as_bytes());
+        let saved: Value = serde_json::from_slice(&fs::read(dir.join("config.json")).unwrap()).unwrap();
+        assert_eq!((&saved["later"], &saved["meters"], saved["items"].as_array().unwrap().len()), (&5.into(), &false.into(), 2));
     }
 
     #[test]

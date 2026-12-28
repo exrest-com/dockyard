@@ -1,12 +1,12 @@
 /** Widoki: kafelki i siatka Dockyard, ikony, lista, kolumny i galeria. Każdy to układ dla files-pane.js i wygląd pozycji. */
 import { el } from "./common.js";
 import { t } from "./words.js";
-import { icon, MEDIA, paint, facts } from "./files-art.js";
+import { facts, fillMeter, icon, MEDIA, meter, paint } from "./files-art.js";
 import { open, rename, startNaming } from "./files-acts.js";
 import { createInfo } from "./files-info.js";
 import { createPane } from "./files-pane.js";
-import { chain, choose, entriesOf, go, isDrives, isKnown, listing, load, mode, moves, orderOf, pick, scroll, setOrder, shown, state, tell, trouble, up, upper, watch } from "./files-state.js";
-import { BIN, bytes, COMPUTER, ending, group, length, nameOf, RECENT, same, things, whenShort } from "./files-words.js";
+import { chain, choose, driveOf, entriesOf, go, isDrives, isKnown, listing, load, mode, moves, orderOf, pick, scroll, setOrder, shown, state, tell, trouble, up, upper, watch } from "./files-state.js";
+import { BIN, bytes, COMPUTER, ending, group, length, letterOf, nameOf, RECENT, roomOf, same, things, whenShort } from "./files-words.js";
 
 const main = document.getElementById("main");
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
@@ -52,7 +52,8 @@ const PLANS = {
         plan.rows.push({ at: plan.length + size - HEAD, size: HEAD, title: part.title });
         plan.length += size;
       } else plan.length += 8;
-      if (part.tiles) lay(plan, part, { ...room, columns: fit(room.width, 196, 8), height: 60 });
+      if (part.tiles && isDrives()) lay(plan, part, { ...room, columns: fit(room.width, 250, 8), height: 82 });
+      else if (part.tiles) lay(plan, part, { ...room, columns: fit(room.width, 196, 8), height: 60 });
       else lay(plan, part, { ...room, columns: fit(room.width, 150, 8), height: 164 });
     }
     plan.length += 8;
@@ -60,7 +61,7 @@ const PLANS = {
   },
   icons(entries, width) {
     const plan = { length: 14, rows: [], rects: [] };
-    lay(plan, { from: 0, to: entries.length }, { left: 14, width: width - 28, gap: 6, columns: fit(width - 28, 116, 6), height: 132 });
+    lay(plan, { from: 0, to: entries.length }, { left: 14, width: width - 28, gap: 6, columns: fit(width - 28, isDrives() ? 150 : 116, 6), height: isDrives() ? 170 : 132 });
     plan.length += 14;
     return plan;
   },
@@ -95,18 +96,23 @@ const ART = {
   row: { large: 48, small: 22 }, gallery: { large: 128, small: 40 },
 };
 
-const driveOf = (path) => state.places.drives.find((drive) => same(drive.path, path));
+/** Dysk na liście dysków. Zostaje nim także w kolumnie, gdy otwarty jest już folder na nim. */
+const driveAt = (entry) => (entry.folder && entry.path.length === 3 ? driveOf(entry.path) : null);
 
-function under(entry) {
-  if (!entry.folder) return bytes(entry.size);
-  const drive = isDrives() && driveOf(entry.path);
-  return drive?.total ? t(`${bytes(drive.free)} wolne z ${bytes(drive.total)}`, `${bytes(drive.free)} free of ${bytes(drive.total)}`) : "";
+/** Miejsce na dysku pod jego nazwą: tekst i pasek. */
+function fillRoom(node, drive, kind) {
+  const { words, low } = roomOf(drive);
+  let bar = node.querySelector(".meter");
+  const small = node.querySelector("small") ?? node.appendChild(el("small", "")); // lista bywa szybsza od wiadomości, że to dysk
+  if (!bar) small.before((bar = meter(drive)));
+  fillMeter(bar, drive);
+  small.textContent = low ? [t("Mało miejsca", "Low on space"), words].join(kind === "tile" ? ", " : "\n") : words;
 }
 
 /** Czego lista nie wie, dopisuje się samo: ile rzeczy jest w folderze i jak długie jest nagranie. */
 function complete(node, entry, small) {
-  small.textContent = under(entry);
-  if (isDrives() || state.path === BIN || !(entry.folder || MEDIA.has(ending(entry)))) return;
+  small.textContent = bytes(entry.size);
+  if (state.path === BIN || !(entry.folder || MEDIA.has(ending(entry)))) return;
   node.stops.push(facts(entry, (info) => {
     if (!info) return;
     if (entry.folder && info.items !== null) small.textContent = info.items ? things(info.items) : t("Pusty", "Empty");
@@ -125,38 +131,35 @@ function make(kind, entry) {
       const words = el("span", "words");
       words.append(name, small);
       node.append(words);
-      if (isDrives() && driveOf(entry.path)?.total) words.append(meter(driveOf(entry.path)));
     } else node.append(name, small);
   } else if (kind === "row") {
     node.append(name, el("small", "date"), el("small", entry.place === null ? "kind" : "kind spot"), el("small", "size"));
   } else if (kind !== "gallery") node.append(name);
+  if (kind === "icons" && driveAt(entry)) node.append(el("small", ""));
   if (kind === "line" && entry.folder) node.insertAdjacentHTML("beforeend", icon("next"));
   return node;
 }
 
-/** Pasek zajętości dysku. */
-export function meter({ free, total }) {
-  const bar = el("i", "meter");
-  bar.append(Object.assign(el("i", ""), { style: `width: ${Math.round((1 - free / total) * 100)}%` }));
-  return bar;
-}
-
 function fill(node, kind, entry) {
-  const key = `${entry.name}|${entry.changed}|${entry.size}|${entry.kind}`;
+  const drive = driveAt(entry);
+  const key = `${entry.name}|${entry.changed}|${entry.size}|${entry.kind}|${drive ? JSON.stringify(drive) : ""}`;
   if (node.key === key) return;
   node.key = key;
   for (const stop of node.stops.splice(0)) stop();
-  node.stops.push(paint(node.firstChild, entry, ART[kind] ?? ART.row, isDrives()));
+  node.stops.push(paint(node.firstChild, entry, ART[kind] ?? ART.row, drive));
   if (kind === "gallery") node.ariaLabel = entry.name;
-  node.title = entry.place ? `${entry.name}\n${entry.place}` : entry.name;
+  node.title = drive ? roomOf(drive).hint : entry.place ? `${entry.name}\n${entry.place}` : entry.name;
   const name = node.querySelector(".name");
   if (name && !name.querySelector("input")) name.textContent = entry.name;
-  if (kind === "tile" || kind === "card") complete(node, entry, node.querySelector("small"));
+  if (name && drive) name.dataset.letter = letterOf(drive);
+  node.classList.toggle("scarce", Boolean(drive && roomOf(drive).low));
+  if (drive && (kind === "tile" || kind === "icons")) fillRoom(node, drive, kind);
+  else if (kind === "tile" || kind === "card") complete(node, entry, node.querySelector("small"));
   if (kind !== "row") return;
   const [date, sort, size] = node.querySelectorAll("small");
-  date.textContent = whenShort(entry.changed);
+  date.textContent = drive ? bytes(drive.free) : whenShort(entry.changed);
   sort.textContent = entry.place === null ? entry.kind : nameOf(entry.place);
-  size.textContent = bytes(entry.size);
+  size.textContent = bytes(drive ? drive.total : entry.size);
 }
 
 /** Stan pozycji: zaznaczona, wycięta, otwarta w następnej kolumnie, z polem na nową nazwę. */
@@ -241,14 +244,16 @@ function createView(path, kind) {
 function drawHeads(view) {
   const { sort, down } = orderOf();
   const placed = view.pane.entries[0]?.place != null;
-  const key = `${sort} ${down} ${placed}`;
+  const drives = isDrives();
+  const key = `${sort} ${down} ${placed} ${drives}`;
   if (view.heads.key === key) return;
   view.heads.key = key;
   const focused = [...view.heads.children].indexOf(document.activeElement);
   view.heads.replaceChildren(...["name", "changed", "kind", "size"].map((id) => {
-    const text = id === "kind" && placed ? t("Miejsce", "Place") : LABELS[id];
-    const button = el("button", `${id} ${sort === id ? (down ? "down" : "up") : ""}`, { textContent: text, disabled: id === "kind" && placed });
-    button.ariaLabel = sort === id ? `${text}, ${down ? t("malejąco", "descending") : t("rosnąco", "ascending")}` : text;
+    const text = id === "kind" && placed ? t("Miejsce", "Place") : drives && id === "changed" ? t("Wolne miejsce", "Free space") : LABELS[id];
+    const sorts = sort === id && !drives; // dyski stoją zawsze po literach
+    const button = el("button", `${id} ${sorts ? (down ? "down" : "up") : ""}`, { textContent: text, disabled: drives || (id === "kind" && placed) });
+    button.ariaLabel = sorts ? `${text}, ${down ? t("malejąco", "descending") : t("rosnąco", "ascending")}` : text;
     button.addEventListener("click", () => setOrder(id));
     return button;
   }));
@@ -523,7 +528,6 @@ export function draw(what) {
     if (what === "choice" && info) info.show(subject(mode()));
     return;
   }
-  if (what === "places") shape = "";
   arrange(what === "place" || what === "look");
 }
 

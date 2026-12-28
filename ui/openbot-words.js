@@ -49,22 +49,20 @@ export function doing({ status, since }, now) {
   }
 }
 
-/** Dwa napisy na pasku: kto i co. Najpierw ten, kto czeka na człowieka, potem ci, co pracują. */
-export function headline(view, now = new Date()) {
-  const list = view?.agents ?? [];
-  for (const status of URGENT) {
-    const busy = list.filter((agent) => agent.status === status);
-    if (!busy.length) continue;
-    const many = busy.length > 1;
-    // Bez czasu, bo widget zmieniałby szerokość co minutę. Czas jest w dymku i w okienku.
-    const what = many && status === "needsPerson" ? t("czeka na Ciebie", "need you") : many && status === "queued" ? t("ma coś w kolejce", "have work queued") : doing({ status }, now);
-    return [many ? crew(busy.length) : (busy[0].name ?? t("Agent bez nazwy", "Unnamed agent")), what];
-  }
-  return ["OpenBot", line(view, now)];
-}
+/** Czy jest kogo pokazywać: działa tutaj albo odpowiada serwer. */
+export const alive = (view) => Boolean(view?.server ? view.agents && !view.trouble : view?.running);
+
+/** To samo o OpenBocie na serwerze. */
+const far = ({ agents, trouble }) => {
+  if (trouble === "refused" || trouble === "notAllowed") return t("Brak dostępu", "No access");
+  if (trouble === "away") return t("Serwer nie odpowiada", "The server does not answer");
+  if (trouble) return t("Niezrozumiała odpowiedź serwera", "The server's answer is not clear");
+  return agents ? t("Połączony z serwerem", "Connected to the server") : t("Łączę z serwerem…", "Connecting to the server…");
+};
 
 /** Jedno słowo: czy jest i czy działa. */
-export const status = (view) => (!view ? "" : !view.installed ? t("Nie zainstalowany", "Not installed") : view.running ? t("Działa", "Running") : t("Wyłączony", "Closed"));
+export const status = (view) => (!view ? "" : view.server ? far(view)
+  : !view.installed ? t("Nie zainstalowany", "Not installed") : view.running ? t("Działa", "Running") : t("Wyłączony", "Closed"));
 
 /** Bez godzin choćby jednego agenta nie wiadomo, które zadanie jest następne. */
 export const isSure = (list) => !list.some(({ unsure }) => unsure);
@@ -72,7 +70,7 @@ export const isSure = (list) => !list.some(({ unsure }) => unsure);
 /** Drugi wiersz na pasku. */
 export function line(view, now = new Date()) {
   const list = plans(view, now);
-  if (!list.length) return status(view);
+  if (!list.length || (view.server && view.trouble)) return status(view);
   return `${crew(list.length)}${list[0].next && isSure(list) ? `, ${t("następne", "next")} ${brief(list[0].next, now)}` : ""}`;
 }
 
@@ -81,7 +79,7 @@ export function about(view, now = new Date()) {
   const list = plans(view, now);
   const busy = byUrgency(list).map((agent) => [agent.name, doing(agent, now)]).filter(([, what]) => what).slice(0, 4).map((pair) => pair.join(" "));
   const plan = list.filter(({ next }) => next).slice(0, 4);
-  return [["OpenBot", view?.version].filter(Boolean).join(" "), status(view), ...busy, ...plan.map(({ name, active, next }) => `${name}: ${active[0].name}, ${moment(next, now)}`)].filter(Boolean).join("\n");
+  return [["OpenBot", !view?.server && view?.version].filter(Boolean).join(" "), status(view), ...busy, ...plan.map(({ name, active, next }) => `${name}: ${active[0].name}, ${moment(next, now)}`)].filter(Boolean).join("\n");
 }
 
 /** Nazwy ustawień są takie jak w OpenBocie; on też ma polską wersję. */

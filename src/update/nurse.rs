@@ -7,10 +7,7 @@ use std::{
     os::windows::io::AsRawHandle,
     path::Path,
     process::{self, Command},
-    sync::{
-        atomic::{AtomicBool, Ordering::SeqCst},
-        OnceLock,
-    },
+    sync::atomic::{AtomicBool, Ordering::SeqCst},
     thread,
     time::Duration,
 };
@@ -138,14 +135,12 @@ impl Drop for Sign {
 static ALIVE: AtomicBool = AtomicBool::new(false);
 
 /// Pierwsza strona jest gotowa, więc ta wersja działa.
-pub fn alive() {
-    static ONCE: OnceLock<()> = OnceLock::new();
-    ONCE.get_or_init(|| {
-        ALIVE.store(true, SeqCst);
-        if let Some(nurse) = told(env::args().skip(1), AFTER).and_then(|pid| pid.parse().ok()) {
-            give_sign(nurse);
-        }
-    });
+pub fn alive() -> bool {
+    let first = !ALIVE.swap(true, SeqCst);
+    if let Some(nurse) = told(env::args().skip(1), AFTER).filter(|_| first).and_then(|pid| pid.parse().ok()) {
+        give_sign(nurse);
+    }
+    first
 }
 
 pub fn is_alive() -> bool {

@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="pl" class="hug">
+<meta charset="utf-8">
+<title data-en="Notifications">Powiadomienia</title>
+<link rel="stylesheet" href="theme.css">
+<link rel="stylesheet" href="popup.css">
+<link rel="stylesheet" href="notices.css">
+<body class="glass">
+  <header>
+    <h1 data-en="Notifications">Powiadomienia</h1><span id="count" hidden></span>
+    <button id="clear" data-en="Clear all" hidden>Wyczyść wszystko</button>
+    <button id="setup" class="gear" title="Ustawienia powiadomień" data-en-title="Notification settings" aria-label="Ustawienia powiadomień" data-en-aria-label="Notification settings"></button>
+  </header>
+  <p id="stale" role="status" data-en="Windows is not answering, so this list may be out of date." hidden>Windows nie odpowiada, więc ta lista może być nieaktualna.</p>
+  <main id="list" hidden></main>
+  <p id="rest" hidden></p>
+  <section id="state" role="status" hidden>
+    <span id="sign"></span><b></b><p></p>
+    <button id="main" hidden></button>
+    <button id="native" data-en="Windows notifications" hidden>Powiadomienia Windows</button>
+  </section>
+  <script type="module" src="notices.js"></script>
+</body>
+</html>

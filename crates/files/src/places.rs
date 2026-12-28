@@ -5,15 +5,22 @@ use serde::Serialize;
 use std::{
     collections::BTreeMap,
     fs,
-    sync::{mpsc, Mutex, PoisonError},
+    sync::{Condvar, Mutex, MutexGuard, OnceLock, PoisonError},
     thread,
     time::{Duration, Instant},
 };
 use windows::{
-    core::{GUID, HSTRING},
+    core::{Owned, GUID, HSTRING},
     Win32::{
-        Storage::FileSystem::{GetDiskFreeSpaceExW, GetLogicalDrives, GetVolumeInformationW},
-        System::Diagnostics::Debug::{SetThreadErrorMode, SEM_FAILCRITICALERRORS, THREAD_ERROR_MODE},
+        Storage::FileSystem::{
+            BusType1394, BusTypeMmc, BusTypeSd, BusTypeUsb, CreateFileW, GetDiskFreeSpaceExW, GetLogicalDrives, GetVolumeInformationW, FILE_FLAGS_AND_ATTRIBUTES,
+            FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
+        },
+        System::{
+            Diagnostics::Debug::{SetThreadErrorMode, SEM_FAILCRITICALERRORS, THREAD_ERROR_MODE},
+            Ioctl::{PropertyStandardQuery, StorageDeviceProperty, IOCTL_STORAGE_QUERY_PROPERTY, STORAGE_DEVICE_DESCRIPTOR, STORAGE_PROPERTY_QUERY},
+            IO::DeviceIoControl,
+        },
         UI::Shell::{
             FOLDERID_Desktop, FOLDERID_Documents, FOLDERID_Downloads, FOLDERID_Music, FOLDERID_Pictures, FOLDERID_Videos,
             SHGetKnownFolderPath, KF_FLAG_DONT_VERIFY,
@@ -45,8 +52,12 @@ pub struct Drive {
     pub name: String,
     pub path: String,
     pub kind: DriveKind,
+    /// Dysk na kablu albo karta. Windows ma go za zwykły (`Fixed`), a człowiek odłącza.
+    pub portable: bool,
     pub free: Option<u64>,
     pub total: Option<u64>,
+    /// Jeszcze nigdy nie odpowiedział. Gdy to zrobi, usłyszy o tym `on_drive`.
+    pub asked: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -85,9 +96,10 @@ pub fn known(folder: &GUID) -> Option<String> {
     path::normal(&path)
 }
 
-impl DriveKind {
-    pub fn words(self) -> &'static str {
-        match self {
+impl Drive {
+    pub fn words(&self) -> &'static str {
+        match self.kind {
+            DriveKind::Fixed if self.portable => pick("Dysk przenośny", "Portable drive"),
             DriveKind::Fixed => pick("Dysk lokalny", "Local drive"),
             DriveKind::Removable => pick("Dysk wymienny", "Removable drive"),
             DriveKind::Network => pick("Dysk sieciowy", "Network drive"),
@@ -96,64 +108,134 @@ impl DriveKind {
     }
 }
 
-/// Tyle czekamy na wszystkie dyski razem.
-const PATIENCE: Duration = Duration::from_millis(900);
+/// Tyle czekamy na wszystkie dyski razem. Zdrowe odpowiadają dużo szybciej, więc lista od razu jest cała, a kto się spóźni,
+/// tego odpowiedź przyniesie `on_drive`.
+const GRACE: Duration = Duration::from_millis(150);
 
+/// Co dysk o sobie powiedział.
+#[derive(Clone)]
+struct Answer {
+    label: Option<String>,
+    space: Option<(u64, u64)>,
+    portable: bool,
+}
+
+struct Question {
+    since: Instant,
+    /// Ktoś pytał jeszcze raz, więc odpowiedź w drodze może być już stara.
+    again: bool,
+}
+
+/// Dysku, który milczy, nie pytamy drugi raz, bo każde pytanie to kolejny wiszący wątek.
+struct Board {
+    known: BTreeMap<String, Answer>,
+    asked: BTreeMap<String, Question>,
+}
+
+static BOARD: Mutex<Board> = Mutex::new(Board { known: BTreeMap::new(), asked: BTreeMap::new() });
+static ANSWERED: Condvar = Condvar::new();
+type Tell = Box<dyn Fn(&str, Option<Drive>) + Send + Sync>;
+static LATE: OnceLock<Tell> = OnceLock::new();
+
+fn board() -> MutexGuard<'static, Board> {
+    BOARD.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Kto ma usłyszeć spóźnioną odpowiedź: ścieżka dysku i on sam albo nic, gdy to czytnik bez karty. Ustawia się raz.
+pub fn on_drive(tell: impl Fn(&str, Option<Drive>) + Send + Sync + 'static) {
+    let _ = LATE.set(Box::new(tell));
+}
+
+/// Dyski, które widzi Windows. Same litery są od ręki, a o nazwę i miejsce każdy dysk pytamy na osobnym wątku.
 pub fn drives() -> Vec<Drive> {
-    // Pytania bez odpowiedzi i ich początek. Dysku, który milczy, nie pytamy drugi raz, bo każde pytanie to kolejny
-    // wiszący wątek.
-    static ASKED: Mutex<BTreeMap<String, Instant>> = Mutex::new(BTreeMap::new());
-    let asked = || ASKED.lock().unwrap_or_else(PoisonError::into_inner);
-
     let letters = unsafe { GetLogicalDrives() };
-    let roots = (0..26u8).filter(|i| letters >> i & 1 == 1).map(|i| format!("{}:\\", (b'A' + i) as char));
-    let mut drives: Vec<Drive> = roots
-        .filter_map(|path| {
-            let kind = match path::drive_kind(&path) {
-                path::REMOVABLE => DriveKind::Removable,
-                path::NETWORK => DriveKind::Network,
-                path::DISC => DriveKind::Disc,
-                0 | 1 => return None, // litera bez dysku
-                _ => DriveKind::Fixed,
-            };
-            Some(Drive { name: plain_name(&path), path, kind, free: None, total: None })
-        })
-        .collect();
+    let kind = |path: String| {
+        let kind = match path::drive_kind(&path) {
+            path::REMOVABLE => DriveKind::Removable,
+            path::NETWORK => DriveKind::Network,
+            path::DISC => DriveKind::Disc,
+            0 | 1 => return None, // litera bez dysku
+            _ => DriveKind::Fixed,
+        };
+        Some((path, kind))
+    };
+    let roots: Vec<(String, DriveKind)> = (0..26u8).filter(|i| letters >> i & 1 == 1).filter_map(|i| kind(format!("{}:\\", (b'A' + i) as char))).collect();
 
-    let (tell, told) = mpsc::channel();
-    let mut waiting = 0;
-    for path in drives.iter().map(|drive| drive.path.clone()) {
-        if asked().get(&path).is_some_and(|since| since.elapsed() > PATIENCE) {
+    let mut board = board();
+    board.known.retain(|path, _| roots.iter().any(|(root, _)| root == path)); // pod tą literą może stanąć inny dysk
+    for (path, kind) in &roots {
+        if let Some(question) = board.asked.get_mut(path) {
+            question.again = true;
             continue;
         }
-        asked().entry(path.clone()).or_insert_with(Instant::now);
-        let tell = tell.clone();
-        let question = thread::Builder::new().spawn({
+        let (path, kind) = (path.clone(), *kind);
+        let started = thread::Builder::new().name("pliki: dysk".into()).spawn({ // bez tłumaczenia
             let path = path.clone();
-            move || {
-                let answer = (label(&path), space(&path));
-                ASKED.lock().unwrap_or_else(PoisonError::into_inner).remove(&path);
-                let _ = tell.send((path, answer));
-            }
+            move || ask(&path, kind)
         });
-        match question {
-            Ok(_) => waiting += 1,
-            Err(_) => drop(asked().remove(&path)),
+        if started.is_ok() {
+            board.asked.insert(path, Question { since: Instant::now(), again: false });
         }
     }
-    let deadline = Instant::now() + PATIENCE;
-    for _ in 0..waiting {
-        let Ok((path, (label, space))) = told.recv_timeout(deadline.saturating_duration_since(Instant::now())) else { break };
-        // Czytnik kart bez karty: Windows też go nie pokazuje.
-        if space.is_none() {
-            drives.retain(|drive| drive.path != path || drive.kind != DriveKind::Removable);
+    // Ten, na kogo ktoś już się nie doczekał, nie wstrzymuje następnych.
+    let fresh = |board: &mut Board| roots.iter().any(|(path, _)| board.asked.get(path).is_some_and(|question| question.since.elapsed() < GRACE));
+    let (board, _) = ANSWERED.wait_timeout_while(board, GRACE, fresh).unwrap_or_else(PoisonError::into_inner);
+    roots.iter().filter_map(|(path, kind)| drive(path, *kind, board.known.get(path))).collect()
+}
+
+/// Pyta dysk i zapisuje odpowiedź.
+fn ask(path: &str, kind: DriveKind) {
+    loop {
+        let answer = Answer { label: label(path), space: space(path), portable: kind == DriveKind::Fixed && on_cable(path) };
+        let mut board = board();
+        board.known.insert(path.to_owned(), answer.clone());
+        let Some(question) = board.asked.get_mut(path) else { return };
+        let (late, again) = (question.since.elapsed() >= GRACE, std::mem::take(&mut question.again));
+        if !again {
+            board.asked.remove(path);
         }
-        if let Some(drive) = drives.iter_mut().find(|drive| drive.path == path) {
-            drive.name = label.unwrap_or_else(|| plain_name(&path));
-            (drive.free, drive.total) = space.unzip();
+        drop(board);
+        ANSWERED.notify_all();
+        if let Some(tell) = LATE.get().filter(|_| late) {
+            tell(path, drive(path, kind, Some(&answer)));
+        }
+        if !again {
+            return;
         }
     }
-    drives
+}
+
+/// Nic, gdy to czytnik kart bez karty: Windows też go nie pokazuje.
+fn drive(path: &str, kind: DriveKind, answer: Option<&Answer>) -> Option<Drive> {
+    let space = answer.and_then(|answer| answer.space);
+    if answer.is_some() && space.is_none() && kind == DriveKind::Removable {
+        return None;
+    }
+    let (free, total) = space.unzip();
+    Some(Drive {
+        name: answer.and_then(|answer| answer.label.clone()).unwrap_or_else(|| plain_name(path)),
+        path: path.to_owned(),
+        kind,
+        portable: answer.is_some_and(|answer| answer.portable),
+        free,
+        total,
+        asked: answer.is_none(),
+    })
+}
+
+/// Czy dysk wisi na kablu albo jest kartą. Pytamy sterownik, a nie dysk, więc uśpiony się nie budzi. Nie trzeba uprawnień.
+fn on_cable(root: &str) -> bool {
+    let _calm = Calm::new();
+    let device = HSTRING::from(format!(r"\\.\{}", root.trim_end_matches('\\')));
+    let about = || unsafe {
+        let device = Owned::new(CreateFileW(&device, 0, FILE_SHARE_READ | FILE_SHARE_WRITE, None, OPEN_EXISTING, FILE_FLAGS_AND_ATTRIBUTES(0), None)?);
+        let query = STORAGE_PROPERTY_QUERY { PropertyId: StorageDeviceProperty, QueryType: PropertyStandardQuery, AdditionalParameters: [0] };
+        let mut about = STORAGE_DEVICE_DESCRIPTOR::default();
+        let size = |size: usize| size as u32;
+        DeviceIoControl(*device, IOCTL_STORAGE_QUERY_PROPERTY, Some(&query as *const _ as _), size(size_of_val(&query)), Some(&mut about as *mut _ as _), size(size_of_val(&about)), Some(&mut 0), None)?;
+        Ok::<_, windows::core::Error>(about.BusType)
+    };
+    about().is_ok_and(|bus| [BusTypeUsb, BusType1394, BusTypeSd, BusTypeMmc].contains(&bus))
 }
 
 fn plain_name(root: &str) -> String {
@@ -206,16 +288,54 @@ impl Drop for Calm {
 mod tests {
     use super::*;
 
+    /// Zajęty komputer może nie zdążyć w `GRACE`, więc pytamy, aż odpowiedzą wszystkie poza siecią.
+    fn answered() -> Vec<Drive> {
+        let start = Instant::now();
+        loop {
+            let drives = drives();
+            if drives.iter().all(|drive| !drive.asked || drive.kind == DriveKind::Network) || start.elapsed() > Duration::from_secs(10) {
+                return drives;
+            }
+        }
+    }
+
     #[test]
     fn favorites_and_drives_of_this_computer() {
+        answered();
         let start = Instant::now();
         let places = places();
         println!("{places:#?} {:?}", start.elapsed());
-        assert!(start.elapsed() < PATIENCE + Duration::from_millis(500));
+        assert!(start.elapsed() < GRACE + Duration::from_millis(500));
         assert_eq!((places.favorites[0].id, places.favorites[0].path.as_str()), ("recent", RECENT));
         assert!(places.favorites.iter().any(|place| place.id == "downloads" && place.name == "Pobrane"));
         let system = places.drives.iter().find(|drive| drive.path == r"C:\").unwrap();
-        assert!(system.kind == DriveKind::Fixed && system.free.unwrap() < system.total.unwrap() && !system.name.is_empty());
+        assert!(system.kind == DriveKind::Fixed && system.free.unwrap() < system.total.unwrap() && !system.name.is_empty() && !system.asked);
+    }
+
+    /// Numer zamiast litery: takiego dysku nie ma, więc test nie wchodzi w drogę pytaniom o prawdziwe.
+    #[test]
+    fn silent_drive_is_asked_once_and_told_late() {
+        static TOLD: Mutex<Vec<(String, bool)>> = Mutex::new(Vec::new());
+        on_drive(|path, drive| if path.starts_with('1') { TOLD.lock().unwrap().push((path.to_owned(), drive.is_some())) });
+        let question = |ago: Duration, again| Question { since: Instant::now() - ago, again };
+        board().asked.insert(r"1:\".into(), question(GRACE * 2, true)); // spóźniony, a w tym czasie ktoś spytał znowu
+        ask(r"1:\", DriveKind::Network);
+        board().asked.insert(r"1:\".into(), question(Duration::ZERO, false)); // na czas, więc wystarczy lista
+        ask(r"1:\", DriveKind::Network);
+        assert_eq!(*TOLD.lock().unwrap(), [(r"1:\".to_owned(), true), (r"1:\".to_owned(), true)]);
+        assert!(!board().asked.contains_key(r"1:\"));
+    }
+
+    #[test]
+    fn a_drive_shows_before_it_answers() {
+        let silent = Answer { label: None, space: None, portable: false };
+        let full = Answer { label: Some("Foto".into()), space: Some((1, 4)), portable: true };
+        let first = drive(r"E:\", DriveKind::Removable, None).unwrap();
+        assert_eq!((first.name.as_str(), first.asked, first.total), ("Dysk E:", true, None));
+        assert_eq!(drive(r"E:\", DriveKind::Removable, Some(&silent)), None); // czytnik bez karty
+        assert!(drive(r"Z:\", DriveKind::Network, Some(&silent)).is_some_and(|drive| !drive.asked && drive.total.is_none()));
+        let drive = drive(r"E:\", DriveKind::Fixed, Some(&full)).unwrap();
+        assert_eq!((drive.name.as_str(), drive.free, drive.total, drive.words()), ("Foto", Some(1), Some(4), "Dysk przenośny"));
     }
 
     #[test]
