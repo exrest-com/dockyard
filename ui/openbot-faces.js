@@ -47,11 +47,11 @@ load();
 export const onFaces = (tell) => watching.add(tell);
 const hasPicture = (id) => Object.hasOwn(pictures, id);
 
-/** `.whole` to cała postać, a `.look` same oczy. */
+/** `.bot-figure` to cała postać, a `.bot-gaze` same oczy. Nazwy są długie, bo w Centrum są też inne `.look` i `.whole`. */
 export function faceOf({ id, status }) {
   const face = el("span", `bot-face ${status ?? ""}`);
   Object.assign(face.dataset, { agent: id, status: status ?? "" });
-  const whole = el("span", "whole");
+  const whole = el("span", "bot-figure");
   const image = (src, mood) => {
     const node = el("img", "", { src, alt: "", draggable: false });
     if (mood) node.dataset.mood = mood;
@@ -59,13 +59,13 @@ export function faceOf({ id, status }) {
   };
   const picture = hasPicture(id) && pictures[id];
   if (!picture) {
-    whole.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><g class="body">${pick(BODIES, id, 7)}</g><g class="look">${pick(EYES, id, 101)}</g></svg>`;
+    whole.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><g class="body">${pick(BODIES, id, 7)}</g><g class="bot-gaze">${pick(EYES, id, 101)}</g></svg>`;
     face.style.setProperty("--skin", pick(COLORS, id, 53));
   } else {
     face.classList.add("picture");
     whole.append(image(picture.body ?? picture));
     if (picture.eyes) {
-      const eyes = el("span", "look");
+      const eyes = el("span", "bot-gaze");
       eyes.append(...Object.entries(picture.eyes).map(([mood, src]) => Object.assign(image(src, mood), { hidden: mood !== "usual" })));
       eyes.style.transformOrigin = picture.at.map((part) => `${part}%`).join(" ");
       whole.append(eyes);

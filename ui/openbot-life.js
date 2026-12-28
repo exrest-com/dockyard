@@ -9,7 +9,7 @@ import { pace } from "./pace.js";
 
 const MOVING = 33; // milisekundy między klatkami ruchu
 const RESTING = 240; // i między pytaniami, czy pora na następny
-const MOST = 24;
+const MOST = 24; // tylu naraz się rusza, reszta stoi
 const GLANCE = 140;
 const BLINK = 200;
 const SHUT = 0.35; // w tej części mrugnięcia oczy są zamknięte i wtedy zmienia się mina
@@ -85,9 +85,11 @@ function wear(agent, mood) {
   for (const image of all) image.hidden = image.dataset.mood !== (has ? mood : "usual");
 }
 
+const moodOf = ({ status }) => MOODS[status] ?? "usual";
+
 function paint(agent, now) {
   const blinking = (now - agent.blinked) / BLINK;
-  const mood = now < agent.cheer ? "happy" : (MOODS[agent.status] ?? "usual");
+  const mood = now < agent.cheer ? "happy" : moodOf(agent);
   if (mood !== agent.mood) {
     if (blinking < SHUT) { /* oczy właśnie się zamykają */ }
     else if (blinking < 1 || !agent.eyes) wear(agent, mood);
@@ -131,7 +133,10 @@ export function lively(box) {
   }
   function halt() {
     run(0);
-    for (const { whole, eyes } of crowd) for (const node of [whole, eyes]) if (node) put(node, "");
+    for (const agent of crowd) {
+      for (const node of [agent.whole, agent.eyes]) if (node) put(node, "");
+      wear(agent, moodOf(agent));
+    }
     crowd = [];
     pointer = null;
   }
@@ -140,7 +145,8 @@ export function lively(box) {
     wanted = open;
     if (!open || calm.matches || !isSeen()) return halt();
     const now = performance.now();
-    const nodes = [...box.querySelectorAll(".bot-face")].slice(0, MOST);
+    const watched = gap > 0; // co stało się pod nieobecność, to już nie nowość
+    const nodes = [...box.querySelectorAll(".bot-face")];
     const here = new Set(nodes.map((node) => node.dataset.agent));
     for (const id of known.keys()) if (!here.has(id)) known.delete(id);
     crowd = nodes.map((node) => {
@@ -149,13 +155,13 @@ export function lively(box) {
       known.set(id, agent);
       if (agent.status !== status) {
         // Kto skończył, ten się cieszy. Bez stanu nie wiadomo nic, bo na przykład serwer nie odpowiada.
-        agent.cheer = agent.status === "working" && status === "ready" ? now + CHEER : 0;
+        agent.cheer = watched && agent.status === "working" && status === "ready" ? now + CHEER : 0;
         agent.status = status;
         agent.next = now;
       }
       if (agent.node !== node) {
-        Object.assign(agent, { node, whole: node.firstElementChild, eyes: node.querySelector(".look") });
-        wear(agent, agent.mood || (MOODS[status] ?? "usual"));
+        Object.assign(agent, { node, whole: node.firstElementChild, eyes: node.querySelector(".bot-gaze") });
+        wear(agent, agent.mood || moodOf(agent));
       }
       return agent;
     });
@@ -167,18 +173,19 @@ export function lively(box) {
       asked = now;
       if (!isSeen()) return halt();
     }
+    const seen = crowd.filter(({ node }) => !node.hidden).slice(0, MOST); // kto nie zmieścił się na pasku, ten czeka
     if (pointer?.fresh) {
       pointer.fresh = false;
-      const boxes = crowd.map(({ node }) => node.getBoundingClientRect()); // najpierw same odczyty, potem zmiany
-      crowd.forEach((agent, i) => {
+      const boxes = seen.map(({ node }) => node.getBoundingClientRect()); // najpierw same odczyty, potem zmiany
+      seen.forEach((agent, i) => {
         const { left, top, width, height } = boxes[i];
+        if (!width || !height) return;
         const way = [(pointer.x - left - width / 2) / width, (pointer.y - top - height / 2) / height].map((far) => Math.round(Math.max(-1, Math.min(1, far)) * 4) / 4);
         look(agent, way, now);
       });
     }
     let moves = false;
-    for (const agent of crowd) {
-      if (agent.node.hidden) continue; // nie zmieścił się na pasku
+    for (const agent of seen) {
       if (now >= agent.next) {
         const { from, to, turned } = agent;
         plan(agent, now);

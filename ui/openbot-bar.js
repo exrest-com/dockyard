@@ -142,5 +142,5 @@ export function createOpenbot(box, resized, ready) {
     });
     return at < 0 ? null : { id: seen[at].id, node: nodes[at] };
   }
-  return { draw, widths, show, faceAt };
+  return { draw, widths, show, faceAt, move };
 }
