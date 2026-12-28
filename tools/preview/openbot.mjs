@@ -49,6 +49,13 @@ for (const [name, extra, scheme] of [["dark", {}, "dark"], ["light", top, "light
   await sleep(600); await page.shot(`openbot-busy-${name}`);
 }
 
+/* ---- the picture in the corner: the icon of the installed OpenBot, taken by the program ---- */
+{ const icon = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96"><rect width="96" height="96" rx="22" fill="#7a9"/></svg>'), seen = `const sign = document.querySelector("#sign"), image = sign.querySelector("img"); return { image: image?.offsetWidth ?? 0, high: image?.offsetHeight ?? 0, robot: sign.querySelector("svg").checkVisibility(), asked: calls.filter(([n]) => n === "openbot_icon").length, dot: getComputedStyle(sign, "::after").content }`;
+  const page = await open(crew, { openbot_icon: icon }); let s = await page.run(seen);
+  ok("the icon of OpenBot stands in the corner", s.image === 42 && s.high === 42 && !s.robot && s.asked === 1 && s.dot !== "none", s); await sleep(600); await page.shot("openbot-icon");
+  s = await page.run(`fire("openbot", ${JSON.stringify({ ...crew, installed: false, version: null, running: false, agents: null })}); await new Promise((r) => setTimeout(r, 60)); ${seen}`);
+  ok("and without OpenBot here our own drawing is back", !s.image && s.robot && s.asked === 1, s); }
+
 /* ---- without agents ---- */
 for (const [name, state, extra, scheme, expect] of [
   ["missing", { installed: false, version: null, running: false }, {}, "dark", (s) => s.state === "Nie zainstalowany" && s.version === null && s.title && s.button === "Zobacz OpenBota na GitHubie" && !s.risk && !s.dot],

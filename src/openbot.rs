@@ -2,6 +2,7 @@
 //! proces i to, co sam mówi swoim poleceniem (`crates/openbot`). Uruchamia go wyłącznie kliknięcie człowieka.
 //! Gdy człowiek połączył Dockyard z OpenBotem na serwerze, agenci są stamtąd, a nie z tego komputera.
 
+pub mod chats;
 pub mod faces;
 pub mod folder;
 pub mod notice;
@@ -54,6 +55,7 @@ pub struct OpenBot {
     /// Połączenie z serwerem. To samo leży w Menedżerze poświadczeń Windows.
     link: Mutex<Option<Link>>,
     talks: talks::Talks,
+    chats: chats::Chats,
     /// Z kim ma być otwarte okienko. `None`: lista wszystkich.
     about: Mutex<Option<String>>,
 }
@@ -185,7 +187,7 @@ fn left(since: Option<Instant>, gap: Duration) -> Duration {
 
 pub fn start(app: &AppHandle) {
     let (wake, asked) = channel();
-    app.manage(OpenBot { view: Mutex::default(), wake, link: Mutex::new(secret::read(secret::NAME)), talks: talks::Talks::default(), about: Mutex::default() });
+    app.manage(OpenBot { view: Mutex::default(), wake, link: Mutex::new(secret::read(secret::NAME)), talks: talks::Talks::default(), chats: chats::Chats::default(), about: Mutex::default() });
     talks::resume(app);
     let app = app.clone();
     // Pyta tylko ten wątek, więc nigdy nie działają dwa polecenia naraz.
@@ -204,7 +206,7 @@ pub fn start(app: &AppHandle) {
                     board.see(exe.as_deref(), running, running && ::openbot::scripts_allowed(), ::openbot::version);
                     tell(&app, &board.view);
                 }
-                if board.until_ask(opened || board.link.is_some() && is_open(&app)).is_some_and(|wait| wait.is_zero()) {
+                if board.until_ask(opened || board.link.is_some() && is_close(&app)).is_some_and(|wait| wait.is_zero()) {
                     let (found, whole) = match &board.link {
                         Some(link) => (server::agents(link, REPLY), true),
                         None => {
@@ -218,12 +220,18 @@ pub fn start(app: &AppHandle) {
                     let before = board.view.agents.clone().unwrap_or_default();
                     board.take(found, whole);
                     tell(&app, &board.view);
-                    notice::compare(&app, &before, board.view.agents.as_deref().unwrap_or_default());
+                    let now = board.view.agents.as_deref().unwrap_or_default();
+                    notice::compare(&app, &before, now);
+                    if let Some(link) = &board.link {
+                        chats::follow(&app, link, &before, now);
+                    }
+                } else if let (true, Some(link), Some(now)) = (opened, &board.link, &board.view.agents) {
+                    chats::follow(&app, link, now, now); // lista jest świeża, ale ostatnich słów może jeszcze nie być
                 }
             }
             // Po odczekaniu sprawdzamy od nowa, bo w tym czasie okienko mogło się zamknąć, a widget zniknąć.
             opened = if is_wanted(&app) {
-                match asked.recv_timeout(board.wait(is_open(&app))) {
+                match asked.recv_timeout(board.wait(is_close(&app))) {
                     Ok(opened) => opened,
                     Err(RecvTimeoutError::Timeout) => false,
                     Err(RecvTimeoutError::Disconnected) => return,
@@ -240,6 +248,11 @@ pub fn start(app: &AppHandle) {
 /// Bez okienka i bez widgetu na widocznym pasku nikt na to nie patrzy i nic nie działa.
 fn is_wanted(app: &AppHandle) -> bool {
     is_open(app) || app.state::<Store>().peek(|config| config.replace_taskbar && config.parts.openbot) && !app.state::<Taskbar>().shown.lock().unwrap().is_empty()
+}
+
+/// Ktoś patrzy albo przed chwilą coś napisał, więc serwer warto pytać częściej.
+fn is_close(app: &AppHandle) -> bool {
+    is_open(app) || chats::is_soon(app)
 }
 
 fn is_open(app: &AppHandle) -> bool {
@@ -378,6 +391,13 @@ fn refusal(trouble: Trouble) -> String {
         _ => words::pick("Odpowiedź serwera jest niezrozumiała. Sprawdź, czy połączenie ma w OpenBocie uprawnienie „Tasks” i czy OpenBot na serwerze jest aktualny", "The server's answer makes no sense. Check that the connection has the Tasks permission in OpenBot and that OpenBot on the server is up to date"),
     }
     .into()
+}
+
+/// Ikona OpenBota zainstalowanego na tym komputerze. Czyta ją sam Windows, a w projekcie jej nie ma.
+#[tauri::command]
+pub async fn openbot_icon() -> Option<String> {
+    let read = || crate::shell::icon_png(&::openbot::find()?.to_string_lossy(), 96).ok().map(|png| crate::shell::data_uri(&png));
+    spawn_blocking(read).await.ok().flatten()
 }
 
 /// Uruchamia OpenBota. Działający jest tylko jeden, więc drugie uruchomienie wyciąga jego okno na wierzch.

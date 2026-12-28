@@ -1,14 +1,15 @@
 //! Rozmowy z agentami OpenBota na serwerze: polecenia, które człowiek wpisał w okienku, i odpowiedzi na nie.
-//! OpenBot pokazuje temu połączeniu tylko zadania zaczęte przez nie, więc treść trzymamy u siebie, w jednym pliku
-//! obok ustawień. Rozłączenie serwera ten plik kasuje.
+//! Bez uprawnienia „Chats” OpenBot pokazuje temu połączeniu tylko zadania zaczęte przez nie, więc treść trzymamy u siebie,
+//! w jednym pliku obok ustawień. Rozłączenie serwera ten plik kasuje. Z tym uprawnieniem polecenia idą do głównej rozmowy
+//! agenta (`chats`), a tutaj są tylko do chwili, gdy ją stamtąd odczytamy.
 
-use super::{notice, seconds, OpenBot, REPLY};
+use super::{chats, notice, seconds, OpenBot, REPLY};
 use crate::{
     config::{read_patiently, Store},
     Reply,
 };
 use ::openbot::{
-    server::{self, Link, No, Stage, To},
+    server::{self, By, Line, Link, No, Sent, Stage, To},
     Trouble,
 };
 use serde::{Deserialize, Serialize};
@@ -46,6 +47,12 @@ const DAY: u64 = 24 * 60 * 60;
 const WEEK: u64 = 7 * DAY;
 /// Tyle po odpowiedzi agent uchodzi jeszcze za zajętego naszym poleceniem.
 const JUST: u64 = 150;
+/// Tyle mogą się różnić zegary tego komputera i serwera, gdy nie wiadomo, czy wiadomość dotarła. Dawna o tej samej treści to jeszcze nie ona.
+const SKEW: u64 = 60;
+/// To samo, gdy serwer ją przyjął. Wtedy na pewno jest w rozmowie, więc pomyłka niczego nie gubi.
+const LOOSE: u64 = 10 * 60;
+/// Po tylu sekundach przyjętej nie szukamy już w rozmowie.
+const SETTLED: u64 = 2 * 60;
 
 #[derive(Default)]
 pub struct Talks {
@@ -67,6 +74,12 @@ pub struct Talk {
     said: Vec<Said>,
     /// Jest odpowiedź, której nikt nie widział.
     unread: bool,
+    /// Od kiedy czekamy na odpowiedź w głównej rozmowie.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    awaits: Option<u64>,
+    /// Najnowsza wiadomość, jaką wtedy znaliśmy (jej czas z serwera). Odpowiedzią może być tylko późniejsza.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    after: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -77,6 +90,9 @@ struct Said {
     /// Dokąd poszło za pierwszym razem. Powtórka musi iść tam samo, bo inaczej OpenBot nie pozna, że to powtórka.
     #[serde(default)]
     target: Option<Target>,
+    /// To samo co w `Talk`, z chwili pierwszego wysłania do głównej rozmowy. Wcześniejsza o tej samej treści to nie ona.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    after: Option<String>,
     /// Od kiedy czekamy na odpowiedź.
     #[serde(default)]
     since: u64,
@@ -97,6 +113,8 @@ struct Said {
 enum Target {
     NewTask,
     Task(String),
+    /// Główna rozmowa agenta, ta sama co w OpenBocie.
+    Chat,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -117,25 +135,82 @@ impl Talk {
     }
 
     fn add(&mut self, request: String, text: String, at: u64) {
-        self.said.push(Said { request, text, at, target: None, since: at, receipt: None, state: State::Sending, answer: None, ended: None, why: None });
+        self.said.push(Said { request, text, at, target: None, after: None, since: at, receipt: None, state: State::Sending, answer: None, ended: None, why: None });
         let extra = self.said.len().saturating_sub(KEPT);
         self.said.drain(..extra);
     }
 
-    /// Najstarsze polecenie, które czeka na wysłanie, i dokąd ma iść.
-    fn next(&mut self) -> Option<(String, String, Target)> {
-        let usual = self.task.clone().map_or(Target::NewTask, Target::Task);
+    /// Najstarsze polecenie, które czeka na wysłanie, i dokąd ma iść. `newest`: czas najnowszej znanej wiadomości w głównej rozmowie.
+    fn next(&mut self, chat: bool, newest: Option<String>) -> Option<(String, String, Target)> {
+        let usual = if chat { Target::Chat } else { self.task.clone().map_or(Target::NewTask, Target::Task) };
         let said = self.said.iter_mut().find(|said| said.state == State::Sending)?;
-        Some((said.request.clone(), said.text.clone(), said.target.get_or_insert(usual).clone()))
+        if said.target.is_none() && chat {
+            said.after = newest.clone();
+        }
+        let target = said.target.get_or_insert(usual).clone();
+        if target == Target::Chat {
+            self.after = newest;
+        }
+        Some((said.request.clone(), said.text.clone(), target))
+    }
+
+    /// Najstarsze polecenie nie wyszło. Dokąd miało iść, zostaje bez zmian.
+    fn give_up(&mut self, no: &No) {
+        if let Some(said) = self.said.iter_mut().find(|said| said.state == State::Sending) {
+            (said.state, said.why) = (State::Unsent, Some(why(no)));
+        }
     }
 
     /// Serwer przyjął polecenie.
     fn sent(&mut self, request: &str, target: Target, receipt: String, now: u64) {
         let Some(said) = self.find(request) else { return };
         (said.state, said.since, said.receipt, said.target) = (State::Going, now, Some(receipt.clone()), Some(target.clone()));
-        if target == Target::NewTask {
-            self.task.get_or_insert(receipt);
+        match target {
+            Target::NewTask => drop(self.task.get_or_insert(receipt)),
+            Target::Chat => self.awaits = Some(now),
+            Target::Task(_) => {}
         }
+    }
+
+    /// Wiadomości, które widać już w rozmowie z OpenBota, nie są tu potrzebne drugi raz.
+    fn settle(&mut self, lines: &[Line], now: u64) {
+        let plain = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
+        let mut awaits = self.awaits;
+        // Dwa razy to samo „tak” to dwie wiadomości, a ta ze znanym numerem należy do swojego polecenia.
+        let mut found: HashSet<String> = self.said.iter().filter_map(|said| said.receipt.clone()).collect();
+        self.said.retain(|said| {
+            let lost = said.state == State::Unsent;
+            // Przy innych powodach serwer odmówił, więc takiej wiadomości na pewno tam nie ma.
+            let unsure = !lost || matches!(said.why.as_deref(), Some("away" | "unclear"));
+            if said.target != Some(Target::Chat) || said.state == State::Sending || !unsure {
+                return true;
+            }
+            let late = |line: &Line| said.after.as_ref().map_or(line.at + if lost { SKEW } else { LOOSE } >= said.at, |after| line.stamp > *after);
+            let is_it = |line: &&Line| line.by == By::Person && (said.receipt.as_ref() == Some(&line.id) || !found.contains(&line.id) && late(line) && plain(&line.text) == plain(&said.text));
+            let there = lines.iter().find(is_it).map(|line| line.id.clone());
+            let is_there = there.is_some();
+            found.extend(there);
+            if is_there && lost {
+                awaits = Some(now); // jednak dotarło
+            }
+            // OpenBot mógł zmienić treść, na przykład zasłonić adres e-mail.
+            !(is_there || said.state == State::Going && said.since + SETTLED < now)
+        });
+        self.awaits = awaits;
+    }
+
+    /// Agent jest wolny. `last` to ostatnia wiadomość w rozmowie, jeśli jest od niego. `ended`: właśnie skończył pracę, więc
+    /// to odpowiedź także na polecenie, którego w rozmowie nie widać. `None`: nikt nie czekał na odpowiedź.
+    fn answered(&mut self, last: Option<&Line>, ended: bool) -> Option<bool> {
+        let since = self.awaits?;
+        // Gdy rozmowa nie była jeszcze znana, zostaje porównanie zegarów.
+        let fresh = |line: &Line| self.after.as_ref().map_or(line.at + SKEW >= since, |after| line.stamp > *after);
+        let done = last.is_some_and(fresh) && !self.said.iter().any(|said| said.target == Some(Target::Chat) && (said.state == State::Sending || said.state == State::Going && !ended));
+        if done {
+            self.said.retain(|said| said.is_task() || said.state != State::Going);
+            (self.awaits, self.after, self.unread) = (None, None, true);
+        }
+        Some(done)
     }
 
     /// Co wynika z pytania o odpowiedź. `true`: jest o czym powiedzieć człowiekowi.
@@ -176,7 +251,14 @@ impl Talk {
     }
 
     fn is_ours(&self, now: u64) -> bool {
-        self.said.iter().any(|said| matches!(said.state, State::Sending | State::Going | State::NeedsPerson) || said.ended.is_some_and(|at| at + JUST > now))
+        self.said.iter().any(|said| said.is_task() && matches!(said.state, State::Sending | State::Going | State::NeedsPerson) || said.ended.is_some_and(|at| at + JUST > now))
+    }
+}
+
+impl Said {
+    /// O zadanie można spytać osobno, a o wiadomość w głównej rozmowie nie.
+    fn is_task(&self) -> bool {
+        self.target != Some(Target::Chat)
     }
 }
 
@@ -242,6 +324,7 @@ fn unread(all: &BTreeMap<String, Talk>) -> Vec<String> {
 
 /// Inny serwer to inni agenci i inne zadania.
 pub fn forget(app: &AppHandle) {
+    chats::forget(app);
     *all(app) = Some(BTreeMap::new());
     let _ = fs::remove_file(file(app));
     let _ = app.emit("openbot-talk", "");
@@ -253,6 +336,26 @@ pub fn is_ours(app: &AppHandle, agent: &str) -> bool {
     all(app).as_ref().and_then(|all| all.get(agent)).is_some_and(|talk| talk.is_ours(seconds()))
 }
 
+/// Rozmowa z OpenBota jest świeżo odczytana.
+pub fn settle(app: &AppHandle, agent: &str, lines: &[Line]) {
+    let some = all(app).as_ref().is_some_and(|all| all.contains_key(agent));
+    if some {
+        change(app, agent, |talk| talk.settle(lines, seconds()));
+    }
+}
+
+/// Agent jest wolny. `Some(true)`: właśnie odpowiedział na to, co człowiek napisał stąd. `None`: nic takiego nie było.
+pub fn answered(app: &AppHandle, agent: &str, last: Option<&Line>, ended: bool) -> Option<bool> {
+    let some = all(app).as_ref().is_some_and(|all| all.contains_key(agent));
+    some.then(|| change(app, agent, |talk| talk.answered(last, ended)))?
+}
+
+/// Agenci, na których odpowiedź w głównej rozmowie ktoś czeka, i od ilu sekund.
+pub fn waiting(app: &AppHandle) -> Vec<(String, u64)> {
+    let now = seconds();
+    all(app).iter().flatten().filter_map(|(id, talk)| Some((id.clone(), now.saturating_sub(talk.awaits?)))).filter(|(_, age)| *age < WEEK).collect()
+}
+
 /// Po starcie programu: wraca do czekania na odpowiedzi.
 pub fn resume(app: &AppHandle) {
     let app = app.clone();
@@ -261,14 +364,14 @@ pub fn resume(app: &AppHandle) {
         while all(&app).is_none() {
             thread::sleep(SELDOM);
         }
-        let going: Vec<_> = all(&app).iter().flatten().flat_map(|(id, talk)| talk.said.iter().filter(|said| matches!(said.state, State::Going | State::NeedsPerson)).map(|said| (id.clone(), said.request.clone()))).collect();
+        let going: Vec<_> = all(&app).iter().flatten().flat_map(|(id, talk)| talk.said.iter().filter(|said| said.is_task() && matches!(said.state, State::Going | State::NeedsPerson)).map(|said| (id.clone(), said.request.clone()))).collect();
         for (agent, request) in going {
             follow(&app, agent, request);
         }
     });
 }
 
-fn link(app: &AppHandle) -> Option<Link> {
+pub fn link(app: &AppHandle) -> Option<Link> {
     app.state::<OpenBot>().link.lock().unwrap().clone()
 }
 
@@ -279,7 +382,7 @@ fn number() -> String {
     format!("dockyard-{nanos:x}-{:x}-{:x}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
 }
 
-fn why(no: &No) -> String {
+pub fn why(no: &No) -> String {
     match no {
         No::Trouble(Trouble::Refused) => "refused".into(),
         No::Trouble(Trouble::Away) => "away".into(),
@@ -295,16 +398,23 @@ fn deliver(app: &AppHandle, link: &Link, agent: &str) {
     if self::link(app).as_ref() != Some(link) {
         return;
     }
-    let Some((request, text, mut target)) = change(app, agent, Talk::next) else { return };
+    // Bez tej odpowiedzi nie wiadomo, dokąd wysłać.
+    let chat = match chats::allowed(app, link) {
+        Ok(chat) => chat,
+        Err(trouble) => return change(app, agent, |talk| talk.give_up(&No::Trouble(trouble))),
+    };
+    let newest = chats::newest(app, agent);
+    let Some((request, text, mut target)) = change(app, agent, |talk| talk.next(chat, newest)) else { return };
     let send = |target: &Target| {
         let to = match target {
             Target::NewTask => To::Agent(agent),
             Target::Task(task) => To::Task(task),
+            Target::Chat => return server::say(link, agent, &text, &request, TAKING).map(|id| Sent { receipt: id.unwrap_or_default(), stage: Stage::Going }),
         };
         server::send(link, to, &text, &request, TAKING)
     };
     let mut sent = send(&target);
-    if target != Target::NewTask && sent == Err(No::Code("not_found".into())) {
+    if matches!(target, Target::Task(_)) && sent == Err(No::Code("not_found".into())) {
         // Tamto zadanie ktoś usunął w OpenBocie, więc zaczynamy nowe.
         target = Target::NewTask;
         change(app, agent, |talk| {
@@ -320,8 +430,13 @@ fn deliver(app: &AppHandle, link: &Link, agent: &str) {
     }
     match sent {
         Ok(sent) => {
+            let into_chat = target == Target::Chat;
             change(app, agent, |talk| talk.sent(&request, target, sent.receipt, seconds()));
-            follow(app, agent.to_owned(), request);
+            if into_chat {
+                chats::renew(app, link, agent);
+            } else {
+                follow(app, agent.to_owned(), request);
+            }
             super::wake(app, true); // twarz agenta ma od razu pokazać, że pracuje
         }
         Err(no) => change(app, agent, |talk| {
@@ -394,14 +509,29 @@ fn watch(app: &AppHandle, agent: &str, request: &str) {
     }
 }
 
+/// Polecenia wysłane stąd i, jeśli połączenie na to pozwala, cała rozmowa z OpenBota.
+#[derive(Default, Serialize)]
+pub struct Whole {
+    #[serde(flatten)]
+    talk: Talk,
+    /// `None`: jeszcze nie wiadomo.
+    allowed: Option<bool>,
+    chat: Option<chats::View>,
+}
+
 /// Rozmowa z agentem. `seen`: człowiek właśnie na nią patrzy.
 #[tauri::command]
-pub async fn openbot_talk(app: AppHandle, agent: String, seen: bool) -> Talk {
+pub async fn openbot_talk(app: AppHandle, agent: String, seen: bool) -> Whole {
     let read = move || {
         if seen && all(&app).as_ref().and_then(|all| all.get(&agent)).is_some_and(|talk| talk.unread) {
             change(&app, &agent, |talk| talk.unread = false);
         }
-        all(&app).as_ref().and_then(|all| all.get(&agent)).cloned().unwrap_or_default()
+        if seen {
+            chats::look(&app, &agent);
+        }
+        let talk = all(&app).as_ref().and_then(|all| all.get(&agent)).cloned().unwrap_or_default();
+        let allowed = chats::known(&app);
+        Whole { talk, allowed, chat: (allowed == Some(true)).then(|| chats::view(&app, &agent)) }
     };
     spawn_blocking(read).await.unwrap_or_default()
 }
@@ -477,7 +607,7 @@ mod tests {
         assert_eq!((talk.said.len(), talk.said[0].request.as_str(), talk.unread), (1, "w", false));
         assert!(talk.hear("w", Stage::Done(Some("też".into())), 130) && talk.unread);
         talk.add("e".into(), "Coś innego".into(), 140);
-        assert_eq!(talk.next().unwrap().2, Target::NewTask);
+        assert_eq!(talk.next(false, None).unwrap().2, Target::NewTask);
         talk.said.retain(|said| said.request == "w");
         talk.fresh();
         assert_eq!(talk, Talk::default()); // pusta znika z pliku
@@ -500,26 +630,122 @@ mod tests {
     fn orders_go_one_by_one_to_the_same_task() {
         let mut talk = asked();
         talk.add("r".into(), "I tylko grudzień".into(), 101);
-        assert_eq!(talk.next().unwrap(), ("q".into(), "Zrób to".into(), Target::NewTask));
+        assert_eq!(talk.next(false, None).unwrap(), ("q".into(), "Zrób to".into(), Target::NewTask));
         talk.sent("q", Target::NewTask, "zadanie".into(), 102);
-        let (request, _, target) = talk.next().unwrap();
+        let (request, _, target) = talk.next(false, None).unwrap();
         assert_eq!((request.as_str(), &target), ("r", &Target::Task("zadanie".into())));
         talk.sent("r", target, "dalej".into(), 103);
-        assert!(talk.next().is_none() && talk.task.as_deref() == Some("zadanie"));
+        assert!(talk.next(false, None).is_none() && talk.task.as_deref() == Some("zadanie"));
     }
 
     #[test]
     fn a_repeated_order_goes_where_it_went_before() {
         let mut talk = asked();
-        talk.next();
+        talk.next(false, None);
         talk.find("q").unwrap().state = State::Unsent; // nie wiadomo, czy dotarło
         talk.add("r".into(), "Inne".into(), 101);
-        assert_eq!(talk.next().unwrap().2, Target::NewTask);
+        assert_eq!(talk.next(false, None).unwrap().2, Target::NewTask);
         talk.sent("r", Target::NewTask, "drugie".into(), 102);
         talk.find("q").unwrap().state = State::Sending;
-        assert_eq!(talk.next().unwrap(), ("q".into(), "Zrób to".into(), Target::NewTask));
+        assert_eq!(talk.next(true, None).unwrap(), ("q".into(), "Zrób to".into(), Target::NewTask), "powtórka idzie tam, gdzie poszła");
         talk.sent("q", Target::NewTask, "pierwsze".into(), 90_000);
         assert_eq!((talk.task.as_deref(), talk.said[0].since), (Some("drugie"), 90_000));
+    }
+
+    fn line(id: &str, by: By, text: &str, at: u64) -> Line {
+        Line { id: id.into(), by, text: text.into(), at, stamp: format!("{at:05}") }
+    }
+
+    /// Wiadomość wysłana do głównej rozmowy jest u nas tylko do chwili, gdy widać ją w OpenBocie.
+    #[test]
+    fn what_is_already_in_the_chat_is_not_kept_twice() {
+        let mut talk = asked();
+        assert_eq!(talk.next(true, None).unwrap().2, Target::Chat);
+        talk.settle(&[line("m", By::Person, "Zrób to", 100)], 100);
+        assert_eq!(talk.said.len(), 1, "jeszcze się wysyła");
+        talk.sent("q", Target::Chat, "m-1".into(), 101);
+        assert!(talk.awaits == Some(101) && talk.task.is_none() && !talk.is_ours(102));
+        talk.settle(&[line("m-0", By::Agent, "Zrób to", 101), line("m-2", By::Person, "Zrób tamto", 101)], 102);
+        let last = line("m-3", By::Agent, "Zrobione", 103);
+        assert_eq!((talk.said.len(), talk.answered(Some(&last), false)), (1, Some(false)), "ta sama treść od agenta to nie to");
+        talk.settle(&[line("m-1", By::Person, "[zasłonięte]", 101)], 103);
+        assert!(talk.said.is_empty());
+        assert_eq!((talk.answered(None, false), talk.unread), (Some(false), false));
+        assert_eq!((talk.answered(Some(&last), false), talk.unread, talk.answered(Some(&last), false)), (Some(true), true, None));
+    }
+
+    /// Kto pisze „tak” dwa razy, wysyła dwie wiadomości, a dawne słowa agenta nie są odpowiedzią na nową.
+    #[test]
+    fn older_messages_are_not_taken_for_new_ones() {
+        let mut talk = asked();
+        talk.next(true, Some("00090".into()));
+        talk.sent("q", Target::Chat, String::new(), 101);
+        assert_eq!(talk.answered(Some(&line("m-0", By::Agent, "Dawne", 90)), false), Some(false));
+        talk.settle(&[line("m-1", By::Person, "Zrób to", 89)], 102);
+        assert_eq!(talk.said.len(), 1, "ta sama treść, ale sprzed wysłania");
+
+        // Dwa takie same bez wieści o losie i jedna wiadomość w rozmowie: drugą człowiek musi ponowić.
+        talk.add("r".into(), "Zrób to".into(), 103);
+        talk.next(true, Some("00090".into()));
+        talk.find("r").unwrap().state = State::Unsent;
+        talk.find("r").unwrap().why = Some("away".into());
+        talk.settle(&[line("m-2", By::Person, "Zrób to", 101)], 104);
+        assert_eq!(talk.said.iter().map(|said| said.request.as_str()).collect::<Vec<_>>(), ["r"]);
+        // Serwer odmówił, więc na pewno jej tam nie ma.
+        talk.find("r").unwrap().why = Some("rate_limited".into());
+        talk.settle(&[line("m-4", By::Person, "Zrób to", 104)], 105);
+        assert_eq!(talk.said.len(), 1);
+        assert_eq!(talk.answered(Some(&line("m-5", By::Agent, "Zrobione", 105)), false), Some(true));
+        assert!(talk.after.is_none());
+
+        // Pierwsze „tak” przepadło, a drugie dotarło i ma swój numer.
+        let mut talk = asked();
+        talk.next(true, Some("00090".into()));
+        talk.give_up(&No::Trouble(Trouble::Away));
+        talk.add("r".into(), "Zrób to".into(), 103);
+        talk.next(true, Some("00090".into()));
+        talk.sent("r", Target::Chat, "m-2".into(), 104);
+        talk.settle(&[line("m-2", By::Person, "Zrób to", 104)], 105);
+        assert_eq!(talk.said.iter().map(|said| said.request.as_str()).collect::<Vec<_>>(), ["q"]);
+    }
+
+    /// Samego „?” nie znajdziemy w rozmowie, ale odpowiedź na nie ma być zauważona raz i od razu.
+    #[test]
+    fn an_answer_to_an_unseen_message_is_told_once() {
+        let mut talk = asked();
+        talk.next(true, Some("00090".into()));
+        talk.sent("q", Target::Chat, String::new(), 101);
+        let last = line("m-1", By::Agent, "Zrobione", 120);
+        assert_eq!(talk.answered(Some(&last), false), Some(false), "może jeszcze pracować");
+        assert_eq!((talk.answered(Some(&last), true), talk.unread), (Some(true), true));
+        assert!(talk.said.is_empty() && talk.answered(Some(&last), true).is_none());
+    }
+
+    #[test]
+    fn an_order_with_an_unknown_fate_is_found_in_the_chat() {
+        let mut talk = asked();
+        talk.next(true, None);
+        talk.find("q").unwrap().state = State::Unsent;
+        talk.find("q").unwrap().why = Some("unclear".into());
+        talk.settle(&[line("m", By::Person, "Inne", 101), line("m-0", By::Person, "Zrób to", 30)], 9_000);
+        assert_eq!(talk.said.len(), 1, "niewysłana czeka, aż człowiek ją ponowi");
+        talk.settle(&[line("m", By::Person, " Zrób\nto", 101)], 200);
+        assert_eq!((talk.said.len(), talk.awaits), (0, Some(200)));
+        let mut talk = asked();
+        talk.give_up(&No::Trouble(Trouble::Away));
+        assert_eq!((talk.said[0].state, talk.said[0].why.as_deref(), &talk.said[0].target), (State::Unsent, Some("away"), &None), "dokąd wysłać, okaże się przy powtórce");
+        // Przyjętej nie szukamy bez końca, a zadań osobnych to nie dotyczy.
+        let mut talk = asked();
+        talk.next(true, None);
+        talk.sent("q", Target::Chat, String::new(), 100);
+        talk.settle(&[], 150);
+        assert_eq!(talk.said.len(), 1);
+        talk.settle(&[], 400);
+        assert!(talk.said.is_empty());
+        let mut talk = asked();
+        talk.sent("q", Target::NewTask, "r".into(), 100);
+        talk.settle(&[line("r", By::Person, "Zrób to", 100)], 9_000);
+        assert_eq!((talk.said.len(), talk.answered(None, false)), (1, None));
     }
 
     #[test]

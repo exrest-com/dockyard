@@ -1,7 +1,7 @@
 //! Karteczki przy pasku: agent OpenBota odpowiedział, czeka na człowieka albo skończył pracę. Okno powstaje dopiero
 //! z pierwszą karteczką, nie zabiera klawiatury i znika, gdy długo nie jest potrzebne (`spare`).
 
-use super::{is_open, name_of, talks, OpenBot};
+use super::{chats, is_open, name_of, talks, OpenBot};
 use crate::{bar_line, config::Store, middle_of, overlay, preview::Area, show_popup_about, spare, win, Line, Popup, PopupTurn, Reply};
 use ::openbot::{server::Stage, Agent, Status};
 use serde::Serialize;
@@ -52,10 +52,20 @@ pub fn answered(app: &AppHandle, agent: &str, stage: &Stage) {
     show(app, agent, kind, text);
 }
 
+/// Ostatnie słowa agenta, który właśnie skończył.
+pub fn said(app: &AppHandle, agent: &str, text: Option<String>) {
+    show(app, agent, Kind::Answer, text.as_deref().map(short));
+}
+
+pub fn finished(app: &AppHandle, agent: &str) {
+    show(app, agent, Kind::Finished, None);
+}
+
 /// Porównuje dwie kolejne listy agentów.
 pub fn compare(app: &AppHandle, before: &[Agent], now: &[Agent]) {
     for (id, kind) in news(before, now) {
-        if !talks::is_ours(app, id) {
+        // Gdy widać rozmowy, zamiast „Praca skończona” lepiej pokazać, co agent powiedział.
+        if !talks::is_ours(app, id) && !(kind == Kind::Finished && chats::ends(app, id)) {
             show(app, id, kind, None);
         }
     }
@@ -76,7 +86,7 @@ fn news<'a>(before: &[Agent], now: &'a [Agent]) -> Vec<(&'a str, Kind)> {
 }
 
 /// Początek odpowiedzi jednym ciągiem, bez znaków, którymi modele oznaczają pogrubienia i nagłówki.
-fn short(text: &str) -> String {
+pub fn short(text: &str) -> String {
     let plain = text.replace(['*', '`', '#'], "");
     let line = plain.split_whitespace().collect::<Vec<_>>().join(" ");
     if line.chars().count() <= SHORT { line } else { line.chars().take(SHORT).chain(['…']).collect() }

@@ -15,7 +15,6 @@ const FOLDER = '<path d="M3 6.200a1.700 1.700 0 0 1 1.700-1.700h3l1.700 2h5.900A
 export function createFaces({ row, say, changed }) {
   const node = el("div", "faces-look");
   const grid = el("div", "faces-grid", { role: "radiogroup", ariaLabel: t("Agent", "Agent") });
-  const file = el("input", "", { type: "file", accept: "image/*", hidden: true });
   const pick = el("button", "quiet", { type: "button", textContent: t("Wybierz plik", "Choose a file") });
   const back = el("button", "quiet", { type: "button", textContent: t("Usuń ten obrazek", "Remove this picture") });
   const tip = el("p", "tip", { textContent: t(
@@ -24,7 +23,7 @@ export function createFaces({ row, say, changed }) {
   ) });
   const move = lively(grid);
   const acts = el("div", "faces-acts");
-  acts.append(pick, back, file);
+  acts.append(pick, back);
 
   /* ---- folder dla wszystkich ---- */
 
@@ -56,7 +55,7 @@ export function createFaces({ row, say, changed }) {
     shared.title = folder?.path ?? "";
     choose.textContent = folder ? t("Zmień", "Change") : t("Wybierz folder", "Choose a folder");
     drop.hidden = !folder;
-    choose.ariaDisabled = String(asking); // wyłączony guzik zgubiłby klawiaturę
+    for (const one of [choose, pick]) one.ariaDisabled = String(asking); // wyłączony guzik zgubiłby klawiaturę
   }
   async function change(command) {
     if (asking) return; // okno wyboru jest już otwarte
@@ -112,8 +111,8 @@ export function createFaces({ row, say, changed }) {
   }
 
   const send = (id, image) => invoke("openbot_face", { id, image }).then(() => say(""), (reason) => say(String(reason)));
-  async function take(from) {
-    const id = chosen; // obrazek może się długo wczytywać, a ktoś wybierze w tym czasie innego agenta
+  /** Obrazek może się długo wczytywać, a ktoś wybierze w tym czasie innego agenta. */
+  async function take(from, id = chosen) {
     if (!from || !id) return;
     try {
       await send(id, await cutout(from));
@@ -129,15 +128,25 @@ export function createFaces({ row, say, changed }) {
     const at = agents.findIndex(({ id }) => id === chosen);
     select(agents[(at + way + agents.length) % agents.length].id);
   });
-  pick.addEventListener("click", () => file.click());
+  /** Okno wyboru otwiera program, bo tylko on zobaczy, czy obok obrazka leżą oczy i miny. Taką postać zapisuje sam. */
+  pick.addEventListener("click", async () => {
+    const id = chosen;
+    if (asking || !id) return;
+    asking = true;
+    say("");
+    dressFolder();
+    const still = await invoke("openbot_face_pick", { id }).catch((reason) => say(String(reason)));
+    asking = false;
+    dressFolder();
+    if (!still) return;
+    const text = atob(still);
+    // Zdjęcia przeglądarka poznaje sama, a SVG tylko po nazwie rodzaju.
+    const type = /^(\xef\xbb\xbf)?\s*</.test(text) ? "image/svg+xml" : "";
+    take(new Blob([Uint8Array.from(text, (letter) => letter.charCodeAt(0))], { type }), id);
+  });
   back.addEventListener("click", () => {
     send(chosen, null);
     current()?.focus({ preventScroll: true });
-  });
-  file.addEventListener("change", () => {
-    const [one] = file.files;
-    file.value = "";
-    take(one);
   });
   addEventListener("paste", (event) => {
     if (!node.checkVisibility() || event.target.closest?.("input, textarea")) return;

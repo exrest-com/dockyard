@@ -1,4 +1,5 @@
-/** Rozmowa z jednym agentem OpenBota na serwerze, w okienku. Treść trzyma i wysyła src/openbot/talks.rs.
+/** Rozmowa z jednym agentem OpenBota na serwerze, w okienku. Treść trzyma i wysyła src/openbot/talks.rs, a całą rozmowę
+ *  z OpenBota, jeśli połączenie na nią pozwala, składa src/openbot/chats.rs.
  *
  *  const talk = createTalk({ find, closed });
  *  talk.open(id, straight);   // `straight`: prosto z paska albo z karteczki, a nie z listy
@@ -6,6 +7,7 @@
  *  `find(id)` podaje agenta z listy, `closed()` woła po powrocie do listy */
 import { el, invoke, listen } from "./common.js";
 import { format } from "./format.js";
+import { settings } from "./gear.js";
 import { faceOf } from "./openbot-faces.js";
 import { lively } from "./openbot-life.js";
 import { doing } from "./openbot-words.js";
@@ -18,6 +20,24 @@ const when = (seconds) => {
   const at = new Date(seconds * 1000);
   return (at.toDateString() === new Date().toDateString() ? time : day).format(at);
 };
+
+const weekday = new Intl.DateTimeFormat(document.documentElement.lang || "pl", { weekday: "long", day: "numeric", month: "long" });
+const PAUSE = 60 * 60; // po takiej przerwie w rozmowie znów widać godzinę
+/** „Dziś, 12:40”, „Wczoraj, 9:05” albo „piątek, 25 grudnia, 9:05”. */
+function caption(seconds) {
+  const at = new Date(seconds * 1000);
+  const days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) / 86_400_000);
+  return `${days === 0 ? t("Dziś", "Today") : days === 1 ? t("Wczoraj", "Yesterday") : weekday.format(at)}, ${time.format(at)}`;
+}
+
+/** Czemu nie widać całej rozmowy i gdzie to zmienić. */
+export function hint() {
+  const node = el("div", "hint");
+  const show = el("button", "again", { type: "button", textContent: t("Pokaż, jak to włączyć", "Show how to turn it on") });
+  show.addEventListener("click", () => settings("openbot"));
+  node.append(el("p", "", { textContent: t("Rozmów z OpenBota tu nie widać, bo połączenie nie ma uprawnienia „Chats”.", "The chats from OpenBot are not shown here, because the connection does not have the Chats permission.") }), show);
+  return node;
+}
 
 /** Powody z OpenBota i z połączenia zamienione na zdania. */
 function reason(why) {
@@ -40,7 +60,10 @@ export function createTalk({ find, closed }) {
   let agent = null; // numer
   let direct = false;
   let said = [];
+  let chat = null; // cała rozmowa z OpenBota
+  let allowed = null; // czy połączenie na nią pozwala
   let drawn = "";
+  let first = ""; // najstarsza pokazana wiadomość
   let face = "";
   let turn = 0;
   const drafts = new Map();
@@ -57,6 +80,44 @@ export function createTalk({ find, closed }) {
     if (key !== face) $("face").replaceChildren(faceOf({ id: agent, status: now?.status }));
     face = key;
     move(true);
+    if (chat) show(); // na końcu rozmowy widać, czy agent pracuje
+  }
+
+  function message({ by, text: words, at }) {
+    if (by === "person") return el("div", "mine", { textContent: words, title: when(at) });
+    if (by === "system") return el("p", "state", { textContent: words, title: when(at) });
+    const node = el("div", `answer ${by}`, { title: when(at) });
+    if (by === "other") node.append(el("p", "state", { textContent: t("Od innego agenta", "From another agent") }));
+    node.append(...format(words));
+    return node;
+  }
+
+  /** Rozmowa z OpenBota, a pod nią to, czego jeszcze w niej nie widać. */
+  function whole(busy) {
+    const nodes = [];
+    if (chat.more) {
+      const older = el("button", "again older", { type: "button", textContent: t("Wcześniejsze wiadomości", "Earlier messages") });
+      older.addEventListener("click", async () => {
+        if (older.ariaDisabled === "true") return;
+        older.ariaDisabled = "true";
+        older.textContent = t("Pobieram…", "Fetching…");
+        await order("openbot_older", { agent }); // po nowych wiadomościach ten guzik jest już zastąpiony drugim
+        older.ariaDisabled = "false";
+        older.textContent = t("Wcześniejsze wiadomości", "Earlier messages");
+      });
+      nodes.push(older);
+    }
+    let last = 0;
+    for (const line of chat.lines) {
+      if (line.at - last > PAUSE || new Date(line.at * 1000).toDateString() !== new Date(last * 1000).toDateString()) nodes.push(el("p", "day", { textContent: caption(line.at) }));
+      last = line.at;
+      nodes.push(message(line));
+    }
+    nodes.push(...said.flatMap(bubble));
+    if (chat.trouble) nodes.push(el("p", "state bad", { textContent: ["refused", "access_denied", "not_found"].includes(chat.trouble) ? reason(chat.trouble) : t("Nie udało się pobrać nowych wiadomości z OpenBota. Dockyard spróbuje jeszcze raz.", "The new messages could not be fetched from OpenBot. Dockyard will try again.") }));
+    else if (busy && !said.length) nodes.push(el("p", "state going", { textContent: t("Agent pracuje…", "The agent is working…") }));
+    if (nodes.length) return nodes;
+    return [chat.loading ? el("p", "empty state going", { textContent: t("Pobieram rozmowę z OpenBota…", "Fetching the chat from OpenBot…") }) : el("p", "empty", { textContent: t("Nie ma tu jeszcze żadnej wiadomości. Napisz pierwszą, a zobaczysz ją też w OpenBocie.", "There are no messages here yet. Write the first one, and you will see it in OpenBot as well.") })];
   }
 
   function bubble(one) {
@@ -88,22 +149,27 @@ export function createTalk({ find, closed }) {
   }
 
   function show() {
-    const next = JSON.stringify([agent, said]);
+    const busy = Boolean(chat) && find(agent)?.status === "working";
+    const next = JSON.stringify([agent, said, chat, allowed, busy]);
     // To, na co jeszcze czekamy, zostaje także w nowej rozmowie, więc bez niczego skończonego nie ma co zaczynać.
-    $("fresh").hidden = said.every(({ state }) => ["sending", "going", "needsPerson"].includes(state)) || said.some(({ state }) => state === "sending");
+    $("fresh").hidden = Boolean(chat) || said.every(({ state }) => ["sending", "going", "needsPerson"].includes(state)) || said.some(({ state }) => state === "sending");
     if (next === drawn) return;
-    const low = log.scrollHeight - log.scrollTop - log.clientHeight < 50;
+    const below = log.scrollHeight - log.scrollTop;
+    const low = below - log.clientHeight < 50;
     const same = drawn.startsWith(JSON.stringify([agent]).slice(0, -1));
     drawn = next;
-    log.replaceChildren(...(said.length ? said.flatMap(bubble) : [el("p", "empty", { textContent: t("Napisz, co agent ma zrobić. Zajmie się tym jako osobnym zadaniem, a odpowiedź pojawi się tutaj.", "Write what the agent should do. It takes it as a separate task, and the answer appears here.") })]));
-    if (low || !same) log.scrollTop = log.scrollHeight;
+    const longer = first && chat && chat.lines[0]?.id !== first && chat.lines.some(({ id }) => id === first);
+    first = chat?.lines[0]?.id ?? "";
+    log.replaceChildren(...(allowed === false ? [hint()] : []), ...(chat ? whole(busy) : said.length ? said.flatMap(bubble) : [el("p", "empty", { textContent: t("Napisz, co agent ma zrobić. Zajmie się tym jako osobnym zadaniem, a odpowiedź pojawi się tutaj.", "Write what the agent should do. It takes it as a separate task, and the answer appears here.") })]));
+    if (longer) log.scrollTop = log.scrollHeight - below; // starsze przybyły na górze, a czytany wiersz zostaje na miejscu
+    else if (low || !same) log.scrollTop = log.scrollHeight;
   }
 
   async function read() {
     const [mine, id] = [(turn += 1), agent];
     const talk = await invoke("openbot_talk", { agent: id, seen: true }).catch(() => null);
     if (mine !== turn || id !== agent || !talk) return;
-    said = talk.said;
+    [said, chat, allowed] = [talk.said, talk.chat ?? null, talk.allowed ?? null];
     show();
   }
 
@@ -129,7 +195,7 @@ export function createTalk({ find, closed }) {
     direct = straight;
     if (id !== agent) {
       keep();
-      [agent, said, text.value, $("wrong").textContent] = [id, [], drafts.get(id) ?? "", ""];
+      [agent, said, chat, first, text.value, $("wrong").textContent] = [id, [], null, "", drafts.get(id) ?? "", ""];
       log.replaceChildren(); // cudza rozmowa nie może tu mignąć
       drawn = "";
       if (!straight) invoke("openbot_turn", { agent: id });

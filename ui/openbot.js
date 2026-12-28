@@ -5,13 +5,24 @@ import { createInstall, TERMS } from "./install.js";
 import { moment } from "./limits-words.js";
 import { faceOf, load, onFaces } from "./openbot-faces.js";
 import { lively } from "./openbot-life.js";
-import { createTalk } from "./openbot-talk.js";
+import { createTalk, hint } from "./openbot-talk.js";
 import { HOW, alive, byUrgency, crew, doing, isSure, plans, SIGN, status } from "./openbot-words.js";
-import { plural, t } from "./words.js";
+import { locale, plural, t } from "./words.js";
 
 const $ = (id) => document.getElementById(id);
 const HOME = "https://github.com/openbot-hub/openbot";
 $("sign").innerHTML = `<svg viewBox="0 0 20 20" aria-hidden="true">${SIGN}</svg>`;
+/** Logo OpenBota bierzemy na żywo z programu na tym komputerze. Gdy go tu nie ma, zostaje nasz rysunek. */
+let logo;
+async function sign(version) {
+  if (logo === version) return;
+  logo = version;
+  const src = version === null ? null : await invoke("openbot_icon").catch(() => null);
+  if (logo !== version) return;
+  $("sign").classList.toggle("logo", Boolean(src));
+  $("sign").querySelector("img")?.remove();
+  if (src) $("sign").append(el("img", "", { src, alt: "", draggable: false }));
+}
 
 let view = null;
 const install = createInstall(() => draw());
@@ -49,6 +60,14 @@ function distant(agents, trouble) {
   }
 }
 
+/** Kiedy to było, krótko: „12:40” dzisiaj, a potem „pon.” i „25 gru”. */
+const short = [{ hour: "numeric", minute: "2-digit" }, { weekday: "short" }, { day: "numeric", month: "short" }].map((parts) => new Intl.DateTimeFormat(locale, parts));
+function ago(seconds, now) {
+  const at = new Date(seconds * 1000);
+  const days = Math.round((new Date(now).setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) / 86_400_000);
+  return short[days <= 0 ? 0 : days < 7 ? 1 : 2].format(at);
+}
+
 function card(agent, first, now) {
   const { name, active, paused, unsure } = agent;
   // Agent z serwera przyjmuje stąd polecenia, więc cała karta jest przyciskiem.
@@ -68,6 +87,13 @@ function card(agent, first, now) {
   const rest = paused ? `${paused} ${plural(paused, ["wstrzymane zadanie", "wstrzymane zadania", "wstrzymanych zadań"], ["paused routine", "paused routines"])}` : active.length || view.server ? "" : t("Nie ma zaplanowanych zadań", "No routines planned");
   if (unsure) box.append(el("small", "", { textContent: t("Nie udało się sprawdzić godzin", "The times could not be checked") }));
   if (rest) box.append(el("small", "", { textContent: rest }));
+  const last = view.server && chats.lasts[agent.id];
+  if (last) {
+    const words = el("span", "", { textContent: last.by === "person" ? `${t("Ty", "You")}: ${last.text}` : last.text });
+    const row = el("div", "last");
+    row.append(words, el("time", "", { textContent: ago(last.at, now) }));
+    box.append(row);
+  }
   return box;
 }
 
@@ -86,6 +112,7 @@ $("list").addEventListener("click", ({ target }) => {
 const move = lively($("list"));
 let open = false;
 let unread = [];
+let chats = { allowed: null, lasts: {} }; // rozmowy z OpenBota: czy je widać i kto co ostatnio powiedział
 let drawn = "";
 let pressed = false;
 $("list").addEventListener("pointerdown", () => (pressed = true));
@@ -101,6 +128,7 @@ function draw() {
   const now = new Date();
   const list = plans(view, now);
   document.body.classList.toggle("running", alive(view));
+  sign(view.installed ? (view.version ?? "") : null);
   $("state").textContent = [status(view), list.length && crew(list.length)].filter(Boolean).join(", ");
   $("version").hidden = view.server || !view.version;
   $("version").textContent = view.version ?? "";
@@ -122,7 +150,8 @@ function draw() {
   talk.draw();
 
   $("some").hidden = view.server || !list.length;
-  $("far").hidden = !view.server || !list.length;
+  $("far").hidden = !view.server || !list.length || chats.allowed === false;
+  $("chats").hidden = !view.server || !list.length || chats.allowed !== false;
   $("older").hidden = view.server || !list.length || Boolean(view.trouble) || list.some((agent) => agent.status);
   const reason = why(view);
   $("why").hidden = !reason;
@@ -164,6 +193,13 @@ await listen("openbot-unread", ({ payload }) => {
   unread = payload;
   draw();
 });
+let learned = false;
+await listen("openbot-chats", ({ payload }) => {
+  learned = true;
+  chats = payload;
+  draw();
+});
+$("chats").append(hint());
 onFaces(() => {
   drawn = "";
   draw();
@@ -179,6 +215,8 @@ install.ask();
 talk.recall((await invoke("left_note"))?.drafts);
 const missed = await invoke("openbot_unread");
 if (!heard) unread = missed ?? [];
+const lasts = await invoke("openbot_chats");
+if (!learned && lasts) chats = lasts;
 const first = await invoke("openbot_state");
 if (!told) view = first;
 draw();

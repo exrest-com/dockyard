@@ -9,11 +9,12 @@ const done = async (page) => { logs.push(...page.log.filter((line) => !line.incl
 
 /** What src/openbot/talks.rs does, without a server. `refuse` turns an order down before it is kept. */
 function pretend(start) {
-  const plain = __TAURI__.core.invoke, rig = (window.rig = { talks: start.talks ?? {}, about: start.about ?? null, unread: start.unread ?? [], refuse: null, next: 1 });
+  const plain = __TAURI__.core.invoke, rig = (window.rig = { talks: start.talks ?? {}, about: start.about ?? null, unread: start.unread ?? [], refuse: null, next: 1, whole: start.whole ?? {} });
   const news = (agent) => fire("openbot-talk", agent), mine = (agent) => (rig.talks[agent] ??= { task: null, said: [], unread: false });
   rig.set = (agent, request, more) => { Object.assign(mine(agent).said.find((one) => one.request === request), more); news(agent); };
   const does = {
-    openbot_about: () => rig.about, openbot_unread: () => rig.unread, openbot_talk: ({ agent }) => { rig.unread = rig.unread.filter((id) => id !== agent); return structuredClone(mine(agent)); },
+    openbot_about: () => rig.about, openbot_unread: () => rig.unread, openbot_talk: ({ agent }) => { rig.unread = rig.unread.filter((id) => id !== agent); return structuredClone({ ...mine(agent), allowed: start.allowed ?? (rig.whole[agent] ? true : null), chat: rig.whole[agent] ?? null }); },
+    openbot_older: async ({ agent }) => { await new Promise((r) => setTimeout(r, 60)); const one = rig.whole[agent]; one.more = false; one.lines.unshift(...Array.from({ length: 6 }, (_, i) => ({ id: `d${i}`, by: i % 2 ? "agent" : "person", text: `Dawne ${i % 2 ? "słowa" : "pytanie"} ${i}`, at: one.lines[0].at - 9000 + i }))); news(agent); },
     openbot_say: ({ agent, text }) => { if (rig.refuse) throw rig.refuse; mine(agent).said.push({ request: `q${rig.next++}`, text, at: Date.now() / 1000, state: "sending" }); news(agent); },
     openbot_say_again: ({ agent, request }) => rig.set(agent, request, { state: "going", why: null }), openbot_talk_end: ({ agent }) => { const talk = mine(agent); Object.assign(talk, { task: null, said: talk.said.filter(({ state }) => ['sending', 'going', 'needsPerson'].includes(state)) }); news(agent); },
   };
@@ -61,6 +62,34 @@ for (const [name, extra, scheme] of [["dark", {}, "dark"], ["light", top, "light
 }
 { const page = await open({ about: "id-Bruno" }), s = await page.run(`press("Escape"); await rest(); return sent("close_popup").length`); ok("opened from a note, Escape closes the pop-up", s === 1, s); await done(page); }
 
+/* ---- the chats of OpenBot itself, when the connection has the Chats permission ---- */
+const HOUR = 3600, line = (id, by, words, ago) => ({ id, by, text: words, at: NOW - ago });
+const lines = [line("m1", "person", "Sprawdź faktury z listopada", 30 * HOUR), line("m2", "agent", "Sprawdzam. **Dwie** są po terminie.\n\n- 14/11\n- 22/11 <img src=x onerror=alert(1)>", 30 * HOUR - 60), line("m3", "other", "Potrzebuję tej listy do raportu", 2 * HOUR), line("m4", "system", "Agent zaczął od nowa", 2 * HOUR - 30), line("m5", "person", "Wyślij przypomnienia", 300)];
+const chat = (more = {}) => ({ lines, more: true, loading: false, trouble: null, ...more });
+const lasts = { "id-Ada": { by: "agent", text: "Raport gotowy. Znalazłam trzy sprawy, które warto sprawdzić jeszcze dziś, a resztę opisałam w pliku.", at: NOW - 120 }, "id-Bruno": { by: "person", text: "Wyślij przypomnienia", at: NOW - 300 }, "id-Celina": { by: "agent", text: "Gotowe.", at: NOW - 80 * HOUR } };
+for (const [name, extra, scheme] of [["dark", {}, "dark"], ["light", top, "light"]]) {
+  const page = await open({ whole: { "id-Bruno": chat() } }, { openbot_chats: { allowed: true, lasts }, ...extra }, scheme);
+  let s = await page.run(`return { last: [...document.querySelectorAll(".agent .last")].map((n) => n.innerText.replace(/\s+/g, " ")), inside: [...document.querySelectorAll(".agent .last")].every((n) => n.scrollWidth <= n.clientWidth), hint: $("#chats").checkVisibility() }`);
+  ok(`the list shows who said what last, ${name}`, s.last.length === 3 && s.last[0].startsWith("Ty: Wyślij przypomnienia") && s.last[1].startsWith("Raport gotowy") && s.inside && !s.hint, s); await sleep(250); await page.shot(`talk-chats-list-${name}`);
+  s = await page.run(`$(".agent[data-id=id-Bruno]").click(); await rest(120); const l = $("#log"); return { ...now(), low: l.scrollHeight - l.scrollTop - l.clientHeight, img: l.querySelectorAll("img").length, days: l.querySelectorAll(".day").length }`);
+  ok(`the whole chat from OpenBot, ${name}`, s.log[0].startsWith("again older") && s.log[1].startsWith("day") && s.log.includes("mine: Wyślij przypomnienia") && s.log.some((one) => one.startsWith("answer other: Od innego agenta")) && s.log.includes("state: Agent zaczął od nowa") && s.log.at(-1) === "state going: Agent pracuje…" && s.days === 3 && !s.img && !s.fresh && s.low < 2, s); await sleep(250); await page.shot(`talk-chats-${name}`);
+  if (name === "light") { await done(page); continue; }
+  s = await page.run(`const l = $("#log"); text.value = "I jeszcze Nowak"; text.dispatchEvent(new Event("input")); press("Enter"); await rest(); const sending = now().log.at(-1); rig.set("id-Bruno", "q1", { state: "going" }); await rest(); const kept = now().log.slice(-2);
+    rig.talks["id-Bruno"].said = []; rig.whole["id-Bruno"].lines.push({ id: "m6", by: "person", text: "I jeszcze Nowak", at: ${NOW} }, { id: "m7", by: "agent", text: "Wysłane.", at: ${NOW} }); fire("openbot-talk", "id-Bruno"); await rest(); return { sending, kept, log: now().log.slice(-3), low: l.scrollHeight - l.scrollTop - l.clientHeight }`);
+  ok("what is written here becomes a part of that chat", s.sending === "state going: Wysyłam…" && s.kept[0] === "mine: I jeszcze Nowak" && s.log.join() === "mine: I jeszcze Nowak,answer agent: Wysłane.,state going: Agent pracuje…" && s.low < 2, s);
+  s = await page.run(`const l = $("#log"); l.scrollTop = 0; await rest(); const mark = [...l.children].find((n) => n.innerText.startsWith("Sprawdź faktury")), at = mark.getBoundingClientRect().top; $(".older").click(); $(".older").click(); const wait = $(".older").textContent; await rest(200); const asked = sent("openbot_older"); const after = [...l.children].find((n) => n.innerText.startsWith("Sprawdź faktury")).getBoundingClientRect().top; return { asked, wait, at, after, more: Boolean($(".older")), ...now() }`);
+  ok("earlier messages come above, and the one being read stays in its place", s.asked.length === 1 && s.asked[0].agent === "id-Bruno" && s.wait === "Pobieram…" && Math.abs(s.at - s.after) < 2 && !s.more && s.log[1] === "mine: Dawne pytanie 0", s);
+  s = await page.run(`rig.whole["id-Bruno"].trouble = "away"; fire("openbot-talk", "id-Bruno"); await rest(); const away = now().log.at(-1); const view = ${JSON.stringify(crew)}; rig.whole["id-Bruno"].trouble = null; view.agents[1].status = "ready"; fire("openbot", view); fire("openbot-talk", ""); await rest(); return { away, last: now().log.at(-1) }`);
+  ok("a break in the connection is told, and the end of work is seen", s.away.includes("spróbuje jeszcze raz") && s.last === "answer agent: Wysłane.", s);
+  s = await page.run(`rig.whole["id-Ada"] = { lines: [], more: false, loading: true, trouble: null }; $("#back").click(); await rest(); $(".agent[data-id=id-Ada]").click(); await rest(); const loading = now().log; rig.whole["id-Ada"].loading = false; fire("openbot-talk", "id-Ada"); await rest(); return { loading, empty: now().log }`);
+  ok("a chat that is coming and an empty one", s.loading.length === 1 && s.loading[0].includes("Pobieram rozmowę") && s.empty.length === 1 && s.empty[0].includes("Napisz pierwszą"), s); await done(page);
+}
+{ const page = await open({ allowed: false }, { openbot_chats: { allowed: false, lasts: {} } });
+  let s = await page.run(`const list = { hint: $("#chats").checkVisibility(), far: $("#far").checkVisibility(), text: $("#chats").innerText }; $("#chats button").click(); await rest(); return { ...list, went: sent("widget_settings") }`);
+  ok("without the permission the list says why there are no chats", s.hint && !s.far && s.text.includes("Chats") && s.went.length === 1 && s.went[0].widget === "openbot", s); await page.shot("talk-chats-hint");
+  s = await page.run(`$(".agent[data-id=id-Ada]").click(); await rest(); return { ...now(), hint: Boolean($("#log .hint")) }`);
+  ok("and so does the conversation, which works as before", s.hint && s.log.at(-1).includes("osobnym zadaniem"), s); await page.shot("talk-chats-hint-talk"); await done(page); }
+
 /* ---- the notes ---- */
 const note = (number, id, kind, words = null) => ({ number, id: `id-${id}`, name: id, kind, text: words });
 for (const [name, extra, scheme] of [["dark", {}, "dark"], ["light", top, "light"]]) {
@@ -73,7 +102,7 @@ for (const [name, extra, scheme] of [["dark", {}, "dark"], ["light", top, "light
 }
 
 /* ---- pictures of agents ---- */
-{ const page = await look("theme.css", { ...answers(all), openbot_state: crew, openbot_faces: {}, openbot_notices_state: true }, "center-window", 748, 900); await page.send("Emulation.setFocusEmulationEnabled", { enabled: true });
+{ const page = await look("theme.css", { ...answers(all), openbot_state: crew, openbot_faces: {}, openbot_notices_state: true, openbot_face_pick: null }, "center-window", 748, 900); await page.send("Emulation.setFocusEmulationEnabled", { enabled: true });
   await page.go(`http://127.0.0.1:${PORT}/center.html`, 400);
   let s = await page.run(`const rest = (ms) => new Promise((r) => setTimeout(r, ms)); document.querySelectorAll(".section")[2].click(); await rest(350); [...document.querySelectorAll('[role="tab"]')].find((n) => n.textContent.trim() === "OpenBot" && n.checkVisibility()).click(); await rest(350); const look = document.querySelector(".faces-look"); look.scrollIntoView({ block: "end" });
     return { seen: look.checkVisibility(), names: [...document.querySelectorAll(".face-pick")].map((n) => n.innerText.trim()).join(), chosen: document.querySelector('.face-pick[aria-checked="true"]').innerText.trim(), back: look.querySelectorAll(".faces-acts button")[1].checkVisibility(), notes: document.querySelector('[aria-label="Karteczki od agentów"]').checked }`);
@@ -86,7 +115,12 @@ for (const [name, extra, scheme] of [["dark", {}, "dark"], ["light", top, "light
     fire("openbot-faces"); return { plain, photo }`);
   ok("a pasted screenshot loses its plain background, but not the eyes", s.plain.id === "id-Bruno" && s.plain.size === 96 && s.plain.corner === 0 && s.plain.edge > 200 && s.plain.middle.slice(0, 3).every((v, i) => Math.abs(v - [224, 138, 79][i]) < 12) && s.plain.hole[3] === 255 && s.plain.hole[0] < 60, s.plain);
   ok("a photograph is only rounded", s.photo.corner === 0 && s.photo.middle[3] === 255 && s.photo.edge === 255, s.photo);
-  await page.shot("talk-center-faces"); await done(page); }
+  await page.shot("talk-center-faces");
+  // "Choose a file" asks the program: it keeps a picture with layers by itself, and gives back a plain one to be cut out here.
+  s = await page.run(`const rest = (ms) => new Promise((r) => setTimeout(r, ms)), saved = () => calls.filter(([n]) => n === "openbot_face").length, [pick] = document.querySelectorAll(".faces-acts button"), before = saved(); document.querySelectorAll(".face-pick")[2].click();
+    pick.focus(); pick.click(); pick.click(); await rest(120); const alive = saved() - before; const c = Object.assign(document.createElement("canvas"), { width: 64, height: 64 }), pen = c.getContext("2d"); pen.fillStyle = "#e08a4f"; pen.fillRect(8, 8, 48, 48); answers.openbot_face_pick = c.toDataURL("image/png").split(",")[1];
+    pick.click(); document.querySelectorAll(".face-pick")[0].click(); await rest(300); return { asked: calls.filter(([n]) => n === "openbot_face_pick").map(([, a]) => a.id).join(), alive, plain: saved() - before, last: calls.filter(([n]) => n === "openbot_face").at(-1)[1], off: pick.ariaDisabled }`);
+  ok("a chosen file goes through the program, for the agent that was chosen then", s.asked === "id-Celina,id-Celina" && s.alive === 0 && s.plain === 1 && s.last.id === "id-Celina" && s.last.image.startsWith("data:image/png;base64,") && s.off !== "true", s); await done(page); }
 
 /* ---- a folder with pictures for everyone ---- */
 for (const scheme of ["dark", "light"]) {

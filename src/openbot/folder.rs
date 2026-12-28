@@ -7,6 +7,7 @@
 use super::faces;
 use crate::{config::Store, shell, Reply};
 use serde::Serialize;
+use serde_json::Value;
 use std::{
     collections::{BTreeMap, HashSet},
     fs,
@@ -16,11 +17,14 @@ use std::{
 };
 use tauri::{async_runtime::spawn_blocking, AppHandle, Manager, WebviewWindow};
 use windows::{
-    core::{Error, HSTRING},
+    core::{w, Error, HSTRING, PCWSTR},
     Win32::{
         Foundation::{ERROR_CANCELLED, HWND},
         System::Com::{CoCreateInstance, CoTaskMemFree, CLSCTX_INPROC_SERVER},
-        UI::Shell::{FileOpenDialog, FOLDERID_Pictures, IFileOpenDialog, IShellItem, SHGetKnownFolderItem, FOS_FORCEFILESYSTEM, FOS_PICKFOLDERS, KF_FLAG_DEFAULT, SIGDN_FILESYSPATH},
+        UI::Shell::{
+            Common::COMDLG_FILTERSPEC, FileOpenDialog, FOLDERID_Pictures, IFileOpenDialog, IShellItem, SHCreateItemFromParsingName, SHGetKnownFolderItem, FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM, FOS_PICKFOLDERS, KF_FLAG_DEFAULT,
+            SIGDN_FILESYSPATH,
+        },
     },
 };
 
@@ -51,10 +55,50 @@ pub enum Look {
     },
 }
 
+impl Look {
+    /// Wygląd zapisany wcześniej w pliku.
+    pub fn read(from: &Value) -> Option<Self> {
+        let image = |from: &Value| from.as_str().filter(|uri| uri.starts_with("data:image/png;base64,")).map(str::to_owned);
+        if from.is_string() {
+            return image(from).map(Self::Plain);
+        }
+        let eyes: BTreeMap<_, _> = MOODS.into_iter().chain(["usual"]).filter_map(|mood| Some((mood, image(&from["eyes"][mood])?))).collect();
+        let at = |i: usize| from["at"][i].as_u64().map_or(50, |part| part.min(100) as u8);
+        eyes.contains_key("usual").then_some(Self::Living { body: image(&from["body"])?, eyes, at: [at(0), at(1)] })
+    }
+}
+
 /// Warstwa cudzego obrazka, a nie obrazek dla agenta.
 fn is_layer(file: &Path) -> bool {
     let stem = file.file_stem().unwrap_or_default().to_string_lossy().to_lowercase();
     stem.rsplit_once('.').is_some_and(|(_, end)| end == "body" || end == "eyes" || end.starts_with("eyes-"))
+}
+
+/// Obrazek z warstwami, który człowiek wskazał dla jednego agenta. Mógł kliknąć też samą warstwę. Zwykły obrazek nic tu nie daje.
+fn alive(file: &Path) -> Option<Look> {
+    let whole = if is_layer(file) { file.with_extension("").with_extension("png") } else { file.to_owned() };
+    look(&whole, |file| small(file, &mut BTreeMap::new())).filter(|look| matches!(look, Look::Living { .. }))
+}
+
+/// Co człowiek wybrał dla jednego agenta: żywą postać albo zwykły obrazek, który wytnie dopiero strona.
+pub enum Picked {
+    Alive(Look),
+    Still(Vec<u8>),
+}
+
+/// Pyta o plik oknem Windows, od razu w folderze z obrazkami, jeśli człowiek go wskazał.
+pub fn pick_one(app: &AppHandle, owner: HWND) -> Reply<Option<Picked>> {
+    let Some(file) = ask(owner, Some(chosen(app))).map_err(closed)? else { return Ok(None) };
+    if let Some(look) = alive(&file) {
+        return Ok(Some(Picked::Alive(look)));
+    }
+    let light = fs::metadata(&file).is_ok_and(|about| about.len() <= HEAVY);
+    let bytes = light.then(|| fs::read(&file).ok()).flatten();
+    bytes.map(|bytes| Some(Picked::Still(bytes))).ok_or_else(|| words::pick("Nie udało się odczytać tego obrazka.", "This picture could not be read.").into())
+}
+
+fn closed(e: Error) -> String {
+    words::say!("Nie udało się otworzyć okna wyboru: {}", "The dialog could not be opened: {}", e.message())
 }
 
 /// Obrazki z folderu i z folderów w nim. Plik i folder na „_” są dla człowieka, na przykład spis wszystkich postaci.
@@ -266,7 +310,7 @@ pub async fn openbot_folder_pick(window: WebviewWindow) -> Reply<()> {
     let app = window.app_handle().clone();
     let owner = window.hwnd().map_err(|e| e.to_string())?.0 as isize;
     let work = move || {
-        let Some(folder) = ask(HWND(owner as _)).map_err(|e| words::say!("Nie udało się otworzyć okna wyboru: {}", "The dialog could not be opened: {}", e.message()))? else { return Ok(()) };
+        let Some(folder) = ask(HWND(owner as _), None).map_err(closed)? else { return Ok(()) };
         if !pictures(&folder).iter().take(TRIES).any(|file| small(file, &mut BTreeMap::new()).is_some()) {
             return Err(words::pick("W tym folderze nie ma obrazków PNG.", "There are no PNG pictures in this folder.").into());
         }
@@ -280,12 +324,20 @@ pub fn openbot_folder_drop(app: AppHandle) -> Reply<()> {
     save(&app, None)
 }
 
-fn ask(owner: HWND) -> windows::core::Result<Option<PathBuf>> {
+/// Bez `picture` pyta o folder, a z nim o obrazek, w podanym folderze.
+fn ask(owner: HWND, picture: Option<Option<PathBuf>>) -> windows::core::Result<Option<PathBuf>> {
     let _com = shell::Com::new();
     unsafe {
         let dialog: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)?;
-        dialog.SetOptions(dialog.GetOptions()? | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM)?;
-        dialog.SetTitle(&HSTRING::from(words::pick("Folder z obrazkami agentów", "Folder with pictures of agents")))?;
+        dialog.SetOptions(dialog.GetOptions()? | FOS_FORCEFILESYSTEM | if picture.is_some() { FOS_FILEMUSTEXIST } else { FOS_PICKFOLDERS })?;
+        dialog.SetTitle(&HSTRING::from(if picture.is_some() { words::pick("Obrazek agenta", "Picture of the agent") } else { words::pick("Folder z obrazkami agentów", "Folder with pictures of agents") }))?;
+        if let Some(from) = picture {
+            let name = HSTRING::from(words::pick("Obrazki", "Pictures"));
+            dialog.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: PCWSTR(name.as_ptr()), pszSpec: w!("*.png;*.jpg;*.jpeg;*.webp;*.gif;*.bmp;*.avif;*.svg") }])?;
+            if let Some(from) = from.and_then(|from| SHCreateItemFromParsingName::<_, _, IShellItem>(&HSTRING::from(from.as_path()), None).ok()) {
+                let _ = dialog.SetFolder(&from);
+            }
+        }
         if let Ok(pictures) = SHGetKnownFolderItem::<IShellItem>(&FOLDERID_Pictures, KF_FLAG_DEFAULT, None) {
             let _ = dialog.SetDefaultFolder(&pictures); // Windows i tak pamięta ostatnio wybrany
         }
@@ -424,6 +476,11 @@ mod tests {
             assert!(matches!(seen(plain), Look::Plain(_)), "{plain}");
         }
         assert!(look(&room.0.join("Nikt.png"), |file| small(file, &mut BTreeMap::new())).is_none());
+        // Wskazana ręcznie też ożywa, nawet gdy człowiek kliknął same oczy albo minę.
+        for file in ["Ada.png", "Ada.eyes.png", "Ada.eyes-happy.png", "Ada.body.png"] {
+            assert_eq!(alive(&room.0.join(file)), Some(seen("Ada.png")), "{file}");
+        }
+        assert!(["Ewa.png", "Jan.eyes.png", "v1.2.png", "Nikt.png"].iter().all(|file| alive(&room.0.join(file)).is_none()));
         // Strona rozpoznaje je po tym, że nie są samym napisem.
         assert!(serde_json::to_value(seen("Ewa.png")).unwrap().is_string());
         assert_eq!(serde_json::to_value(seen("Ada.png")).unwrap()["at"], serde_json::json!([75, 25]));
