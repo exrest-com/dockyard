@@ -1,11 +1,13 @@
 /** Karteczki przy pasku: agent odpowiedział, czeka na człowieka albo skończył pracę. Znikają same, chyba że ktoś trzyma na nich kursor. */
 import { el, invoke, listen } from "./common.js";
 import { faceOf, onFaces } from "./openbot-faces.js";
+import { lively } from "./openbot-life.js";
 import { t } from "./words.js";
 
 const box = document.getElementById("notes");
 const STAY = { answer: 10_000, needsPerson: 20_000, failed: 10_000, finished: 6_000 };
 const LEAVE = 160;
+const move = lively(box);
 const shown = new Map(); // numer karteczki → { node, timer }
 let over = false;
 
@@ -27,12 +29,19 @@ function count(number, wait) {
   one.timer = over ? 0 : setTimeout(() => invoke("openbot_note_gone", { number }), wait);
 }
 
+/** Kto odpowiedział albo skończył, ten się cieszy. Kropki tu nie ma, bo wszystko mówi zdanie obok. */
+function face({ id, kind }) {
+  const node = faceOf({ id });
+  node.dataset.status = { needsPerson: "needsPerson", failed: "" }[kind] ?? "finished";
+  return node;
+}
+
 function card(note) {
   const node = el("article", `note ${note.kind}`);
   const open = el("button", "open", { type: "button" });
   const side = el("span");
   side.append(el("b", "", { textContent: note.name ?? t("Agent bez nazwy", "Unnamed agent") }), el("span", "words", { textContent: words(note) }));
-  open.append(faceOf({ id: note.id }), side);
+  open.append(face(note), side);
   const shut = el("button", "shut", { type: "button", title: t("Zamknij", "Close"), ariaLabel: t("Zamknij", "Close"), innerHTML: '<svg viewBox="0 0 14 14" aria-hidden="true"><path d="m3 3 8 8M11 3l-8 8"/></svg>' });
   open.addEventListener("click", () => {
     const { x, y, width, height } = node.getBoundingClientRect();
@@ -64,6 +73,7 @@ function draw(notes) {
     count(note.number, STAY[note.kind] ?? STAY.finished);
   }
   shape();
+  move(shown.size > 0);
 }
 
 box.addEventListener("pointerenter", () => {
@@ -75,7 +85,8 @@ box.addEventListener("pointerleave", () => {
   for (const number of shown.keys()) count(number, 3000);
 });
 onFaces(() => {
-  for (const { node, note } of shown.values()) node.querySelector(".bot-face").replaceWith(faceOf({ id: note.id }));
+  for (const { node, note } of shown.values()) node.querySelector(".bot-face").replaceWith(face(note));
+  move(shown.size > 0);
 });
 
 let told = false;

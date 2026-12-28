@@ -2,9 +2,9 @@
  * Twarze agentów OpenBota, wspólne dla paska i okienka. OpenBot nie mówi, jak wyglądają u niego, więc rysujemy własne:
  * kształt, kolor i oczy wynikają z numeru agenta, dlatego ten sam agent wygląda wszędzie i zawsze tak samo.
  * Człowiek może wkleić w Centrum obrazek agenta albo wskazać folder z obrazkami i wtedy widać obrazek (src/openbot/faces.rs).
+ * Ruszają się dopiero w pudełku podanym do `lively` z ui/openbot-life.js.
  */
 import { el, invoke, listen } from "./common.js";
-import { pace } from "./pace.js";
 
 const BODIES = [
   '<circle cx="12" cy="12" r="10"/>',
@@ -47,38 +47,30 @@ load();
 export const onFaces = (tell) => watching.add(tell);
 const hasPicture = (id) => Object.hasOwn(pictures, id);
 
+/** `.whole` to cała postać, a `.look` same oczy. */
 export function faceOf({ id, status }) {
-  if (hasPicture(id)) {
-    const face = el("span", `bot-face picture ${status ?? ""}`);
-    face.append(el("img", "", { src: pictures[id], alt: "", draggable: false }));
-    return face;
+  const face = el("span", `bot-face ${status ?? ""}`);
+  Object.assign(face.dataset, { agent: id, status: status ?? "" });
+  const whole = el("span", "whole");
+  const image = (src, mood) => {
+    const node = el("img", "", { src, alt: "", draggable: false });
+    if (mood) node.dataset.mood = mood;
+    return node;
+  };
+  const picture = hasPicture(id) && pictures[id];
+  if (!picture) {
+    whole.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><g class="body">${pick(BODIES, id, 7)}</g><g class="look">${pick(EYES, id, 101)}</g></svg>`;
+    face.style.setProperty("--skin", pick(COLORS, id, 53));
+  } else {
+    face.classList.add("picture");
+    whole.append(image(picture.body ?? picture));
+    if (picture.eyes) {
+      const eyes = el("span", "look");
+      eyes.append(...Object.entries(picture.eyes).map(([mood, src]) => Object.assign(image(src, mood), { hidden: mood !== "usual" })));
+      eyes.style.transformOrigin = picture.at.map((part) => `${part}%`).join(" ");
+      whole.append(eyes);
+    }
   }
-  const face = el("span", `bot-face ${status ?? ""}`, { innerHTML: `<svg viewBox="0 0 24 24" aria-hidden="true"><g class="body">${pick(BODIES, id, 7)}</g><g class="look">${pick(EYES, id, 101)}</g></svg>` });
-  face.style.setProperty("--skin", pick(COLORS, id, 53));
+  face.append(whole);
   return face;
-}
-
-const GLANCES = ["-1.6px", "0px", "1.6px", "0px"];
-const calm = matchMedia("(prefers-reduced-motion: reduce)");
-
-/**
- * Pracujący agenci rozglądają się, a zwrócona funkcja sprawdza, czy jest komu i po co. Gdy pudełka nie widać, ruch
- * kończy się sam i wraca przy następnym sprawdzeniu. Oczy przeskakują co chwilę, zamiast płynąć, bo płynny ruch rysowałby się bez przerwy.
- */
-export function lively(box) {
-  let stop = null;
-  let step = 0;
-  const isSeen = () => box.checkVisibility({ visibilityProperty: true });
-  function check(open = true) {
-    const wanted = open && !calm.matches && isSeen() && Boolean(box.querySelector(".bot-face.working"));
-    if (wanted === Boolean(stop)) return;
-    stop?.();
-    stop = wanted ? pace(glance, 1200) : null;
-    if (!stop) box.style.removeProperty("--glance");
-  }
-  function glance() {
-    if (isSeen()) box.style.setProperty("--glance", GLANCES[step++ % GLANCES.length]);
-    else check(false);
-  }
-  return check;
 }

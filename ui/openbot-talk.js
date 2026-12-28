@@ -6,7 +6,8 @@
  *  `find(id)` podaje agenta z listy, `closed()` woła po powrocie do listy */
 import { el, invoke, listen } from "./common.js";
 import { format } from "./format.js";
-import { faceOf, lively } from "./openbot-faces.js";
+import { faceOf } from "./openbot-faces.js";
+import { lively } from "./openbot-life.js";
 import { doing } from "./openbot-words.js";
 import { t } from "./words.js";
 

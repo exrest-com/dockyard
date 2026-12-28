@@ -7,6 +7,7 @@
 import { el, invoke, listen } from "./common.js";
 import { cutout } from "./cutout.js";
 import { faceOf, load, onFaces } from "./openbot-faces.js";
+import { lively } from "./openbot-life.js";
 import { t } from "./words.js";
 
 const FOLDER = '<path d="M3 6.200a1.700 1.700 0 0 1 1.700-1.700h3l1.700 2h5.900A1.700 1.700 0 0 1 17 8.200v5.600a1.700 1.700 0 0 1-1.700 1.700H4.700A1.700 1.700 0 0 1 3 13.800Z"/><path d="M8 10.600v.8M12 10.600v.8"/>';
@@ -21,6 +22,7 @@ export function createFaces({ row, say, changed }) {
     "OpenBot nie podaje, jak wyglądają jego agenci. Folder da obrazek każdemu, także nowym: plik nazwany jak agent trafi do niego, a pozostali dostaną po jednym, zawsze tym samym. Jednego agenta zmienisz tutaj: zrób zrzut postaci w OpenBocie (Win+Shift+S), wybierz agenta i naciśnij Ctrl+V. Jednolite tło zniknie samo.",
     "OpenBot does not say what its agents look like. A folder gives everyone a picture, new agents too: a file named after an agent goes to that agent, and each of the others gets one that stays the same. To change a single agent, take a screenshot of the character in OpenBot (Win+Shift+S), select the agent here and press Ctrl+V. A plain background goes away by itself.",
   ) });
+  const move = lively(grid);
   const acts = el("div", "faces-acts");
   acts.append(pick, back, file);
 
@@ -99,6 +101,7 @@ export function createFaces({ row, say, changed }) {
     back.hidden = !own.includes(chosen);
     // Folder da się zmienić także wtedy, gdy OpenBot jest wyłączony i nikogo nie widać.
     grid.hidden = acts.hidden = !agents.length;
+    move();
     changed(agents.length > 0 || Boolean(folder));
   }
   const current = () => [...grid.children].find((one) => one.dataset.id === chosen);

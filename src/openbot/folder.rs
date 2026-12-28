@@ -1,5 +1,8 @@
 //! Folder z obrazkami dla agentów, którym człowiek nie wybrał własnego. Wskazuje go sam człowiek, a Dockyard tylko
 //! z niego czyta. Każdy agent dostaje jeden obrazek i zawsze ten sam, także ten, który pojawi się później.
+//!
+//! Obok `Ada.png` mogą leżeć warstwy: `Ada.body.png` bez oczu i `Ada.eyes.png` z samymi oczami, a do nich miny, na
+//! przykład `Ada.eyes-working.png`. Takiego agenta strona ożywia: mruga i rozgląda się (ui/openbot-life.js).
 
 use super::faces;
 use crate::{config::Store, shell, Reply};
@@ -31,6 +34,28 @@ const SIDE: u32 = 4096;
 const FACE: u32 = 96;
 /// Zepsutych obrazków nie sprawdzamy po kolei bez końca.
 const TRIES: usize = 20;
+/// Miny, które mogą mieć własne oczy: gdy agent pracuje, czeka na człowieka i gdy właśnie skończył.
+const MOODS: [&str; 3] = ["working", "waiting", "happy"];
+
+/// Wygląd agenta: jeden obrazek albo ciało i oczy osobno.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize)]
+#[serde(untagged)]
+pub enum Look {
+    Plain(String),
+    Living {
+        body: String,
+        /// Zwykłe są pod nazwą `usual`, a miny z `MOODS` tylko wtedy, gdy ktoś je narysował.
+        eyes: BTreeMap<&'static str, String>,
+        /// Środek oczu w procentach obrazka. Powieki zamykają się do niego.
+        at: [u8; 2],
+    },
+}
+
+/// Warstwa cudzego obrazka, a nie obrazek dla agenta.
+fn is_layer(file: &Path) -> bool {
+    let stem = file.file_stem().unwrap_or_default().to_string_lossy().to_lowercase();
+    stem.rsplit_once('.').is_some_and(|(_, end)| end == "body" || end == "eyes" || end.starts_with("eyes-"))
+}
 
 /// Obrazki z folderu i z folderów w nim. Plik i folder na „_” są dla człowieka, na przykład spis wszystkich postaci.
 fn gather(folder: &Path, deep: usize, left: &mut usize, found: &mut Vec<PathBuf>) {
@@ -46,7 +71,7 @@ fn gather(folder: &Path, deep: usize, left: &mut usize, found: &mut Vec<PathBuf>
         // Skrót do folderu nie jest tu folderem, więc nie da się zapętlić.
         if kind.is_dir() && deep > 0 {
             gather(&path, deep - 1, left, found);
-        } else if kind.is_file() && path.extension().is_some_and(|end| end.eq_ignore_ascii_case("png")) {
+        } else if kind.is_file() && path.extension().is_some_and(|end| end.eq_ignore_ascii_case("png")) && !is_layer(&path) {
             found.push(path);
         }
     }
@@ -74,7 +99,7 @@ fn bare(name: &str) -> String {
 /// Rozdaje obrazki agentom (numer i nazwa). Plik nazwany jak agent jest tylko jego. Pozostali losują z reszty, każdy
 /// ze swojego numeru, i nikt nie dostaje zajętego, dopóki są wolne. Każdy obrazek losuje osobno, więc nowy plik
 /// i nowy agent zmieniają wygląd tylko nielicznym. `load` daje gotowy obrazek albo nic, gdy plik jest zepsuty.
-fn share(folder: &Path, files: &[PathBuf], agents: &[(String, Option<String>)], mut load: impl FnMut(&Path) -> Option<String>) -> BTreeMap<String, String> {
+fn share<T>(folder: &Path, files: &[PathBuf], agents: &[(String, Option<String>)], mut load: impl FnMut(&Path) -> Option<T>) -> BTreeMap<String, T> {
     let owners: Vec<_> = agents.iter().map(|(id, name)| [bare(id), bare(name.as_deref().unwrap_or_default())]).collect();
     let stems: Vec<_> = files.iter().map(|file| bare(&file.file_stem().unwrap_or_default().to_string_lossy())).collect();
     let is_for = |stem: &String, owner: &[String; 2]| !stem.is_empty() && owner.contains(stem);
@@ -101,8 +126,16 @@ fn share(folder: &Path, files: &[PathBuf], agents: &[(String, Option<String>)], 
     dealt
 }
 
+/// Zmniejszony obrazek: adres `data:`, z jakiej wielkości powstał i gdzie jest środek tego, co na nim widać.
+#[derive(Clone, Debug, PartialEq)]
+struct Shrunk {
+    uri: String,
+    from: (u32, u32),
+    middle: [u8; 2],
+}
+
 /// Obrazek na kwadracie o boku najwyżej `FACE`. Niekwadratowy staje na środku.
-fn shrink(png: &[u8]) -> Option<Vec<u8>> {
+fn shrink(png: &[u8]) -> Option<Shrunk> {
     let mut decoder = png::Decoder::new(png);
     decoder.set_transformations(png::Transformations::normalize_to_color8());
     let mut reader = decoder.read_info().ok()?;
@@ -145,16 +178,21 @@ fn shrink(png: &[u8]) -> Option<Vec<u8>> {
             small.extend([r / seen, g / seen, b / seen, a / area].map(|value| value.round() as u8));
         }
     }
-    shell::encode_png(out, out, &small)
+    let middle = |line: fn(usize, usize) -> usize| {
+        let seen = || small.chunks_exact(4).enumerate().filter(|(_, dot)| dot[3] > 127).map(|(i, _)| line(i, out as usize));
+        ((seen().min().unwrap_or(0) + seen().max().map_or(out as usize, |last| last + 1)) * 50 / out as usize) as u8
+    };
+    let middle = [middle(|i, side| i % side), middle(|i, side| i / side)];
+    Some(Shrunk { uri: shell::data_uri(&shell::encode_png(out, out, &small)?), from: (width, height), middle })
 }
 
 /// Obrazek już zmniejszony: kiedy plik się zmienił, ile waży i co z niego wyszło. Zepsuty zostaje jako `None`.
-type Small = (Option<SystemTime>, u64, Option<String>);
+type Small = (Option<SystemTime>, u64, Option<Shrunk>);
 
 /// O to samo pytają wszystkie strony naraz, więc pierwsza zmniejsza, a pozostałe na nią czekają.
 static READY: Mutex<BTreeMap<PathBuf, Small>> = Mutex::new(BTreeMap::new());
 
-fn small(file: &Path, ready: &mut BTreeMap<PathBuf, Small>) -> Option<String> {
+fn small(file: &Path, ready: &mut BTreeMap<PathBuf, Small>) -> Option<Shrunk> {
     let about = fs::metadata(file).ok()?;
     let (when, size) = (about.modified().ok(), about.len());
     match ready.get(file) {
@@ -162,21 +200,32 @@ fn small(file: &Path, ready: &mut BTreeMap<PathBuf, Small>) -> Option<String> {
         _ => {
             // Pliku, którego nie da się teraz odczytać, nie wolno zapamiętać jako zepsutego: może być zajęty albo jeszcze w chmurze.
             let png = if size <= HEAVY { fs::read(file).ok()? } else { Vec::new() };
-            let image = shrink(&png).map(|png| shell::data_uri(&png));
+            let image = shrink(&png);
             ready.insert(file.to_owned(), (when, size, image.clone()));
             image
         }
     }
 }
 
+/// Obrazek z warstwami, jeśli leżą obok. Warstwa innej wielkości nie trafiłaby na swoje miejsce, więc się nie liczy.
+fn look(file: &Path, mut load: impl FnMut(&Path) -> Option<Shrunk>) -> Option<Look> {
+    let whole = load(file)?;
+    let mut layer = |end: &str| load(&file.with_extension(format!("{end}.png"))).filter(|layer| layer.from == whole.from);
+    let Some((body, usual)) = layer("body").and_then(|body| Some((body, layer("eyes")?))) else { return Some(Look::Plain(whole.uri)) };
+    let moods = MOODS.into_iter().filter_map(|mood| Some((mood, layer(&format!("eyes-{mood}"))?.uri)));
+    Some(Look::Living { body: body.uri, at: usual.middle, eyes: moods.chain([("usual", usual.uri)]).collect() })
+}
+
 /// Obrazki z folderu dla podanych agentów.
-pub fn deal(folder: &Path, agents: &[(String, Option<String>)]) -> BTreeMap<String, String> {
+pub fn deal(folder: &Path, agents: &[(String, Option<String>)]) -> BTreeMap<String, Look> {
     let files = pictures(folder);
     let mut ready = READY.lock().unwrap_or_else(PoisonError::into_inner);
     let mut asked = HashSet::new();
     let dealt = share(folder, &files, agents, |file| {
-        asked.insert(file.to_owned());
-        small(file, &mut ready)
+        look(file, |file| {
+            asked.insert(file.to_owned());
+            small(file, &mut ready)
+        })
     });
     ready.retain(|file, _| asked.contains(file));
     dealt
@@ -254,6 +303,7 @@ fn ask(owner: HWND) -> windows::core::Result<Option<PathBuf>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use base64::Engine;
 
     fn png(side: u32) -> Vec<u8> {
         let mut out = Vec::new();
@@ -334,24 +384,49 @@ mod tests {
         assert_eq!(weight("agent-1", "a.png"), 1_360_778_146_986_206_979);
     }
 
-    fn look(png: &[u8]) -> (u32, Vec<[u8; 4]>) {
-        let image = shell::window_icon(png).unwrap();
+    fn dots_of(image: &Shrunk) -> (u32, Vec<[u8; 4]>) {
+        let image = shell::window_icon(&base64::engine::general_purpose::STANDARD.decode(image.uri.rsplit_once(',').unwrap().1).unwrap()).unwrap();
         assert_eq!(image.width(), image.height());
         (image.width(), image.rgba().chunks_exact(4).map(|dot| dot.try_into().unwrap()).collect())
     }
 
     #[test]
     fn large_pictures_become_small_and_keep_their_colours() {
-        let (side, dots) = look(&shrink(&png(1254)).unwrap());
+        let seen = |png: &[u8]| dots_of(&shrink(png).unwrap());
+        let (side, dots) = seen(&png(1254));
         assert_eq!((side, dots[0], dots[5000]), (FACE, [90, 90, 90, 255], [90, 90, 90, 255]));
-        assert_eq!(look(&shrink(&png(8)).unwrap()).0, 8, "małego nie ma po co powiększać");
+        assert_eq!(seen(&png(8)).0, 8, "małego nie ma po co powiększać");
         // Szeroki staje na środku, a przezroczysty brzeg nie zmienia koloru tego, co widać.
         let wide: Vec<u8> = (0..200 * 100).flat_map(|i| if i % 200 < 100 { [200, 40, 10, 255] } else { [0, 0, 0, 0] }).collect();
-        let (side, dots) = look(&shrink(&shell::encode_png(200, 100, &wide).unwrap()).unwrap());
+        let (side, dots) = seen(&shell::encode_png(200, 100, &wide).unwrap());
         let at = |x: u32, y: u32| dots[(y * side + x) as usize];
         assert_eq!((side, at(10, 5)[3], at(10, 48), at(80, 48)[3]), (FACE, 0, [200, 40, 10, 255], 0));
         assert!(dots.iter().all(|[r, g, b, a]| *a == 0 || [*r, *g, *b] == [200, 40, 10]));
         assert!(shrink(b"to nie obrazek").is_none() && shrink(&png(SIDE + 1)).is_none());
+    }
+
+    #[test]
+    fn a_picture_with_layers_comes_alive() {
+        let room = Room::new("warstwy", &["Ada.png", "Ada.body.png", "Ada.Eyes.PNG", "Ewa.png", "Ewa.body.png", "Jan.png", "Jan.body.png", "Jan.eyes.png", "v1.2.png"]);
+        let names: Vec<_> = pictures(&room.0).iter().map(|file| file.file_name().unwrap().to_string_lossy().into_owned()).collect();
+        assert_eq!(names, ["Ada.png", "Ewa.png", "Jan.png", "v1.2.png"], "warstwa nie jest obrazkiem dla agenta");
+        // Oczy w prawej górnej ćwiartce.
+        let eyes: Vec<u8> = (0..64).flat_map(|i| if i % 8 >= 4 && i / 8 < 4 { [20, 20, 30, 255] } else { [0; 4] }).collect();
+        fs::write(room.0.join("Ada.eyes.png"), shell::encode_png(8, 8, &eyes).unwrap()).unwrap();
+        fs::write(room.0.join("Ada.eyes-happy.png"), png(8)).unwrap();
+        fs::write(room.0.join("Ada.eyes-working.png"), png(16)).unwrap(); // innej wielkości
+        fs::write(room.0.join("Jan.eyes.png"), png(16)).unwrap();
+        let seen = |name: &str| look(&room.0.join(name), |file| small(file, &mut BTreeMap::new())).unwrap();
+        let Look::Living { body, eyes, at } = seen("Ada.png") else { panic!("Ada ma warstwy") };
+        assert_eq!((eyes.keys().copied().collect::<Vec<_>>(), at), (vec!["happy", "usual"], [75, 25]));
+        assert!(body.starts_with("data:image/png;base64,") && eyes["usual"] != body);
+        for plain in ["Ewa.png", "Jan.png", "v1.2.png"] {
+            assert!(matches!(seen(plain), Look::Plain(_)), "{plain}");
+        }
+        assert!(look(&room.0.join("Nikt.png"), |file| small(file, &mut BTreeMap::new())).is_none());
+        // Strona rozpoznaje je po tym, że nie są samym napisem.
+        assert!(serde_json::to_value(seen("Ewa.png")).unwrap().is_string());
+        assert_eq!(serde_json::to_value(seen("Ada.png")).unwrap()["at"], serde_json::json!([75, 25]));
     }
 
     #[test]

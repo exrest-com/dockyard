@@ -2,7 +2,7 @@
 //! ich wygląd w Centrum. Wszystkie leżą w jednym pliku obok ustawień, tylko na tym komputerze. Kto własnego nie ma,
 //! dostaje obrazek z folderu, jeśli człowiek go wskazał (`folder`).
 
-use super::{folder, OpenBot};
+use super::{folder::{self, Look}, OpenBot};
 
 use crate::{
     config::{read_patiently, Store},
@@ -60,14 +60,14 @@ fn own(app: &AppHandle) -> Faces {
 
 /// Obrazki wszystkich agentów: wybrane przez człowieka, a dla reszty z folderu.
 #[tauri::command]
-pub async fn openbot_faces(app: AppHandle) -> Faces {
+pub async fn openbot_faces(app: AppHandle) -> BTreeMap<String, Look> {
     let read = move || {
-        let own = own(&app);
+        let own = own(&app).into_iter().map(|(id, image)| (id, Look::Plain(image))).collect();
         let Some(from) = folder::chosen(&app) else { return own };
         let agents = app.state::<OpenBot>().view.lock().unwrap().as_ref().and_then(|view| view.agents.clone()).unwrap_or_default();
         // Losują wszyscy, także ci z własnym obrazkiem, żeby jego wybranie nie zmieniało twarzy pozostałych.
         let crew: Vec<_> = agents.into_iter().take(MOST).map(|agent| (agent.id, agent.name)).collect();
-        let mut faces = if crew.is_empty() { Faces::new() } else { folder::deal(&from, &crew) };
+        let mut faces = if crew.is_empty() { BTreeMap::new() } else { folder::deal(&from, &crew) };
         faces.extend(own);
         // W folderze mogło się coś zmienić, a pozostałe strony, na przykład pasek, tego nie widzą.
         let mark = { let mut sum = DefaultHasher::new(); faces.hash(&mut sum); sum.finish() };
