@@ -7,6 +7,7 @@
 import { el, invoke, listen } from "./common.js";
 import { cutout } from "./cutout.js";
 import { faceOf, load, onFaces } from "./openbot-faces.js";
+import { lively } from "./openbot-life.js";
 import { t } from "./words.js";
 
 const FOLDER = '<path d="M3 6.200a1.700 1.700 0 0 1 1.700-1.700h3l1.700 2h5.900A1.700 1.700 0 0 1 17 8.200v5.600a1.700 1.700 0 0 1-1.700 1.700H4.700A1.700 1.700 0 0 1 3 13.800Z"/><path d="M8 10.600v.8M12 10.600v.8"/>';
@@ -14,15 +15,15 @@ const FOLDER = '<path d="M3 6.200a1.700 1.700 0 0 1 1.700-1.700h3l1.700 2h5.900A
 export function createFaces({ row, say, changed }) {
   const node = el("div", "faces-look");
   const grid = el("div", "faces-grid", { role: "radiogroup", ariaLabel: t("Agent", "Agent") });
-  const file = el("input", "", { type: "file", accept: "image/*", hidden: true });
   const pick = el("button", "quiet", { type: "button", textContent: t("Wybierz plik", "Choose a file") });
   const back = el("button", "quiet", { type: "button", textContent: t("Usuń ten obrazek", "Remove this picture") });
   const tip = el("p", "tip", { textContent: t(
     "OpenBot nie podaje, jak wyglądają jego agenci. Folder da obrazek każdemu, także nowym: plik nazwany jak agent trafi do niego, a pozostali dostaną po jednym, zawsze tym samym. Jednego agenta zmienisz tutaj: zrób zrzut postaci w OpenBocie (Win+Shift+S), wybierz agenta i naciśnij Ctrl+V. Jednolite tło zniknie samo.",
     "OpenBot does not say what its agents look like. A folder gives everyone a picture, new agents too: a file named after an agent goes to that agent, and each of the others gets one that stays the same. To change a single agent, take a screenshot of the character in OpenBot (Win+Shift+S), select the agent here and press Ctrl+V. A plain background goes away by itself.",
   ) });
+  const move = lively(grid);
   const acts = el("div", "faces-acts");
-  acts.append(pick, back, file);
+  acts.append(pick, back);
 
   /* ---- folder dla wszystkich ---- */
 
@@ -54,7 +55,7 @@ export function createFaces({ row, say, changed }) {
     shared.title = folder?.path ?? "";
     choose.textContent = folder ? t("Zmień", "Change") : t("Wybierz folder", "Choose a folder");
     drop.hidden = !folder;
-    choose.ariaDisabled = String(asking); // wyłączony guzik zgubiłby klawiaturę
+    for (const one of [choose, pick]) one.ariaDisabled = String(asking); // wyłączony guzik zgubiłby klawiaturę
   }
   async function change(command) {
     if (asking) return; // okno wyboru jest już otwarte
@@ -99,6 +100,7 @@ export function createFaces({ row, say, changed }) {
     back.hidden = !own.includes(chosen);
     // Folder da się zmienić także wtedy, gdy OpenBot jest wyłączony i nikogo nie widać.
     grid.hidden = acts.hidden = !agents.length;
+    move();
     changed(agents.length > 0 || Boolean(folder));
   }
   const current = () => [...grid.children].find((one) => one.dataset.id === chosen);
@@ -109,8 +111,8 @@ export function createFaces({ row, say, changed }) {
   }
 
   const send = (id, image) => invoke("openbot_face", { id, image }).then(() => say(""), (reason) => say(String(reason)));
-  async function take(from) {
-    const id = chosen; // obrazek może się długo wczytywać, a ktoś wybierze w tym czasie innego agenta
+  /** Obrazek może się długo wczytywać, a ktoś wybierze w tym czasie innego agenta. */
+  async function take(from, id = chosen) {
     if (!from || !id) return;
     try {
       await send(id, await cutout(from));
@@ -126,15 +128,25 @@ export function createFaces({ row, say, changed }) {
     const at = agents.findIndex(({ id }) => id === chosen);
     select(agents[(at + way + agents.length) % agents.length].id);
   });
-  pick.addEventListener("click", () => file.click());
+  /** Okno wyboru otwiera program, bo tylko on zobaczy, czy obok obrazka leżą oczy i miny. Taką postać zapisuje sam. */
+  pick.addEventListener("click", async () => {
+    const id = chosen;
+    if (asking || !id) return;
+    asking = true;
+    say("");
+    dressFolder();
+    const still = await invoke("openbot_face_pick", { id }).catch((reason) => say(String(reason)));
+    asking = false;
+    dressFolder();
+    if (!still) return;
+    const text = atob(still);
+    // Zdjęcia przeglądarka poznaje sama, a SVG tylko po nazwie rodzaju.
+    const type = /^(\xef\xbb\xbf)?\s*</.test(text) ? "image/svg+xml" : "";
+    take(new Blob([Uint8Array.from(text, (letter) => letter.charCodeAt(0))], { type }), id);
+  });
   back.addEventListener("click", () => {
     send(chosen, null);
     current()?.focus({ preventScroll: true });
-  });
-  file.addEventListener("change", () => {
-    const [one] = file.files;
-    file.value = "";
-    take(one);
   });
   addEventListener("paste", (event) => {
     if (!node.checkVisibility() || event.target.closest?.("input, textarea")) return;

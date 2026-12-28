@@ -347,6 +347,7 @@ function lay() {
 function place(one, free) {
   const { name, node, natural, room } = one;
   let { width } = one;
+  const back = node.classList.contains("gone");
   node.classList.toggle("gone", !width);
   if (!width) return;
   if (name === "meters" || name === "limits") {
@@ -372,6 +373,7 @@ function place(one, free) {
       const list = openbot.widths([cell, look.style.bar.height < LOW, look.style.bar.look].join());
       const count = small || !list ? 1 : list.length - Math.max(0, list.findIndex((one) => one <= width + 0.5));
       openbot.show(count, small);
+      if (back) openbot.move(); // znowu jest dla niego miejsce
     }
     if (name === "weather") node.classList.toggle("small", text.hidden ? width < Math.floor(natural) : text.clientWidth < Math.min(SCRAP, text.scrollWidth));
   }

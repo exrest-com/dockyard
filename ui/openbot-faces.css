@@ -1,11 +1,14 @@
 /* Twarze agentów OpenBota (ui/openbot-faces.js). Wielkość podaje `--face`. */
 .bot-face { position: relative; flex: none; display: block; width: var(--face); height: var(--face); }
+.bot-face .bot-figure { position: relative; display: block; width: 100%; height: 100%; transform-origin: 50% 100%; }
 .bot-face svg { display: block; width: 100%; height: 100%; overflow: visible; }
 .bot-face .body { fill: var(--skin); stroke: none; }
-.bot-face .look { fill: none; stroke: #14161c; stroke-width: 2.3; stroke-linecap: round; stroke-linejoin: round; transition: transform .14s; }
-.bot-face.working .look { transform: translateX(var(--glance, 0)); }
+.bot-face .bot-gaze { fill: none; stroke: #14161c; stroke-width: 2.3; stroke-linecap: round; stroke-linejoin: round; }
+.bot-face g.bot-gaze { transform-box: view-box; transform-origin: 50% 50%; }
+.bot-face span.bot-gaze { position: absolute; inset: 0; }
 .bot-face img { display: block; width: 100%; height: 100%; object-fit: contain; }
-.bot-face.picture.working img { transform: translateX(var(--glance, 0)); transition: transform .14s; }
+.bot-face img[hidden] { display: none; }
+.bot-face span.bot-gaze img { position: absolute; inset: 0; }
 /* Wolni i czekający w kolejce są spokojniejsi, żeby pracujących było widać od razu. */
 .bot-face:is(.ready, .queued) svg { opacity: .62; }
 /* Czeka na człowieka albo odpowiedział i nikt tego nie widział. Obwódka z koloru szkła oddziela kropkę od twarzy. */

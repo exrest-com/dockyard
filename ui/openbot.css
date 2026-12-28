@@ -13,6 +13,10 @@ body > header b { font-size: 15px; font-weight: 600; }
 body > header small { font-size: 12px; color: var(--muted); }
 #sign { position: relative; flex: none; display: grid; place-items: center; width: 42px; height: 42px; background: var(--raised); border-radius: 13px; }
 #sign svg { opacity: .5; transition: opacity .2s; }
+#sign img { width: 100%; height: 100%; border-radius: inherit; transition: transform .3s var(--ease); }
+#sign.logo { background: none; }
+#sign.logo svg { display: none; }
+body > header:hover #sign img { transform: rotate(-6deg) scale(1.06); }
 .running #sign svg { opacity: 1; }
 /* Ta sama kropka co na pasku. */
 .running #sign::after { content: ""; position: absolute; right: -2px; bottom: -2px; width: 11px; height: 11px; background: var(--accent); border-radius: 50%; box-shadow: 0 0 0 2.5px var(--solid); }
@@ -55,6 +59,9 @@ body > .install { flex: none; padding: 4px 18px 6px; }
 button.agent { display: block; width: 100%; font: inherit; text-align: left; transition: background .14s; }
 button.agent .head { margin: 0; }
 button.agent:hover { background: var(--raised); }
+button.agent .last { align-items: end; margin-top: 3px; padding: 0 0 1px; font-size: 12.5px; line-height: 1.4; color: var(--muted); }
+button.agent .last span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
+button.agent .last time { font-size: 11.5px; }
 .agent .unread ~ em { font-weight: 600; color: var(--accent); }
 
 .talking { height: 100%; }
@@ -89,6 +96,16 @@ button.agent:hover { background: var(--raised); }
 @keyframes breathe { to { opacity: .55; } }
 #log .again { align-self: flex-start; padding: 6px 13px; font-size: 12.5px; background: var(--raised); border-radius: 15px; }
 #log .again:hover { background: var(--edge); }
+#log .day { margin: 8px 0 0; font-size: 11.5px; text-align: center; color: var(--muted); }
+#log .day:first-child { margin-top: auto; }
+#log .older { align-self: center; }
+#log .answer.other { background: none; box-shadow: inset 0 0 0 1px var(--edge); }
+.hint { display: grid; justify-items: start; gap: 9px; padding: 11px 13px; font-size: 12.5px; line-height: 1.4; background: var(--shade); border-radius: 15px; }
+.hint p { margin: 0; text-wrap: pretty; }
+.hint button { padding: 6px 13px; background: var(--raised); border-radius: 15px; transition: background .14s; }
+.hint button:hover { background: var(--edge); }
+#log .hint { margin-bottom: auto; }
+#chats { flex: none; padding: 0 12px 4px; }
 #log .empty { margin: auto 12px; text-align: center; text-wrap: pretty; color: var(--muted); }
 #wrong { flex: none; margin: 0; padding: 0 18px 6px; font-size: 12px; color: var(--danger); }
 #wrong:empty { display: none; }

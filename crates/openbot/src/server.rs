@@ -1,8 +1,10 @@
 //! OpenBot na innym komputerze. Człowiek tworzy w nim połączenie („MCP access”) i wkleja jego adres i klucz.
 //! Klucz może pozwalać na więcej, ale stąd wychodzi tylko pytanie o agentów, polecenie człowieka dla jednego z nich
-//! i pytanie o odpowiedź na nie. Cudzych rozmów z agentem w ten sposób nie widać.
+//! i pytanie o odpowiedź na nie. Rozmowę z agentem prowadzoną w OpenBocie widać dopiero wtedy, gdy człowiek zaznaczył
+//! w połączeniu uprawnienie „Chats”.
 
-use crate::{is_plain, label, Agent, Status, Trouble, MOST};
+use crate::{is_plain, label, seconds, Agent, Status, Trouble, MOST};
+use serde::Serialize;
 use serde_json::{json, Value};
 use std::{
     fmt, thread,
@@ -155,8 +157,81 @@ fn content(answer: &Value) -> Result<Value, No> {
     Some(&result["structuredContent"]).filter(|content| content.is_object()).cloned().ok_or(No::Trouble(Trouble::Unclear))
 }
 
+/// Kto napisał wiadomość. Te słowa czyta ui/openbot-talk.js.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum By {
+    Person,
+    Agent,
+    /// Inny agent, który o coś poprosił tego.
+    Other,
+    /// Sam OpenBot.
+    System,
+}
+
+/// Wiadomość z głównej rozmowy agenta w OpenBocie.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Line {
+    pub id: String,
+    pub by: By,
+    pub text: String,
+    /// W sekundach od 1970 roku.
+    pub at: u64,
+    /// To samo dokładniej, tak jak podał serwer. Służy tylko do układania po kolei.
+    #[serde(skip)]
+    pub stamp: String,
+}
+
+/// Wiadomości od najnowszej i miejsce, od którego są starsze.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Page {
+    pub lines: Vec<Line>,
+    pub next: Option<String>,
+}
+
+/// Czy człowiek pozwolił temu połączeniu na rozmowy. Klucza raz utworzonego nie da się w OpenBocie zmienić.
+pub fn has_chats(link: &Link, limit: Duration) -> Result<bool, Trouble> {
+    let answer = ask(link, "tools/list", json!({}), limit)?;
+    let tools = answer["result"]["tools"].as_array().ok_or(Trouble::Unclear)?;
+    let has = |name: &str| tools.iter().any(|tool| tool["name"] == name);
+    Ok(has("search_chat") && has("send_chat_message"))
+}
+
+/// Wiadomości z rozmowy agenta, w których jest `part`. Całej rozmowy naraz OpenBot nie daje.
+pub fn chat(link: &Link, agent: &str, part: &str, from: Option<&str>, count: u32, limit: Duration) -> Result<Page, No> {
+    let mut arguments = json!({ "agentId": agent, "query": part, "limit": count });
+    if let Some(from) = from {
+        arguments["cursor"] = from.into();
+    }
+    let answer = content(&call(link, "search_chat", arguments, limit).map_err(No::Trouble)?)?;
+    let lines = answer["results"].as_array().ok_or(No::Trouble(Trouble::Unclear))?.iter().filter_map(line).collect();
+    Ok(Page { lines, next: answer["nextCursor"].as_str().map(str::to_owned) })
+}
+
+fn line(from: &Value) -> Option<Line> {
+    let stamp = from["createdAt"].as_str()?.to_owned();
+    let by = match from["author"].as_str()? {
+        "user" => By::Person,
+        "assistant" => By::Agent,
+        "agent" => By::Other,
+        _ => By::System,
+    };
+    let text = from["text"].as_str().map(str::trim).filter(|text| !text.is_empty())?.to_owned();
+    Some(Line { id: from["id"].as_str()?.to_owned(), by, text, at: seconds(&stamp)?, stamp })
+}
+
+/// Wysyła wiadomość do głównej rozmowy agenta, tej samej, którą widać w OpenBocie. Zwraca jej numer; przy powtórce OpenBot go nie podaje.
+pub fn say(link: &Link, agent: &str, text: &str, request: &str, limit: Duration) -> Result<Option<String>, No> {
+    let answer = content(&call(link, "send_chat_message", json!({ "agentId": agent, "text": text, "requestId": request }), limit).map_err(No::Trouble)?)?;
+    Ok(answer["messageId"].as_str().map(str::to_owned))
+}
+
 fn call(link: &Link, tool: &str, arguments: Value, limit: Duration) -> Result<Value, Trouble> {
-    let question = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": tool, "arguments": arguments } });
+    ask(link, "tools/call", json!({ "name": tool, "arguments": arguments }), limit)
+}
+
+fn ask(link: &Link, method: &str, params: Value, limit: Duration) -> Result<Value, Trouble> {
+    let question = json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params });
     let (status, text) = post(link, &question.to_string(), Instant::now() + limit)?;
     match status {
         200 => serde_json::from_slice(&text).map_err(|_| Trouble::Unclear),
@@ -299,7 +374,7 @@ mod tests {
             let (mut stream, _) = server.accept().unwrap();
             stream.set_read_timeout(Some(SECOND)).unwrap();
             let (mut text, mut piece) = (String::new(), [0; 4096]);
-            while !text.contains("tools/call\"") || !text.ends_with("}}") {
+            while !(text.contains("tools/call\"") || text.contains("tools/list\"")) || !text.ends_with("}}") {
                 let read = stream.read(&mut piece).unwrap();
                 assert!(read > 0, "{text}");
                 text.push_str(&String::from_utf8_lossy(&piece[..read]));
@@ -347,6 +422,44 @@ mod tests {
         assert_eq!(params(asked)["name"], "get_task_result");
         let (link, asked) = once(http("503 Service Unavailable", ""));
         assert_eq!(send(&link, To::Agent("a"), "x", "q", SECOND), Err(No::Trouble(Trouble::Away)));
+        asked.join().unwrap();
+    }
+
+    /// Bez „Chats” OpenBot nie ma dla nas tych narzędzi, więc wystarczy spojrzeć na ich listę.
+    #[test]
+    fn knows_whether_chats_are_allowed() {
+        let tools = |names: &[&str]| http("200 OK", &json!({ "result": { "tools": names.iter().map(|name| json!({ "name": name })).collect::<Vec<_>>() } }).to_string());
+        for (names, wanted) in [(&["list_agents", "search_chat", "send_chat_message"][..], true), (&["list_agents", "start_task"], false), (&["search_chat"], false)] {
+            let (link, asked) = once(tools(names));
+            assert_eq!(has_chats(&link, SECOND), Ok(wanted), "{names:?}");
+            assert!(asked.join().unwrap().contains("tools/list"));
+        }
+        let (link, asked) = once(http("401 Unauthorized", ""));
+        assert_eq!(has_chats(&link, SECOND), Err(Trouble::Refused));
+        asked.join().unwrap();
+    }
+
+    #[test]
+    fn reads_a_conversation_and_writes_in_it() {
+        let reply = |content: Value| http("200 OK", &json!({ "result": { "structuredContent": content } }).to_string());
+        let params = |asked: thread::JoinHandle<String>| serde_json::from_str::<Value>(asked.join().unwrap().split_once("\r\n\r\n").unwrap().1).unwrap()["params"].clone();
+        let one = |id: &str, author: &str, text: &str| json!({ "id": id, "author": author, "text": text, "createdAt": "2026-12-26T10:20:00.250Z" });
+        let strange = [json!(7), json!({ "id": "x", "author": "user", "text": "bez daty" }), one("y", "assistant", "  ")];
+        let results: Vec<_> = [one("m-4", "assistant", " Gotowe.\n"), one("m-3", "user", "Zrób"), one("m-2", "agent", "Pomóż"), one("m-1", "system", "Limit")].into_iter().chain(strange).collect();
+        let (link, asked) = once(reply(json!({ "results": results, "nextCursor": "dalej" })));
+        let page = chat(&link, "a", "r", None, 20, SECOND).unwrap();
+        let short: Vec<_> = page.lines.iter().map(|line| (line.id.as_str(), line.by, line.text.as_str(), line.at)).collect();
+        assert_eq!(short, [("m-4", By::Agent, "Gotowe.", 1_798_280_400), ("m-3", By::Person, "Zrób", 1_798_280_400), ("m-2", By::Other, "Pomóż", 1_798_280_400), ("m-1", By::System, "Limit", 1_798_280_400)]);
+        assert_eq!((page.next.as_deref(), page.lines[0].stamp.as_str()), (Some("dalej"), "2026-12-26T10:20:00.250Z"));
+        assert_eq!(params(asked), json!({ "name": "search_chat", "arguments": { "agentId": "a", "query": "r", "limit": 20 } }));
+        let (link, asked) = once(reply(json!({ "results": [], "nextCursor": null })));
+        assert_eq!(chat(&link, "a", "r", Some("dalej"), 20, SECOND), Ok(Page::default()));
+        assert_eq!(params(asked)["arguments"]["cursor"], "dalej");
+        let (link, asked) = once(reply(json!({ "messageId": "m-5", "deliveries": [] })));
+        assert_eq!(say(&link, "a", "Dalej", "q-1", SECOND), Ok(Some("m-5".into())));
+        assert_eq!(params(asked), json!({ "name": "send_chat_message", "arguments": { "agentId": "a", "text": "Dalej", "requestId": "q-1" } }));
+        let (link, asked) = once(reply(json!({ "alreadyApplied": true })));
+        assert_eq!(say(&link, "a", "Dalej", "q-1", SECOND), Ok(None));
         asked.join().unwrap();
     }
 

@@ -126,7 +126,7 @@ body.glass { border: 0; box-shadow: none; --at-x: 0; --at-y: 100%; }
 #openbot:has(.faces:not([hidden])) { padding-right: 9px; }
 #openbot.small:has(.faces) { padding: 0; }
 #openbot.away .faces { opacity: .45; }
-#openbot:hover .bot-face > :is(svg, img) { animation: hop .45s calc(var(--turn, 0) * .05s) var(--ease); }
+#openbot:hover .bot-face > .bot-figure { animation: hop .45s calc(var(--turn, 0) * .05s) var(--ease); }
 @keyframes hop { 40% { transform: translateY(-2.5px); } }
 #openbot .names { flex: 1; min-width: 0; overflow: hidden; line-height: 15px; }
 #openbot .names > * { display: block; overflow: hidden; text-overflow: ellipsis; }

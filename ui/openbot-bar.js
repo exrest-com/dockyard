@@ -1,6 +1,7 @@
 /** OpenBot na pasku: same twarze agentów, tyle, ile się zmieści. Co robią, mówi dymek. Gdy agentów nie widać, jest znak z kropką, a obok nazwa i czy działa. */
 import { el, invoke, listen } from "./common.js";
-import { faceOf, lively, onFaces } from "./openbot-faces.js";
+import { faceOf, onFaces } from "./openbot-faces.js";
+import { lively } from "./openbot-life.js";
 import { about, alive, doing, line, SIGN, urgency } from "./openbot-words.js";
 import { t } from "./words.js";
 
@@ -141,5 +142,5 @@ export function createOpenbot(box, resized, ready) {
     });
     return at < 0 ? null : { id: seen[at].id, node: nodes[at] };
   }
-  return { draw, widths, show, faceAt };
+  return { draw, widths, show, faceAt, move };
 }
