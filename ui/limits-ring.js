@@ -1,5 +1,6 @@
 /** Dwa złączone pierścienie z logo w środku: na zewnątrz okno 5 godzin, w środku tydzień. Wspólne dla paska, okienka i podglądu. */
 import { el } from "./common.js";
+import { glide } from "./pace.js";
 
 /** Znaki z Simple Icons (CC0), pole 24 na 24. Należą do swoich właścicieli, patrz THIRD-PARTY.md. */
 const LOGOS = {
@@ -15,6 +16,10 @@ const arc = (name, radius) => `<circle class="track of-${name}" cx="27" cy="27" 
 export function rings(kind) {
   const node = el("span", "rings-two", { innerHTML: `<svg class="turn" viewBox="0 0 54 54" aria-hidden="true">${arc("session", 24.6)}${arc("week", 18)}</svg>${logo(kind)}` });
   node.dataset.kind = kind;
+  const moves = Object.fromEntries(["session", "week"].map((name) => {
+    const line = node.querySelector(`.arc.${name}`);
+    return [name, glide((part) => line.style.setProperty("--part", part.toFixed(1)))];
+  }));
   return {
     node,
     /** `value` to procent, który został, albo `null`, gdy nie wiadomo. Pusty pierścień też ma mówić, że limit się skończył. */
@@ -22,7 +27,7 @@ export function rings(kind) {
       const line = node.querySelector(`.arc.${name}`);
       line.previousElementSibling.setAttribute("class", `track of-${name} ${value === null ? "" : tone}`);
       line.setAttribute("class", `arc ${name} of-${name} ${tone} ${(value ?? 0) < 1 ? "none" : ""}`);
-      line.style.setProperty("--part", Math.min(100, value ?? 0).toFixed(1));
+      moves[name](Math.min(100, value ?? 0));
     },
   };
 }

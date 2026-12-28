@@ -40,16 +40,16 @@ export function createWeather({ row, group, option, say }) {
   let drawn = "";
   let inView = false;
   let still = () => {};
-  /** Rusza ikoną tylko wtedy, gdy ktoś na nią patrzy. */
+  /** Rusza ikoną tylko wtedy, gdy ktoś na nią patrzy, a więc nie w zminimalizowanym oknie. */
   function move() {
     still();
-    still = inView && !document.documentElement.classList.contains("asleep") ? slowly(icon) : () => {};
+    still = inView && !document.hidden ? slowly(icon) : () => {};
   }
   new IntersectionObserver((seen) => {
     inView = seen.at(-1).isIntersecting;
     move();
   }).observe(sample);
-  addEventListener("popup-close", () => still());
+  document.addEventListener("visibilitychange", move);
 
   /* ---- miejsce ---- */
 
@@ -183,18 +183,13 @@ export function createWeather({ row, group, option, say }) {
   pair.append(onBar, inPopup);
   const node = el("div", "weather-set");
   node.append(top, pair);
-  // Escape zamyka najpierw szukanie, a dopiero potem okienko.
-  node.addEventListener("keydown", (event) => {
-    if (event.key !== "Escape" || finder.hidden) return;
-    event.stopPropagation();
-    search(false);
-  });
+  node.addEventListener("keydown", ({ key }) => key === "Escape" && !finder.hidden && search(false));
   show();
 
   return {
     node,
     ask() {
-      move(); // okienko właśnie się otworzyło
+      move();
       return ask();
     },
   };

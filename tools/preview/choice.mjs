@@ -10,7 +10,7 @@ const many = Array.from({ length: 30 }, (_, i) => ({ value: `v${i}`, name: `Gło
 
 /** A card like Dockyard Center: rows that are labels, and a page that scrolls and cuts what sticks out. */
 async function open(scheme = "dark", mac = false, w = 420, h = 420) {
-  const page = await look("theme.css", mac ? { look: { style: style("macos"), docked: true } } : {}, "center", w, h, scheme);
+  const page = await look("theme.css", mac ? { look: { style: style("macos"), docked: true } } : {}, "center-window", w, h, scheme);
   await page.run(`document.head.innerHTML = ["theme", "popup", "center", "choice"].map((name) => '<link rel="stylesheet" href="/' + name + '.css">').join(""); document.body.className = "glass"; document.body.style.opacity = 1;
     document.body.innerHTML = '<main><section id="page"><div class="panel" style="overflow:hidden"></div><div style="height:900px"></div></section></main>';
     await Promise.all([...document.querySelectorAll("link")].map((one) => new Promise((r) => (one.onload = r))));

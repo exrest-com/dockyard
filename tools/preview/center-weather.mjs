@@ -1,6 +1,6 @@
 // The weather settings of Dockyard Center (ui/center-weather.js) on a page of their own: the sample, what stands next to the degrees, the unit,
 // the parts of the pop-up, and searching for a place with late answers, refusals and location turned off.
-import { end, look, sleep } from "./preview.mjs"; import { all, answers, weathered } from "./computer.mjs";
+import { end, look, sleep } from "./preview.mjs"; import { all, answers, seenOrNot, weathered } from "./computer.mjs";
 const ok = (name, good, extra = "") => { console.log(good ? "ok  " : "BAD ", name, good ? "" : JSON.stringify(extra)); if (!good) process.exitCode = 1; };
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const logs = [];
@@ -26,7 +26,7 @@ const TOOLS = `const $ = (what) => document.querySelector(what), rest = (ms = 80
   const pill = () => $(".sample-pill").innerText.replaceAll("\\n", " "), where = () => $(".weather-top > .card small").textContent, note = () => $(".weather-finder p").textContent, change = $(".weather-top > .card .quiet"), flip = (at) => document.querySelectorAll('.weather-set [role="switch"]')[at];
   const pressed = () => [...document.querySelectorAll('.weather-set [aria-pressed="true"]')].map((n) => n.firstChild.textContent ?? n.textContent);`;
 async function open({ width = 890, height = 560, scheme = "dark", more = {}, before = "" } = {}) {
-  const page = await look("theme.css", { ...answers(all), ...more }, "center", width, height, scheme);
+  const page = await look("theme.css", { ...answers(all), ...more }, "center-window", width, height, scheme);
   await page.send("Page.addScriptToEvaluateOnNewDocument", { source: `(${weathered})();${before}` });
   await page.go("", 200); await page.run(SETUP);
   return { ...page, run: (code) => page.run(TOOLS + code) };
@@ -65,11 +65,10 @@ const tidy = `const home = $(".weather-set").getBoundingClientRect(), out = [];
 }
 { // ---- the place ----
   const page = await open();
-  await page.run(`window.escaped = 0; addEventListener("keydown", ({ key }) => key === "Escape" && (escaped += 1))`);
   const opened = await page.run(`const before = open(); change.click(); return [before, open(), document.activeElement.placeholder, change.ariaExpanded, change.textContent]`);
   ok("the search opens on a click", same(opened, [false, true, "Wpisz miejscowość", "true", "Zamknij"]), opened);
-  const away = await page.run(`type("Łódź"); await rest(400); const had = found().length; press("Escape"); return [had, open(), escaped, document.activeElement === change, change.textContent, (change.click(), found().length), $(".weather-finder input").value]`);
-  ok("Escape closes only the search and forgets it", same(away, [2, false, 0, true, "Zmień", 0, ""]), away);
+  const away = await page.run(`type("Łódź"); await rest(400); const had = found().length; press("Escape"); return [had, open(), document.activeElement === change, change.textContent, (change.click(), found().length), $(".weather-finder input").value]`);
+  ok("Escape closes the search and forgets it", same(away, [2, false, true, "Zmień", 0, ""]), away);
   const late = await page.run(`slowly.Wro = 500; type("Wro"); await rest(300); type("Wrocław"); await rest(700); return [sent("find_place").slice(-2), found()]`);
   ok("a late answer does not cover the newer one", same(late, [["Wro", "Wrocław"], ["Wrocław"]]), late);
   const none = await page.run(`type("Xyz"); await rest(400); const none = note(); denied.find_place = "Brak połączenia z serwisem pogodowym"; type("Xyzz"); await rest(400); const broken = note(); denied = {}; return [none, broken]`);
@@ -101,8 +100,8 @@ const tidy = `const home = $(".weather-set").getBoundingClientRect(), out = [];
   const times = `return JSON.stringify($(".sample-icon").getAnimations({ subtree: true }).map((m) => [m.playState, m.currentTime]))`;
   const moved = async () => { const before = await page.run(times); await sleep(700); return before !== (await page.run(times)); };
   const steps = [await moved()]; await page.run(`$(".tab-page").hidden = true; await rest(200)`); await page.run(`$(".tab-page").hidden = false; await rest(400)`); steps.push(await moved());
-  await page.run(`document.documentElement.classList.add("asleep"); dispatchEvent(new Event("popup-close")); await rest()`); steps.push(await moved());
-  await page.run(`document.documentElement.classList.remove("asleep"); weather.ask(); await rest()`); steps.push(await moved());
-  ok("the icon rests when the window is closed", same(steps, [true, true, false, true]), steps); await done(page);
+  await page.run(`${seenOrNot} minimise(); await rest()`); steps.push(await moved());
+  await page.run(`restore(); await rest()`); steps.push(await moved());
+  ok("the icon rests when the window is minimised", same(steps, [true, true, false, true]), steps); await done(page);
 }
 console.log(logs.filter((l) => !l.includes("favicon"))); end();

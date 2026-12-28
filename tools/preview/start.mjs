@@ -33,6 +33,8 @@ const typed = await P.run(`const s = document.getElementById("search"); s.value 
 ok("typing finds a program, Escape brings the tiles back", typed.found === "Zegar" && typed.home === 5 && typed.value === "", typed);
 const run = await P.run(`tiles()[0].click(); return calls.filter(([n]) => n === "open_from_popup").at(-1)[1].target`);
 ok("a click opens the program", run === "C:\\Terminal.exe", run);
+const centre = await P.run(`document.querySelector('[data-open="dockyard:center"]').click(); return calls.filter(([n]) => n === "open_from_popup").at(-1)[1].target`);
+ok("and the button in the side panel Dockyard Center", centre === "dockyard:center", centre);
 console.log(P.log.filter((l) => !l.includes("favicon")));
 if (bad) process.exitCode = 1;
 end();

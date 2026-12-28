@@ -1,19 +1,30 @@
 //! Własne obrazki agentów OpenBota. OpenBot nie podaje, jak jego agenci wyglądają, więc człowiek może wkleić
-//! ich wygląd w Centrum. Wszystkie leżą w jednym pliku obok ustawień, tylko na tym komputerze.
+//! ich wygląd w Centrum. Wszystkie leżą w jednym pliku obok ustawień, tylko na tym komputerze. Kto własnego nie ma,
+//! dostaje obrazek z folderu, jeśli człowiek go wskazał (`folder`).
+
+use super::{folder, OpenBot};
 
 use crate::{
     config::{read_patiently, Store},
     start_icon, Reply,
 };
-use std::{collections::BTreeMap, fs, path::PathBuf, sync::Mutex};
+use std::{
+    collections::BTreeMap,
+    fs,
+    hash::{DefaultHasher, Hash, Hasher},
+    path::PathBuf,
+    sync::Mutex,
+};
 use tauri::{async_runtime::spawn_blocking, AppHandle, Emitter, Manager};
 
 /// Numer agenta i jego obrazek jako adres `data:`.
 type Faces = BTreeMap<String, String>;
 
 const MOST: usize = 200;
-/// Dwa okna Centrum mogą zapisywać naraz.
+/// Dwa szybkie wybory mogą zapisywać naraz.
 static WRITING: Mutex<()> = Mutex::new(());
+/// Skrót ostatniej odpowiedzi dla stron.
+static TOLD: Mutex<Option<u64>> = Mutex::new(None);
 
 fn file(app: &AppHandle) -> PathBuf {
     app.state::<Store>().folder().join("openbot-faces.json")
@@ -37,10 +48,41 @@ fn put(faces: &mut Faces, id: String, image: Option<String>) -> Reply<()> {
     Ok(())
 }
 
+/// Każe wszystkim stronom zapytać o obrazki jeszcze raz. Pierwsza odpowiedź jest wtedy nowa dla każdej, więc nie trzeba o niej mówić drugi raz.
+pub fn changed(app: &AppHandle) {
+    *TOLD.lock().unwrap() = None;
+    let _ = app.emit("openbot-faces", ());
+}
+
+fn own(app: &AppHandle) -> Faces {
+    read_patiently(&file(app)).ok().flatten().map(|text| parse(&text)).unwrap_or_default()
+}
+
+/// Obrazki wszystkich agentów: wybrane przez człowieka, a dla reszty z folderu.
 #[tauri::command]
 pub async fn openbot_faces(app: AppHandle) -> Faces {
-    let read = move || read_patiently(&file(&app)).ok().flatten().map(|text| parse(&text)).unwrap_or_default();
+    let read = move || {
+        let own = own(&app);
+        let Some(from) = folder::chosen(&app) else { return own };
+        let agents = app.state::<OpenBot>().view.lock().unwrap().as_ref().and_then(|view| view.agents.clone()).unwrap_or_default();
+        // Losują wszyscy, także ci z własnym obrazkiem, żeby jego wybranie nie zmieniało twarzy pozostałych.
+        let crew: Vec<_> = agents.into_iter().take(MOST).map(|agent| (agent.id, agent.name)).collect();
+        let mut faces = if crew.is_empty() { Faces::new() } else { folder::deal(&from, &crew) };
+        faces.extend(own);
+        // W folderze mogło się coś zmienić, a pozostałe strony, na przykład pasek, tego nie widzą.
+        let mark = { let mut sum = DefaultHasher::new(); faces.hash(&mut sum); sum.finish() };
+        if TOLD.lock().unwrap().replace(mark).is_some_and(|before| before != mark) {
+            let _ = app.emit("openbot-faces", ());
+        }
+        faces
+    };
     spawn_blocking(read).await.unwrap_or_default()
+}
+
+/// Kto ma obrazek wybrany przez człowieka: tylko taki da się usunąć.
+#[tauri::command]
+pub async fn openbot_faces_own(app: AppHandle) -> Vec<String> {
+    spawn_blocking(move || own(&app).into_keys().collect()).await.unwrap_or_default()
 }
 
 /// Zapisuje obrazek agenta, a bez `image` go usuwa.
@@ -60,7 +102,7 @@ pub async fn openbot_face(app: AppHandle, id: String, image: Option<String>) -> 
             fs::rename(&draft, &to)
         };
         write().map_err(failed)?;
-        let _ = app.emit("openbot-faces", ());
+        changed(&app);
         Ok(())
     };
     spawn_blocking(work).await.map_err(|e| e.to_string())?

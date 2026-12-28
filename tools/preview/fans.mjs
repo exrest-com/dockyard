@@ -44,7 +44,7 @@ async function heat(rig, options) {
   /** Changes the made-up computer and asks about it at once. */
   const set = async (more) => {
     const asks = `calls.filter(([n]) => n === "fans_state").length`;
-    await P.run(`Object.assign(rig, ${JSON.stringify(more)}); fire("close"); const was = ${asks}; fire("open", "center"); while (${asks} === was) await new Promise((r) => setTimeout(r, 10)); await new Promise((r) => setTimeout(r, 40))`);
+    await P.run(`Object.assign(rig, ${JSON.stringify(more)}); minimise(); const was = ${asks}; restore(); while (${asks} === was) await new Promise((r) => setTimeout(r, 10)); await new Promise((r) => setTimeout(r, 40))`);
     return see();
   };
   const click = (text) => P.run(`[...document.querySelectorAll("#page button")].find((n) => n.checkVisibility() && n.textContent === ${JSON.stringify(text)}).click()`);
@@ -150,7 +150,7 @@ const core = (heat) => [{ id: "nvidia/0/core", name: "Karta graficzna", heat }];
   await P.type(1, 1, 7); await P.key("Escape"); let s = await P.see(); is("Escape drops what is being typed and stays", [s.inside, s.numbers[1][1], s.points[1][1]], [true, 100, 100]);
   await P.type(1, 1, ""); await P.run(`document.activeElement.value = ""; document.activeElement.dispatchEvent(new InputEvent("input", { inputType: "deleteContentBackward" })); document.activeElement.blur()`); await P.shows("an empty number goes back", (s) => s.numbers[1][1], 100); await sleep(500); is("neither saves anything", (await P.sent("fans_rule")).length, count);
   await P.click("Przywróć zwykłą"); await P.shows("the usual numbers are back", (s) => s.numbers, usual); await P.run(`document.querySelectorAll(".cell input")[5].focus()`); await P.key("ArrowUp"); await P.key("ArrowUp"); await P.shows("an arrow steps by one and works at once", (s) => [s.points[2], s.numbers[2]], [[60, 48], [60, 48]]);
-  await P.type(3, 0, 74); await P.run(`fire("close")`); await sleep(60); is("closing the pop-up saves also what was only typed", (await last()).points.slice(2, 4), [[60, 48], [74, 68]]); await P.run(`fire("open", "center")`);
+  await P.type(3, 0, 74); await P.run(`minimise()`); await sleep(60); is("minimising saves also what was only typed", (await last()).points.slice(2, 4), [[60, 48], [74, 68]]); await P.run(`restore()`);
   const labels = await P.run(`const box = (n) => n.getBoundingClientRect(), t = [...document.querySelectorAll(".points text, .now text, .why")].filter((n) => n.textContent && n.checkVisibility()).map(box), over = []; t.forEach((a, i) => t.slice(i + 1).forEach((b, j) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1 && over.push([i, i + 1 + j]))); return [t.length, over]`);
   is("the labels do not lie on each other", labels, [8, []]);
   await P.set({ fans: [fan(0, { driven: "curve", wish: 90 }), fan(1, { driven: "curve", wish: 90, curve: [[55, 88], [58, 89], [61, 90], [64, 91], [67, 92], [70, 93]] })] });
@@ -163,8 +163,8 @@ const core = (heat) => [{ id: "nvidia/0/core", name: "Karta graficzna", heat }];
   const level = (s) => [s.inside, s.title];
   const focused = () => P.run(`return document.activeElement.querySelector?.(".name")?.textContent ?? document.activeElement.className`);
   await P.open("Obudowa 1"); await P.shows("a tile opens its fan", level, [true, "Obudowa 1"]); is("the keyboard goes along", await focused(), "quiet home");
-  await P.key("Escape"); await P.shows("Escape goes back", level, [false, ""]); is("and does not close the pop-up", (await P.sent("close_popup")).length, 0); is("the keyboard goes back to the tile", await focused(), "Obudowa 1");
-  await P.key("Escape"); await sleep(50); is("Escape on the overview closes the pop-up", (await P.sent("close_popup")).length, 1);
+  await P.key("Escape"); await P.shows("Escape goes back", level, [false, ""]); is("the keyboard goes back to the tile", await focused(), "Obudowa 1");
+  await P.key("Escape"); await sleep(50); await P.shows("Escape on the overview changes nothing", level, [false, ""]);
   await P.open("Obudowa 1"); await P.mouse("mousePressed", 700, 60, "back"); await P.mouse("mouseReleased", 700, 60, "back"); await P.shows("the back button of a mouse", level, [false, ""]);
   let s = await P.open("Wentylator 1"); is("neighbours by name", s.steps, ["Poprzedni: Obudowa 6", "Następny: Wentylator procesora"]);
   const next = (i) => P.run(`document.querySelectorAll(".steps button")[${i}].click()`), round = [];
@@ -209,7 +209,7 @@ const core = (heat) => [{ id: "nvidia/0/core", name: "Karta graficzna", heat }];
   await P.run(`window.slow = { fans_rule: 700 }`); await P.drag(1, 0, -20); const mine = (await P.see()).points; await P.click("Najgorętsze miejsce"); await sleep(100); s = await P.see();
   ok("the change is visible before the answer", !same(mine, before) && same(s.points, mine) && s.ears[1][0] === "*", s);
   await P.run(`slow.fans_rule = 0`); await P.drag(1, 0, -20); const last = (await P.see()).points; await sleep(900); s = await P.see(); is("a slow save does not undo a later one", [s.points, s.ears[1]], [last, "*Najgorętsze miejsce"]);
-  await P.run(`window.slow = { fans_state: 500 }; fire("close"); fire("open", "center")`); await sleep(60); await P.drag(1, 0, 15); const newest = (await P.see()).points; await sleep(600); is("an old refresh does not undo the curve", (await P.see()).points, newest);
+  await P.run(`window.slow = { fans_state: 500 }; minimise(); restore()`); await sleep(60); await P.drag(1, 0, 15); const newest = (await P.see()).points; await sleep(600); is("an old refresh does not undo the curve", (await P.see()).points, newest);
   await P.run(`window.slow = {}`); let held; await P.drag(1, 0, 25, async () => { held = (await P.see()).points; await sleep(2300); is("refreshing while dragging does not move the curve", (await P.see()).points, held); }); is("and there is one save", (await rules()).at(-1).points, held);
   await P.run(`document.querySelectorAll(".points g")[0].focus()`); await P.key("ArrowUp"); await P.click("Wentylator 2"); await sleep(80); is("changing the fan saves the previous one", [(await rules()).at(-1).fan, (await rules()).at(-1).points[0]], ["nvidia/0/fan0", [30, held[0][1] + 1]]); // one above where the mouse left it, which can differ by 1%
   await P.run(`window.failing = true`); const kept = (await P.see()).points; await P.drag(1, 0, -30); await P.shows("a failed save goes back and says so", (s) => [s.points, s.numbers, s.note], [kept, kept, "Nie udało się zapisać ustawień"]);

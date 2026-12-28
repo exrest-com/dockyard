@@ -17,7 +17,10 @@ async function attach(file) {
   const ws = new WebSocket(page.webSocketDebuggerUrl); await new Promise((r) => (ws.onopen = r)); let id = 0; const wait = new Map(), log = [];
   ws.onmessage = ({ data }) => { const m = JSON.parse(data); if (m.id) wait.get(m.id)?.(m); else if (m.method === "Runtime.exceptionThrown") log.push(m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text); else if (m.method === "Log.entryAdded") log.push(m.params.entry.text + " " + (m.params.entry.url ?? "")); };
   const send = (method, params = {}) => new Promise((r) => { wait.set(++id, r); ws.send(JSON.stringify({ id, method, params })); });
-  await send("Runtime.enable"); await send("Log.enable"); await send("Page.enable"); await send("Page.reload"); await sleep(2500);
+  await send("Runtime.enable"); await send("Log.enable"); await send("Page.enable");
+  // The window is on the list before its page has started. A reload at that moment would give a page without an address of its own.
+  for (let i = 0; i < 100 && (await send("Runtime.evaluate", { expression: `location.pathname.endsWith("${file}") && document.readyState === "complete"` })).result?.result?.value !== true; i++) await sleep(100);
+  await send("Page.reload"); await sleep(2500);
   return { log, send, async run(e) { const { result } = await send("Runtime.evaluate", { expression: `(async()=>{const invoke = window.__TAURI__.core.invoke; ${e}})()`, awaitPromise: true, returnByValue: true }); if (result.exceptionDetails) throw new Error(JSON.stringify(result.exceptionDetails.exception)); return result.result.value; },
     async until(e, ms = 4000) { for (const end = Date.now() + ms; Date.now() < end; await sleep(100)) if (await this.run(`return Boolean(${e})`)) return true; return false; },
     async shot(name) { const { result } = await send("Page.captureScreenshot", { format: "png" }); fs.writeFileSync(path.join(OUT, `${name}.png`), Buffer.from(result.data, "base64")); } };

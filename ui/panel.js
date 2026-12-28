@@ -1,6 +1,6 @@
 import { orb } from "./agent.js";
 import { ago, count, face, GITHUB, sentence, SIGNS } from "./changes.js";
-import { el, iconFor, invoke, label, listen, onLook, onShift, reconcile, warms, warmsMenu } from "./common.js";
+import { el, iconFor, invoke, label, listen, onLook, onShift, reconcile, warms } from "./common.js";
 import { onWheel } from "./level.js";
 import { createNext } from "./events-next.js";
 import { createLimits, shapeOf } from "./limits-bar.js";
@@ -447,14 +447,16 @@ for (const button of document.querySelectorAll("[data-system]")) {
 }
 /** `about`: o kim ma być okienko, które umie być o jednym koncie. */
 function opens(button, name, about = null) {
-  button.addEventListener("click", (event) => invoke("open_popup", { name, area: areaOf(button), about: name === "openbot" ? openbot.agentAt(event) : about }));
+  button.addEventListener("click", (event) => {
+    const face = name === "openbot" ? openbot.faceAt(event) : null;
+    invoke("open_popup", { name, area: areaOf(face?.node ?? button), about: face?.id ?? about });
+  });
   warms(button, name);
 }
 for (const button of document.querySelectorAll("[data-popup]")) {
   opens(button, button.dataset.popup);
 }
 addEventListener("contextmenu", () => invoke("show_menu", { target: null }));
-warmsMenu();
 
 /* ---- asystent ---- */
 

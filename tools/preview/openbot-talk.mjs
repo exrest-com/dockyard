@@ -68,12 +68,12 @@ for (const [name, extra, scheme] of [["dark", {}, "dark"], ["light", top, "light
   const page = await look("openbot-notice.html", { openbot_notes: notes, openbot_faces: {}, ...extra }, "openbot-notice", 356, 350, scheme);
   let s = await page.run(`const all = [...document.querySelectorAll(".note")]; return { said: all.map((n) => n.querySelector(".words").textContent.slice(0, 20)), high: calls.filter(([n]) => n === "openbot_notes_shape").at(-1)[1].height, box: document.querySelector("#notes").offsetHeight, inside: all.every((n) => { const b = n.getBoundingClientRect(); return b.top >= 0 && b.bottom <= innerHeight && b.left >= 0 && b.right <= innerWidth; }), top: document.querySelector("#notes").getBoundingClientRect().top }`);
   ok(`notes, ${name}`, s.said.join("; ") === "Raport gotowy. Znala; Czeka na Ciebie w Op; Praca skończona" && s.high === s.box && s.inside && (name === "light" ? s.top === 10 : s.top > 10), s); await page.shot(`talk-notes-${name}`);
-  s = await page.run(`document.querySelector(".note .open").click(); document.querySelectorAll(".shut")[1].click(); fire("openbot-notes", []); await new Promise((r) => setTimeout(r, 400)); return { show: calls.filter(([n]) => n === "openbot_show").map(([, a]) => a.agent).join(), gone: calls.filter(([n]) => n === "openbot_note_gone").map(([, a]) => a.number).join(), left: document.querySelectorAll(".note").length, high: calls.filter(([n]) => n === "openbot_notes_shape").at(-1)[1].height }`);
-  ok(`a note opens the conversation and the last one hides the window, ${name}`, s.show === "id-Ada" && s.gone === "1,2" && s.left === 0 && s.high === 0, s); await done(page);
+  s = await page.run(`document.querySelector(".note .open").click(); document.querySelectorAll(".shut")[1].click(); fire("openbot-notes", []); await new Promise((r) => setTimeout(r, 400)); return { there: calls.filter(([n]) => n === "openbot_show").every(([, { area }]) => area.width > 200 && area.height > 20 && area.x >= 0), show: calls.filter(([n]) => n === "openbot_show").map(([, a]) => a.agent).join(), gone: calls.filter(([n]) => n === "openbot_note_gone").map(([, a]) => a.number).join(), left: document.querySelectorAll(".note").length, high: calls.filter(([n]) => n === "openbot_notes_shape").at(-1)[1].height }`);
+  ok(`a note opens the conversation and the last one hides the window, ${name}`, s.show === "id-Ada" && s.there && s.gone === "1,2" && s.left === 0 && s.high === 0, s); await done(page);
 }
 
 /* ---- pictures of agents ---- */
-{ const page = await look("theme.css", { ...answers(all), openbot_state: crew, openbot_faces: {}, openbot_notices_state: true }, "center", 748, 900); await page.send("Emulation.setFocusEmulationEnabled", { enabled: true });
+{ const page = await look("theme.css", { ...answers(all), openbot_state: crew, openbot_faces: {}, openbot_notices_state: true }, "center-window", 748, 900); await page.send("Emulation.setFocusEmulationEnabled", { enabled: true });
   await page.go(`http://127.0.0.1:${PORT}/center.html`, 400);
   let s = await page.run(`const rest = (ms) => new Promise((r) => setTimeout(r, ms)); document.querySelectorAll(".section")[2].click(); await rest(350); [...document.querySelectorAll('[role="tab"]')].find((n) => n.textContent.trim() === "OpenBot" && n.checkVisibility()).click(); await rest(350); const look = document.querySelector(".faces-look"); look.scrollIntoView({ block: "end" });
     return { seen: look.checkVisibility(), names: [...document.querySelectorAll(".face-pick")].map((n) => n.innerText.trim()).join(), chosen: document.querySelector('.face-pick[aria-checked="true"]').innerText.trim(), back: look.querySelectorAll(".faces-acts button")[1].checkVisibility(), notes: document.querySelector('[aria-label="Karteczki od agentów"]').checked }`);
@@ -87,6 +87,26 @@ for (const [name, extra, scheme] of [["dark", {}, "dark"], ["light", top, "light
   ok("a pasted screenshot loses its plain background, but not the eyes", s.plain.id === "id-Bruno" && s.plain.size === 96 && s.plain.corner === 0 && s.plain.edge > 200 && s.plain.middle.slice(0, 3).every((v, i) => Math.abs(v - [224, 138, 79][i]) < 12) && s.plain.hole[3] === 255 && s.plain.hole[0] < 60, s.plain);
   ok("a photograph is only rounded", s.photo.corner === 0 && s.photo.middle[3] === 255 && s.photo.edge === 255, s.photo);
   await page.shot("talk-center-faces"); await done(page); }
+
+/* ---- a folder with pictures for everyone ---- */
+for (const scheme of ["dark", "light"]) {
+  const picture = (color) => "data:image/svg+xml," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="12" fill="${color}"/></svg>`), dealt = { "id-Ada": picture("#8b5cf6"), "id-Bruno": picture("#38a3f1"), "id-Celina": picture("#e0559b") };
+  const page = await look("theme.css", { ...answers(all), openbot_state: crew, openbot_folder_pick: null, openbot_folder_drop: null }, "center-window", 748, 900, scheme); await page.send("Emulation.setFocusEmulationEnabled", { enabled: true });
+  await page.go(`http://127.0.0.1:${PORT}/center.html`, 400);
+  const see = `({ title: folder.querySelector("small").textContent, buttons: [...folder.querySelectorAll("button")].filter((n) => n.checkVisibility()).map((n) => n.textContent).join(), pictures: document.querySelectorAll(".face-pick img").length, remove: document.querySelectorAll(".faces-acts button")[1].checkVisibility(), focus: document.activeElement.textContent.trim().slice(0, 20), inside: [...folder.querySelectorAll("button, small")].filter((n) => n.checkVisibility()).every((n) => { const b = n.getBoundingClientRect(), a = folder.getBoundingClientRect(); return b.left >= a.left && b.right <= a.right; }) })`;
+  const s = await page.run(`window.rest = (ms) => new Promise((r) => setTimeout(r, ms)); document.querySelectorAll(".section")[2].click(); await rest(350); [...document.querySelectorAll('[role="tab"]')].find((n) => n.textContent.trim() === "OpenBot" && n.checkVisibility()).click(); await rest(350); window.folder = document.querySelector(".faces-folder").closest(".card"); const none = ${see};
+    const [drop, choose] = folder.querySelectorAll("button"); choose.focus(); choose.click(); choose.click(); const asked = calls.filter(([n]) => n === "openbot_folder_pick").length;
+    Object.assign(answers, { openbot_folder: { name: "Moje postacie", path: "C:\\\\Obrazy\\\\Moje postacie", count: 120 }, openbot_faces: ${JSON.stringify(dealt)} }); fire("openbot-faces"); await rest(200); const some = ${see};
+    answers.openbot_faces_own = ["id-Ada"]; fire("openbot-faces"); await rest(200); const own = ${see}; document.querySelectorAll(".face-pick")[1].click(); await rest(50); const other = ${see}; await rest(50); folder.scrollIntoView({ block: "center" }); return { none, asked, some, own, other }`);
+  await page.shot(`talk-center-folder-${scheme}`);
+  const gone = await page.run(`answers.openbot_folder = null; answers.openbot_faces = {}; answers.openbot_faces_own = []; const drop = folder.querySelector("button"); drop.focus(); drop.click(); fire("openbot-faces"); await rest(200); return ${see}`);
+  ok(`a folder gives everyone a picture, ${scheme}`, s.none.buttons === "Wybierz folder" && !s.none.pictures && s.asked === 1 && s.some.title === "Moje postacie, obrazki: 120" && s.some.buttons === "Nie używaj,Zmień" && s.some.pictures === 3 && !s.some.remove && s.own.remove && !s.other.remove && [s.none, s.some, s.own].every((n) => n.inside), s);
+  ok(`and without the folder the drawings are back, ${scheme}`, gone.buttons === "Wybierz folder" && !gone.pictures && gone.focus === "Wybierz folder", gone);
+  // The folder can be changed also when OpenBot is off and nobody is seen, and without both there is nothing to show.
+  const empty = await page.run(`const group = folder.closest(".group"), look = () => ({ group: group.checkVisibility(), pick: document.querySelector(".faces-acts").checkVisibility(), buttons: ${see}.buttons });
+    fire("openbot", { ...answers.openbot_state, agents: [] }); await rest(100); const none = look(); answers.openbot_folder = { name: "Moje postacie", path: "C:\\\\Obrazy", count: 120 }; fire("openbot-faces"); await rest(200); return { none, some: look() }`);
+  ok(`the folder can be changed when nobody is seen, ${scheme}`, !empty.none.group && empty.some.group && !empty.some.pick && empty.some.buttons === "Nie używaj,Zmień", empty); await done(page);
+}
 
 console.log(logs); if (logs.length) process.exitCode = 1;
 end();

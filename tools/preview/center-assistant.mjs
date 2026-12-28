@@ -13,7 +13,7 @@ const TOOLS = `const box = document.getElementById("page"), shown = (node) => Bo
   const button = (name) => [...box.querySelectorAll("button")].find((node) => shown(node) && node.textContent === name), small = (name) => card(name)?.querySelector("small").textContent, note = () => document.getElementById("note").textContent;
   const sent = (name) => calls.filter(([one]) => one === name).map(([, args]) => args), put = (node, value) => { node.value = value; node.dispatchEvent(new Event("change", { bubbles: true })); };
   const problem = () => box.querySelector(".tip.fault").textContent;`;
-/** Opens the pop-up on the assistant's section. */
+/** Opens the window on the assistant's section. */
 async function open({ section = 5, ...more } = {}) {
   const P = await centre(undefined, more);
   if (section !== null) await P.run(`document.querySelectorAll(".section")[${section}].click(); await new Promise((r) => setTimeout(r, 400))`);
@@ -33,10 +33,10 @@ const again = async (P, more = {}) => open({ section: null, assistant: await P.r
   const warm = await P.run(`document.querySelectorAll(".section")[5].click(); await rest(400); return [${loaded}, sent("agent_accounts").length, sent("voice_state").length, sent("agent_connections").length]`);
   ok("the first visit loads it and asks once", same(warm, [2, 1, 1, 1]), warm);
   const count = `["agent_accounts", "voice_state", "agent_connections", "agent_state", "agent_login"].reduce((sum, name) => sum + sent(name).length, 0)`;
-  const quiet = await P.run(`fire("close"); await rest(); const before = ${count}; for (const kind of ["accounts", "options", "links", "voice-set", "voice-over", "login"]) fire("assistant", { kind }); fire("parts", { ...(await __TAURI__.core.invoke("center_state")) }); await rest(200); return ${count} - before`);
-  ok("closed, it asks about nothing", quiet === 0, quiet);
-  const back = await P.run(`const before = sent("agent_accounts").length; fire("open", "center"); await rest(300); return [sent("agent_accounts").length - before, sent("left_note").length >= 0 && document.getElementById("title").textContent]`);
-  ok("opened again, it asks once more", same(back, [1, "Asystent"]), back);
+  const quiet = await P.run(`minimise(); await rest(); const before = ${count}; for (const kind of ["accounts", "trouble", "voice-over", "login"]) fire("assistant", { kind }); fire("parts", { ...(await __TAURI__.core.invoke("center_state")) }); await rest(200); return ${count} - before`);
+  ok("minimised, it asks about nothing", quiet === 0, quiet);
+  const back = await P.run(`const before = sent("agent_accounts").length; restore(); await rest(300); return [sent("agent_accounts").length - before, sent("left_note").length >= 0 && document.getElementById("title").textContent]`);
+  ok("back on the screen, it asks once more", same(back, [1, "Asystent"]), back);
 }
 
 { // ---- every setting ----
@@ -73,13 +73,13 @@ const again = async (P, more = {}) => open({ section: null, assistant: await P.r
     deny("voice_remove"); button("Usuń pliki").click(); await rest(); seen.push([Boolean(button("Usuń pliki")), problem()]); return seen`);
   ok("each one", said.every(([fine]) => fine) && same(said.map(([, why]) => why), ["agent_set refused", "agent_use_account refused", "agent_connect refused", "voice_set refused", "voice_set refused", "voice_set refused", "voice_remove refused"]), said);
   await P.shot("ca-refused");
-  const kept = await P.run(`window.deny = { agent_connect: "Nie ma pliku." }; button("Połącz").click(); await rest(); fire("close"); fire("open", "center"); await rest(200); const after = note(); window.deny = {}; document.querySelectorAll(".section")[6].click(); await rest(); document.querySelectorAll(".section")[5].click(); await rest(200); return [after, note(), problem()]`);
+  const kept = await P.run(`window.deny = { agent_connect: "Nie ma pliku." }; button("Połącz").click(); await rest(); minimise(); restore(); await rest(200); const after = note(); window.deny = {}; document.querySelectorAll(".section")[6].click(); await rest(); document.querySelectorAll(".section")[5].click(); await rest(200); return [after, note(), problem()]`);
   ok("the reason waits for the person and goes away with another section", same(kept, ["Nie ma pliku.", "", ""]), kept);
   const live = await P.run(`fire("assistant", { kind: "voice", problem: "Brak mikrofonu" }); const mic = problem(); fire("assistant", { kind: "voice", problem: null }); fire("assistant", { kind: "voice-live", ready: false, problem: "Zaloguj się w Codexie.", login: true, voices: ["marin"] }); return [mic, problem(), small("OpenAI"), card("OpenAI").querySelector("small").matches(".wrong")]`);
   ok("trouble with the microphone and with Codex", same(live, ["Brak mikrofonu", "", "Zaloguj się w Codexie.", true]), live);
 }
 
-{ // ---- a sign-in goes on in the browser, so the pop-up closes in the middle ----
+{ // ---- a sign-in goes on in the browser, so the window is minimised or closed in the middle ----
   const P = await open();
   const LINK = "https://claude.ai/oauth/authorize?a=1";
   const going = await P.run(`Object.defineProperty(navigator, "clipboard", { value: { writeText: async (text) => (window.copied = text) } });
@@ -87,13 +87,13 @@ const again = async (P, more = {}) => open({ section: null, assistant: await P.r
     return [sent("agent_add_account"), early, window.copied, Boolean(button("Skopiowano")), Boolean(button("Zaloguj inne konto"))]`);
   ok("the sign-in shows its link", same(going, [[{ console: false }], true, LINK, true, false]), going);
   await P.shot("ca-login");
-  await P.run(`fire("close")`);
+  await P.run(`minimise()`);
   const Q = await again(P);
   const back = await Q.run(`return [document.querySelector(".section[aria-current]").textContent, shown(card("Dokończ logowanie")), Boolean(button("Kopiuj link")) && !button("Kopiuj link").disabled, Boolean(button("Zaloguj inne konto"))]`);
   ok("a new page finds the same section and the sign-in", same(back, ["Asystent", true, true, false]), back);
   const told = await Q.run(`helperRig.login = { on: false, link: null }; fire("assistant", { kind: "login", on: false, link: null }); await __TAURI__.core.invoke("leave_note", { note: { trouble: "Strona wygasła." } }); fire("assistant", { kind: "trouble" }); await rest(); return [note(), Boolean(button("Zaloguj inne konto"))]`);
   ok("and hears why it failed, although another page began it", same(told, ["Strona wygasła.", true]), told);
-  const over = await P.run(`signed("Logowanie się nie udało. Spróbuj jeszcze raz."); await rest(); const hidden = note(); fire("open", "center"); await rest(250); return [hidden, note(), shown(card("Dokończ logowanie")), Boolean(button("Zaloguj inne konto"))]`);
+  const over = await P.run(`signed("Logowanie się nie udało. Spróbuj jeszcze raz."); await rest(); const hidden = note(); restore(); await rest(250); return [hidden, note(), shown(card("Dokończ logowanie")), Boolean(button("Zaloguj inne konto"))]`);
   ok("a failure that came while closed is there after opening", same(over, ["", "Logowanie się nie udało. Spróbuj jeszcze raz.", false, true]), over);
   const R = await again(P);
   const late = await R.run(`return [document.querySelector(".section[aria-current]").textContent, note()]`);
@@ -104,14 +104,14 @@ const again = async (P, more = {}) => open({ section: null, assistant: await P.r
   ok("cancelling says nothing", same(stopped, [1, "", true]), stopped);
 }
 
-{ // ---- two Centers at once, and answers that come late ----
+{ // ---- news while somebody stands in a field, and answers that come late ----
   const P = await open();
-  const phrase = await P.run(`input("Hasło").focus(); helperRig.voice.options.phrase = "Hej domku"; fire("assistant", { kind: "voice-set" }); await rest(); const seen = input("Hasło").value; input("Hasło").blur(); await rest(); return [seen, sent("voice_set").length, helperRig.voice.options.phrase]`);
+  const phrase = await P.run(`input("Hasło").focus(); helperRig.voice.options.phrase = "Hej domku"; fire("assistant", { kind: "voice-over" }); await rest(); const seen = input("Hasło").value; input("Hasło").blur(); await rest(); return [seen, sent("voice_set").length, helperRig.voice.options.phrase]`);
   ok("standing in the field does not bring back an old phrase", same(phrase, ["Hej domku", 0, "Hej domku"]), phrase);
   await P.send("Page.addScriptToEvaluateOnNewDocument", { source: `{ const { core } = __TAURI__, invoke = core.invoke; window.lag = {}; core.invoke = async (name, args) => { const answer = await invoke(name, args); if (lag[name]) await new Promise((r) => setTimeout(r, lag[name])); return answer; }; }` });
   await P.go(null, 700);
   await P.run(`document.querySelectorAll(".section")[5].click(); await rest(400)`);
-  const late = await P.run(`lag = { agent_state: 300, voice_state: 300 }; fire("close"); fire("open", "center"); await rest(100); input("Częściej").click(); const wake = !input("Reaguj").checked; input("Reaguj").click(); await rest(500);
+  const late = await P.run(`lag = { agent_state: 300, voice_state: 300 }; minimise(); restore(); await rest(100); input("Częściej").click(); const wake = !input("Reaguj").checked; input("Reaguj").click(); await rest(500);
     return [input("Częściej").checked, helperRig.options.trust_basic, input("Reaguj").checked === wake, helperRig.voice.options.wake === wake, sent("agent_state").length > 1]`);
   ok("an answer from before a click does not undo it", same(late, [true, false, true, true, true]), late);
 }
@@ -126,7 +126,7 @@ const again = async (P, more = {}) => open({ section: null, assistant: await P.r
   const Q = await again(P);
   const back = await Q.run(`return [small("Rozpoznawanie"), Boolean(button("Anuluj"))]`);
   ok("a new page finds it going", same(back, ["Pobieram 50%", true]), back);
-  const failed = await P.run(`fire("close"); loaded("Brak miejsca na dysku."); await rest(); fire("open", "center"); await rest(250); return [problem(), Boolean(button("Pobierz i włącz"))]`);
+  const failed = await P.run(`minimise(); loaded("Brak miejsca na dysku."); await rest(); restore(); await rest(250); return [problem(), Boolean(button("Pobierz i włącz"))]`);
   ok("a failure that came while closed is there after opening", same(failed, ["Brak miejsca na dysku.", true]), failed);
   const done = await P.run(`button("Pobierz i włącz").click(); await rest(); loaded(null, true); await rest(200); return [problem(), input("Reaguj").checked, input("Hasło").value, Boolean(button("Usuń pliki"))]`);
   ok("afterwards the phrase works", same(done, ["", true, "Hej asystencie", true]), done);
@@ -149,12 +149,12 @@ const again = async (P, more = {}) => open({ section: null, assistant: await P.r
 
 { // ---- Claude Code that is not here can be installed ----
   const gone = (more = {}) => JSON.stringify(programs({ claude: { there: false, can: false, ...more } }));
-  const P = await open({ more: { install_state: JSON.parse(gone()) }, assistant: helper({ links: [{ app: "code", name: "Claude Code", installed: false, connected: false, detail: "Nie znaleziono." }] }) });
+  const P = await open({ more: { install_state: JSON.parse(gone()) }, assistant: helper({ links: [{ app: "code", name: "Claude Code", installed: false, connected: false, detail: "Nie znaleziono." }, { app: "desktop", name: "Aplikacja Claude", installed: true, connected: false, detail: "" }] }) });
   const terms = () => P.run(`return [...box.querySelectorAll(".tip")].some((n) => shown(n) && n.textContent.includes("zgadzasz się na warunki"))`);
   const line = () => P.run(`const n = card("Claude Code"); return [n.querySelector("small").textContent, n.querySelector("button").textContent, n.querySelector(".install:not([hidden]) p")?.textContent ?? ""]`);
   ok("the terms can be seen next to the button", same(await line(), ["Nie znaleziono.", "Zainstaluj", ""]) && (await terms()), await line());
   await P.run(`fire("install", ${gone({ trouble: "Nie ma internetu." })})`); ok("a failure says why", same(await line(), ["Nie znaleziono.", "Spróbuj ponownie", "Nie ma internetu."]), await line());
-  await P.run(`fire("assistant", { kind: "links" }); await rest(150)`); ok("and stays when the rows are made again", same(await line(), ["Nie znaleziono.", "Spróbuj ponownie", "Nie ma internetu."]), await line());
+  await P.run(`card("Aplikacja Claude").querySelector("button").click(); await rest(200)`); ok("and stays when the rows are made again", same(await line(), ["Nie znaleziono.", "Spróbuj ponownie", "Nie ma internetu."]), await line());
   await P.run(`card("Claude Code").scrollIntoView({ block: "center" })`); await P.shot("ca-install");
   await P.run(`fire("install", ${gone({ busy: true })})`); ok("it does not stay next to a new try", same((await line()).slice(0, 2), ["Nie znaleziono.", "Instaluję…"]), await line());
   await P.run(`helperRig.links[0].installed = true; fire("install", ${JSON.stringify(programs())}); await rest(150)`); ok("once installed it can be connected", (await line())[1] === "Połącz" && !(await terms()), await line());

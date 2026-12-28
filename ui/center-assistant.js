@@ -1,5 +1,5 @@
 /** Dział „Asystent” w Centrum: konto, model, głos i zgody. Wszystko pamięta program, a strona tylko pyta i zapisuje,
- *  więc logowanie i pobieranie trwają dalej za zamkniętym oknem i widać je też w drugim Centrum. */
+ *  więc logowanie i pobieranie trwają dalej za zamkniętym oknem i widać je znowu, gdy się je otworzy. */
 import { choice as dropdown } from "./choice.js";
 import { createMarks } from "./center-marks.js";
 import { el, invoke, listen } from "./common.js";
@@ -442,7 +442,7 @@ export async function createAssistant({ row, group, say, ours, on }) {
     if (reason) fail(reason);
   }
 
-  let typed = false; // samo stanie w polu to jeszcze nie zmiana: hasło mogło się w tym czasie zmienić w drugim Centrum
+  let typed = false; // samo stanie w polu to jeszcze nie zmiana
 
   function showPhrase() {
     if (!typed && phrase.value !== speech.options.phrase) phrase.value = speech.options.phrase;
@@ -495,7 +495,7 @@ export async function createAssistant({ row, group, say, ours, on }) {
   phrase.addEventListener("keydown", ({ key }) => {
     if (key === "Enter") savePhrase();
     if (key === "Escape" && speech) {
-      typed = false; // zamyka okienko bez zapisu
+      typed = false; // porzuca to, co wpisane
       showPhrase();
     }
   });
@@ -509,19 +509,14 @@ export async function createAssistant({ row, group, say, ours, on }) {
   node.append(left, right);
   for (const input of [...models, ...consents].map((box) => box.firstChild).concat(others)) input.addEventListener("change", save);
 
-  /** Wieści od programu i z drugiego Centrum. Gdy nikt nie patrzy, przepadają, bo `start` i tak pyta o wszystko. */
+  /** Wieści od programu. Gdy nikt nie patrzy, przepadają, bo `start` i tak pyta o wszystko. */
   const news = {
     login(now) {
       showLogin(now);
       if (!now.on && !changing) askAccounts();
     },
     accounts: () => askAccounts().then(askLinks), // przy Claude Code stoi też jego konto
-    options: askOptions,
     trouble: recall, // zaczęła to strona, której mogło już nie być
-    links() {
-      askOptions();
-      askLinks();
-    },
     voice({ problem }) {
       if (!speech) return;
       speech.problem = problem;
@@ -534,13 +529,12 @@ export async function createAssistant({ row, group, say, ours, on }) {
     },
     "voice-load"({ stage, done, total }) {
       if (!speech) return;
-      const fresh = !speech.loading; // pobieranie zaczęło się w drugim Centrum
+      const fresh = !speech.loading; // pobieranie zaczęło się w poprzednim oknie
       speech.loading = { stage, done, total };
       if (fresh) showVoice();
       else showProgress();
     },
     "voice-over": askVoice,
-    "voice-set": askVoice,
   };
   await listen("assistant", ({ payload }) => looking && on() && news[payload.kind]?.(payload), ours);
   await listen("center-section", () => looking && on() && recall(), ours); // ten dział mógł być już otwarty

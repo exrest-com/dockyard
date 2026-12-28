@@ -34,6 +34,12 @@ pub fn window<'a>(app: &'a AppHandle, label: &str, file: &str) -> WebviewWindowB
     page.browser_accelerator_keys(false) // F5, Ctrl+F i Ctrl+P należą do przeglądarki, a to jest program
 }
 
+/// Strona wczytuje się, wiedząc, że nikt jej nie widzi. Inaczej uznałaby na przykład nowości za przeczytane.
+pub fn cover(window: &WebviewWindow) {
+    let webview: &Webview = window.as_ref();
+    let _ = webview.hide();
+}
+
 /// Schowana strona nie rysuje i oddaje pamięć, z której nie korzysta. Samo schowanie okna by tego nie zrobiło.
 pub fn sleep(window: &WebviewWindow, on: bool) {
     let webview: &Webview = window.as_ref();

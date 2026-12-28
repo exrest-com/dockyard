@@ -65,7 +65,7 @@ pub fn trash_state(app: AppHandle) -> View {
     view(&app)
 }
 
-/// Mówi, jak wygląda Kosz, tylko tym, którzy go rysują: półkom i dużemu oknu Centrum. Okienko Centrum pyta przy każdym otwarciu.
+/// Mówi, jak wygląda Kosz, tylko tym, którzy go rysują: półkom i oknu Centrum.
 fn tell(app: &AppHandle) {
     let view = view(app);
     for label in app.webview_windows().into_keys().filter(|label| dock::is_shelf(label) || label == center_window::LABEL) {

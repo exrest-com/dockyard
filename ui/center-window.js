@@ -1,4 +1,4 @@
-/** Duże okno Centrum: belka tytułu, jej przyciski i tapeta za szkłem. Okienko tego nie wczytuje. */
+/** Okno Centrum: belka tytułu, jej przyciski i tapeta za szkłem. */
 import { followWallpaper, settle } from "./behind.js";
 import { invoke, onLook } from "./common.js";
 import "./lights.js";

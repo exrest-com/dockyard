@@ -65,7 +65,7 @@ await P.shot("b-macos");
   await nap(300); const same1 = await P.chip("github"); await P.grab(same1, { x: same1.x + 9, y: same1.y }); await P.drop({ x: same1.x + 9, y: same1.y }); check("a drag to the same place sends nothing", !(await P.sent()).length);
   const github = await P.chip("github"), right = await P.box('[data-area="right"]'), was = await P.board();
   await P.grab(github, right); await P.key("Escape"); await nap(300);
-  check("Escape gives the chip back and does not close the window", same(await P.board(), was) && await P.run(`return !calls.some(([n]) => n === "close_popup") && !document.querySelector(".chip.ghost, .chip.slot, .board.moving")`)); await P.drop(right);
+  check("Escape gives the chip back", same(await P.board(), was) && await P.run(`return !document.querySelector(".chip.ghost, .chip.slot, .board.moving")`)); await P.drop(right);
   check("and nothing was sent", !(await P.sent()).length); await P.agree("after Escape");
 }
 { // hiding and showing
@@ -130,11 +130,7 @@ await P.close();
 const wrong = `const out = [], b = document.querySelector(".board").getBoundingClientRect(), page = document.querySelector("#page"); if (page.scrollWidth > page.clientWidth) out.push("the page scrolls sideways");
   for (const n of document.querySelectorAll(".board :is(.chip, .chip span, .column, .tray, .tune > *, button, small)")) if (n.checkVisibility()) { const r = n.getBoundingClientRect(); if (n.scrollWidth > n.clientWidth + 1 && !n.matches(".tune > div, span:empty")) out.push("cut off: " + n.textContent); if (r.right > b.right + 1 || r.left < b.left - 1) out.push("sticks out: " + n.textContent); } return out`;
 for (const [name, base, scheme, width, height] of [["light", "dockyard", "light"], ["light-mac", "macos", "light"], ["dark", "dockyard", "dark"], ["big", "dockyard", "dark", 1500, 960], ["big-mac", "macos", "light", 1500, 960], ["small", "macos", "dark", 760, 640]]) {
-  const Q = await centre(undefined, { scheme, look: styles({ base }), parts: { ...all, limits: true, openbot: true } }); logs.push(Q.log);
-  if (width) {
-    await Q.send("Page.addScriptToEvaluateOnNewDocument", { source: `__TAURI_INTERNALS__.metadata.currentWindow.label = "center-window"` });
-    await Q.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false }); await Q.go(null, 700);
-  }
+  const Q = await centre(undefined, { scheme, look: styles({ base }), parts: { ...all, limits: true, openbot: true }, width, height }); logs.push(Q.log);
   await Q.run(`[...document.querySelectorAll("button")].find((n) => n.textContent === "Układ").click(); document.querySelector('[data-chip="music"]').click()`); await nap(450);
   const out = await Q.run(wrong); check(`${name}: nothing cut off on the board`, !out.length, out); await Q.shot(`b-${name}`); await Q.close();
 }

@@ -23,6 +23,13 @@
 .tone-picks .tone-mark[aria-checked="true"] { box-shadow: inset 0 0 0 2px var(--tone); }
 .tone-picks .tone-mark:focus-visible { box-shadow: 0 0 0 2px var(--focus); }
 
+.sign-in { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 1px 14px 14px; }
+.sign-in > span { flex: 1 1 190px; min-width: 0; font-size: 12.5px; line-height: 17px; color: var(--muted); overflow-wrap: anywhere; text-wrap: pretty; }
+.sign-in > span:empty { display: none; }
+.sign-in > .act { margin: 0; }
+.sign-in > .act[aria-disabled="true"] { opacity: .5; }
+:is(.sign-in, .lead-in, .sign-in > *)[hidden] { display: none; }
+
 .lead-in { counter-reset: step; display: grid; gap: 9px; margin: 0; padding: 1px 14px 14px; list-style: none; font-size: 12.5px; line-height: 17px; }
 .lead-in li { counter-increment: step; display: flex; flex-wrap: wrap; align-items: center; gap: 7px 12px; }
 .lead-in li::before { content: counter(step); flex: none; display: grid; place-items: center; width: 20px; height: 20px; font-size: 11.5px; font-weight: 600; background: var(--raised); border-radius: 50%; }

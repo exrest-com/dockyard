@@ -93,7 +93,7 @@ fn rebuilds(config: &Config, next: &Choice) -> bool {
     config.replace_taskbar && shape(config) != shape(&Config { look: next.clone(), ..config.clone() })
 }
 
-/// Pasek mógł przejść na drugą stronę ekranu, więc otwarte centrum i okno asystenta idą za nim. Chwilę później,
+/// Pasek mógł przejść na drugą stronę ekranu, więc okno asystenta idzie za nim. Chwilę później,
 /// bo najpierw musi ruszyć sam pasek; przy przeciąganiu suwaka liczy się tylko ostatnia zmiana.
 fn follow_bar(app: &AppHandle, delay: Duration) {
     static LAST: AtomicU32 = AtomicU32::new(0);
@@ -102,7 +102,6 @@ fn follow_bar(app: &AppHandle, delay: Duration) {
     thread::spawn(move || {
         thread::sleep(delay);
         if LAST.load(SeqCst) == mine {
-            crate::settle_center(&app);
             app.state::<Arc<Agent>>().settle();
         }
     });

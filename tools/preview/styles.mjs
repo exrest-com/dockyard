@@ -24,7 +24,7 @@ async function open(options) {
   P.drop = async (x, y) => { await P.mouse("mouseReleased", x, y); await nap(60); };
   /** The edge of a piece: it shows up only under the mouse. */
   P.brim = async (name, side) => { const { x, y } = await P.at(name); await P.hover(x, y); return P.run(`return box(piece("${name}").querySelector(".brim.${side}"))`); };
-  P.k = (name) => P.run(`return Number(piece("${name}").style.getPropertyValue("--k"))`); // each part of the bar has its own scale
+  P.k = (name) => P.run(`return Number(piece("${name}").style.getPropertyValue("--k")) * Number(document.getElementById("stage").style.zoom)`); // each part of the bar has its own scale, and the whole preview grows with the window
   P.text = (what) => P.run(`return document.querySelector(${JSON.stringify(what)}).textContent`);
   return P;
 }
@@ -66,7 +66,6 @@ check("nothing is sent on opening", !(await P.sent()).length);
   const { x, y } = await P.at("github"); await P.grab({ x, y }, x + 300); await P.key("Escape"); await P.mouse("mouseMoved", x + 200, y); await P.drop(x + 200, y); await nap(350);
   const back = await P.at("github");
   check("Escape gives the piece back and sends nothing", !(await P.sent()).length && Math.abs(back.x - x) < 1, back);
-  check("Escape did not close the window", await P.run(`return !calls.some(([n]) => n === "close_popup")`));
   await P.mouse("mousePressed", x, y); await P.drop(x, y); await P.grab({ x, y }, x + 9); await P.drop(x + 9, y);
   check("a click and a drag to the same place change nothing in the style", !(await P.sent()).length);
   const flips = () => P.run(`return calls.filter(([n]) => n === "center_set").map(([, a]) => a.part + a.on).join()`);
@@ -118,7 +117,7 @@ await P.run(`document.querySelector('.use[data-id="dockyard"]').click()`); await
 { // saving, a note about changes, restoring
   check("the note says what was changed", (await P.text(".mend small")) === "Zmieniono styl Dockyard");
   await P.run(`press("Zapisz jako własny")`); await P.send("Input.insertText", { text: "Mój pasek" }); await P.shot("s-save"); await P.key("Escape");
-  check("Escape closes only the name field", await P.run(`return document.querySelector(".mend form").hidden && !calls.some(([n]) => n === "close_popup")`));
+  check("Escape closes the name field", await P.run(`return document.querySelector(".mend form").hidden`));
   await P.run(`press("Zapisz jako własny")`); await P.send("Input.insertText", { text: "Mój pasek" }); await P.run(`press("Zapisz")`); await nap(200);
   check("saved under the given name", same(await P.sent(), [["styles_save", { name: "Mój pasek" }]]));
   check("the new style is there and in use", await P.run(`return document.querySelector('.use[aria-pressed="true"]').dataset.id === "Mój pasek" && document.querySelector(".mend > div").hidden && document.querySelectorAll(".style").length === 3`));
@@ -168,7 +167,7 @@ await P.run(`document.querySelector('.use[data-id="dockyard"]').click()`); await
 { // macOS: programs in the dock, the piece itself stays in the style
   await P.run(`document.querySelector('.use[data-id="macos"]').click()`); await nap(700); await P.shot("s-macos"); await P.sent();
   check("the programs are in the dock, not on the bar", await P.run(`return piece("apps").closest(".shelf") !== null && !document.querySelector('.bar [data-piece="apps"]')`));
-  const [from, to] = [await P.at("weather"), await P.at("github")]; await P.grab(from, to.x, from.y + 30); await nap(350); const goal = (await P.at("github")).right + 12; await P.mouse("mouseMoved", goal, from.y + 30); /* the sides move aside from the empty centre */ await nap(250); await P.shot("s-macos-drag"); await P.drop(goal, from.y + 30);
+  const [from, to] = [await P.at("weather"), await P.at("github")]; await P.grab(from, to.x, from.y + 30); await nap(350); await P.mouse("mouseMoved", (await P.at("github")).right + 12, from.y + 30); /* the sides move aside from the empty centre */ await nap(350); const goal = ((await P.at("github")).right + (await P.at("limits")).left) / 2; await P.mouse("mouseMoved", goal, from.y + 30); await nap(250); await P.shot("s-macos-drag"); await P.drop(goal, from.y + 30);
   moved("dragging on the strip keeps the hidden piece", await P.sent(), mac, [["start", "title", "music", "github", "weather", "limits", "openbot"], mac.bar.center, mac.bar.right]); await nap(350);
   const clock = await P.at("clock"), middle = (await P.run(`return box(document.querySelector("#stage"))`)).x - 40; await P.grab(clock, middle); await P.drop(middle, clock.y);
   const list = await P.sent(); check("the empty centre takes a piece", list.length === 1 && same([...list[0][1].style.bar.center].sort(), ["apps", "clock"]) && list[0][1].style.bar.right.at(-1) === "notices", list.map(([, a]) => bar(a.style))); await nap(300);
@@ -187,8 +186,8 @@ await P.run(`document.querySelector('.use[data-id="dockyard"]').click()`); await
   await X.run(`const r = document.querySelector('input[aria-label="Zaokrąglenia"]'); r.value = 5; r.dispatchEvent(new Event("input"))`); await nap(300);
   const after = await X.sent(); check("after Escape the next change builds on the style chosen elsewhere", after.length === 1 && after[0][1].style.bar.edge === "top" && after[0][1].style.corners === 5, after);
   await X.run(`styleRig.styles.push({ id: "mój", own: true, style: { ...structuredClone(styleRig.styles[0].style), name: "Mój" } }); dispatchEvent(new Event("focus"))`); await nap(250);
-  await X.run(`document.querySelector(".style .extra").click()`); await section(1); await X.key("Escape");
-  check("an unanswered question about removing does not catch Escape elsewhere", await X.run(`return calls.some(([n]) => n === "close_popup") && !document.querySelector(".asking")`));
+  await X.run(`document.querySelector(".style .extra").click()`); await section(1); await X.run(`window.heard = 0; addEventListener("keydown", ({ key }) => key === "Escape" && (heard += 1))`); await X.key("Escape");
+  check("an unanswered question about removing does not catch Escape elsewhere", await X.run(`return heard === 1 && !document.querySelector(".asking")`));
   await outside(0); await X.run(`[...document.querySelectorAll("#page .card")].find((n) => n.querySelector("b").textContent === "Pasek").click()`); await nap(300); await section(0); await X.sent();
   await X.run(`piece("weather").focus()`); await X.key("ArrowRight"); await nap(250);
   check("a bar that is switched off cannot be arranged with the keys", (await X.rig()).parts.bar === false && !(await X.sent()).length && !(await X.run(`return document.activeElement === piece("weather")`)));

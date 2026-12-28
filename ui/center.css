@@ -4,7 +4,7 @@ svg { flex: none; width: 20px; height: 20px; fill: none; stroke: currentColor; s
 /* ---- menu z działami ---- */
 
 body { flex-direction: row; }
-nav { flex: none; display: flex; flex-direction: column; width: 206px; padding: 0 10px 12px; background: var(--shade); border-right: 1px solid var(--line); border-radius: 22px 0 0 22px; }
+nav { flex: none; display: flex; flex-direction: column; width: 206px; padding: 0 10px 12px; background: var(--shade); border-right: 1px solid var(--line); }
 header { flex: none; display: flex; align-items: center; gap: 10px; padding: 17px 10px 16px; }
 #sections { display: grid; grid-template-columns: minmax(0, 1fr); gap: 3px; }
 .section { position: relative; display: flex; align-items: center; gap: 11px; height: 40px; padding: 0 12px; text-align: left; border-radius: 12px; outline: none; color: var(--muted); transition: background .15s, color .15s; }

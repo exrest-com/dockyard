@@ -1,5 +1,5 @@
 // Updates in Dockyard Center: no new version, a new one, notes, progress, trouble, double-click and late answers. All data is made up.
-import { look, sleep, end } from "./preview.mjs"; import { all, answers } from "./computer.mjs";
+import { look, sleep, end } from "./preview.mjs"; import { all, answers, CENTER, seenOrNot } from "./computer.mjs";
 const ok = (name, good, extra = "") => console.log(good ? "ok  " : "BAD ", name, good ? "" : JSON.stringify(extra));
 const state = (more = {}) => ({ version: "0.1.0", available: null, checked: true, busy: null, trouble: null, ...more });
 const news = { version: "0.2.0", when: "2026-12-25T10:00:00Z", notes: "- Wentylatory z własną krzywą\n- <img src=x onerror=\"window.harm = 1\"> <b>pogrubienie</b> zostaje tekstem\n- Aktualizacje z Centrum" };
@@ -15,7 +15,8 @@ const written = (page, version) => page.run(`${see} for (let i = 0; i < 100 && !
 const clip = { x: 226, y: 0, width: 440, height: 480, scale: 1.6 };
 const history = [{ version: null, notes: "- Już w programie, a bez wydania", when: "" }, { version: "0.1.0", notes: "Pierwsze wydanie.\n\n- Pasek i półka\n- Długi punkt,\n  który ma drugi wiersz", when: "" }, { version: "0.0.9", notes: "- Próba", when: "" }];
 async function open(first, scheme, more = {}) {
-  const page = await look("center.html", { ...answers(all), update_history: history, update_state: first, ...more }, "center", 1096, 630, scheme);
+  const page = await look("center.html", { ...answers(all), update_history: history, update_state: first, ...CENTER, ...more }, "center-window", 1180, 800, scheme);
+  await page.run(seenOrNot);
   await page.run(`const s = document.querySelectorAll(".section"); s[s.length - 1].click(); await new Promise((r) => setTimeout(r, 400))`);
   return page;
 }
@@ -63,7 +64,7 @@ await sleep(750); await P.run(`window.slow = { update_check: 150 }`); await clic
 await sleep(300);
 
 // an answer from before the event comes after it
-await P.run(`window.slow = { update_state: 300 }; fire("close"); fire("open", "center")`); await sleep(60);
+await P.run(`window.slow = { update_state: 300 }; minimise(); restore()`); await sleep(60);
 await send(P, { available: news }); await sleep(500);
 { const s = await now(P); ok("an old answer does not undo a newer one", s.status === "Czeka wersja 0.2.0" && s.dot, s); }
 

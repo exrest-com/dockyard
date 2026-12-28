@@ -35,16 +35,13 @@ export async function onFiles(handlers) {
 const away = (px) => `${document.documentElement.dataset.edge === "top" ? -px : px}px`;
 
 /** Okienko powstaje, gdy kursor wejdzie na jego przycisk, i zwykle jest gotowe przed kliknięciem (src/spare.rs). */
-export function warms(button, name) {
+export function warms(button, name, dwell = 40) {
   let wait = 0;
   const now = () => invoke("warm_popup", { name });
-  button.addEventListener("pointerenter", () => (wait = setTimeout(now, 40))); // przelot nad paskiem to jeszcze nie zamiar
+  button.addEventListener("pointerenter", () => (wait = setTimeout(now, dwell))); // przelot nad paskiem to jeszcze nie zamiar
   button.addEventListener("pointerleave", () => clearTimeout(wait));
   button.addEventListener("pointerdown", now);
 }
-
-/** Menu pod prawym przyciskiem prowadzi do centrum, a pokazuje się dopiero po puszczeniu przycisku. */
-export const warmsMenu = () => addEventListener("pointerdown", ({ button }) => button === 2 && invoke("warm_popup", { name: "center" }));
 
 /** Okienko właśnie się otwiera: `handler("start" | "search" | …)`. Strona żyje dalej po zamknięciu.
  *  `from` i `to` to ruch przy wejściu i zejściu; bez nich okienko wyjeżdża od strony paska. */
@@ -60,10 +57,7 @@ export async function onOpen(handler, { from = () => `translateY(${away(14)}) sc
     sleep(false);
     // Okienko staje przy swoim przycisku, więc tapeta za szkłem przesuwa się razem z nim. 8 px to zapas z popup.css.
     invoke("popup_corner").then((corner) => {
-      const [left, top] = corner ?? [0, 0];
-      document.body.style.transition = "";
-      document.body.style.setProperty("--at-x", `${-left - 8}px`);
-      if (label === "center") document.body.style.setProperty("--at-y", `${-top - 10}px`); // nie zawsze stoi przy pasku
+      document.body.style.setProperty("--at-x", `${-(corner?.[0] ?? 0) - 8}px`);
     });
     handler(popup);
     document.body.animate(
@@ -82,11 +76,6 @@ export async function onOpen(handler, { from = () => `translateY(${away(14)}) sc
   await listen("open", ({ payload }) => {
     told = true;
     open(payload);
-  }, here);
-  // Centrum odsuwa się po zmianie układu, a tapeta za szkłem ma zostać na miejscu.
-  await listen("moved", ({ payload }) => {
-    document.body.style.transition = "background-position .3s var(--ease)";
-    document.body.style.setProperty("--at-y", `${-payload - 10}px`);
   }, here);
   const current = await invoke("current_popup"); // otwarte, zanim strona zdążyła się wczytać
   if (current === label && !told) open(current);

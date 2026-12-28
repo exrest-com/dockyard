@@ -1015,11 +1015,9 @@ pub fn switched(app: &AppHandle, on: bool) -> Reply<()> {
 
 /// Ustawienia asystenta są w Centrum. `voice`: od razu przy rozmowie głosowej. Okno rozmowy zostaje otwarte obok.
 #[tauri::command]
-pub async fn assistant_settings(window: WebviewWindow, voice: Option<bool>) -> Reply<()> {
-    let app = window.app_handle().clone();
-    let screen = window.hwnd().ok().and_then(|h| win::screen_of(HWND(h.0)));
+pub async fn assistant_settings(app: AppHandle, voice: Option<bool>) -> Reply<()> {
     let at = voice.unwrap_or(false).then_some("voice");
-    spawn_blocking(move || center::open_at(&app, center::ASSISTANT, at, screen)).await.map_err(|e| e.to_string())?
+    spawn_blocking(move || center::open_at(&app, center::ASSISTANT, at)).await.map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -1043,14 +1041,13 @@ pub fn agent_answer(app: AppHandle, id: u64, yes: bool) {
 }
 
 #[tauri::command]
-pub async fn agent_set(app: AppHandle, window: WebviewWindow, options: Options) -> Reply<()> {
+pub async fn agent_set(app: AppHandle, options: Options) -> Reply<()> {
     let model = options.model.clone();
     // Konto zmienia tylko `agent_use_account`, bo wymaga ono nowego procesu.
     app.state::<Store>().update(|c| c.agent = Options { account: c.agent.account.clone(), ..options })?;
     if let Some(chat) = agent(&app).chat.lock().unwrap().as_ref() {
         chat.configure(model, EFFORT);
     }
-    center::tell_other(&window, "options");
     Ok(())
 }
 
@@ -1096,10 +1093,8 @@ pub async fn agent_accounts(app: AppHandle) -> Reply<Vec<AccountView>> {
 }
 
 #[tauri::command]
-pub async fn agent_use_account(app: AppHandle, window: WebviewWindow, name: String) -> Reply<()> {
-    spawn_blocking(move || agent(&app).use_account(&name)).await.map_err(|e| e.to_string())??;
-    center::tell_other(&window, "accounts");
-    Ok(())
+pub async fn agent_use_account(app: AppHandle, name: String) -> Reply<()> {
+    spawn_blocking(move || agent(&app).use_account(&name)).await.map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -1113,7 +1108,7 @@ pub async fn agent_add_account(app: AppHandle, window: WebviewWindow, console: b
     done.inspect_err(|reason| center::failed(&window, json!({ "trouble": reason })))
 }
 
-/// O trwające logowanie pyta każda strona, która się otwiera: zaczęło się może w tamtym oknie.
+/// O trwające logowanie pyta każda strona, która się otwiera: zaczęło się może w poprzednim oknie.
 #[tauri::command]
 pub async fn agent_login(app: AppHandle) -> Reply<Value> {
     // Blokada czeka, aż ruszy Claude Code, a wątek okien nie może stać.
@@ -1126,10 +1121,8 @@ pub fn agent_cancel_login(app: AppHandle) {
 }
 
 #[tauri::command]
-pub async fn agent_forget_account(app: AppHandle, window: WebviewWindow, name: String) -> Reply<()> {
-    let done = spawn_blocking(move || agent(&app).forget_account(&name)).await.map_err(|e| e.to_string())?;
-    center::tell_other(&window, "accounts"); // także po odmowie: wybrane mogło być już inne
-    done
+pub async fn agent_forget_account(app: AppHandle, name: String) -> Reply<()> {
+    spawn_blocking(move || agent(&app).forget_account(&name)).await.map_err(|e| e.to_string())?
 }
 
 #[derive(Serialize)]
@@ -1157,7 +1150,7 @@ pub async fn agent_connections() -> Reply<Vec<Link>> {
 
 /// Podłączenie jest wyraźną zgodą, więc od razu pozwala tej aplikacji sterować.
 #[tauri::command]
-pub async fn agent_connect(app_handle: AppHandle, window: WebviewWindow, app: String, on: bool) -> Reply<()> {
+pub async fn agent_connect(app_handle: AppHandle, app: String, on: bool) -> Reply<()> {
     let target = match app.as_str() {
         "code" => App::ClaudeCode,
         "desktop" => App::ClaudeDesktop,
@@ -1177,7 +1170,6 @@ pub async fn agent_connect(app_handle: AppHandle, window: WebviewWindow, app: St
     if on || !any {
         app_handle.state::<Store>().update(|c| c.agent.allow_others = on)?;
     }
-    center::tell_other(&window, "links");
     Ok(())
 }
 

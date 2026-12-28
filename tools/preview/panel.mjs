@@ -1,9 +1,10 @@
 // The bar: today's look against the last commit, the macOS style, and pieces in other places and widths. Nothing may overlap or stick out.
-// The comparison takes the old page from git: `node tools/preview/panel.mjs <commit>`, HEAD without it. After a deliberate change of the look it says BAD until the commit.
+// `node tools/preview/panel.mjs looks` checks only the pictures and `clicks` only the running bar, so that both can go at once and each fits in the time.
+// The comparison takes the old page from git: `node tools/preview/panel.mjs [looks] <commit>`, HEAD without it. After a deliberate change of the look it says BAD until the commit.
 import http from "node:http"; import fs from "node:fs"; import path from "node:path"; import { execFileSync } from "node:child_process";
 import { look, style, sleep, end } from "./preview.mjs"; import { agentOf, all, botOf, calendarOf, limitsOf, usageOf } from "./computer.mjs";
 const ok = (name, good, extra = "") => console.log(good ? "ok  " : "BAD ", name, extra);
-const logs = [];
+const logs = [], part = ["looks", "clicks"].find((name) => name === process.argv[2]);
 
 /* ---- the fake program ---- */
 const icon = (c) => "data:image/svg+xml," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="${c}"/><circle cx="16" cy="16" r="7" fill="#fff" fill-opacity=".8"/></svg>`);
@@ -63,7 +64,7 @@ function made(id, change = {}) {
 }
 
 /* ---- today's look, before and after ---- */
-const base = process.argv[2] ?? "HEAD", old = new Map();
+const base = process.argv[part ? 3 : 2] ?? "HEAD", old = new Map();
 const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css" };
 const before = http.createServer((q, a) => {
   const file = q.url.slice(1);
@@ -91,11 +92,15 @@ async function same(name, width, more, scheme) {
   ok(`the same as ${base}: ${name}`, most < 2 && count < 10, count ? `${count} pixels, the first at ${first}, by up to ${most}` : "");
   logs.push(...was.log, ...is.log);
 }
-await Promise.all([["dark-2560", 2560, {}, "dark"], ["light-2560", 2560, {}, "light"], ["dark-1920", 1920, { apps: 9, battery: 55, heat: 48 }, "dark"], ["dark-1366", 1366, { apps: 8 }, "dark"]].map((one) => same(...one)));
+if (part !== "clicks") await Promise.all([["dark-2560", 2560, {}, "dark"], ["light-2560", 2560, {}, "light"], ["dark-1920", 1920, { apps: 9, battery: 55, heat: 48 }, "dark"], ["dark-1366", 1366, { apps: 8 }, "dark"]].map((one) => same(...one)));
 before.close();
 
 /* ---- macOS ---- */
 const queue = []; // pages wait mostly for themselves, so a few go at once
+async function through() {
+  if (part === "clicks") queue.length = 0;
+  await Promise.all(Array.from({ length: 5 }, async () => { while (queue.length) await queue.shift()(); }));
+}
 for (const [name, width, more, scheme] of [
   ["mac docked dark", 2560, { docked: true }, "dark"], ["mac docked light", 2560, { docked: true }, "light"], ["mac loose dark", 2560, {}, "dark"], ["mac loose light", 2560, {}, "light"],
   ["mac docked 1366", 1366, { docked: true, battery: 80 }, "dark"], ["mac loose 1366", 1366, { apps: 9 }, "light"],
@@ -109,7 +114,7 @@ const shuffled = { left: ["clock", "github", "start", "apps"], center: ["music",
 const apart = { left: ["search", "weather", "start", "clock"], center: ["apps", "assistant"], right: ["music", "tray", "github", "meters", "status", "desktop"] };
 const crowd = { left: ["start", "search", "assistant", "apps", "title", "weather", "music", "github", "meters", "tray", "status", "clock", "desktop"], center: [], right: [] };
 const wide = { weather: 360, music: 480, github: 480 }, narrow = { weather: 64, music: 42, github: 42 };
-{ const page = await open(1920, 48, { style: made("dockyard", { bar: apart }) }), seen = await page.run(`fire("status", { volume: 60, muted: false, network: "wifi", battery: 15, charging: false }); ${measure}`);
+if (part !== "clicks") { const page = await open(1920, 48, { style: made("dockyard", { bar: apart }) }), seen = await page.run(`fire("status", { volume: 60, muted: false, network: "wifi", battery: 15, charging: false }); ${measure}`);
   ok("a battery that comes later gets its room at once", !seen.trouble.length, seen.trouble.join("; ")); logs.push(...page.log); await page.close(); }
 for (const [name, width, height, id, change, more, scheme, expect] of [
   ["shuffled islands", 2560, 48, "dockyard", { bar: shuffled }, {}, "dark"],
@@ -139,7 +144,7 @@ for (const [name, width, height, id, change, more, scheme, expect] of [
   if (process.env.ONLY && !name.includes(process.env.ONLY)) continue;
   queue.push(async () => { const page = await open(width, height, { style: made(id, change), ...more }, scheme); await check(name, page, expect); await page.close(); });
 }
-await Promise.all(Array.from({ length: 5 }, async () => { while (queue.length) await queue.shift()(); }));
+await through();
 
 /* ---- what stands next to the degrees ---- */
 const sight = `const n = document.querySelector("#weather"), text = n.querySelector("#weather-text"), seen = text.offsetWidth > 0, b = n.querySelector("b").getBoundingClientRect(), home = n.getBoundingClientRect();
@@ -165,8 +170,8 @@ for (const [name, width, height, id, change, more, scheme, expect] of [
   ok(`${name}: the content`, expect(s) && s.inside && (s.cut ? s.width === 300 : true) && s.title.split("\n").length === 3 && (s.title === full || more.cold || more.town || more.sky?.unit), JSON.stringify(s));
   await page.close();
 });
-await Promise.all(Array.from({ length: 5 }, async () => { while (queue.length) await queue.shift()(); }));
-{ // Changes one after another while running: the width follows, is remembered, and a late answer from before the change is ignored.
+await through();
+if (part !== "clicks") { // Changes one after another while running: the width follows, is remembered, and a late answer from before the change is ignored.
   const page = await open(2560, 48, {});
   await page.send("Page.addScriptToEvaluateOnNewDocument", { source: `{ window.next = {}; window.late = 0; const ask = __TAURI__.core.invoke; __TAURI__.core.invoke = async (name, args) => { if (name !== "weather") return ask(name, args); const mine = { ...next }, wait = late, answer = await ask(name, args); await new Promise((r) => setTimeout(r, wait)); return { ...answer, options: { ...answer.options, ...mine } }; }; }` });
   await page.go("", 900);
@@ -253,7 +258,7 @@ for (const [name, width, height, id, change, more, scheme, expect] of [
   ["openbot with agents", 2560, 48, "dockyard", {}, { openbot: crew }, "dark", (s) => !s.text && s.title.startsWith("OpenBot 0.95.0\nDziała\nAda: Raport dzienny, o ") && s.faces === 3 && !s.more && !s.dot && s.inside && s.width < 130],
   ["openbot with agents light", 2560, 48, "dockyard", {}, { openbot: crew }, "light", (s) => !s.text && s.faces === 3 && !s.dot && s.inside],
   ["openbot running", 2560, 48, "dockyard", {}, { openbot: botOf() }, "light", (s) => told(s, "Działa") && s.dot && !s.dim],
-  ["openbot on a server", 2560, 48, "dockyard", {}, { openbot: { ...doing("ready", "working"), installed: false, running: false, server: true } }, "dark", (s) => !s.text && s.faces === 2 && s.marks.join() === "working,ready" && s.tips.join("; ") === "Bruno, pracuje od 5 min; Ada" && s.inside],
+  ["openbot on a server", 2560, 48, "dockyard", {}, { openbot: { ...doing("ready", "working"), installed: false, running: false, server: true } }, "dark", (s) => !s.text && s.faces === 2 && s.marks.join() === "ready,working" && s.tips.join("; ") === "Ada; Bruno, pracuje od 5 min" && s.inside],
   ["openbot on a silent server", 2560, 48, "dockyard", {}, { openbot: { ...doing(null, null), installed: false, running: false, server: true, trouble: "away" } }, "light", (s) => !s.text && s.faces === 2 && s.away && s.title.includes("Serwer nie odpowiada") && s.inside],
   ["openbot on a server without access", 2560, 48, "dockyard", {}, { openbot: botOf({ installed: false, running: false, server: true, trouble: "refused" }) }, "dark", (s) => told(s, "Brak dostępu") && s.dim && s.inside],
   ["openbot closed", 2560, 48, "dockyard", {}, { openbot: botOf({ running: false }) }, "dark", (s) => told(s, "Wyłączony") && !s.dot && s.dim],
@@ -262,7 +267,8 @@ for (const [name, width, height, id, change, more, scheme, expect] of [
   ["openbot five agents", 2560, 48, "dockyard", {}, { openbot: agents(NOW - 60, later, later, false, null) }, "dark", (s) => !s.text && s.faces === 5 && !s.more && s.inside],
   ["openbot forty agents", 3440, 48, "dockyard", {}, { openbot: many(40) }, "dark", (s) => s.faces > 12 && (s.faces === 40 ? !s.more : s.more === `+${40 - s.faces}`) && s.inside],
   ["openbot forty agents in 200", 2560, 48, "dockyard", { widths: { openbot: 200 } }, { openbot: many(40) }, "light", (s) => s.faces > 3 && s.width <= 200 && s.width > 160 && s.more === `+${40 - s.faces}` && s.inside],
-  ["openbot not known yet", 2560, 48, "dockyard", {}, {}, "dark", (s) => s.text === "OpenBot" && !s.dot],
+  // Its own setting, because the bar remembers the width of a widget and the pages checked at the same time share that memory.
+  ["openbot not known yet", 2560, 48, "dockyard", { widths: { openbot: 301 } }, {}, "dark", (s) => s.text === "OpenBot" && !s.dot],
   ["openbot narrow", 2560, 48, "dockyard", { widths: { openbot: 42 } }, { openbot: crew }, "dark", (s) => s.width === 42 && !s.text && s.off < 0.6 && s.faces === 1 && !s.more && s.inside],
   ["openbot narrow light", 2560, 48, "dockyard", { widths: { openbot: 42 } }, { openbot: botOf({ running: false }) }, "light", (s) => s.width === 42 && !s.text && s.off < 0.6],
   ["openbot at 94", 2560, 48, "dockyard", { widths: { openbot: 94 } }, { openbot: agents(false, false, false, false, false) }, "light", (s) => s.width <= 94 && s.faces === 2 && s.more === "+3" && s.inside],
@@ -273,8 +279,8 @@ for (const [name, width, height, id, change, more, scheme, expect] of [
   ["openbot on the lowest strip", 1920, 28, "macos", { bar: { height: 28 } }, { docked: true, openbot: crew }, "dark", (s) => !s.text && s.faces === 3 && s.inside],
   ["openbot with little room", 1366, 48, "dockyard", { bar: beside }, { apps: 9, openbot: many(12) }, "dark", (s) => s.width >= 42 && s.faces >= 1 && s.faces < 12 && s.inside],
   ["openbot next to limits", 3440, 48, "dockyard", {}, { parts: { limits: true, openbot: true }, limits: limits(41, 9), openbot: crew }, "dark", (s) => s.faces === 3 && s.inside],
-  ["openbot needs a person", 2560, 48, "dockyard", {}, { openbot: doing("working", "ready", "needsPerson") }, "dark", (s) => s.marks.join() === "needsPerson,working,ready" && s.tips[0] === "Celina, czeka na Ciebie" && s.inside],
-  ["openbot with a queue", 2560, 48, "dockyard", {}, { openbot: doing("ready", "queued") }, "light", (s) => s.marks[0] === "queued" && s.inside],
+  ["openbot needs a person", 2560, 48, "dockyard", {}, { openbot: doing("working", "ready", "needsPerson") }, "dark", (s) => s.marks.join() === "working,ready,needsPerson" && s.tips[2] === "Celina, czeka na Ciebie" && s.inside],
+  ["openbot with a queue", 2560, 48, "dockyard", {}, { openbot: doing("ready", "queued") }, "light", (s) => s.marks[1] === "queued" && s.inside],
   ["openbot with pictures", 2560, 48, "dockyard", {}, { openbot: doing("ready", "working"), openbot_faces: { "id-Ada": icon("#d07a4f") } }, "dark", (s) => s.faces === 2 && s.pictures === 1 && s.inside],
   ["openbot with pictures on a strip", 2560, 32, "macos", {}, { docked: true, openbot: doing("needsPerson", "working", "ready", "ready", "ready"), openbot_faces: { "id-Ada": icon("#d07a4f"), "id-Ewa": icon("#4a8fe0") } }, "light", (s) => s.faces === 5 && s.pictures === 2 && s.inside],
   ["openbot narrow at work", 1920, 32, "macos", { widths: { openbot: 42 } }, { docked: true, openbot: doing("ready", "needsPerson") }, "dark", (s) => s.faces === 1 && s.marks[0] === "needsPerson" && s.off < 0.6 && s.inside],
@@ -287,10 +293,10 @@ for (const [name, width, height, id, change, more, scheme, expect] of [
     await page.close();
   });
 }
-await Promise.all(Array.from({ length: 5 }, async () => { while (queue.length) await queue.shift()(); }));
+await through();
 
 /* ---- the hint of the clock says what comes next today ---- */
-if (!process.env.ONLY) {
+if (!process.env.ONLY && part !== "looks") {
   const now = Date.UTC(2026, 11, 25, 12, 34, 20), from = (title, start, more = {}) => ({ calendar: 1, title, place: null, meeting: null, start: new Date(now + start * 60000).toISOString(), end: new Date(now + (start + 30) * 60000).toISOString(), whole: false, ...more });
   const events = [from("Trwa", -10), from("Później", 90), from("Rozmowa", 45), from("Jutro", 24 * 60), { ...from("Święto", 0), start: "2026-12-25T00:00:00", end: "2026-12-26T00:00:00", whole: true }], some = (on) => ({ calendars: [calendarOf(1, "Praca", "teal", { on })], most: 8 });
   const page = await open(1920, 48, { calendars: some(true), events }), lines = () => page.run(`await new Promise((r) => setTimeout(r, 1200)); return document.querySelector("#clock").title.split("\\n")`), hour = new Date(now + 45 * 60000).toLocaleTimeString("pl", { hour: "2-digit", minute: "2-digit" });
@@ -299,7 +305,7 @@ if (!process.env.ONLY) {
 }
 
 /* ---- changing the style in a running bar ---- */
-if (!process.env.ONLY) {
+if (!process.env.ONLY && part !== "looks") {
   const page = await open(1920, 48, { apps: 6 });
   const put = (id, change, docked, wait = 150) => page.run(`fire("look", ${JSON.stringify({ style: made(id, change), docked })}); await new Promise((r) => setTimeout(r, ${wait}))`);
   const mouse = async (type, selector, more = {}) => { const [x, y] = await page.run(`const b = document.querySelector('${selector}').getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2]`); await page.send("Input.dispatchMouseEvent", { type, x, y, ...more }); };
@@ -323,7 +329,7 @@ if (!process.env.ONLY) {
   // Limits: switched on while running, new numbers, a click; then off again, so that the rest stays as it was.
   const parts = (limits) => page.run(`fire("parts", ${JSON.stringify({ ...all, limits })}); await new Promise((r) => setTimeout(r, 60))`);
   ok("limits are off until switched on", !(await page.run(measure)).order.includes("limits")); await parts(true);
-  await page.run(`fire("limits", ${JSON.stringify(limits(41, 9))})`); const calm = await page.run(gauges); await page.run(`fire("limits", ${JSON.stringify(limits(95, 9))})`); const full = await page.run(gauges);
+  await page.run(`fire("limits", ${JSON.stringify(limits(41, 9))})`); const calm = await page.run(gauges); await page.run(`fire("limits", ${JSON.stringify(limits(95, 9))}); await new Promise((r) => setTimeout(r, 900))`); const full = await page.run(gauges);
   ok("limits follow the program, and a used up one says when it is back", calm.list[0]?.startsWith("claude|59|91") && full.list[0]?.startsWith("claude|5hot") && full.title.includes(clockOf(soon)), JSON.stringify([calm.list, full.list]));
   await click(".limits-isle"); const own = await last("open_popup"); ok("click opens: limits of one account", own?.name === "limits" && own.about === "claude", JSON.stringify(own));
   await page.run(`fire("limits", ${JSON.stringify(three({ apart: false }))})`); await click(".limits-isle"); const both = await last("open_popup"); ok("click opens: limits of all, when they are together", both?.name === "limits" && both.about === null, JSON.stringify(both)); await parts(false);
@@ -332,7 +338,15 @@ if (!process.env.ONLY) {
   ok("OpenBot is off until switched on", !(await page.run(measure)).order.includes("openbot")); await show(true);
   const steps = [await say(botOf({ running: false })), await say(botOf()), await say(crew), await say(botOf({ running: false }))];
   ok("OpenBot follows the program", steps[0].dim && !steps[0].dot && steps[1].text === "OpenBot | Działa" && steps[1].dot && !steps[2].text && steps[2].faces === 3 && steps[3].text === "OpenBot | Wyłączony" && steps.every(({ cut }) => !cut), JSON.stringify(steps));
-  await click("#openbot"); ok("click opens: openbot", (await last("open_popup"))?.name === "openbot"); await show(false);
+  await click("#openbot"); ok("click opens: openbot", (await last("open_popup"))?.name === "openbot");
+  // Every face has its own conversation right by it, also from the strip of the bar above it, and nobody changes places when somebody starts working.
+  { const far = (...states) => ({ ...doing(...states), installed: false, running: false, server: true }), at = () => page.run(`return [...document.querySelectorAll("#openbot .bot-face")].map((n) => { const b = n.getBoundingClientRect(); return [b.x, b.width, n.title.split(",")[0]]; })`), said = [];
+    await say(far("ready", "ready", "ready")); const before = await at(); await say(far("ready", "ready", "working")); const after = await at();
+    ok("faces keep their places when an agent starts working", JSON.stringify(before) === JSON.stringify(after) && before.length === 3, JSON.stringify(after));
+    const top = await page.run(`return document.querySelector("#openbot").getBoundingClientRect().y + 2`);
+    for (const [x, width] of after) for (const [px, py] of [[x + width / 2, top + 14], [x + width / 2, top], [x + width + 1, top + 14]]) { for (const type of ["mousePressed", "mouseReleased"]) await page.send("Input.dispatchMouseEvent", { type, x: px, y: py, button: "left", clickCount: 1 }); await sleep(40); const { about, area } = await last("open_popup"); said.push([about, area.x === x && area.width === width]); }
+    ok("a click by a face opens that agent, right there", said.map(([id, there]) => `${id} ${there}`).join() === ["Ada", "Bruno", "Celina"].flatMap((n) => Array(3).fill(`id-${n} true`)).join(), JSON.stringify(said)); }
+  await show(false);
   await put("macos", {}, true); await page.send("Emulation.setDeviceMetricsOverride", { width: 1920, height: 32, screenWidth: 1920, screenHeight: 1440, deviceScaleFactor: 1, mobile: false }); await sleep(150);
   await check("switched to macos while running", page, ({ order }) => !order.includes("apps"));
   for (const [selector, name] of [["#weather", "weather"], ["#music-cover", "music"], ["#github", "github"], ["#toggle", "tray"], ["#status", "quick"], ["#notices", "notices"], ["#clock", "calendar"], ['[data-popup="start"]', "start"], ['[data-popup="search"]', "search"]]) {
@@ -359,6 +373,21 @@ if (!process.env.ONLY) {
   const area = await page.run(`const { x, y, width, height } = document.querySelector("#apps .tile:nth-child(3)").getBoundingClientRect(); return { x, y, width, height }`);
   ok("hover and click on a program say where it is", [await last("hover_app"), await last("click_app")].every((sent) => sent?.target === "app-2" && Object.keys(area).every((k) => Math.abs(sent.area[k] - area[k]) < 1)), JSON.stringify(area));
   logs.push(...page.log);
+  // When not all fit, those who are seen stay until somebody more urgent needs the place, and the one whose conversation is open keeps it.
+  { const crew = (...states) => ({ ...doing(...states), installed: false, running: false, server: true }), free = Array(5).fill("ready"), names = [];
+    const one = await open(2560, 48, { ...bot, style: made("dockyard", { widths: { openbot: 94 } }), openbot: crew(...free) }), see = async (name, payload) => { if (name) await one.run(`fire("${name}", ${JSON.stringify(payload)}); await new Promise((r) => setTimeout(r, 80))`); names.push((await one.run(robot)).tips.map((tip) => tip[0]).join("")); };
+    await see(); await see("openbot-unread", ["id-Ewa"]); await one.run(`fire("openbot-about", "id-Ewa")`); await see("openbot-unread", []);
+    await see("openbot", crew("ready", "ready", "working", "ready", "ready")); await see("openbot", crew("ready", "needsPerson", "working", "ready", "ready")); await see("openbot-about", null); await see("openbot", crew(...free));
+    ok("faces that are seen stay until somebody more urgent comes, and the one talked to stays anyway", names.join() === "AB,AE,AE,CE,BE,BC,BC", names.join()); logs.push(...one.log); await one.close(); }
+  // The gauges of the bar move to a new number in small steps, never past it, and stop exactly there. With animations turned off they jump.
+  for (const reduced of [false, true]) {
+    const one = await open(2560, 48, { parts: { limits: true }, limits: limits(41, 9) });
+    await one.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: reduced ? "reduce" : "no-preference" }] });
+    const s = await one.run(`const cpu = document.querySelector("#meters .meter"), arc = document.querySelector("#limits .arc.session"), part = (n) => Number(n.style.getPropertyValue("--part")), seen = { cpu: [], number: [], arc: [], late: 0 }; const put = (list, value) => list.at(-1) !== value && list.push(value);
+      answers.load_state = { ...answers.load_state, cpu: 70 }; fire("limits", ${JSON.stringify(limits(91, 9))}); const start = performance.now(); while (performance.now() - start < 3500 && (part(cpu) !== 70 || part(arc) !== 9 || seen.late++ < 20)) { put(seen.cpu, part(cpu)); put(seen.number, parseInt(cpu.querySelector("b").textContent)); put(seen.arc, part(arc)); await new Promise((r) => setTimeout(r, 8)); } return seen;`);
+    const goes = (list, to) => list.at(-1) === to && list.every((v, i) => !i || Math.sign(v - list[i - 1]) === Math.sign(to - list[0])), steps = [s.cpu, s.arc].map((list) => list.length);
+    ok(reduced ? "with animations turned off the gauges jump" : "the gauges move smoothly and stop at the number", goes(s.cpu, 70) && goes(s.number, 70) && goes(s.arc, 9) && steps.every((n) => (reduced ? n <= 2 : n > 7 && n < 24)), JSON.stringify(s)); logs.push(...one.log); await one.close();
+  }
   // Lowering a strip from two lines of text to one changes the width of the meters.
   const strip = await open(1366, 40, { apps: 12 });
   for (const height of [48, 40]) await strip.run(`fire("look", ${JSON.stringify({ style: made("macos", { bar: { height } }), docked: false })}); await new Promise((r) => setTimeout(r, 150))`);

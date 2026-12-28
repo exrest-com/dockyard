@@ -24,7 +24,7 @@ function tune() {
 function beat() {
   const now = performance.now();
   for (const [move, turn] of [...moves]) {
-    if (now - turn.last < turn.gap - FRAME / 2) continue;
+    if (now - turn.last < turn.gap - step / 2) continue; // najbliższe uderzenie; gęstsze, gdy obok coś płynie, nie przyspiesza reszty
     turn.last = now;
     move(now);
   }
@@ -44,4 +44,34 @@ export function pace(move, gap = FRAME) {
 export function rest(on) {
   resting = on;
   tune();
+}
+
+const SMOOTH = 33; // milisekundy
+const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+
+/**
+ * Płynna zmiana liczby na pasku. `draw(liczba)` dostaje kolejne wartości, a `from` to pierwsza; bez niej pierwszy cel
+ * widać od razu. Przejście w CSS rysowałoby się z każdym odświeżeniem ekranu i kosztowało kilka razy więcej, a oko
+ * tego nie zobaczy: krótka zmiana ma tu tylko tyle klatek, żeby każda przesunęła się o `grain`. `null` kończy ruch i zapomina.
+ */
+export function glide(draw, { from = null, time = 600, grain = 0.5 } = {}) {
+  let now = from;
+  let stop = null;
+  return (goal) => {
+    stop?.();
+    stop = null;
+    if (goal === null) return (now = from);
+    const [begin, far] = [now, goal - now];
+    const count = Math.min(Math.round(time / SMOOTH), Math.ceil(Math.abs(far) / grain));
+    if (begin === null || count < 2 || reduced.matches || resting) return draw((now = goal));
+    const start = performance.now();
+    stop = pace((at) => {
+      const part = Math.min(1, (at - start) / time);
+      if (part === 1) {
+        stop();
+        stop = null;
+      }
+      draw((now = part === 1 ? goal : begin + far * (1 - (1 - part) ** 3)));
+    }, time / count);
+  };
 }

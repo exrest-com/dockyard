@@ -1,10 +1,12 @@
-//! Duże okno Centrum: ta sama strona co w okienku, ale w zwykłym oknie. Można je powiększyć, zostawić otwarte
-//! i znaleźć na pasku. Oba mogą być otwarte naraz, a zmiany z jednego widać od razu w drugim.
+//! Okno Centrum: zwykłe, więc można je powiększyć, zostawić otwarte i znaleźć na pasku.
 
 use crate::{own::{self, Button, Own}, page, report, spare, Reply};
 use serde_json::json;
-use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
-use tauri::{async_runtime::spawn_blocking, AppHandle, Emitter, WebviewWindow, WindowEvent};
+use std::{
+    sync::atomic::{AtomicBool, Ordering::SeqCst},
+    thread,
+};
+use tauri::{AppHandle, Emitter, WebviewWindow, WindowEvent};
 
 pub const LABEL: &str = "center-window";
 
@@ -20,6 +22,7 @@ pub static WINDOW: Own = Own::new(
 );
 
 /// Otwiera okno albo wyciąga na wierzch to, które już jest. Bez działu zostaje w tym, w którym było.
+/// Wołane poza wątkiem okien, bo na niego czeka.
 pub fn open(app: &AppHandle, section: Option<usize>) -> Reply<()> {
     let before = |exists| {
         let Some(section) = section else { return };
@@ -29,6 +32,22 @@ pub fn open(app: &AppHandle, section: Option<usize>) -> Reply<()> {
         }
     };
     WINDOW.open(app, before, |window| window, rest_when_minimized)
+}
+
+/// Kursor stoi na zębatce, więc zaraz może paść kliknięcie.
+pub fn prepare(app: &AppHandle) -> tauri::Result<()> {
+    WINDOW.prepare(app, || (), |window| window, rest_when_minimized)
+}
+
+/// Otwiera okno z miejsca, które nie może na to czekać, np. z menu.
+pub fn open_soon(app: &AppHandle) {
+    let app = app.clone();
+    thread::spawn(move || {
+        spare::when_free(&app);
+        if let Err(message) = open(&app, None) {
+            report(&app, message);
+        }
+    });
 }
 
 /// Zminimalizowanego okna nikt nie widzi, a przeglądarka sama tego nie zauważa: strona rysowałaby się i pytała o wentylatory dalej.
@@ -42,14 +61,6 @@ fn rest_when_minimized(window: &WebviewWindow) {
             }
         }
     });
-}
-
-/// Przycisk w okienku: ten sam dział w dużym oknie.
-#[tauri::command]
-pub async fn center_window(app: AppHandle, section: usize) -> Reply<()> {
-    let own = app.clone();
-    let opened = spawn_blocking(move || open(&own, Some(section))).await.map_err(|e| e.to_string())?;
-    opened.inspect_err(|message| report(&app, message.clone())) // okienko już się schowało
 }
 
 #[tauri::command]

@@ -84,6 +84,9 @@ pub struct Config {
     pub limits: crate::limits::Options,
     /// Karteczki od agentów OpenBota.
     pub openbot_notices: bool,
+    /// Folder z obrazkami dla agentów OpenBota, którym nikt nie wybrał własnego.
+    #[serde(deserialize_with = "lenient")]
+    pub openbot_folder: Option<std::path::PathBuf>,
     /// Dzwonek z powiadomieniami Windows. Ich treści tu nie ma i nie może być.
     #[serde(deserialize_with = "crate::notices::options_from_file")]
     pub notices: crate::notices::Options,
@@ -128,13 +131,16 @@ pub struct Config {
     #[serde(deserialize_with = "crate::files::options_from_file")]
     pub files: crate::files::Options,
     pub files_frame: Option<crate::win::Frame>,
-    /// Gdzie ostatnio stało duże okno Centrum.
+    /// Gdzie ostatnio stało okno Centrum.
     #[serde(deserialize_with = "lenient")]
     pub center_frame: Option<crate::win::Frame>,
     pub items: Vec<Item>,
     /// Wersje programów, o które już się nie dopominamy: pakiet winget i numer (src/install.rs).
     #[serde(deserialize_with = "enough_from_file")]
     pub enough_versions: BTreeMap<String, String>,
+    /// Okienka, których człowiek używa: czekają gotowe, także zaraz po starcie (src/spare.rs).
+    #[serde(deserialize_with = "crate::spare::ready_from_file")]
+    pub ready: Vec<crate::Popup>,
     /// Ikony Pliki i Launchpad trafiły już na półkę. Raz: usunięte mają nie wracać.
     pub own_tiles: bool,
 }
@@ -154,7 +160,7 @@ fn enough_from_file<'de, D: Deserializer<'de>>(from: D) -> Result<BTreeMap<Strin
 
 impl Default for Config {
     fn default() -> Self {
-        Self { language: Default::default(), replace_taskbar: true, always_visible: false, parts: Parts::default(), meters: true, gauges: Default::default(), github: true, github_seen: String::new(), github_more: Default::default(), limits: Default::default(), openbot_notices: true, notices: Default::default(), calendars: Vec::new(), github_frame: None, place: None, show_place: true, weather_look: Default::default(), agent: Options::default(), voice: Default::default(), music: Default::default(), curve: Default::default(), fans: Default::default(), look: Default::default(), start_sign: Default::default(), agent_sign: Default::default(), agent_picture: Default::default(), launchpad: Vec::new(), launchpad_grid: Default::default(), files: Default::default(), files_frame: None, center_frame: None, items: Vec::new(), enough_versions: BTreeMap::new(), own_tiles: false }
+        Self { language: Default::default(), replace_taskbar: true, always_visible: false, parts: Parts::default(), meters: true, gauges: Default::default(), github: true, github_seen: String::new(), github_more: Default::default(), limits: Default::default(), openbot_notices: true, openbot_folder: None, notices: Default::default(), calendars: Vec::new(), github_frame: None, place: None, show_place: true, weather_look: Default::default(), agent: Options::default(), voice: Default::default(), music: Default::default(), curve: Default::default(), fans: Default::default(), look: Default::default(), start_sign: Default::default(), agent_sign: Default::default(), agent_picture: Default::default(), launchpad: Vec::new(), launchpad_grid: Default::default(), files: Default::default(), files_frame: None, center_frame: None, items: Vec::new(), enough_versions: BTreeMap::new(), ready: Vec::new(), own_tiles: false }
     }
 }
 

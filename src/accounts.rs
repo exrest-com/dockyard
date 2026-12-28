@@ -5,7 +5,7 @@
 
 mod homes;
 
-use crate::{agent, center, github, limits, shell, Reply};
+use crate::{agent, center, center_window, github, limits, shell, Reply};
 use chat::account as claude;
 use codex::Page;
 pub use homes::Homes;
@@ -241,12 +241,9 @@ fn view(app: &AppHandle) -> View {
     desk.view(agent::signing(app))
 }
 
-/// Mówi stronom, jak stoją logowania.
+/// Mówi Centrum, jak stoją logowania.
 pub fn tell(app: &AppHandle) {
-    let view = view(app);
-    for label in center::WINDOWS {
-        let _ = app.emit_to(label, "accounts", &view);
-    }
+    let _ = app.emit_to(center_window::LABEL, "accounts", view(app));
 }
 
 fn add(app: &AppHandle, maker: Maker, stop: &AtomicBool) -> Reply<Option<u32>> {
