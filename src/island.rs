@@ -4,10 +4,13 @@
 //! Wszystkie trzy powstają, gdy asystent zaczyna pracę, a gdy długo nic nie robi, znikają (`spare`).
 //! Wyspa i poświata zostają, dopóki asystent czeka na hasło: utworzenie okna trwa zbyt długo, żeby na nie odpowiedzieć.
 
-use crate::{agent::Agent, overlay, spare, voice::Voice, win, Popup, PopupTurn};
+use crate::{agent::Agent, bar_line, overlay, spare, voice::Voice, win, Line, Popup, PopupTurn};
 use serde_json::Value;
 use std::{
-    sync::{Arc, Mutex},
+    sync::{
+        atomic::{AtomicBool, Ordering::Relaxed},
+        Arc, Mutex,
+    },
     thread,
     time::{Duration, Instant},
 };
@@ -146,17 +149,33 @@ pub fn island_ready(app: AppHandle) -> (Vec<Value>, bool) {
 pub fn island_shape(window: WebviewWindow, width: f64, height: f64) {
     let (Ok(hwnd), Some(screen)) = (window.hwnd(), win::primary_screen()) else { return };
     let hwnd = HWND(hwnd.0);
+    let app = window.app_handle();
     if width <= 0.0 || height <= 0.0 {
-        return win::set_visible(hwnd, false);
+        win::set_visible(hwnd, false);
+        SEEN.store(false, Relaxed);
+        return crate::openbot::notice::stand(app); // karteczki agentów mogą wrócić na środek
     }
     let px = |v: f64| (v * screen.scale).round() as i32;
     let whole = |size: (f64, f64)| (px(size.0 + 2.0 * Popup::ROOM.0), px(size.1 + 2.0 * Popup::ROOM.1));
     let ((full_width, full_height), (width, height)) = (whole(SIZE), whole((width, height)));
-    let (left, top) = ((screen.work.left + screen.work.right - full_width) / 2, screen.work.top);
+    // Pod paskiem, także wtedy, gdy nie zabiera on miejsca oknom.
+    let top = if let Line::Below(top) = bar_line(app, &screen) { top } else { screen.work.top };
+    let left = (screen.work.left + screen.work.right - full_width) / 2;
     win::place(hwnd, &RECT { left, top, right: left + full_width, bottom: top + full_height });
     let side = (full_width - width) / 2;
     win::clip(hwnd, &RECT { left: side, top: 0, right: side + width, bottom: height });
     win::raise(hwnd);
+    if !SEEN.swap(true, Relaxed) {
+        crate::openbot::notice::stand(app);
+    }
+}
+
+/// Okno chowa się i pokazuje z opóźnieniem, więc zaraz po poleceniu nie ma co go o to pytać.
+static SEEN: AtomicBool = AtomicBool::new(false);
+
+/// Czy wyspa asystenta jest teraz na ekranie.
+pub fn is_seen(app: &AppHandle) -> bool {
+    SEEN.load(Relaxed) && overlay_of(app, ISLAND).is_some()
 }
 
 /// Zapala poświatę w podanym nastroju; bez nastroju każe jej zgasnąć.

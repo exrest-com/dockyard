@@ -2,7 +2,7 @@
 //! z pierwszą karteczką, nie zabiera klawiatury i znika, gdy długo nie jest potrzebne (`spare`).
 
 use super::{chats, is_open, name_of, talks, OpenBot};
-use crate::{bar_line, config::Store, middle_of, overlay, preview::Area, show_popup_about, spare, win, Line, Popup, PopupTurn, Reply};
+use crate::{bar_line, config::Store, middle_of, overlay, pill, preview::Area, show_popup_about, spare, win::{self, Screen}, Line, Popup, PopupTurn, Reply};
 use ::openbot::{server::Stage, Agent, Status};
 use serde::Serialize;
 use std::{sync::Mutex, thread};
@@ -14,13 +14,17 @@ use windows::Win32::{
 
 /// Tak nazywa się też strona: ui/openbot-notice.html.
 pub const LABEL: &str = "openbot-notice";
-/// Miejsce na wszystkie karteczki naraz.
-const SIZE: (f64, f64) = (340.0, 330.0);
+/// Miejsce na wszystkie karteczki naraz, w wyspie każda z przyciskiem do odpowiedzi.
+const SIZE: (f64, f64) = (340.0, 500.0);
+/// Pod pigułką karteczka jest szersza, bo da się z niej odpisać.
+const WIDE: f64 = 470.0;
 const MOST: usize = 3;
 /// Tyle liter wystarcza na trzy wiersze.
 const SHORT: usize = 220;
 
 static NOTES: Mutex<Vec<Note>> = Mutex::new(Vec::new());
+/// Wysokość wszystkich karteczek, ostatnio podana przez stronę.
+static HEIGHT: Mutex<f64> = Mutex::new(0.0);
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -156,27 +160,51 @@ pub fn openbot_note_gone(app: AppHandle, number: u32) {
     tell(&app);
 }
 
-/// Strona podaje wysokość wszystkich karteczek, a zero, gdy żadnej nie ma. Okno stoi przy pasku, z prawej strony ekranu.
+/// Strona podaje wysokość wszystkich karteczek, a zero, gdy żadnej nie ma.
 #[tauri::command]
 pub fn openbot_notes_shape(window: WebviewWindow, height: f64) {
     let app = window.app_handle();
-    let (Ok(hwnd), Some(screen)) = (window.hwnd(), win::primary_screen()) else { return };
-    let hwnd = HWND(hwnd.0);
-    if height <= 0.0 {
-        win::set_visible(hwnd, false);
-        return spare::unused(app, LABEL);
+    *HEIGHT.lock().unwrap() = height;
+    if height > 0.0 {
+        return stand(app);
     }
+    if let Ok(hwnd) = window.hwnd() {
+        win::set_visible(HWND(hwnd.0), false);
+        spare::unused(app, LABEL);
+    }
+}
+
+/// Ustawia karteczki od nowa, o ile jakieś są. W wyspie wychodzą spod pigułki, a gdy urosło z niej okienko albo stoi tam wyspa
+/// asystenta, ustępują mu miejsca. Zawsze na wątku okien: wysokość trzeba czytać tam, gdzie znikające karteczki ją zerują.
+pub fn stand(app: &AppHandle) {
+    let here = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let (app, height) = (&here, *HEIGHT.lock().unwrap());
+        if height <= 0.0 {
+            return;
+        }
+        let (Some(window), Some(screen)) = (app.get_webview_window(LABEL), win::primary_screen()) else { return };
+        let Ok(hwnd) = window.hwnd() else { return };
+        let hwnd = HWND(hwnd.0);
+        let middle = pill::is_alone(app) && !crate::island::is_seen(app);
+        let (area, seen) = spot(&screen, bar_line(app, &screen), middle, height);
+        win::place(hwnd, &area);
+        win::clip(hwnd, &seen);
+        win::raise(hwnd);
+    });
+}
+
+/// Miejsce okna i to, co z niego widać: przy pasku z prawej strony ekranu albo na środku pod pigułką.
+fn spot(screen: &Screen, line: Line, middle: bool, height: f64) -> (RECT, RECT) {
     let px = |v: f64| (v * screen.scale).round() as i32;
-    let (width, whole) = (px(SIZE.0 + 2.0 * Popup::ROOM.0), px(SIZE.1 + 2.0 * Popup::ROOM.1));
+    let (width, whole) = (px(if middle { WIDE } else { SIZE.0 } + 2.0 * Popup::ROOM.0), px(SIZE.1 + 2.0 * Popup::ROOM.1));
     let height = px(height + 2.0 * Popup::ROOM.1).min(whole);
-    let right = screen.work.right;
-    let (top, from) = match bar_line(app, &screen) {
+    let (top, from) = match line {
         Line::Above(floor) => (floor - whole, whole - height),
         Line::Below(ceiling) => (ceiling, 0),
     };
-    win::place(hwnd, &RECT { left: right - width, top, right, bottom: top + whole });
-    win::clip(hwnd, &RECT { left: 0, top: from, right: width, bottom: from + height });
-    win::raise(hwnd);
+    let left = if middle { (screen.monitor.left + screen.monitor.right - width) / 2 } else { screen.work.right - width };
+    (RECT { left, top, right: left + width, bottom: top + whole }, RECT { left: 0, top: from, right: width, bottom: from + height })
 }
 
 /// Otwiera okienko OpenBota od razu na rozmowie z tym agentem, w miejscu klikniętej karteczki (`area`).
@@ -217,6 +245,18 @@ mod tests {
         let now = crew(&[Some(Ready), Some(NeedsPerson), Some(NeedsPerson), Some(NeedsPerson), Some(Working), None, Some(NeedsPerson)]);
         assert_eq!(news(&before, &now), [("0", Kind::Finished), ("1", Kind::NeedsPerson)]);
         assert!(news(&[], &now).is_empty(), "pierwsza lista niczego nie zmienia");
+    }
+
+    #[test]
+    fn notes_stand_at_the_side_or_under_the_pill() {
+        let monitor = RECT { left: 0, top: 0, right: 2560, bottom: 1440 };
+        let screen = Screen { monitor, work: RECT { top: 48, ..monitor }, scale: 1.0 };
+        let (side, seen) = spot(&screen, Line::Above(1360), false, 80.0);
+        assert_eq!((side.right, side.bottom, seen.bottom - seen.top), (2560, 1360, 100));
+        assert_eq!(seen.bottom, side.bottom - side.top, "przy dolnym pasku widać dół okna");
+        let (middle, seen) = spot(&screen, Line::Below(50), true, 80.0);
+        assert_eq!((middle.left + middle.right, middle.top, seen.top), (2560, 50, 0));
+        assert_eq!(f64::from(middle.right - middle.left), WIDE + 2.0 * Popup::ROOM.0);
     }
 
     #[test]

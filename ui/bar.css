@@ -74,6 +74,20 @@
   transform: translateX(-50%);
 }
 :root[data-docked] .app.active .dot { width: 12px; border-radius: 2px; background: var(--accent); opacity: 1; }
+/* W wyspie praca na plikach ma pod ikoną „Pliki” kreskę zamiast kropki. */
+.copying[data-island] .app[data-target="dockyard:files"] {
+  & .dot { display: none !important; }
+  &::after {
+    content: "";
+    position: absolute;
+    right: 5px;
+    bottom: 0;
+    left: 5px;
+    height: 3px;
+    border-radius: 2px;
+    background: linear-gradient(var(--accent), var(--accent)) 0 / calc(100% * var(--copied)) 100% no-repeat color-mix(in srgb, var(--text) 22%, transparent);
+  }
+}
 /* Z boku kropka jest przy krawędzi ekranu, tak jak na dole pod ikoną. */
 :root[data-side] .app.running .dot { top: 50%; bottom: auto; transform: translateY(-50%); }
 :root[data-side="left"] .app.running .dot { left: 1px; }

@@ -1,8 +1,8 @@
 # Make your own style
 
 A style decides where the bar stands, what lies on it and in which order, how wide the widgets are, and which colours, glass and corners the whole
-program uses. Dockyard comes with two: **Dockyard** (a bar at the bottom with a shelf above it) and **macOS** (a thin bar at the top and a dock with
-the running programs at the bottom).
+program uses. Dockyard comes with three: **Dockyard** (a bar at the bottom with a shelf above it), **macOS** (a thin bar at the top and a dock with
+the running programs at the bottom) and **Island** (Wyspa: a pill at the top that grows into what you click, and the same dock).
 
 ## Without writing anything
 
@@ -24,8 +24,8 @@ To have a style built into the program, open an issue first ([why](../CONTRIBUTI
 
 ## The file
 
-Start from [`styles/dockyard.json`](../styles/dockyard.json) or [`styles/macos.json`](../styles/macos.json). Every field is optional. What you leave out is as in Dockyard.
-Do not name the file `dockyard.json` or `macos.json`, because those names belong to the built-in styles.
+Start from [`styles/dockyard.json`](../styles/dockyard.json), [`styles/macos.json`](../styles/macos.json) or [`styles/island.json`](../styles/island.json). Every field is optional. What you leave out is as in Dockyard.
+Do not name the file `dockyard.json`, `macos.json` or `island.json`, because those names belong to the built-in styles.
 
 ```json
 {
@@ -36,6 +36,7 @@ Do not name the file `dockyard.json` or `macos.json`, because those names belong
   "bar": {
     "edge": "top",
     "look": "strip",
+    "island": false,
     "height": 32,
     "left": ["start", "title", "weather", "music", "github", "limits", "openbot"],
     "center": ["apps"],
@@ -45,6 +46,7 @@ Do not name the file `dockyard.json` or `macos.json`, because those names belong
   "dock": { "apps": true, "side": "bottom", "icon": 44, "zoom": 1.5 },
   "launcher": "launchpad",
   "files": "columns",
+  "life": "none",
   "glass": 58,
   "corners": 14,
   "colors": {
@@ -61,6 +63,7 @@ Do not name the file `dockyard.json` or `macos.json`, because those names belong
 | `about` | up to 120 characters | one line under the name |
 | `bar.edge` | `bottom`, `top` | where the bar stands |
 | `bar.look` | `islands`, `strip` | separate pieces of glass, or one strip across the screen |
+| `bar.island` | `true`, `false` | the bar is gathered into a pill in the middle of the top edge. At rest it shows `bar.center`, and `bar.left` and `bar.right` slide out under the pointer. Pop-ups grow out of it. Works only with `edge` at the top and `look` as a strip; an older Dockyard skips it and shows the whole strip |
 | `bar.height` | 28 to 48 | height of the bar. At the bottom only the pieces get lower, because Windows keeps 48 pixels there anyway |
 | `bar.left`, `bar.center`, `bar.right` | lists of pieces | what stands where, from left to right |
 | `widths.weather` | 64 to 360, or `null` | width of the weather widget; `null` means automatic |
@@ -73,6 +76,7 @@ Do not name the file `dockyard.json` or `macos.json`, because those names belong
 | `dock.zoom` | 1 to 2 | how much an icon grows under the mouse |
 | `launcher` | `menu`, `launchpad` | what the Windows key opens: the Start menu, or Launchpad with every program on the whole screen. Left out, it is `launchpad` when `dock.apps` is on |
 | `files` | `tiles`, `columns` | how our own windows look. `tiles` is the Dockyard look: files as islands with tiles. `columns` is the macOS look: files with a sidebar and columns, coloured window buttons on the left, and the control center and Dockyard Center in the same manner. Left out, it is `columns` when `dock.apps` is on |
+| `life` | `none`, `wave`, `aurora`, `light`, `weather` | a living background under the bar and in the pop-ups. `wave` flows while music plays, `weather` shows the real weather. With `islands` only the pop-ups have it. An older Dockyard skips it |
 | `glass` | 0 to 100, or `null` | how strongly the glass covers the wallpaper; `null` means the usual strength |
 | `corners` | 0 to 20 | how round the corners are |
 | `colors.dark`, `colors.light` | see below | colours for the dark and the light Windows theme |

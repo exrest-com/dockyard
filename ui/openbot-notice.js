@@ -21,7 +21,13 @@ function words({ kind, text }) {
 }
 
 /** Okno dopasowuje się do karteczek; zero je chowa. */
-const shape = () => invoke("openbot_notes_shape", { height: shown.size || box.childElementCount ? box.offsetHeight : 0 });
+let tall = 0;
+function shape() {
+  tall = shown.size || box.childElementCount ? box.offsetHeight : 0;
+  invoke("openbot_notes_shape", { height: tall });
+}
+// Pod pigułką okno jest szersze niż z boku, a tekst łamie się wtedy inaczej.
+new ResizeObserver(() => tall && box.offsetHeight !== tall && shape()).observe(box);
 
 function count(number, wait) {
   const one = shown.get(number);
@@ -43,13 +49,19 @@ function card(note) {
   side.append(el("b", "", { textContent: note.name ?? t("Agent bez nazwy", "Unnamed agent") }), el("span", "words", { textContent: words(note) }));
   open.append(face(note), side);
   const shut = el("button", "shut", { type: "button", title: t("Zamknij", "Close"), ariaLabel: t("Zamknij", "Close"), innerHTML: '<svg viewBox="0 0 14 14" aria-hidden="true"><path d="m3 3 8 8M11 3l-8 8"/></svg>' });
-  open.addEventListener("click", () => {
+  const answer = () => {
     const { x, y, width, height } = node.getBoundingClientRect();
     invoke("openbot_show", { agent: note.id, area: { x, y, width, height } });
     invoke("openbot_note_gone", { number: note.number });
-  });
+  };
+  open.addEventListener("click", answer);
   shut.addEventListener("click", () => invoke("openbot_note_gone", { number: note.number }));
   node.append(open, shut);
+  if (note.kind === "answer") { // widać to tylko pod pigułką; rozmowa otwiera się z kursorem w polu wiadomości
+    const reply = el("button", "reply", { type: "button", textContent: t("Odpisz…", "Reply…") });
+    reply.addEventListener("click", answer);
+    node.append(reply);
+  }
   return node;
 }
 

@@ -256,6 +256,11 @@ pub fn clip(hwnd: HWND, r: &RECT) {
     }
 }
 
+/// Okno działa znowu na całej swojej powierzchni.
+pub fn unclip(hwnd: HWND) {
+    unsafe { SetWindowRgn(hwnd, None, true) };
+}
+
 pub fn place(hwnd: HWND, want: &RECT) {
     unsafe {
         let mut have = RECT::default();

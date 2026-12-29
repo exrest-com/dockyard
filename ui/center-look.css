@@ -8,6 +8,13 @@
 #stage .bit:hover { z-index: 3; } /* brzegi sąsiadów zachodzą na siebie; wygrywa element pod kursorem */
 #stage .bit:focus-visible { box-shadow: 0 0 0 2.5px var(--accent); }
 #stage[data-look="islands"] .bit.lone:not(.off) { background-color: var(--tint); }
+/* Pigułka: środek jest z pełnego szkła, a boki, które wysuwają się dopiero pod kursorem, z bledszego. */
+#stage[data-look="island"] .run { border-radius: 40px; }
+#stage[data-look="island"] .run.faint { opacity: .5; }
+.alive { top: 0; height: 100%; border-radius: 40px; overflow: hidden; pointer-events: none; transition: translate .32s var(--ease), width .32s var(--ease); }
+#stage[data-look="strip"] .alive { border-radius: 0 0 16px 16px; }
+#stage[data-look="strip"][data-edge="top"] .alive { border-radius: 16px 16px 0 0; }
+#stage[data-look="islands"] .alive { display: none; }
 /* Cienki brzeg pulpitu trudno złapać, więc łapie się też miejsce obok. */
 #stage .bit[data-piece="desktop"]::before { content: ""; position: absolute; inset: -12px -6px; }
 #stage[data-edge="top"]:not(.no-bar) #caption { left: 50%; top: 45%; translate: -50% 0; }
@@ -117,6 +124,9 @@
 .sign-pick:focus-visible { box-shadow: inset 0 0 0 2px var(--focus); }
 .plus { transition: transform var(--spring); }
 .sign-pick:hover > .plus { transform: rotate(90deg) scale(1.1); }
+
+.pair > .whole { grid-column: 1 / -1; }
+.aside { margin: 0; padding: 0 14px 12px; font-size: 12px; line-height: 16px; color: var(--muted); }
 
 .palette { display: flex; align-items: center; gap: 8px; }
 .swatch, .own { flex: none; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 50%; outline: none; background: var(--color); transition: scale .3s var(--ease), box-shadow .15s; }

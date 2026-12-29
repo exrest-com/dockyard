@@ -9,10 +9,10 @@ const draw = (path) => `<svg viewBox="0 0 20 20" aria-hidden="true">${path}</svg
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 /** `names` i `icon(name)` opisują elementy, `edges` ich szerokości, a `picture` to szerokość samego obrazka.
- *  `see()` podaje nazwy w częściach i schowane, `hides(name)` mówi, czy element da się schować, a `width(name)`, jaki jest szeroki.
+ *  `more()` to dopisek do podpowiedzi. `see()` podaje nazwy w częściach i schowane, `hides(name)` mówi, czy element da się schować, a `width(name)`, jaki jest szeroki.
  *  `move(name, area, next)` stawia element przed `next`, też schowany, a `step(name, way)` przesuwa o jedno miejsce, także do sąsiedniej części.
  *  `peek(name, area, next)` pokazuje to samo na podglądzie na czas przeciągania, a `pick(name)` go tam podświetla. */
-export function createBoard({ names, icon, edges, picture, see, hides, width, move, step, hide, show, resize, peek, pick }) {
+export function createBoard({ names, icon, edges, picture, see, more = () => "", hides, width, move, step, hide, show, resize, peek, pick }) {
   const node = el("div", "board");
   const lanes = {};
   const columns = PARTS.map(([area, text]) => {
@@ -83,6 +83,7 @@ export function createBoard({ names, icon, edges, picture, see, hides, width, mo
     tip.textContent = keyed
       ? t("Strzałki przesuwają element, z Shiftem zmieniają szerokość, a Delete go chowa.", "Arrow keys move a piece, Shift changes its width and Delete hides it.")
       : t("Przeciągnij element w inne miejsce albo kliknij, żeby go ustawić.", "Drag a piece to another place, or click it to set it up.");
+    tip.textContent = `${tip.textContent} ${more()}`.trim();
     if (!chosen) return;
     tune.ariaLabel = names[chosen];
     const hidden = area === "hidden";

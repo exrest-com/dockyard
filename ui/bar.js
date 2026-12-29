@@ -701,6 +701,11 @@ await listen("groups", ({ payload }) => {
   groups = payload ?? [];
   if (docked && !drag?.moved && shapeOf(groups) !== before) arrange(); // w trakcie przeciągania ikony wróciłyby na stare miejsca; odświeży je `endDrag`
 });
+await listen("files-progress", ({ payload }) => {
+  const root = document.documentElement;
+  root.classList.toggle("copying", payload !== null);
+  root.style.setProperty("--copied", (payload ?? 0) / 100);
+}, here);
 await listen("problem", ({ payload }) => showProblem(payload), here);
 await listen("trash", ({ payload }) => showBin(payload), here);
 await onFiles({ enter: hold, over: hold, leave: () => (leaveTimer = setTimeout(letGo, 140)), drop: dropFiles });

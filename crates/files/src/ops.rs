@@ -1,7 +1,7 @@
 //! Operacje na plikach wykonywane przez Windows (`IFileOperation`) i to, co z nich wyszło.
 
 use crate::{com, path, watch, Reply};
-use std::{cell::RefCell, collections::{HashMap, HashSet}, ffi::c_void, rc::Rc};
+use std::{cell::{Cell, RefCell}, collections::{HashMap, HashSet}, ffi::c_void, rc::Rc, sync::atomic::{AtomicU64, Ordering::Relaxed}};
 use windows::{
     core::{implement, Ref, Result, HRESULT, PCWSTR},
     Win32::{
@@ -52,13 +52,42 @@ impl Outcome {
     }
 }
 
+/// Ile pracy mają przed sobą trwające operacje i ile z niej już zrobiły, w jednostkach, w których liczy Windows.
+static WHOLE: AtomicU64 = AtomicU64::new(0);
+static DONE: AtomicU64 = AtomicU64::new(0);
+
+/// Jaka część trwającej pracy jest już zrobiona, od 0 do 1. Nic, dopóki Windows jej nie policzył.
+pub fn progress() -> Option<f64> {
+    let (whole, done) = (WHOLE.load(Relaxed), DONE.load(Relaxed));
+    (whole > 0).then(|| (done as f64 / whole as f64).min(1.0))
+}
+
+/// Udział jednej operacji w `WHOLE` i `DONE`. Znika razem z nią, więc przerwana nie zostawia po sobie reszty.
+#[derive(Default)]
+struct Share(Cell<(u64, u64)>);
+
+impl Share {
+    fn set(&self, whole: u64, done: u64) {
+        let (before, did) = self.0.replace((whole, done));
+        // `fetch_add` zawija się przy przepełnieniu, więc dodana ujemna różnica po prostu odejmuje.
+        WHOLE.fetch_add(whole.wrapping_sub(before), Relaxed);
+        DONE.fetch_add(done.wrapping_sub(did), Relaxed);
+    }
+}
+
+impl Drop for Share {
+    fn drop(&mut self) {
+        self.set(0, 0);
+    }
+}
+
 impl Ops {
     /// `paths`: ścieżki zleconych wpisów. Windows melduje też każdy plik w środku folderów, a te nas nie obchodzą.
     pub fn perform(&self, flags: FILEOPERATION_FLAGS, paths: &[String], order: impl FnOnce(&IFileOperation) -> Result<()>) -> Reply<Outcome> {
         let seen = Rc::new(RefCell::new(Outcome::default()));
         let recycling = flags.contains(FOFX_RECYCLEONDELETE);
         let wanted = paths.iter().map(|path| (as_told(path).to_lowercase(), path.clone())).collect();
-        let sink: IFileOperationProgressSink = Sink { seen: seen.clone(), wanted, landed: RefCell::default(), recycling }.into();
+        let sink: IFileOperationProgressSink = Sink { seen: seen.clone(), wanted, landed: RefCell::default(), recycling, share: Share::default() }.into();
         let _away = watch::step_away(paths);
         let run = || unsafe {
             let operation: IFileOperation = CoCreateInstance(&FileOperation, None, CLSCTX_ALL)?;
@@ -97,6 +126,7 @@ struct Sink {
     /// Te z nich, które już trafiły na miejsce, małymi literami.
     landed: RefCell<HashSet<String>>,
     recycling: bool,
+    share: Share,
 }
 
 /// Długą ścieżkę powłoka oddaje z przedrostkiem `\\?\`, a na dysku z krótkimi nazwami skróconą (`C:\DOCUME~1\ALA~1.TXT`).
@@ -179,13 +209,17 @@ impl IFileOperationProgressSink_Impl for Sink_Impl {
         Ok(())
     }
 
+    fn UpdateProgress(&self, whole: u32, done: u32) -> Result<()> {
+        self.share.set(whole.into(), done.into());
+        Ok(())
+    }
+
     fn StartOperations(&self) -> Result<()> { Ok(()) }
     fn FinishOperations(&self, _: HRESULT) -> Result<()> { Ok(()) }
     fn PreRenameItem(&self, _: u32, _: Ref<IShellItem>, _: &PCWSTR) -> Result<()> { Ok(()) }
     fn PreMoveItem(&self, _: u32, _: Ref<IShellItem>, _: Ref<IShellItem>, _: &PCWSTR) -> Result<()> { Ok(()) }
     fn PreCopyItem(&self, _: u32, _: Ref<IShellItem>, _: Ref<IShellItem>, _: &PCWSTR) -> Result<()> { Ok(()) }
     fn PreNewItem(&self, _: u32, _: Ref<IShellItem>, _: &PCWSTR) -> Result<()> { Ok(()) }
-    fn UpdateProgress(&self, _: u32, _: u32) -> Result<()> { Ok(()) }
     fn ResetTimer(&self) -> Result<()> { Ok(()) }
     fn PauseTimer(&self) -> Result<()> { Ok(()) }
     fn ResumeTimer(&self) -> Result<()> { Ok(()) }

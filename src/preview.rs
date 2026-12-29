@@ -7,7 +7,9 @@ use crate::{
     config::Store,
     dock::Dock,
     edge::Side,
-    overlay, spare,
+    overlay,
+    pill::Pills,
+    spare,
     taskbar::{self, Taskbar},
     tip,
     win::{self, contains, Screen},
@@ -564,7 +566,9 @@ impl Tile {
         // Okno doku jest dużo większe od samego doku, a ikony rosną pod kursorem i rozsuwają sąsiednie.
         let Some(bar) = app.state::<Dock>().bar_of(self.panel) else {
             let side = if window.top <= screen.monitor.top { Side::Top } else { Side::Bottom };
-            return Some(Place { area, bar: window, side, screen });
+            // Okno wyspy jest dużo większe od samej pigułki.
+            let pill = app.try_state::<Pills>().and_then(|pills| pills.of(self.panel));
+            return Some(Place { area, bar: pill.unwrap_or(window), side, screen });
         };
         let side = app.state::<Dock>().side();
         let spread = (area.right - area.left) / 3;

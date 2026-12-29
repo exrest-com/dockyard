@@ -19,9 +19,11 @@ If there is a `CLAUDE.local.md` next to this file, read it too. It holds private
 - **Weather and weekdays** move on their own, not on hover. The widget on the bar has no Open-Meteo label. Their licence requires a link next to the displayed weather, so the weather pop-up has a small grey one at the bottom, also when its other parts are put away.
   What stands next to the degrees, the unit and the parts of the pop-up are chosen in Dockyard Center. The forecast always comes in Celsius and km/h, `ui/sky.js` turns it into the chosen unit, and a change of the look asks Open-Meteo for nothing.
 - **The desktop preview in Dockyard Center** stays.
-- **Styles:** two templates, Dockyard (the default) and macOS, plus styles people make and share as files. Widgets are moved on the preview with a ghost and made wider or narrower there.
+- **Styles:** three templates, Dockyard (the default), macOS and Island (Wyspa), plus styles people make and share as files. Widgets are moved on the preview with a ghost and made wider or narrower there.
   Wygląd keeps styles, colours and glass, and layout in three separate parts. The preview is one and the same in every section: a click switches, a drag moves.
   The format is in [docs/styles.md](docs/styles.md). There is no Apple logo; anyone can put their own picture on the Start button.
+- **Island (Wyspa):** a pill at the top that grows into what is clicked, with the dock at the bottom. At rest it shows only the middle part, and only the clock when a window goes over it. Living backgrounds (Fala, Zorza, Latarnia, Pogoda) and materials (Szkło, Grafit, Czerń) can be chosen in every style. The other two styles stay as they were, also pixel for pixel.
+  The idea of such an island came from [LOFF](https://github.com/Lernoff/loff-tablet), which has neither its source nor a licence, so nothing of it is here: no pictures, texts or measurements. The wave never listens to the sound of the computer.
 - **Coloured window buttons** (red, yellow, green, on the left) are only in our own windows in the macOS style. Everywhere else the rule about no red, yellow or orange stays.
   Other programs keep their buttons on the right: Windows has no setting for it, and many programs draw their own.
 - **Apple's design kits** may be used only for mock-ups of software for Apple systems, and their licence forbids putting any of it into a program. Nothing from them is in the project: no files, icons,
@@ -158,6 +160,10 @@ node tools\preview\panel.mjs clicks
 node tools\preview\dock.mjs
 node tools\preview\dock-side.mjs
 node tools\preview\styles.mjs
+node tools\preview\island.mjs pill
+node tools\preview\island.mjs popups
+node tools\preview\island.mjs life
+node tools\preview\island.mjs rest
 node tools\preview\choice.mjs
 node tools\preview\board.mjs
 node tools\preview\popups.mjs
@@ -178,7 +184,7 @@ These use a made-up program and a made-up disk, so they do not see a mismatch be
 windows, off the screen, with the real disk and without starting Dockyard: `cargo test --no-run`, then `node tools\preview\real.mjs dockyard` and the same with `macos`.
 It works only on files it makes itself (`src/trial.rs`).
 
-Memory is weighed the same way: `node tools\preview\weigh.mjs macos panel-0,panel-1,bar,bar-1,launchpad` (`WAIT=20` for steady numbers). Whether windows made on demand come and go is checked by
+Memory is weighed the same way: `node tools\preview\weigh.mjs macos panel-0,panel-1,bar,bar-1,launchpad` (`WAIT=20` for steady numbers), and the processor a living background takes with `node tools\preview\cost.mjs island`. Whether windows made on demand come and go is checked by
 `cargo test -p dockyard -- --ignored --exact trial::unused_popups_leave_and_come_back --nocapture`, about 50 seconds, also off the screen. How soon a pop-up is drawn after a click is timed by `trial::how_soon_a_popup_is_there` in the same way; add `--release` for true numbers.
 
 After changing the look of Dockyard Center, refresh the README images: `node tools\preview\readme.mjs` writes them to `docs/images`.
@@ -217,6 +223,7 @@ of errors at the end means trouble. A preview stops after 58 seconds; `PREVIEW_L
 - `PopupTurn` is taken before any other lock and never on the main thread: creating a window waits for that thread. Commands without `async` run on it.
 - An open context menu stops the main thread. Creating or destroying a window then waits until the menu closes, so `spare::when_free` comes before taking `PopupTurn`.
 - While the pointer is over an element its `title` is empty, because `ui/tips.js` holds it. Do not compare with `title` to find out whether something has changed.
+- A window built with a `position` that is on no monitor does not stand there: the window library leaves it out and Windows puts the window in the middle of the person's work. Trials build it hidden, move it and only then show it (`away` in `src/trial.rs`).
 - Windows made in advance need `.focused(false)`. Without it WebView2 takes the keyboard from another of our windows, even when the new one is hidden.
 - CSS animations start again when an element is hidden and shown or moved in the page. `slowly` in `ui/sky.js` looks for them on every beat for this reason. Taking the list once made the weather icon redraw 279 times a second.
 - A message a page posts to WebView2 has to be a string. For an object the window library returns an error, and the browser stops asking the other listeners, ours included.
@@ -256,6 +263,7 @@ of errors at the end means trouble. A preview stops after 58 seconds; `PREVIEW_L
 - Accounts of GitHub: signing in with a code from start to end, changing between two real accounts, and the same while the pop-up is closed. An agent never does it, because it changes the person's own `gh`.
 - Pop-ups kept ready: how much memory they take after a day of use, and Files and Dockyard Center opened from a window built ahead.
 - Windows made on demand: a very quick click right after the pointer enters a button, the first window preview after a break, the right-click menu, and typing in one of our windows while the pointer passes over the bar.
+- The island: all of it on the real screen. The growing of pop-ups on two monitors and at another scale, the clock under a maximised window, games on the full screen, the pill over the bottom of Start, the ring while real files are copied, and the notes of agents under it.
 - The macOS style: full screen, previews over the dock and an Explorer restart.
 - The dock at the left and right edge: the space Windows gives it, maximised windows next to it, the previews and the picker beside it, moving it while the program runs, and a second monitor.
 - Giving back the empty strip of the hidden Windows taskbar (`src/autohide.rs`, switched off with `ON`): whether the taskbar flashes at the bottom edge, whether the space comes back, and whether the setting returns after a crash and an Explorer restart. It changes the person's own Windows setting, so an agent does not try it without their word.

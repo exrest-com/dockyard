@@ -12,6 +12,15 @@ fn agent_state() -> Value {
     serde_json::json!({ "problem": "próba" })
 }
 
+/// Stawia ukryte okno poza ekranem i dopiero tam je pokazuje. Samo `position` nie wystarcza: położenie, którego nie ma na żadnym
+/// monitorze, biblioteka okien pomija, więc okno stanęłoby człowiekowi na pulpicie i łapało jego mysz.
+fn away(window: &WebviewWindow, (width, height): (f64, f64)) {
+    let hwnd = HWND(window.hwnd().unwrap().0);
+    let scale = window.scale_factor().unwrap();
+    win::place(hwnd, &RECT { left: -20000, top: -20000, right: -20000 + (width * scale) as i32, bottom: -20000 + (height * scale) as i32 });
+    win::set_visible(hwnd, true);
+}
+
 /// To samo co „Pokaż w folderze” przy otwartym oknie, tylko bez wyciągania okna na wierzch.
 #[tauri::command]
 fn trial_go(app: AppHandle, path: String, select: String) {
@@ -49,6 +58,7 @@ fn pages_work_in_real_windows() {
         .any_thread()
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec![AUTOSTART]))) // strona pyta, czy jest włączony
         .invoke_handler(generate_handler![
+            crate::pill::pill_seed,
             agent_state, trial_go, trial_slide, trial_end, own::own_spot, icon, big_icon, list_apps, backdrop, popup_corner, current_popup, find_files, recent_files,
             look::look, center::center_state, launchpad::launchpad_state, launchpad::launchpad_save,
             files::files_start, files::files_options, files::files_places, files::files_list, files::files_info, files::files_text,
@@ -61,6 +71,7 @@ fn pages_work_in_real_windows() {
             app.manage(Icons::default());
             app.manage(Pins::default());
             app.manage(Taskbar::default());
+            app.manage(crate::pill::Pills::default());
             app.manage(files::Files::quiet());
             *app.state::<Dock>().popup.lock().unwrap() = Some(Popup::Launchpad);
             for (label, page, size) in [("files", "files.html", (1180.0, 760.0)), ("launchpad", "launchpad.html", (1920.0, 1080.0))] {
@@ -74,8 +85,9 @@ fn pages_work_in_real_windows() {
                     .focused(false)
                     .skip_taskbar(true)
                     .inner_size(size.0, size.1)
-                    .position(-20000.0, -20000.0)
+                    .visible(false)
                     .build()?;
+                away(&window, size);
                 if label == "files" {
                     files::WINDOW.adopt(HWND(window.hwnd()?.0));
                     files::WINDOW.follow(&window);
@@ -124,6 +136,7 @@ fn unused_popups_leave_and_come_back() {
         .any_thread()
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec![AUTOSTART])))
         .invoke_handler(generate_handler![
+            crate::pill::pill_seed,
             agent_state, icon, big_icon, list_apps, backdrop, popup_corner, current_popup, recent_files, look::look, center::center_state,
             launchpad::launchpad_state, launchpad::launchpad_grid_kept, spare::leave_note, spare::left_note, island::island_ready, island::aura_ready, island::touch_ready, live::live_call,
             island_shape, aura
@@ -139,6 +152,7 @@ fn unused_popups_leave_and_come_back() {
             app.manage(Icons::default());
             app.manage(Pins::default());
             app.manage(Taskbar::default());
+            app.manage(crate::pill::Pills::default());
             app.manage(PopupTurn::default());
             app.manage(spare::Spare::default());
             app.manage(files::Files::quiet());
@@ -238,6 +252,7 @@ fn pages_wait_to_be_weighed() {
         .any_thread()
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec![AUTOSTART])))
         .invoke_handler(generate_handler![
+            crate::pill::pill_seed,
             agent_state, trial_end, items, groups, icon, big_icon, list_apps, backdrop, popup_corner, current_popup, recent_files, set_layout, dock_ready, trash::trash_state,
             user::user, look::look, look::styles_state, center::center_state, launchpad::launchpad_state, launchpad::launchpad_grid_kept,
             files::files_start, files::files_options, files::files_places, files::files_list, files::files_watch, spare::leave_note, spare::left_note
@@ -248,6 +263,7 @@ fn pages_wait_to_be_weighed() {
             app.manage(Icons::default());
             app.manage(Pins::default());
             app.manage(Taskbar::default());
+            app.manage(crate::pill::Pills::default());
             app.manage(PopupTurn::default());
             app.manage(spare::Spare::default());
             app.manage(files::Files::quiet());
@@ -262,6 +278,7 @@ fn pages_wait_to_be_weighed() {
                     }
                     let (page, size) = match name {
                         "bar" | "bar-1" => ("bar.html", (960.0, 188.0)),
+                        "panel-0" | "panel-1" if want("TRIAL_STYLE") == "island" => ("panel.html", crate::pill::SIZE),
                         "panel-0" | "panel-1" => ("panel.html", (2560.0, 32.0)),
                         "center-window" => ("center.html", (1180.0, 800.0)),
                         _ => {
@@ -269,8 +286,8 @@ fn pages_wait_to_be_weighed() {
                             continue;
                         }
                     };
-                    let window = page::window(&app, name, page).inner_size(size.0, size.1).position(-20000.0, -20000.0);
-                    window.decorations(false).transparent(true).shadow(false).focused(false).skip_taskbar(true).build().unwrap();
+                    let window = page::window(&app, name, page).inner_size(size.0, size.1).visible(false);
+                    away(&window.decorations(false).transparent(true).shadow(false).focused(false).skip_taskbar(true).build().unwrap(), size);
                 }
                 std::thread::sleep(Duration::from_secs(4));
                 for popup in Popup::ALL {
@@ -285,7 +302,7 @@ fn pages_wait_to_be_weighed() {
                         page::sleep(&window, true); // uśpione, ale nie zamknięte, bo chcemy znać ich wagę
                     }
                 }
-                std::thread::sleep(Duration::from_secs(40)); // skrypt mógł paść po drodze
+                std::thread::sleep(Duration::from_secs(80)); // skrypt mógł paść po drodze
                 app.exit(1);
             });
             Ok(())
@@ -336,6 +353,7 @@ fn how_soon_a_popup_is_there() {
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec![AUTOSTART])))
         .plugin(tauri::plugin::Builder::<Wry>::new("zegar").js_init_script(WATCH.to_owned()).build())
         .invoke_handler(generate_handler![
+            crate::pill::pill_seed,
             agent_state, trial_mark, icon, big_icon, list_apps, backdrop, popup_corner, current_popup, recent_files, look::look, center::center_state, user::user, weather,
             launchpad::launchpad_state, launchpad::launchpad_grid_kept, spare::leave_note, spare::left_note, tray_icons, close_popup, start_icon::start_sign, agent_sign::agent_sign
         ])
@@ -345,6 +363,7 @@ fn how_soon_a_popup_is_there() {
             app.manage(Icons::default());
             app.manage(Pins::default());
             app.manage(Taskbar::default());
+            app.manage(crate::pill::Pills::default());
             app.manage(Tray::default());
             app.manage(Cache::default());
             app.manage(Located::default());
@@ -404,7 +423,8 @@ fn how_soon_a_popup_is_there() {
                     for (label, file) in [("center-window", "center.html"), ("files", "files.html"), ("github-window", "github.html")] {
                         SEEN.lock().unwrap().clear();
                         let start = clock();
-                        let window = page::window(&app, label, file).inner_size(1180.0, 800.0).position(-20000.0, -20000.0).decorations(false).focused(false).skip_taskbar(true).build().unwrap();
+                        let window = page::window(&app, label, file).inner_size(1180.0, 800.0).visible(false).decorations(false).focused(false).skip_taskbar(true).build().unwrap();
+                        away(&window, (1180.0, 800.0));
                         let made = clock() - start;
                         let since = Instant::now();
                         while since.elapsed() < Duration::from_secs(6) && !SEEN.lock().unwrap().iter().any(|(who, what, _)| who == label && what == "strona") {

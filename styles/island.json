@@ -1,0 +1,23 @@
+{
+  "format": 1,
+  "name": "Wyspa",
+  "author": "Dockyard",
+  "about": "Pigułka u góry, która rośnie w to, co klikniesz",
+  "bar": {
+    "edge": "top",
+    "look": "strip",
+    "island": true,
+    "height": 40,
+    "left": ["start", "search", "assistant", "apps"],
+    "center": ["clock", "music", "weather", "openbot", "limits"],
+    "right": ["github", "meters", "tray", "notices", "status"]
+  },
+  "widths": { "weather": 64, "music": 150, "github": 42, "limits": null, "openbot": null },
+  "dock": { "apps": true, "side": "bottom", "icon": 44, "zoom": 1.5 },
+  "launcher": "menu",
+  "files": "tiles",
+  "life": "wave",
+  "glass": 58,
+  "corners": 16,
+  "colors": { "dark": { "accent": "#8cc8ff" }, "light": { "accent": "#1f6fb5" } }
+}

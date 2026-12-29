@@ -58,13 +58,19 @@ pub fn stands_below(config: &Config) -> bool {
     config.parts.shelf && side(config) == Side::Bottom
 }
 
+/// Styl dla stron. Bez naszego paska okienka otwierają się nad paskiem Windows i nie mają z czego wyrastać.
+fn shown(config: &Config) -> Style {
+    let mut style = config.look.style().clone();
+    if !config.replace_taskbar {
+        (style.bar.edge, style.bar.island) = (Edge::Bottom, false);
+    }
+    style
+}
+
 #[tauri::command]
 pub fn look(app: AppHandle) -> Look {
     app.state::<Store>().peek(|config| {
-        let mut style = config.look.style().clone();
-        if !config.replace_taskbar {
-            style.bar.edge = Edge::Bottom; // okienka otwierają się wtedy nad paskiem Windows
-        }
+        let style = shown(config);
         Look { docked: docked(config), launchpad: launchpad::shown(config), explorer: style.explorer(), sign: config.start_sign, agent: config.agent_sign, agent_picture: config.agent_picture.clone(), style, shift: 0 }
     })
 }
@@ -89,11 +95,14 @@ fn tell(app: &AppHandle, shift: u32) {
 
 /// Czy pasek albo dok staje gdzie indziej lub z czego innego się składa. Takiej zmiany nie da się pokazać w miejscu.
 fn rebuilds(config: &Config, next: &Choice) -> bool {
-    let shape = |config: &Config| (config.look.style().bar.edge, config.look.style().bar.look, docked(config), side(config));
+    let shape = |config: &Config| {
+        let bar = &config.look.style().bar;
+        (bar.edge, bar.look, bar.island, docked(config), side(config))
+    };
     config.replace_taskbar && shape(config) != shape(&Config { look: next.clone(), ..config.clone() })
 }
 
-/// Pasek mógł przejść na drugą stronę ekranu, więc okno asystenta idzie za nim. Chwilę później,
+/// Pasek mógł przejść na drugą stronę ekranu, więc okno asystenta i karteczki agentów idą za nim. Chwilę później,
 /// bo najpierw musi ruszyć sam pasek; przy przeciąganiu suwaka liczy się tylko ostatnia zmiana.
 fn follow_bar(app: &AppHandle, delay: Duration) {
     static LAST: AtomicU32 = AtomicU32::new(0);
@@ -103,6 +112,7 @@ fn follow_bar(app: &AppHandle, delay: Duration) {
         thread::sleep(delay);
         if LAST.load(SeqCst) == mine {
             app.state::<Arc<Agent>>().settle();
+            crate::openbot::notice::stand(&app);
         }
     });
 }
@@ -194,6 +204,16 @@ mod tests {
     use crate::style::Look as Glass;
 
     #[test]
+    fn without_our_bar_nothing_grows_from_a_pill() {
+        let mut style = Choice::default().style().clone();
+        (style.bar.edge, style.bar.look, style.bar.island) = (Edge::Top, Glass::Strip, true);
+        let mut config = Config { look: Choice::default().changed(style), replace_taskbar: true, ..Config::default() };
+        assert!(shown(&config).bar.island && shown(&config).bar.edge == Edge::Top);
+        config.replace_taskbar = false;
+        assert!(!shown(&config).bar.island && shown(&config).bar.edge == Edge::Bottom);
+    }
+
+    #[test]
     fn only_a_new_shape_leaves_the_screen() {
         let mut config = Config::default();
         let with = |change: fn(&mut Style)| {
@@ -205,6 +225,8 @@ mod tests {
         assert!(!rebuilds(&config, &with(|style| style.bar.height = 40.0))); // suwak ma działać od razu
         assert!(rebuilds(&config, &with(|style| style.bar.edge = Edge::Top)));
         assert!(rebuilds(&config, &with(|style| style.bar.look = Glass::Strip)));
+        let strip = Config { look: with(|style| (style.bar.edge, style.bar.look) = (Edge::Top, Glass::Strip)), ..Config::default() };
+        assert!(rebuilds(&strip, &with(|style| (style.bar.edge, style.bar.look, style.bar.island) = (Edge::Top, Glass::Strip, true))));
 
         let dock = |side: Side| {
             let mut style = Choice::default().style().clone();

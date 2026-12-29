@@ -1,6 +1,7 @@
 /** Styl programu: kolory, szkło, zaokrąglenia i układ. Podaje go program (src/style.rs), a stąd trafia do arkuszy każdej strony.
  *  W `html` są `data-edge` (krawędź paska), `data-look` (wyspy albo pas), `data-docked` (dok trzyma też otwarte programy),
- *  `data-side` (left albo right, tylko gdy dok stoi pionowo z boku) i `data-windows` (wygląd okien: mac albo own). */
+ *  `data-side` (left albo right, tylko gdy dok stoi pionowo z boku), `data-windows` (wygląd okien: mac albo own),
+ *  `data-island` (pasek jest pigułką) i `data-life` (żywe tło, o ile jakieś jest). */
 const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
 
@@ -41,10 +42,13 @@ export const sideOf = ({ style, docked }) => (docked && ["left", "right"].includ
 
 function apply(next) {
   now = next;
-  const { bar, glass, corners, colors: themes } = now.style;
+  const { bar, glass, corners, life, colors: themes } = now.style;
   root.dataset.edge = bar.edge;
   root.dataset.look = bar.look;
   root.toggleAttribute("data-docked", now.docked);
+  root.toggleAttribute("data-island", Boolean(bar.island));
+  if (life && life !== "none") root.dataset.life = life;
+  else delete root.dataset.life;
   const side = sideOf(now);
   if (side) root.dataset.side = side;
   else delete root.dataset.side;

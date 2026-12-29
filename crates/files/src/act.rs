@@ -901,6 +901,24 @@ mod tests {
     }
 
     #[test]
+    fn a_long_copy_says_how_far_it_is() {
+        let temp = Temp::new("postęp");
+        let big = temp.file("duży", &"x".repeat(48 << 20));
+        let to = temp.folder("tam");
+        let work = std::thread::spawn({
+            let to = to.clone();
+            move || copy(&Acts::quiet(), &[&big], &to).map(drop)
+        });
+        let mut parts = Vec::new();
+        while !work.is_finished() {
+            parts.extend(crate::progress());
+            std::thread::yield_now();
+        }
+        work.join().unwrap().unwrap();
+        assert!(!parts.is_empty() && parts.iter().all(|part| (0.0..=1.0).contains(part)), "{} razy", parts.len());
+    }
+
+    #[test]
     fn copy_in_part_says_what_stayed() {
         let (temp, acts) = (Temp::new("część kopii"), acts());
         let (a, b, to) = (temp.file("a.txt", "a"), temp.file("b.txt", "b"), temp.folder("cel"));

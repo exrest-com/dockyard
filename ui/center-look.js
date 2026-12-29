@@ -3,6 +3,7 @@
 import { createBoard } from "./center-board.js";
 import { createStart } from "./center-start.js";
 import { el, iconFor, invoke, onLook, stands } from "./common.js";
+import { createLife, skyOf } from "./life.js";
 import { trashIcon } from "./trash.js";
 import { locale, t } from "./words.js";
 
@@ -24,6 +25,14 @@ const ACCENTS = [
   [t("Błękit", "Blue"), "#4fb0fe", "#0f6fd0"], [t("Fiolet", "Violet"), "#a99bff", "#5b49c8"], [t("Róż", "Pink"), "#f29ac4", "#b23a78"], [t("Zieleń", "Green"), "#7dcf9f", "#1c7f49"],
   [t("Morski", "Sea"), "#62cbc9", "#0f7480"], [t("Piasek", "Sand"), "#dcbf92", "#86632a"], [t("Grafit", "Graphite"), "#c9ccd3", "#54575e"],
 ];
+
+/** Z czego są pasek i okienka: nazwa na ciemne i na jasne okna, krycie i kolor. Zwykłe szkło bierze je ze stylu. */
+const MATERIALS = {
+  glass: { names: [t("Szkło", "Glass"), t("Szkło", "Glass")] },
+  graphite: { names: [t("Grafit", "Graphite"), t("Perła", "Pearl")], glass: 94, dark: "#181a20", light: "#e6e9ee" },
+  black: { names: [t("Czerń", "Black"), t("Biel", "White")], glass: 100, dark: "#000000", light: "#ffffff" },
+};
+const materialOf = ({ colors }) => Object.keys(MATERIALS).find((one) => MATERIALS[one].dark && MATERIALS[one].dark === colors.dark.tint) ?? "glass";
 
 const bright = matchMedia("(prefers-color-scheme: light)");
 const theme = () => (bright.matches ? "light" : "dark");
@@ -96,6 +105,7 @@ function plan({ bar, widths }, { room = ROOM, gone = [], off = [], auto, most = 
     share = Math.min(Math.max((inner - middle) / 2, left), inner - middle - right);
     k = [scale(areas[0], share - left, 0), heart, scale(areas[2], inner - middle - share - right, 2)];
   }
+  if (bar.island) return pill(areas, row, scale(areas.flat(), room - left - center - right - 2 * (GAP + PILL), 1), room, core);
   const rows = k.map((one, index) => row(index, one));
   // Na środku ekranu stoi środek tego, co naprawdę widać; śladów po wyłączonych na pasku nie ma.
   const plain = rows[1].at.filter(({ name }) => !off.includes(name));
@@ -109,6 +119,23 @@ function plan({ bar, widths }, { room = ROOM, gone = [], off = [], auto, most = 
     for (const { x, w } of rows[index].runs) runs.push({ x: start + x, w });
   });
   return { at, runs: islands ? runs : [{ x: 0, w: room }], k, core: [from, from + middle] };
+}
+
+const PILL = 9; // brzeg pigułki
+
+/** Wyspa: wszystko w jednym rzędzie na środku. W spoczynku na pulpicie stoi sama środkowa część, a boki (`faint`) wysuwają się pod kursorem. */
+function pill(areas, row, k, room, core) {
+  const rows = [0, 1, 2].map((index) => row(index, k));
+  const middle = Math.max(rows[1].w, core);
+  const aside = (index) => (rows[index].w ? rows[index].w + GAP : 0);
+  const whole = aside(0) + middle + aside(2);
+  const from = (room - whole) / 2 + aside(0);
+  const at = new Map();
+  [from - aside(0), from + (middle - rows[1].w) / 2, from + middle + GAP].forEach((start, index) => {
+    for (const { name, x, w } of rows[index].at) at.set(name, { x: start + x, w, area: AREAS[index] });
+  });
+  const runs = [{ x: from - aside(0) - PILL, w: whole + 2 * PILL, faint: true }, { x: from - PILL, w: middle + 2 * PILL }];
+  return { at, runs, k: [k, k, k], core: [from, from + middle] };
 }
 
 /** Styl bez elementu. */
@@ -150,12 +177,13 @@ function paint(node, { glass, colors, corners }) {
 
 /** Miniatura stylu: sam układ paska i półki. */
 function sketch(style) {
-  const { bar, dock, corners } = style;
+  const { dock, corners } = style;
+  const bar = style.bar.island ? { ...style.bar, left: [], right: [] } : style.bar; // wyspa w spoczynku
   const islands = bar.look === "islands";
   const docked = dock.apps && bar.edge === "top";
   const [high, tall] = [250, bar.height * 1.1];
-  const y = bar.edge === "top" ? (islands ? 14 : 0) : high - tall - (islands ? 14 : 0);
-  const { at, runs } = plan(style, { gone: docked ? ["apps"] : [], auto: AUTO });
+  const y = bar.edge === "top" ? (islands || bar.island ? 14 : 0) : high - tall - (islands ? 14 : 0);
+  const { at, runs } = plan({ ...style, bar }, { gone: docked ? ["apps"] : [], auto: AUTO });
   const box = (x, top, w, h, round, look) => `<rect class="${look}" x="${x.toFixed(1)}" y="${top.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="${Math.min(round, h / 2).toFixed(1)}"/>`;
   const glass = [...runs, ...[...at].filter(([name]) => islands && !KIN[name]).map(([, place]) => place)];
   const marks = [...at].map(([name, { x, w }]) => {
@@ -176,7 +204,7 @@ function sketch(style) {
   const [wide, deep] = side ? [icon + 20, long] : [long, icon + 20];
   const crop = { left: "xMinYMid", right: "xMaxYMid" }[side] ?? "xMidYMid";
   const spot = (i) => (side ? [left + 10, low + 10 + i * (icon + 8)] : [left + 10 + i * (icon + 8), low + 10]);
-  return `<svg viewBox="0 0 ${ROOM} ${high}" preserveAspectRatio="${crop} slice" aria-hidden="true">${glass.map(({ x, w }) => box(x, y, w, tall, islands ? corners * 1.2 : 0, "pane")).join("")}${marks.join("")}${
+  return `<svg viewBox="0 0 ${ROOM} ${high}" preserveAspectRatio="${crop} slice" aria-hidden="true">${glass.map(({ x, w }) => box(x, y, w, tall, bar.island ? tall / 2 : islands ? corners * 1.2 : 0, "pane")).join("")}${marks.join("")}${
     box(left, low, wide, deep, corners * 1.5, "pane")}${Array.from({ length: count }, (_, i) => box(...spot(i), icon, icon, icon * 0.26, i ? "mark" : "main")).join("")}</svg>`;
 }
 
@@ -203,6 +231,19 @@ export function createStyles({ stage, on, flip, icon, say, tell }) {
     return zone;
   });
   bar.before(...zones);
+
+  const canvas = el("canvas", "alive", { ariaHidden: "true" });
+  bar.prepend(canvas);
+  const life = createLife(canvas, { open: true });
+  life.play(true); // na podglądzie Fala płynie także w ciszy, żeby było widać, co się wybiera
+  let sky = null;
+  /** Prawdziwa pogoda dla żywego tła, dopiero gdy ktoś je wybierze. */
+  function gaze() {
+    sky ??= invoke("weather").then((weather) => {
+      const now = weather?.data?.current;
+      life.sky(skyOf(now?.weather_code ?? 2, Boolean(now?.is_day ?? 1)));
+    }, () => (sky = null));
+  }
 
   let style = null; // to, co widać: obecny styl razem ze zmianami, o których program jeszcze nie wie
   let known = null; // ostatnia odpowiedź programu
@@ -279,8 +320,8 @@ export function createStyles({ stage, on, flip, icon, say, tell }) {
     show();
   }
 
-  /** Pasek wyłączony: program podaje stronom krawędź dolną, choć styl mówi co innego. */
-  const alike = (told, ours = style) => same(on("bar") ? told : { ...told, bar: { ...told.bar, edge: ours.bar.edge } }, ours);
+  /** Pasek wyłączony: program podaje stronom krawędź dolną i zwykły pas, choć styl mówi co innego. */
+  const alike = (told, ours = style) => same(on("bar") ? told : { ...told, bar: { ...told.bar, edge: ours.bar.edge, island: ours.bar.island } }, ours);
 
   /* ---- podgląd ---- */
 
@@ -311,8 +352,9 @@ export function createStyles({ stage, on, flip, icon, say, tell }) {
     const { edge, look, height } = style.bar;
     const top = edge === "top";
     const h = Math.round(height * 0.9);
-    const rim = look === "islands" ? 9 : 0;
-    Object.assign(stage.dataset, { edge, look });
+    const { island } = style.bar;
+    const rim = island || look === "islands" ? 9 : 0;
+    Object.assign(stage.dataset, { edge, look: island ? "island" : look });
     stage.toggleAttribute("data-docked", docked());
     stage.dataset.side = side();
     bar.inert = !on("bar"); // niewidocznego paska nie da się układać także z klawiatury
@@ -323,6 +365,9 @@ export function createStyles({ stage, on, flip, icon, say, tell }) {
     stock();
     if (side()) stack(rim + h);
     arrange(peeked?.style ?? style);
+    if (style.life === "weather") gaze();
+    life.use(style);
+    live();
     if (held || peeked) return;
     // Tabulator chodzi po elementach tak, jak stoją. `moveBefore` nie gubi przy tym skupienia ani ruchu.
     let next = landing;
@@ -362,8 +407,12 @@ export function createStyles({ stage, on, flip, icon, say, tell }) {
       node.classList.toggle("roomy", name === "weather" && place.w > 92);
     }
     const panes = [...bar.querySelectorAll(".run")];
-    layout.runs.forEach(({ x, w }, index) => {
-      const pane = panes[index] ?? bar.insertBefore(el("i", "run"), bar.firstChild);
+    const { x, w } = layout.runs.at(-1);
+    canvas.style.setProperty("--x", `${x.toFixed(1)}px`);
+    canvas.style.setProperty("--w", `${w.toFixed(1)}px`);
+    layout.runs.forEach(({ x, w, faint }, index) => {
+      const pane = panes[index] ?? bar.insertBefore(el("i", "run"), canvas);
+      pane.classList.toggle("faint", Boolean(faint));
       pane.style.setProperty("--x", `${x.toFixed(1)}px`);
       pane.style.setProperty("--w", `${w.toFixed(1)}px`);
       pane.hidden = false;
@@ -409,7 +458,7 @@ export function createStyles({ stage, on, flip, icon, say, tell }) {
     const pop = stage.querySelector(`.pop.${key}`);
     const [width, wide] = [pop.offsetWidth, room()];
     const place = layout.at.get(anchor);
-    const left = !place || place.area === "center" ? (wide - width) / 2 : clamp(place.x + (place.w - width) / 2, 10, wide - width - 10);
+    const left = !place || place.area === "center" || style.bar.island ? (wide - width) / 2 : clamp(place.x + (place.w - width) / 2, 10, wide - width - 10);
     pop.style.left = `${left}px`;
     const from = shelf.offsetLeft - (side() ? 0 : shelf.offsetWidth / 2);
     const to = from + shelf.offsetWidth;
@@ -590,6 +639,10 @@ export function createStyles({ stage, on, flip, icon, say, tell }) {
     node.addEventListener("blur", tell);
   }
 
+  let watched = false;
+  /** Żywe tło rusza się tylko wtedy, gdy ktoś ma je przed oczami. */
+  const live = () => life.show(watched && Boolean(arranging) && style?.bar.look === "strip");
+
   /** Klawiaturą układa się tylko w Wyglądzie: w innych działach te same części mają pod podglądem swoje karty. */
   function byKeys(yes) {
     arranging = yes;
@@ -597,6 +650,7 @@ export function createStyles({ stage, on, flip, icon, say, tell }) {
     pointed = "";
     keyed = false;
     stage.ariaHidden = yes ? null : "true";
+    live();
     for (const node of pieces.values()) node.tabIndex = yes ? 0 : -1;
   }
 
@@ -609,6 +663,7 @@ export function createStyles({ stage, on, flip, icon, say, tell }) {
     icon: (name) => icon(pieces.get(name).dataset.part) ?? OWN[name],
     edges: EDGES,
     picture: PICTURE,
+    more: () => (style?.bar.island ? t("Boki pigułki wysuwają się pod kursorem, a w spoczynku widać sam środek.", "The sides of the pill slide out under the pointer, and at rest only the middle shows.") : ""),
     see() {
       const away = hidden();
       const seen = (name) => !away.includes(name) && !gone().includes(name);
@@ -770,6 +825,21 @@ export function createStyles({ stage, on, flip, icon, say, tell }) {
   }
 
   const onBar = (more) => ({ ...style, bar: { ...style.bar, ...more } });
+  /** Pigułka to jeden pas u góry zebrany na środku. Pola nie ma tam, gdzie styl go nie zna i nie potrzebuje. */
+  const shaped = (shape) => onBar(shape === "island" ? { edge: "top", look: "strip", island: true } : { look: shape, ...("island" in style.bar && { island: false }) });
+  const atEdge = (edge) => (edge === "top" ? onBar({ edge }) : { ...onBar({ edge, ...("island" in style.bar && { island: false }) }), dock: undocked() });
+  /** Szkło wraca do tego, co ma styl, z którego zmiany wyszły, o ile sam nie jest z innego materiału. */
+  function made(material) {
+    const { glass, dark, light } = MATERIALS[material];
+    const from = base()?.style;
+    const usual = from && materialOf(from) === "glass" ? from : null;
+    const tint = { dark: dark ?? usual?.colors.dark.tint, light: light ?? usual?.colors.light.tint };
+    const dyed = (one) => {
+      const { tint: old, ...rest } = style.colors[one];
+      return tint[one] || "tint" in (usual?.colors[one] ?? {}) ? { ...rest, tint: tint[one] } : rest;
+    };
+    return { ...style, glass: glass ?? usual?.glass ?? null, colors: { dark: dyed("dark"), light: dyed("light") } };
+  }
   const onDock = (more) => ({ ...style, dock: { ...style.dock, ...more } });
   /** Bez programów to zwykła półka nad paskiem, a ta stoi zawsze na dole (`tidy` w src/style.rs). */
   const undocked = () => ({ ...style.dock, apps: false, ...("side" in style.dock && { side: "bottom" }) });
@@ -804,12 +874,32 @@ export function createStyles({ stage, on, flip, icon, say, tell }) {
     return group;
   };
   const [paints, layouts, settings, rest] = [el("div", "pair"), el("div"), el("div", "pair"), el("div")];
+  const material = choice(t("Materiał", "Material"), Object.entries(MATERIALS).map(([one, { names }]) => [one, names[0]]), materialOf, made);
+  knobs.push(() => {
+    for (const button of material.querySelectorAll("button")) button.textContent = MATERIALS[button.dataset.value].names[bright.matches ? 1 : 0];
+  });
+  const alive = el("p", "aside");
+  knobs.push(() => {
+    const where = style.bar.island ? t("w pigułce i w tym, co z niej wyrasta", "in the pill and in what grows out of it") : style.bar.look === "strip" ? t("na pasku i w okienkach", "on the bar and in the pop-ups") : t("w okienkach", "in the pop-ups");
+    const more = {
+      wave: t("Fala płynie, gdy gra muzyka, i cichnie razem z nią.", "The wave flows while music plays and calms down with it."),
+      weather: t("Pogoda pokazuje to, co jest teraz za oknem.", "The weather shows what is outside right now."),
+    }[style.life] ?? "";
+    alive.textContent = `${t(`Rusza się ${where}.`, `It moves ${where}.`)} ${more}`.trim();
+  });
+  const living = panel(t("Żywe tło", "Living background"), [
+    choice(t("Tło", "Background"), [["none", t("Brak", "None")], ["wave", t("Fala", "Wave")], ["aurora", t("Zorza", "Aurora")], ["light", t("Latarnia", "Lighthouse")], ["weather", t("Pogoda", "Weather")]], (now) => now.life ?? "none", (life) => ({ ...style, life })),
+    alive,
+  ]);
+  living.classList.add("whole");
   paints.append(
     panel(t("Kolor", "Colour"), [accents]),
     panel(t("Szkło i rogi", "Glass and corners"), [
+      material,
       slide(t("Szkło", "Glass"), [0, 100, 1], percent, ({ glass }) => glass ?? PLAIN[theme()].glass, (glass) => ({ ...style, glass })),
       slide(t("Zaokrąglenia", "Rounding"), [0, 20, 1], px, ({ corners }) => corners, (corners) => ({ ...style, corners })),
     ]),
+    living,
   );
   const pinnedTo = choice(t("Dok", "Dock"), [["bottom", t("Na dole", "Bottom")], ["left", t("Z lewej", "Left")], ["right", t("Z prawej", "Right")]], ({ dock }) => dock.side ?? "bottom", (side) => onDock({ side }), docked);
   const zoomRow = slide(t("Powiększenie", "Zoom"), [1, 2, 0.05], (zoom) => `${zoom.toLocaleString(locale)}×`, ({ dock: { zoom } }) => zoom, (zoom) => onDock({ zoom }), () => on("shelf"));
@@ -832,8 +922,8 @@ export function createStyles({ stage, on, flip, icon, say, tell }) {
   layouts.append(table, settings);
   settings.append(
     panel(t("Pasek", "Bar"), [
-      choice(t("Miejsce", "Position"), [["bottom", t("Na dole", "At the bottom")], ["top", t("U góry", "At the top")]], ({ bar: { edge } }) => edge, (edge) => ({ ...onBar({ edge }), ...(edge === "bottom" && { dock: undocked() }) })),
-      choice(t("Szkło paska", "Bar glass"), [["islands", t("Wyspy", "Islands")], ["strip", t("Jeden pas", "One strip")]], ({ bar: { look } }) => look, (look) => onBar({ look })),
+      choice(t("Miejsce", "Position"), [["bottom", t("Na dole", "At the bottom")], ["top", t("U góry", "At the top")]], ({ bar: { edge } }) => edge, atEdge),
+      choice(t("Kształt paska", "Bar shape"), [["islands", t("Wyspy", "Islands")], ["strip", t("Jeden pas", "One strip")], ["island", t("Pigułka", "Pill")]], ({ bar: { look, island } }) => (island ? "island" : look), shaped),
       choice(t("Otwarte programy", "Open programs"), [[false, t("Na pasku", "On the bar")], [true, t("Na półce", "On the shelf")]], ({ dock: { apps } }) => apps, (apps) => (apps ? onDock({ apps }) : { ...style, dock: undocked() }), () => style.bar.edge === "top" && on("shelf")),
       slide(t("Wysokość paska", "Bar height"), [28, 48, 1], px, ({ bar: { height } }) => height, (height) => onBar({ height })),
       knob(t("Przycisk Start", "Start button"), createStart({ bit: pieces.get("start"), say }), () => on("bar")),
@@ -915,6 +1005,10 @@ export function createStyles({ stage, on, flip, icon, say, tell }) {
     ask,
     aim,
     byKeys,
+    watch(yes) {
+      watched = yes;
+      live();
+    },
     hint,
     dropped: () => dropped,
     flush,

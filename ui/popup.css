@@ -6,6 +6,13 @@ body { display: flex; flex-direction: column; border-radius: var(--radius-large)
 /* Pasek u góry: okienka zwisają spod niego. */
 [data-edge="top"] body { transform-origin: 50% 0; --at-y: calc(-10px - var(--bar)); }
 [data-edge="top"].hug { justify-content: flex-start; }
+/* W wyspie okienko staje na pigułce i z niej wyrasta (grow.js). */
+[data-island] body { position: relative; --at-y: -10px; }
+.grown body { transform-origin: 50% 0; }
+/* Żywe tło (life.js) leży na szkle, a pod całą treścią. */
+[data-life] body { position: relative; isolation: isolate; }
+#life { position: absolute; z-index: -1; inset: 0; width: 100%; height: 100%; border-radius: inherit; pointer-events: none; }
+:root:not([data-life]) #life { display: none; }
 .glass { box-shadow: inset 0 1px 0 var(--shine), 0 3px 9px rgb(0 0 0 / 28%); }
 [data-windows="mac"] .glass { box-shadow: var(--gleam), 0 3px 9px rgb(0 0 0 / 28%); }
 

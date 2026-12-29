@@ -29,6 +29,7 @@ pub use find::find;
 pub use info::{info, text, Info, Text};
 pub use judge::{clash, Homes, Is, Refusal, Spot};
 pub use list::{list, Crumb, Entry, Listing};
+pub use ops::progress;
 pub use places::{on_drive, places, Drive, DriveKind, Place, Places};
 pub use shell::{follow, folder_of, open_with, properties};
 pub use watch::Watch;
