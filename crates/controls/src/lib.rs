@@ -15,7 +15,7 @@ pub mod port;
 pub mod program;
 mod radio;
 pub mod tasks;
-mod wifi;
+pub mod wifi;
 
 use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
 

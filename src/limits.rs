@@ -26,7 +26,8 @@ use std::{
     thread,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
-use tauri::{async_runtime::spawn_blocking, AppHandle, Emitter, Manager};
+use crate::events::Emitter;
+use tauri::{async_runtime::spawn_blocking, AppHandle, Manager};
 use windows::Networking::Connectivity::{NetworkConnectivityLevel, NetworkInformation};
 
 const EVERY: Duration = Duration::from_secs(5 * 60);
@@ -63,7 +64,7 @@ enum Source {
 }
 
 impl Source {
-    /// Nazwa dla strony i dla ustawień.
+    /// Nazwa dla widoku i dla ustawień.
     fn id(self) -> String {
         match self {
             Source::Claude => "claude".into(),
@@ -550,21 +551,18 @@ pub fn recheck(app: &AppHandle) {
     look(app);
 }
 
-#[tauri::command]
 pub fn limits_state(app: AppHandle) -> View {
     refresh(&app);
     view(&app)
 }
 
 /// Okienko się otworzyło albo (`now`) ktoś kliknął „Odśwież”.
-#[tauri::command]
 pub fn limits_check(app: AppHandle, now: bool) {
     let about = app.state::<Limits>().about.lock().unwrap().clone();
     wake(&app, Ask::Now(now, about));
 }
 
 /// Pokazuje albo chowa jedno konto na pasku.
-#[tauri::command]
 pub fn limits_show(app: AppHandle, id: String, on: bool) -> Reply<()> {
     if !refresh(&app).iter().any(|source| source.id() == id) {
         return Err(words::pick("Nie ma takiego konta.", "There is no such account.").into());
@@ -575,7 +573,6 @@ pub fn limits_show(app: AppHandle, id: String, on: bool) -> Reply<()> {
 }
 
 /// Co widać na pasku. Kto wybiera wygląd, chce go zobaczyć, więc szerokość ustawiona wcześniej w stylu już go nie przycina.
-#[tauri::command]
 pub async fn limits_option(app: AppHandle, change: Detail) -> Reply<()> {
     let work = move || {
         self::change(&app, |options| options.set(change))?;
@@ -594,6 +591,19 @@ fn change(app: &AppHandle, change: impl FnOnce(&mut Options)) -> Reply<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_bar_understands_every_word_about_limits() {
+        for (kind, trouble) in [("claude", Trouble::Missing), ("codex", Trouble::SignedOut), ("gemini", Trouble::NoLimits), ("claude", Trouble::Offline), ("claude", Trouble::Silent), ("codex", Trouble::Unclear)] {
+            for (detail, windows, size) in [(Shape::Rings, Windows::Both, Size::Small), (Shape::Numbers, Windows::Session, Size::Normal), (Shape::Full, Windows::Week, Size::Large)] {
+                let seen = Seen { id: "a".into(), kind, on: true, chosen: true, who: None, usage: Some(usage(9)), trouble: Some(trouble), seen: Some(3), busy: false };
+                let heard = crate::bars::to::<face::limits::Data>(&View { sources: vec![seen], options: Options { detail, windows, size, ..Options::default() }, about: Some("a".into()) }).unwrap();
+                let one = &heard.sources[0];
+                assert!(one.usage.as_ref().unwrap().session.unwrap().resets == Some(9) && one.trouble.is_some() && heard.about.as_deref() == Some("a"));
+                assert_eq!(serde_json::to_value(detail).unwrap(), format!("{:?}", heard.options.detail).to_lowercase());
+            }
+        }
+    }
 
     const MINUTE: Duration = Duration::from_secs(60);
 
@@ -662,7 +672,7 @@ mod tests {
         assert!(board.wait(true) > EVERY);
     }
 
-    /// Te słowa czyta ui/limits-words.js.
+    /// Te słowa czyta `face::limits`.
     #[test]
     fn the_page_gets_plain_names() {
         let board = Board { usage: Some(usage(1000)), trouble: Some(Trouble::SignedOut), ..Board::default() };
@@ -708,7 +718,7 @@ mod tests {
         assert!(back(r#"{ "percent": false }"#).detail == Shape::Rings && back(r#"{ "percent": false, "detail": "numbers" }"#).detail == Shape::Numbers, "wybór ze starszej wersji zostaje");
     }
 
-    /// Tak wysyła to ui/center-limits.js.
+    /// Tak wysyła to Centrum.
     #[test]
     fn a_change_comes_as_a_name_and_a_value() {
         let read = |text: &str| serde_json::from_str::<Detail>(text);

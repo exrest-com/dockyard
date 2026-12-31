@@ -1,22 +1,22 @@
 //! Wyspa: pasek zebrany w pigułkę na środku górnej krawędzi (`bar.island` w stylu). Nie zabiera miejsca oknom, a gdy
 //! jakieś na nią wejdzie, zostaje sam zegar. Okno paska jest wtedy dużo większe od pigułki i przycięte do tego, co widać:
 //! dzięki temu nic przy zmianie kształtu nie miga. Okienka otwierają się dokładnie na niej i z niej wyrastają, a Start
-//! znosi ją na swój dół. Kształt podaje strona (ui/pill.js), bo tylko ona zna szerokość tego, co w pigułce stoi.
+//! znosi ją na swój dół. Kształt podaje pasek (`face::panel`), bo tylko on zna szerokość tego, co w pigułce stoi.
 
-use crate::{config::Store, taskbar::Taskbar, win::{self, Screen}, Popup};
+use crate::{bars, config::Store, faces, taskbar::Taskbar, win::{self, Screen}, Popup};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{collections::HashMap, sync::Mutex, time::Duration};
-use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
+use tauri::{AppHandle, Manager};
 use windows::Win32::Foundation::{HWND, RECT};
 
-/// Odległość pigułki i okienek od górnej krawędzi ekranu, w pikselach CSS. Tyle samo jest w ui/pill.js i ui/popup.css.
+/// Odległość pigułki i okienek od górnej krawędzi ekranu, w pikselach logicznych. Tyle samo jest w `face::panel::pill` i `face::popup`.
 pub const DROP: f64 = 10.0;
 /// Start w wyspie. Jest w nim miejsce na pigułkę, więc z nim rośnie też okno paska.
 pub const START: (f64, f64) = (660.0, 470.0);
 /// Okno paska: najszersza pigułka, także rozwinięta na jeden bok, i Start z zapasem na cień.
 pub const SIZE: (f64, f64) = (1400.0, DROP + START.1 + 10.0);
-/// Tyle okienko wraca do pigułki, zanim zniknie jego okno. Trochę dłużej niż `SHUT` w ui/grow.js.
+/// Tyle okienko wraca do pigułki, zanim zniknie jego okno. Trochę dłużej niż `SHUT` w `face::popup`.
 pub const FADE: Duration = Duration::from_millis(240);
 
 /// Miejsce pigułki, liczone od środka ekranu i jego górnej krawędzi, w pikselach CSS.
@@ -37,13 +37,13 @@ pub struct Shape {
     flying: bool,
 }
 
-/// Zanim strona się odezwie.
+/// Zanim pasek się odezwie.
 const FIRST: Shape = Shape { width: 300.0, height: 40.0, top: DROP, aside: 0.0, rest: 300.0, tall: 40.0, reach: (-158.0, 0.0, 158.0, 58.0), flying: false };
 
 #[derive(Default)]
 struct Pill {
     shape: Option<Shape>,
-    /// Gdzie na stronie są okładka i godzina, które przelatują do okienek.
+    /// Gdzie w pasku są okładka i godzina, które przelatują do okienek.
     marks: Value,
     /// Miejsce i skala okna, o ile stoi teraz jako wyspa.
     stands: Option<(RECT, f64)>,
@@ -140,7 +140,7 @@ fn trim(app: &AppHandle, label: &str) {
 /// To samo z innego wątku.
 pub fn trim_soon(app: &AppHandle, label: &str) {
     let (here, label) = (app.clone(), label.to_owned());
-    let _ = app.run_on_main_thread(move || trim(&here, &label));
+    faces::post(app, move |_| trim(&here, &label));
 }
 
 impl Pills {
@@ -153,7 +153,7 @@ impl Pills {
     }
 
     /// Pasek jest znowu zwykłym pasem i działa na całej szerokości. Zwraca to samo co `stand`.
-    /// O tym, że nikt go już nie zasłania, powie stronie `cover`.
+    /// O tym, że nikt go już nie zasłania, powie paskowi `cover`.
     pub fn leave(&self, label: &str) -> bool {
         self.pills.lock().unwrap().get_mut(label).is_some_and(|pill| pill.stands.take().is_some())
     }
@@ -168,12 +168,6 @@ impl Pills {
             (RECT { left: left - area.left, top: top - area.top, right: right - area.left, bottom: bottom - area.top }, shape.flying)
         });
         Some((pill.hwnd, seen))
-    }
-
-    /// Co wyrosło z pigułki tego paska.
-    fn open(&self, label: &str) -> Option<Open> {
-        let grown = self.grown.lock().unwrap();
-        grown.as_ref().filter(|(whose, ..)| whose == label).map(|&(_, name, (width, height))| Open { name, width, height })
     }
 
     /// Miejsce pigułki w spoczynku na ekranie.
@@ -202,10 +196,6 @@ impl Pills {
         self.pills.lock().unwrap().get_mut(label).is_some_and(|pill| std::mem::replace(&mut pill.covered, covered) != covered)
     }
 
-    pub fn is_covered(&self, label: &str) -> bool {
-        self.pills.lock().unwrap().get(label).is_some_and(|pill| pill.covered)
-    }
-
     /// Czy pigułka tego paska leży teraz na dole Startu i ma być nad nim.
     pub fn sunk(&self, label: &str) -> bool {
         self.grown.lock().unwrap().as_ref().is_some_and(|(whose, popup, _)| whose == label && *popup == Popup::Start)
@@ -226,25 +216,23 @@ impl Pills {
 
 /// Pasek na tym monitorze.
 fn panel(app: &AppHandle, screen: &Screen) -> Option<(String, HWND)> {
-    (0..).map_while(|index| app.get_webview_window(&format!("panel-{index}"))).find_map(|window| {
-        let hwnd = HWND(window.hwnd().ok()?.0);
-        (win::screen_of(hwnd)?.monitor == screen.monitor).then(|| (window.label().to_owned(), hwnd))
-    })
+    (0..).map(|index| format!("panel-{index}")).map_while(|label| Some((faces::hwnd(app, &label)?, label))).find_map(|(hwnd, label)| (win::screen_of(hwnd)?.monitor == screen.monitor).then_some((label, hwnd)))
 }
 
-/// Okienko stoi już na pigułce i zaraz się pokaże. `size` to jego karta.
-pub fn grow(app: &AppHandle, popup: Popup, screen: &Screen, size: (f64, f64)) {
-    let Some((label, _)) = panel(app, screen) else { return };
+/// Okienko stoi już na pigułce i zaraz się pokaże. `size` to jego karta. Zwraca, skąd ma wyrosnąć.
+pub fn grow(app: &AppHandle, popup: Popup, screen: &Screen, size: (f64, f64)) -> Option<Seed> {
+    let (label, _) = panel(app, screen)?;
     let pills = app.state::<Pills>();
     let before = pills.grown.lock().unwrap().replace((label.clone(), popup, size));
     // To samo okienko o kimś innym przechodzi na drugi monitor bez zamykania, a tamta pigułka ma wrócić na swoje miejsce.
     if let Some((other, ..)) = before.filter(|(other, ..)| *other != label) {
-        let _ = app.emit_to(&other, "pill-popup", None::<Open>);
+        bars::grown(app, &other, None);
     }
-    // Najpierw okienko, bo pigułka zaraz się pod nim zwinie, a wyrosnąć ma z takiej, jaką widać.
-    let _ = app.emit_to(popup.shape().0, "grow", pills.seed());
-    let _ = app.emit_to(&label, "pill-popup", Some(Open { name: popup, width: size.0, height: size.1 }));
+    // Pigułka zaraz się pod okienkiem zwinie, a wyrosnąć ma z takiej, jaką widać.
+    let seed = pills.seed();
+    bars::grown(app, &label, Some(&Open { name: popup, width: size.0, height: size.1 }));
     crate::openbot::notice::stand(app);
+    seed
 }
 
 /// Start właśnie wyszedł na wierzch, a pigułka ma leżeć na nim.
@@ -259,15 +247,14 @@ pub fn float(app: &AppHandle, screen: &Screen) {
 /// To okienko się zamyka. Zwraca, ile potrwa jego powrót do pigułki, o ile z niej wyrosło i nie zdążyło już wyrosnąć inne.
 pub fn shrink(app: &AppHandle, popup: Popup) -> Option<Duration> {
     let (label, ..) = app.state::<Pills>().grown.lock().unwrap().take_if(|(_, open, _)| *open == popup)?;
-    let _ = app.emit_to(&label, "pill-popup", None::<Open>);
+    bars::grown(app, &label, None);
     crate::openbot::notice::stand(app);
     Some(FADE)
 }
 
-/// Strona podaje kształt przed każdą zmianą, a potem jeszcze raz, już bez zapasu na ruch.
-#[tauri::command]
-pub fn pill_shape(window: WebviewWindow, shape: Shape, marks: Value) {
-    let (app, label) = (window.app_handle(), window.label());
+/// Pasek podaje kształt przed każdą zmianą, a potem jeszcze raz, już bez zapasu na ruch. Tylko na wątku okien.
+pub fn reshape(app: &AppHandle, label: &str, shape: &face::panel::Shape, marks: &face::panel::Marks) {
+    let (Ok(shape), Ok(marks)) = (serde_json::to_value(shape).and_then(serde_json::from_value::<Shape>), serde_json::to_value(marks)) else { return };
     let stands = {
         let state = app.state::<Pills>();
         let mut pills = state.pills.lock().unwrap();
@@ -276,21 +263,8 @@ pub fn pill_shape(window: WebviewWindow, shape: Shape, marks: Value) {
         pill.stands.is_some()
     };
     if stands {
-        trim(app, label); // to polecenie działa na wątku okien
+        trim(app, label);
     }
-}
-
-/// Co wyrosło z pigułki, zanim jej strona wczytała się od nowa.
-pub fn open_on(app: &AppHandle, label: &str) -> Option<Open> {
-    app.state::<Pills>().open(label)
-}
-
-/// Skąd ma wyrosnąć okienko, którego strona wczytała się dopiero po otwarciu.
-#[tauri::command]
-pub fn pill_seed(window: WebviewWindow) -> Option<Seed> {
-    let pills = window.state::<Pills>();
-    let mine = pills.grown.lock().unwrap().as_ref().is_some_and(|(_, popup, _)| popup.shape().0 == window.label());
-    mine.then(|| pills.seed()).flatten()
 }
 
 #[cfg(test)]
@@ -332,7 +306,7 @@ mod tests {
         assert_eq!(pills.now("panel-0"), Some(RECT { left: 430, top: 10, right: 1130, bottom: 50 }), "rozwinięta stoi z boku");
         // Zwinięta czy nie, cudzych okien szuka w tym samym miejscu, więc nie zmienia zdania od samego zwinięcia.
         assert_eq!(pills.rest("panel-0", &area, 1.0), RECT { left: 520, top: 10, right: 920, bottom: 46 });
-        assert!(pills.cover("panel-0", true) && !pills.cover("panel-0", true) && pills.is_covered("panel-0") && !pills.is_covered("panel-1"));
+        assert!(pills.cover("panel-0", true) && !pills.cover("panel-0", true) && pills.pills.lock().unwrap()["panel-0"].covered);
     }
 
     /// Pasek mówi o zmianie tylko raz, a okno wychodzi z wyspy z całą swoją powierzchnią.
@@ -343,7 +317,7 @@ mod tests {
         assert!(!pills.leave("panel-0") && pills.seen("panel-0").is_none());
         assert!(pills.stand("panel-0", hwnd, area, 1.0) && !pills.stand("panel-0", hwnd, area, 1.0) && pills.stand("panel-0", hwnd, area, 1.5));
         assert_eq!(pills.seen("panel-0"), Some((7, Some((RECT { left: 383, top: 0, right: 857, bottom: 87 }, false)))));
-        // Zasłonięty pasek po wyjściu z wyspy nadal pamięta, co wie strona, więc `cover` powie jej o zmianie.
+        // Zasłonięty pasek po wyjściu z wyspy nadal pamięta, co wie pasek, więc `cover` powie jej o zmianie.
         assert!(pills.cover("panel-0", true) && pills.leave("panel-0") && !pills.leave("panel-0") && pills.cover("panel-0", false));
         assert_eq!(pills.seen("panel-0"), Some((7, None)));
     }
@@ -355,10 +329,9 @@ mod tests {
         *pills.grown.lock().unwrap() = Some(("panel-0".into(), Popup::Music, (430.0, 300.0)));
         pills.pills.lock().unwrap().insert("panel-0".into(), Pill { shape: Some(Shape { width: 560.0, top: 5.0, ..FIRST }), ..Pill::default() });
         let seed = pills.seed().unwrap();
-        assert_eq!((seed.width, seed.top), (560.0, -5.0)); // co wystaje poza kartę, ucina strona
+        assert_eq!((seed.width, seed.top), (560.0, -5.0)); // co wystaje poza kartę, ucina widok
         assert!(!pills.sunk("panel-0"));
         *pills.grown.lock().unwrap() = Some(("panel-0".into(), Popup::Start, START));
         assert!(pills.sunk("panel-0") && !pills.sunk("panel-1"));
-        assert!(pills.open("panel-0").is_some_and(|open| open.width == START.0) && pills.open("panel-1").is_none());
     }
 }

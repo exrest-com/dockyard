@@ -15,6 +15,7 @@ pub mod secret;
 mod web;
 mod zone;
 
+pub use date::here;
 pub use event::{Calendar, Occurrence};
 pub use file::is_meeting;
 pub use link::{Kind, Link, Trouble};

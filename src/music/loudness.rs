@@ -8,7 +8,8 @@ use controls::{
     media::Session,
 };
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager};
+use crate::events::Emitter;
+use tauri::{AppHandle, Manager};
 
 #[derive(Clone, PartialEq, Debug, Serialize)]
 pub struct Loudness {
@@ -109,25 +110,21 @@ async fn change(app: AppHandle, id: String, work: impl FnOnce(&Quick, String) ->
     .await
 }
 
-#[tauri::command]
 pub async fn music_volume(app: AppHandle) -> Option<Loudness> {
     app.state::<Music>().shared.loudness()
 }
 
 /// Kółko myszy nad widgetem muzyki: ciszej gra tylko odtwarzacz, reszta komputera bez zmian.
-#[tauri::command]
 pub async fn music_turn(app: AppHandle, id: String, by: i8) -> Reply<()> {
     change(app, id, move |quick, program| quick.turn_app(program, by)).await
 }
 
 /// Suwak głośności odtwarzacza w okienku: dokładny poziom w procentach. Podniesienie zdejmuje wyciszenie.
-#[tauri::command]
 pub async fn music_level(app: AppHandle, id: String, level: u8) -> Reply<()> {
     change(app, id, move |quick, program| quick.set_app(program, level.min(100))).await
 }
 
 /// Głośnik przy suwaku: milknie tylko odtwarzacz.
-#[tauri::command]
 pub async fn music_mute(app: AppHandle, id: String, muted: bool) -> Reply<()> {
     change(app, id, move |quick, program| quick.mute_app(program, muted)).await
 }

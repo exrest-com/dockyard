@@ -1,5 +1,5 @@
 //! Zegary z obciążeniem komputera na pasku albo w okienku z ukrytymi ikonami. Mierzymy tylko wtedy,
-//! gdy strona pyta, a pyta, dopóki zegary są na ekranie.
+//! gdy widok pyta, a pyta, dopóki zegary są na ekranie.
 
 use crate::{
     config::{lenient, Store},
@@ -12,7 +12,8 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-use tauri::{async_runtime::spawn_blocking, AppHandle, Emitter, Manager};
+use crate::events::Emitter;
+use tauri::{async_runtime::spawn_blocking, AppHandle, Manager};
 
 /// Krótszy pomiar procesora skacze od zera do stu, starszy opowiada o przeszłości.
 const SHORTEST: Duration = Duration::from_millis(200);
@@ -73,12 +74,10 @@ pub fn shown_from_file<'de, D: Deserializer<'de>>(from: D) -> Result<Shown, D::E
     Ok(if shown.cpu || shown.memory || shown.disk { shown } else { Shown::default() })
 }
 
-#[tauri::command]
 pub fn gauges_state(app: AppHandle) -> Shown {
     app.state::<Store>().peek(|config| config.gauges)
 }
 
-#[tauri::command]
 pub fn gauges_set(app: AppHandle, gauge: Gauge, on: bool) -> Reply<()> {
     let store = app.state::<Store>();
     let next = store.peek(|config| config.gauges).with(gauge, on).ok_or(words::pick("Zostaw choć jeden: procesor, pamięć albo dysk.", "Keep at least one: the processor, memory or the disk."))?;
@@ -86,7 +85,6 @@ pub fn gauges_set(app: AppHandle, gauge: Gauge, on: bool) -> Reply<()> {
     app.emit("gauges", next).map_err(|e| e.to_string())
 }
 
-#[tauri::command]
 pub async fn load_state(app: AppHandle) -> Reply<Load> {
     spawn_blocking(move || now(&app)).await.map_err(|e| e.to_string())
 }
@@ -138,5 +136,16 @@ mod tests {
         let back = |text: &str| shown_from_file(&mut serde_json::Deserializer::from_str(text)).unwrap();
         assert_eq!((back("7"), back(r#"{ "cpu": false, "memory": false, "disk": false }"#)), (Shown::default(), Shown::default()));
         assert_eq!(back(&serde_json::to_string(&one).unwrap()), one);
+    }
+
+    #[test]
+    fn the_popup_reads_the_load() {
+        use controls::load::{Disk, Gpu, Space};
+        let space = Space { used: 3 << 30, total: 8 << 30 };
+        let load = Load { cpu: 12, memory: space, disks: vec![Disk { letter: 'C', space }], cpu_heat: None, gpu: Some(Gpu { name: "Karta".into(), heat: 53, fan: Some(0) }) };
+        let read = crate::bars::to::<face::meters::Load>(&load).unwrap();
+        assert!(read.cpu == 12.0 && read.memory.total == 8 << 30 && read.disks.len() == 1 && read.cpu_heat.is_none() && read.gpu.is_some());
+        let one = Shown { disk: false, ..Shown::default() };
+        assert!(crate::bars::to::<face::meters::Shown>(&one).is_some_and(|shown| shown.cpu && !shown.disk));
     }
 }

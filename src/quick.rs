@@ -3,7 +3,7 @@
 //! Stan czeka gotowy w pamięci, więc okienko otwiera się od razu z ostatnimi znanymi wartościami,
 //! a powolne odczyty dosyłają poprawki zdarzeniami.
 
-use crate::{config::Item, dock::Dock, music::loudness, shell, win, Popup, Reply};
+use crate::{config::Item, dock::Dock, music::loudness, shell, Popup, Reply};
 use controls::{
     audio::{App, Audio, Order, Sound, Volume},
     battery::{self, Battery},
@@ -23,10 +23,9 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-use tauri::{async_runtime::spawn_blocking, AppHandle, Emitter, Manager, WebviewWindow};
-use windows::Win32::Foundation::{HWND, RECT};
+use crate::events::Emitter;
+use tauri::{async_runtime::spawn_blocking, AppHandle, Manager};
 
-const LABEL: &str = "quick";
 /// Powiadomienia przychodzą seriami; tyle czekamy na resztę.
 const SETTLE: Duration = Duration::from_millis(80);
 /// Tyle po ruchu suwaka nie pytamy monitora, żeby go nie zatkać i nie dostać starej wartości.
@@ -102,7 +101,7 @@ pub fn start(app: &AppHandle) {
             }
             let view = SoundView::new(now, &mut names);
             *sound.lock().unwrap() = Some(view.clone());
-            let _ = app.emit_to(LABEL, "sound", view);
+            let _ = app.emit("sound", view);
             loudness::changed(&app);
         })
     };
@@ -248,7 +247,7 @@ impl<T: Clone + PartialEq + Serialize + Send + 'static> Live<T> {
     ) -> Self {
         let (ask, asked) = channel();
         let window = app.clone();
-        let memory = Arc::new(Memory::new(move |now| drop(window.emit_to(LABEL, event, now))));
+        let memory = Arc::new(Memory::new(move |now| drop(window.emit(event, now))));
         let live = Live { memory: memory.clone(), ask: ask.clone() };
         let app = app.clone();
         thread::spawn(move || {
@@ -284,7 +283,6 @@ fn is_open(app: &AppHandle) -> bool {
 }
 
 /// Oddaje to, co już wiadomo, a świeże odczyty przyjdą zdarzeniami.
-#[tauri::command]
 pub async fn quick_state(app: AppHandle) -> Reply<State> {
     let quick = app.state::<Quick>();
     quick.audio.refresh();
@@ -302,7 +300,6 @@ pub async fn quick_state(app: AppHandle) -> Reply<State> {
     Ok(state)
 }
 
-#[tauri::command]
 pub async fn quick_set(app: AppHandle, change: Change) -> Reply<()> {
     spawn_blocking(move || {
         let _com = Com::new();
@@ -345,21 +342,6 @@ pub fn apply(quick: &Quick, change: Change) -> Reply<()> {
     }
 }
 
-/// Okno ma stałą wysokość, a działa tylko tam, gdzie sięga treść; dzięki temu rozwijanie list
-/// nie zmienia rozmiaru WebView i nic nie miga. Bez wysokości działa całe, na czas animacji.
-#[tauri::command]
-pub fn quick_fit(window: WebviewWindow, height: Option<f64>) {
-    let (Ok(hwnd), Ok(size)) = (window.hwnd(), window.outer_size()) else { return };
-    let hwnd = HWND(hwnd.0);
-    let Some(screen) = win::screen_of(hwnd) else { return };
-    let (width, full) = (size.width as i32, size.height as i32);
-    let shown = height.map_or(full, |height| ((height + 2.0 * Popup::ROOM.1) * screen.scale).ceil() as i32);
-    // Karta stoi przy pasku: na dnie okna albo, gdy pasek jest u góry, pod jego górną krawędzią.
-    let raised = window.state::<crate::taskbar::Taskbar>().raised();
-    let (top, bottom) = if raised { (0, shown.min(full)) } else { ((full - shown).max(0), full) };
-    win::clip(hwnd, &RECT { left: 0, top, right: width, bottom });
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -381,5 +363,49 @@ mod tests {
         });
         assert_eq!((memory.get(), reads.get()), (Some(30), 2));
         assert_eq!(told.try_iter().collect::<Vec<_>>(), [80, 30]);
+    }
+
+    /// Okienko czyta te dane po swojemu, a tu widać od razu, gdy któreś pole nazywa się inaczej.
+    #[test]
+    fn the_popup_reads_the_state_and_we_read_its_changes() {
+        use crate::bars::to;
+        use controls::{audio::Device, network::{Access, Kind}, wifi::{Network, Wifi}};
+        use face::quick as view;
+        let volume = Volume { level: 40, muted: true };
+        let device = Device { id: "g".into(), name: "Głośniki".into(), adapter: "Karta".into(), current: true };
+        let sound = SoundView {
+            sound: Sound { output: Some(volume), input: None, outputs: vec![device], ..Default::default() },
+            apps: vec![AppView { id: "a".into(), item: Item { name: "Muzyka".into(), target: "m.exe".into() }, volume }],
+        };
+        let mut near = Network::default();
+        (near.name, near.signal, near.connected, near.known) = ("Dom".into(), 80, true, true);
+        let state = State {
+            sound: Some(sound),
+            network: Some(Net { kind: Kind::Wifi, name: "Dom".into(), access: Access::Portal, vpn: Some("Praca".into()), wifi: Some(Wifi { on: true, blocked: false, networks: vec![near] }) }),
+            bluetooth: Some(Some(Bluetooth { on: true, devices: vec![bluetooth::Device { name: "Słuchawki".into(), connected: true }] })),
+            screens: Some(vec![Screen { id: "e".into(), name: "Ekran".into(), level: 70 }]),
+            battery: Some(Battery { level: 55, charging: true, minutes: Some(90) }),
+        };
+        let read: view::State = to(&state).unwrap();
+        let (sound, network) = (read.sound.unwrap(), read.network.unwrap());
+        assert!(sound.output == Some(view::Volume { level: 40, muted: true }) && sound.input.is_none() && sound.outputs[0].current && sound.apps[0].target == "m.exe" && sound.apps[0].level == 40);
+        assert!(network.kind == view::Kind::Wifi && network.access == view::Access::Portal && network.vpn.as_deref() == Some("Praca"));
+        assert!(network.wifi.unwrap().networks[0].known && read.bluetooth.unwrap().devices[0].connected && read.screens.unwrap()[0].level == 70 && read.battery.unwrap().minutes == Some(90));
+        assert!(to::<view::State>(&State { sound: None, network: None, bluetooth: Some(None), screens: None, battery: None }).unwrap() == view::State::default());
+
+        let id = || "x".to_string();
+        for (asked, heard) in [
+            (view::Change::Level { input: true, level: 3 }, Change::Level { input: true, level: 3 }),
+            (view::Change::Mute { input: false, muted: true }, Change::Mute { input: false, muted: true }),
+            (view::Change::Device { id: id() }, Change::Device { id: id() }),
+            (view::Change::AppLevel { id: id(), level: 3 }, Change::AppLevel { id: id(), level: 3 }),
+            (view::Change::AppMute { id: id(), muted: true }, Change::AppMute { id: id(), muted: true }),
+            (view::Change::Wifi { on: true }, Change::Wifi { on: true }),
+            (view::Change::Join { name: id() }, Change::Join { name: id() }),
+            (view::Change::Bluetooth { on: false }, Change::Bluetooth { on: false }),
+            (view::Change::Brightness { id: id(), level: 3 }, Change::Brightness { id: id(), level: 3 }),
+        ] {
+            assert_eq!(to::<Change>(&asked), Some(heard));
+        }
     }
 }

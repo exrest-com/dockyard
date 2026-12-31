@@ -26,6 +26,9 @@ pub use clean::clean;
 pub use echo::echoes;
 pub use engine::{Detector, Engine, Recognizer, RATE, WINDOW};
 pub use hearing::{Event, Mode};
+/// Surowy mikrofon i głośnik dla rozmowy na żywo (`crates/call`).
+pub use mic::{Mic, Signal};
+pub use output::{default_id as speaker_id, Output};
 pub use listen::{Listener, Options, Sink};
 pub use speak::{synthesize, voices, Pcm, SpeakOptions, Speaker, SpeakerEvent, Voice};
 pub use tone::Cue;

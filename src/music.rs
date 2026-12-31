@@ -36,12 +36,12 @@ use webview2_com::{
 };
 use webview2_core::Interface;
 pub use search::play as play_song;
+use crate::events::Emitter;
 use tauri::{
     async_runtime::spawn_blocking,
     http::StatusCode,
-    ipc::Invoke,
     webview::{Color, NewWindowResponse, PageLoadEvent, PermissionKind, PermissionResponse},
-    AppHandle, Emitter, Manager, Runtime, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
+    AppHandle, Manager, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
 };
 use windows::Win32::Foundation::HWND;
 
@@ -90,6 +90,8 @@ pub struct Options {
     /// Gdzie otwierać YouTube Music: `aeri`, numer przeglądarki albo `own`. Puste oznacza Aeri, a gdy go nie ma,
     /// przeglądarkę domyślną.
     pub place: Option<String>,
+    /// Człowiek nie chce już czytać o przełączniku w Aeri.
+    pub told: bool,
 }
 
 const OWN: &str = "own";
@@ -1120,33 +1122,17 @@ pub fn choice(app: &AppHandle) -> &'static str {
     app.state::<Music>().shared.spot().id()
 }
 
-/// Odcina okno odtwarzacza od wszystkich naszych poleceń. Tauri i tak odrzuca obce strony;
-/// to druga kłódka, która nie zależy od adresu.
-pub fn fenced<R: Runtime>(
-    commands: impl Fn(Invoke<R>) -> bool + Send + Sync + 'static,
-) -> impl Fn(Invoke<R>) -> bool + Send + Sync + 'static {
-    move |invoke| {
-        if invoke.message.webview_ref().label() == PLAYER {
-            invoke.resolver.reject(words::pick("To okno nie może wydawać poleceń.", "This window may not give orders."));
-            return true;
-        }
-        commands(invoke)
-    }
-}
-
 /* ---- komendy stron ---- */
 
 async fn off_thread<T: Send + 'static>(work: impl FnOnce() -> Reply<T> + Send + 'static) -> Reply<T> {
     spawn_blocking(work).await.map_err(|e| e.to_string())?
 }
 
-#[tauri::command]
 pub async fn music_state(app: AppHandle) -> View {
     app.state::<Music>().shared.view()
 }
 
 /// Okładka o tym numerze jako data URI; puste, gdy gra już co innego.
-#[tauri::command]
 pub async fn music_cover(app: AppHandle, id: String) -> Option<String> {
     let jpeg = {
         let music = app.state::<Music>();
@@ -1159,7 +1145,6 @@ pub async fn music_cover(app: AppHandle, id: String) -> Option<String> {
 
 /// `at` dotyczy przewijania, `on` losowej kolejności, a `mode` powtarzania. Bez dwóch ostatnich przycisk
 /// przechodzi do następnej wartości. Odpowiedź `false` znaczy, że odtwarzacz nie pokazał jeszcze zmiany.
-#[tauri::command]
 pub async fn music_press(app: AppHandle, id: String, press: Press, at: Option<u64>, on: Option<bool>, mode: Option<Repeat>) -> Reply<bool> {
     let media = app.state::<Music>().media.clone();
     let shared = app.state::<Music>().shared.clone();
@@ -1176,7 +1161,6 @@ pub async fn music_press(app: AppHandle, id: String, press: Press, at: Option<u6
 }
 
 /// „Puść muzykę”.
-#[tauri::command]
 pub async fn music_play(app: AppHandle) -> Reply<()> {
     let shared = app.state::<Music>().shared.clone();
     let media = app.state::<Music>().media.clone();
@@ -1184,7 +1168,6 @@ pub async fn music_play(app: AppHandle) -> Reply<()> {
 }
 
 /// Pokazuje program, w którym gra ten utwór, a bez utworu własny odtwarzacz.
-#[tauri::command]
 pub async fn music_open(app: AppHandle, id: Option<String>) -> Reply<()> {
     let shared = app.state::<Music>().shared.clone();
     let from = {
@@ -1207,7 +1190,6 @@ pub async fn music_open(app: AppHandle, id: Option<String>) -> Reply<()> {
 }
 
 /// „Zakończ” zamyka to, co gra, naprawdę.
-#[tauri::command]
 pub async fn music_quit(app: AppHandle) -> Reply<()> {
     let shared = app.state::<Music>().shared.clone();
     let media = app.state::<Music>().media.clone();
@@ -1215,7 +1197,6 @@ pub async fn music_quit(app: AppHandle) -> Reply<()> {
 }
 
 /// Gdzie otwierać YouTube Music.
-#[tauri::command]
 pub async fn music_place(app: AppHandle, place: String) -> Reply<()> {
     let known = place == OWN || browsers::find(&place).is_some() || (place == aeri::ID && aeri::path().is_some());
     if !known {
@@ -1236,7 +1217,6 @@ pub async fn music_place(app: AppHandle, place: String) -> Reply<()> {
     .await
 }
 
-#[tauri::command]
 pub async fn music_others(app: AppHandle, on: bool) -> Reply<()> {
     app.state::<Store>().update(|config| config.music.others = on)?;
     app.state::<Music>().shared.tell();
@@ -1531,57 +1511,37 @@ mod tests {
         assert!(shell::window_icon(ICON).is_some_and(|icon| icon.width() == 256));
     }
 
-    #[tauri::command]
-    fn secret() -> &'static str {
-        "tajne"
-    }
-
-    /// To samo pytanie ze strony naszej i obcej.
-    fn call(fence: bool, label: &str, page: &str, command: &str) -> Result<String, String> {
-        let builder = mock_builder();
-        let builder = match fence {
-            true => builder.invoke_handler(fenced(tauri::generate_handler![secret])),
-            false => builder.invoke_handler(tauri::generate_handler![secret]),
-        };
-        let app = builder.build(mock_context(noop_assets())).unwrap();
-        let window = WebviewWindowBuilder::new(&app, label, WebviewUrl::default()).build().unwrap();
-        let request = InvokeRequest {
-            cmd: command.into(),
-            callback: CallbackFn(0),
-            error: CallbackFn(1),
-            url: url(page),
-            body: InvokeBody::default(),
-            headers: Default::default(),
-            invoke_key: INVOKE_KEY.into(),
-        };
-        let reply = get_ipc_response(&window, request);
-        reply.map(|body| body.deserialize::<String>().unwrap()).map_err(|e| e.to_string())
-    }
-
+    /// Odtwarzacz pokazuje cudzą stronę, a program nie ma dla stron ani jednego polecenia i ani jednego uprawnienia.
     #[test]
     fn player_page_has_no_access_to_us() {
-        let ours = "http://tauri.localhost/";
-        assert_eq!(call(true, "panel-0", ours, "secret").as_deref(), Ok("tajne"), "nasze strony działają");
-        // Pierwsza kłódka: samo Tauri odrzuca obcy adres, choćby okno było nasze.
-        assert!(call(false, "panel-0", HOME, "secret").is_err());
-        assert!(call(false, PLAYER, HOME, "secret").is_err());
-        assert!(call(false, PLAYER, HOME, "plugin:event|listen").is_err());
-        assert!(call(false, PLAYER, HOME, "plugin:event|emit").is_err());
-        // Druga: okno odtwarzacza nie dostaje niczego, nawet pod naszym adresem.
-        assert_eq!(call(false, PLAYER, ours, "secret").as_deref(), Ok("tajne"));
-        assert!(call(true, PLAYER, ours, "secret").is_err());
+        let app = mock_builder().build(mock_context(noop_assets())).unwrap();
+        let window = WebviewWindowBuilder::new(&app, PLAYER, WebviewUrl::default()).build().unwrap();
+        for page in [HOME, "http://tauri.localhost/"] {
+            for cmd in ["quit", "plugin:event|listen", "plugin:event|emit", "plugin:window|close"] {
+                let request = InvokeRequest { cmd: cmd.into(), callback: CallbackFn(0), error: CallbackFn(1), url: url(page), body: InvokeBody::default(), headers: Default::default(), invoke_key: INVOKE_KEY.into() };
+                assert!(get_ipc_response(&window, request).is_err(), "{page} {cmd}");
+            }
+        }
+        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("capabilities");
+        assert!(!folder.exists(), "nowe uprawnienia trzeba tu sprawdzić");
+        assert!(!include_str!("main.rs").contains("invoke_handler"), "polecenia dla stron trzeba by odciąć od odtwarzacza");
     }
 
     #[test]
-    fn player_has_no_permissions() {
-        let file: serde_json::Value = serde_json::from_str(include_str!("../capabilities/default.json")).unwrap();
-        let windows: Vec<&str> = file["windows"].as_array().unwrap().iter().filter_map(|name| name.as_str()).collect();
-        assert!(windows.contains(&"music") && windows.contains(&"panel-*"));
-        // Jedyna gwiazdka to paski; żaden wzór nie może objąć odtwarzacza.
-        let covers = |name: &&str| name.strip_suffix('*').map_or(**name == *PLAYER, |start| PLAYER.starts_with(start));
-        assert!(!windows.iter().any(covers));
-        assert!(file.get("remote").is_none() && file.get("webviews").is_none());
-        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("capabilities");
-        assert_eq!(std::fs::read_dir(folder).unwrap().count(), 1, "nowe uprawnienia trzeba tu sprawdzić");
+    fn the_popup_reads_the_song_and_we_read_its_presses() {
+        let mut playing = session("ytm-rs.exe", "Nocny kurs", true, 3);
+        playing.artist = "Zespół".into();
+        let view = View { track: Some(Track::of(&playing, None)), player: true, starting: false, others: true, place: "auto", places: Vec::new() };
+        let read = crate::bars::to::<face::music::Data>(&view).unwrap();
+        let track = read.track.unwrap();
+        assert!(read.player && track.playing && track.id == "ytm-rs.exe" && track.title == "Nocny kurs" && track.artist == "Zespół" && track.can.next == playing.can.next);
+        let quiet = View { track: None, player: false, starting: true, others: false, place: "auto", places: Vec::new() };
+        assert!(crate::bars::to::<face::music::Data>(&quiet).is_some_and(|read| read.starting && read.track.is_none()));
+        for press in ["play", "pause", "next", "previous", "seek", "shuffle", "repeat"] {
+            assert!(serde_json::from_value::<Press>(press.into()).is_ok(), "{press}");
+        }
+        for again in [face::music::card::Again::Off, face::music::card::Again::All, face::music::card::Again::One] {
+            assert_eq!(format!("{:?}", crate::bars::to::<Repeat>(&again).unwrap()).to_lowercase(), serde_json::to_value(again).unwrap());
+        }
     }
 }

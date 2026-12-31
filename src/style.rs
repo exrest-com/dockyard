@@ -1,5 +1,5 @@
 //! Styl programu: gdzie stoi pasek, co na nim leży i jakie ma kolory. To same dane, bez skryptów i adresów,
-//! więc styl od kogoś obcego nie może nic zrobić. Zanim trafi na strony, zostaje sprowadzony do granic, w których
+//! więc styl od kogoś obcego nie może nic zrobić. Zanim trafi do widoków, zostaje sprowadzony do granic, w których
 //! pasek nadal działa. Opis pliku dla autorów jest w docs/styles.md.
 
 use serde::{Deserialize, Deserializer, Serialize};
@@ -258,7 +258,7 @@ fn built_in(id: &str) -> Option<&'static Style> {
     BUILT_IN.iter().find(|(name, _)| *name == id).map(|(_, style)| style)
 }
 
-fn parse(text: &str) -> Result<Style, String> {
+pub fn parse(text: &str) -> Result<Style, String> {
     let value: Value = serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|e| words::say!("Plik nie jest poprawnym JSON-em (wiersz {}).", "The file is not valid JSON (line {}).", e.line()))?;
     if !value.is_object() {
         return Err(words::pick("W pliku nie ma opisu stylu.", "The file has no style description.").into());

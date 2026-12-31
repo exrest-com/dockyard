@@ -7,7 +7,7 @@
 
 ## How it was checked
 
-<!-- Commands, previews, what you clicked on a real screen. -->
+<!-- Commands, pictures of the views, trials in real windows, what you clicked on a real screen. -->
 
 **Not checked:** <!-- Say it plainly: other monitors, a real device, the other style. "Nothing" if you checked it all. -->
 
@@ -21,7 +21,7 @@
 
 ---
 
-- [ ] `cargo test --workspace` and `node tools\preview\all.mjs` pass
+- [ ] `cargo test --workspace` passes
 - [ ] There is a file in `changelog.d`, or nobody using Dockyard will notice this change
 - [ ] Everything here is mine, or its source and licence are in THIRD-PARTY.md
 - [ ] There are no private data, tokens or built files

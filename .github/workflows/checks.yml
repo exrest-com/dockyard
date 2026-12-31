@@ -40,7 +40,7 @@ jobs:
             grep -qvE '\.md$|^docs/|^changelog\.d/|^LICENSES/|^\.github/(ISSUE_TEMPLATE/|CODEOWNERS|dependabot)' "$RUNNER_TEMP/changed" || code=false
           fi
           echo "code=$code" >> "$GITHUB_OUTPUT"
-      - run: node --test tools/notes.test.mjs tools/words.test.mjs tools/preview/all.test.mjs
+      - run: node --test tools/notes.test.mjs tools/words.test.mjs tools/looks.test.mjs
       - run: node tools/words.mjs # every text has both languages
 
   rust:
@@ -70,33 +70,10 @@ jobs:
           restore-keys: rust-${{ steps.rust.outputs.version }}-
       - run: cargo test --workspace --locked --no-fail-fast
 
-  previews:
-    name: Previews
-    needs: scope
-    if: needs.scope.outputs.code == 'true'
-    runs-on: ${{ vars.WINDOWS_RUNNER || 'windows-latest' }}
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: node tools/preview/all.mjs
-        env:
-          LANES: 2
-      - if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: previews
-          path: |
-            .preview/all
-            .preview/*.png
-          include-hidden-files: true
-          retention-days: 7
-
   # One name that says it all, for the rules on main. Skipped jobs are fine, failed and cancelled ones are not.
   passed:
     name: All checks passed
-    needs: [scope, rust, previews]
+    needs: [scope, rust]
     if: always()
     runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 5

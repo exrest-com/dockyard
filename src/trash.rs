@@ -1,7 +1,7 @@
 //! Kosz na prawym końcu półki: czy coś w nim leży, jego menu i opróżnianie. Upuszczone na niego pliki idą tą samą drogą
 //! co usuwane w oknie Pliki (`Acts` ze skrzynki `files`), więc gdy coś zniknęłoby na stałe, zostaje na miejscu.
 
-use crate::{center::{self, Part}, center_window, dock::{self, Dock}, files, popup, report, shell::Com, win, Reply};
+use crate::{bars, center::{self, Part}, dock::Dock, faces, files, menu, pane::Pane, report, shell::Com, win, Reply};
 use ::files::{Act, Done};
 use serde::Serialize;
 use std::{
@@ -13,10 +13,11 @@ use std::{
     thread,
     time::Duration,
 };
+use crate::events::Emitter;
 use tauri::{
     async_runtime::spawn_blocking,
     menu::{MenuBuilder, MenuItemBuilder},
-    AppHandle, Emitter, Manager, WebviewWindow,
+    AppHandle, Manager,
 };
 use windows::{
     core::{w, Result, PCWSTR},
@@ -60,7 +61,6 @@ fn view(app: &AppHandle) -> View {
     View { shown: center::is_on(app, Part::Trash), full: app.state::<Trash>().full.load(SeqCst) }
 }
 
-#[tauri::command]
 pub fn trash_state(app: AppHandle) -> View {
     view(&app)
 }
@@ -68,9 +68,8 @@ pub fn trash_state(app: AppHandle) -> View {
 /// Mówi, jak wygląda Kosz, tylko tym, którzy go rysują: półkom i oknu Centrum.
 fn tell(app: &AppHandle) {
     let view = view(app);
-    for label in app.webview_windows().into_keys().filter(|label| dock::is_shelf(label) || label == center_window::LABEL) {
-        let _ = app.emit_to(label, "trash", view);
-    }
+    bars::bin(app, &view);
+    let _ = app.emit("trash", view);
 }
 
 /// Ile rzeczy leży w Koszach wszystkich dysków.
@@ -121,11 +120,10 @@ pub fn settle(app: &AppHandle) {
 /* ---- co da się z nim zrobić ---- */
 
 /// Pliki upuszczone na Kosz. Odmowa wraca słowami, które półka pokazuje nad sobą.
-#[tauri::command]
-pub async fn trash_take(window: WebviewWindow, paths: Vec<String>) -> Reply<Done> {
-    let app = window.app_handle().clone();
+pub async fn trash_take(pane: Pane, paths: Vec<String>) -> Reply<Done> {
+    let app = pane.app().clone();
     app.state::<Dock>().show_for(Duration::from_millis(1800));
-    let done = files::files_act(window, Act::Delete { paths }).await;
+    let done = files::change(&app, pane.hwnd().0 as isize, Act::Delete { paths }).await;
     if done.as_ref().map_or(true, |done| done.stopped) {
         app.state::<Dock>().show_for(Duration::from_secs(5)); // tyle na półce widać powód
     }
@@ -133,15 +131,14 @@ pub async fn trash_take(window: WebviewWindow, paths: Vec<String>) -> Reply<Done
     done
 }
 
-#[tauri::command]
-pub async fn trash_menu(window: WebviewWindow) -> Reply<()> {
-    let app = window.app_handle();
+pub async fn trash_menu(pane: Pane) -> Reply<()> {
+    let app = pane.app();
     let full = look(app);
-    let menu = || {
-        let empty = MenuItemBuilder::with_id(format!("trash-empty:{}", window.label()), words::pick("Opróżnij Kosz…", "Empty Recycle Bin…")).enabled(full).build(app)?;
+    let build = || {
+        let empty = MenuItemBuilder::with_id(format!("trash-empty:{}", pane.label()), words::pick("Opróżnij Kosz…", "Empty Recycle Bin…")).enabled(full).build(app)?;
         MenuBuilder::new(app).text(format!("open:{PLACE}"), words::pick("Otwórz Kosz", "Open Recycle Bin")).item(&empty).separator().text("trash-hide", words::pick("Ukryj Kosz", "Hide Recycle Bin")).build()
     };
-    popup(&window, menu()).map_err(|e| e.to_string())
+    menu::show(&pane, build()).map_err(|e| e.to_string())
 }
 
 /// Osobno, bo zmiana czeka na inne wątki, a one mogą czekać na wątek menu.
@@ -156,7 +153,7 @@ pub fn hide(app: &AppHandle) {
 
 /// Z menu Kosza: pytanie staje nad półką, na której je otwarto.
 pub fn empty(app: &AppHandle, label: &str) {
-    let owner = app.get_webview_window(label).and_then(|window| window.hwnd().ok()).map(|hwnd| hwnd.0 as isize);
+    let owner = faces::hwnd(app, label).map(|hwnd| hwnd.0 as isize);
     let app = app.clone();
     thread::spawn(move || {
         if let Err(message) = ask_and_empty(&app, owner) {

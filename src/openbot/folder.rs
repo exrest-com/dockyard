@@ -2,7 +2,7 @@
 //! z niego czyta. Każdy agent dostaje jeden obrazek i zawsze ten sam, także ten, który pojawi się później.
 //!
 //! Obok `Ada.png` mogą leżeć warstwy: `Ada.body.png` bez oczu i `Ada.eyes.png` z samymi oczami, a do nich miny, na
-//! przykład `Ada.eyes-working.png`. Takiego agenta strona ożywia: mruga i rozgląda się (ui/openbot-life.js).
+//! przykład `Ada.eyes-working.png`. Takiego agenta widok ożywia: mruga i rozgląda się.
 
 use super::faces;
 use crate::{config::Store, shell, Reply};
@@ -15,7 +15,7 @@ use std::{
     sync::{Mutex, PoisonError},
     time::SystemTime,
 };
-use tauri::{async_runtime::spawn_blocking, AppHandle, Manager, WebviewWindow};
+use tauri::{async_runtime::spawn_blocking, AppHandle, Manager};
 use windows::{
     core::{w, Error, HSTRING, PCWSTR},
     Win32::{
@@ -34,7 +34,7 @@ const DEEP: usize = 3;
 const MOST: usize = 20_000;
 const HEAVY: u64 = 24 << 20;
 const SIDE: u32 = 4096;
-/// Taki bok dostają strony, jak obrazki wklejane w Centrum (ui/cutout.js). Twarz na pasku jest jeszcze mniejsza.
+/// Taki bok dostają widoki, jak obrazki wklejane w Centrum. Twarz na pasku jest jeszcze mniejsza.
 const FACE: u32 = 96;
 /// Zepsutych obrazków nie sprawdzamy po kolei bez końca.
 const TRIES: usize = 20;
@@ -80,7 +80,7 @@ fn alive(file: &Path) -> Option<Look> {
     look(&whole, |file| small(file, &mut BTreeMap::new())).filter(|look| matches!(look, Look::Living { .. }))
 }
 
-/// Co człowiek wybrał dla jednego agenta: żywą postać albo zwykły obrazek, który wytnie dopiero strona.
+/// Co człowiek wybrał dla jednego agenta: żywą postać albo zwykły obrazek, który wytnie dopiero widok.
 pub enum Picked {
     Alive(Look),
     Still(Vec<u8>),
@@ -88,13 +88,21 @@ pub enum Picked {
 
 /// Pyta o plik oknem Windows, od razu w folderze z obrazkami, jeśli człowiek go wskazał.
 pub fn pick_one(app: &AppHandle, owner: HWND) -> Reply<Option<Picked>> {
-    let Some(file) = ask(owner, Some(chosen(app))).map_err(closed)? else { return Ok(None) };
+    let Some(file) = ask(owner, words::pick("Obrazek agenta", "Picture of the agent"), Some(chosen(app))).map_err(closed)? else { return Ok(None) };
     if let Some(look) = alive(&file) {
         return Ok(Some(Picked::Alive(look)));
     }
-    let light = fs::metadata(&file).is_ok_and(|about| about.len() <= HEAVY);
-    let bytes = light.then(|| fs::read(&file).ok()).flatten();
-    bytes.map(|bytes| Some(Picked::Still(bytes))).ok_or_else(|| words::pick("Nie udało się odczytać tego obrazka.", "This picture could not be read.").into())
+    whole(&file).map(|bytes| Some(Picked::Still(bytes)))
+}
+
+fn whole(file: &Path) -> Reply<Vec<u8>> {
+    let light = fs::metadata(file).is_ok_and(|about| about.len() <= HEAVY);
+    light.then(|| fs::read(file).ok()).flatten().ok_or_else(|| words::pick("Nie udało się odczytać tego obrazka.", "This picture could not be read.").into())
+}
+
+/// Pyta oknem Windows o dowolny obrazek. `None`, gdy człowiek się rozmyślił.
+pub fn pick_picture(owner: HWND, title: &str) -> Reply<Option<Vec<u8>>> {
+    ask(owner, title, Some(None)).map_err(closed)?.map(|file| whole(&file)).transpose()
 }
 
 fn closed(e: Error) -> String {
@@ -233,7 +241,7 @@ fn shrink(png: &[u8]) -> Option<Shrunk> {
 /// Obrazek już zmniejszony: kiedy plik się zmienił, ile waży i co z niego wyszło. Zepsuty zostaje jako `None`.
 type Small = (Option<SystemTime>, u64, Option<Shrunk>);
 
-/// O to samo pytają wszystkie strony naraz, więc pierwsza zmniejsza, a pozostałe na nią czekają.
+/// O to samo pytają wszystkie widoki naraz, więc pierwszy zmniejsza, a pozostałe na niego czekają.
 static READY: Mutex<BTreeMap<PathBuf, Small>> = Mutex::new(BTreeMap::new());
 
 fn small(file: &Path, ready: &mut BTreeMap<PathBuf, Small>) -> Option<Shrunk> {
@@ -288,7 +296,6 @@ pub struct Folder {
     count: usize,
 }
 
-#[tauri::command]
 pub async fn openbot_folder(app: AppHandle) -> Option<Folder> {
     let look = move || {
         let path = chosen(&app)?;
@@ -305,35 +312,28 @@ fn save(app: &AppHandle, folder: Option<PathBuf>) -> Reply<()> {
 }
 
 /// Pyta o folder oknem Windows. Zamknięte bez wyboru niczego nie zmienia.
-#[tauri::command]
-pub async fn openbot_folder_pick(window: WebviewWindow) -> Reply<()> {
-    let app = window.app_handle().clone();
-    let owner = window.hwnd().map_err(|e| e.to_string())?.0 as isize;
-    let work = move || {
-        let Some(folder) = ask(HWND(owner as _), None).map_err(closed)? else { return Ok(()) };
-        if !pictures(&folder).iter().take(TRIES).any(|file| small(file, &mut BTreeMap::new()).is_some()) {
-            return Err(words::pick("W tym folderze nie ma obrazków PNG.", "There are no PNG pictures in this folder.").into());
-        }
-        save(&app, Some(folder))
-    };
-    spawn_blocking(work).await.map_err(|e| e.to_string())?
+pub fn openbot_folder_pick(app: &AppHandle, owner: HWND) -> Reply<()> {
+    let Some(folder) = ask(owner, words::pick("Folder z obrazkami agentów", "Folder with pictures of agents"), None).map_err(closed)? else { return Ok(()) };
+    if !pictures(&folder).iter().take(TRIES).any(|file| small(file, &mut BTreeMap::new()).is_some()) {
+        return Err(words::pick("W tym folderze nie ma obrazków PNG.", "There are no PNG pictures in this folder.").into());
+    }
+    save(app, Some(folder))
 }
 
-#[tauri::command]
 pub fn openbot_folder_drop(app: AppHandle) -> Reply<()> {
     save(&app, None)
 }
 
 /// Bez `picture` pyta o folder, a z nim o obrazek, w podanym folderze.
-fn ask(owner: HWND, picture: Option<Option<PathBuf>>) -> windows::core::Result<Option<PathBuf>> {
+fn ask(owner: HWND, title: &str, picture: Option<Option<PathBuf>>) -> windows::core::Result<Option<PathBuf>> {
     let _com = shell::Com::new();
     unsafe {
         let dialog: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)?;
         dialog.SetOptions(dialog.GetOptions()? | FOS_FORCEFILESYSTEM | if picture.is_some() { FOS_FILEMUSTEXIST } else { FOS_PICKFOLDERS })?;
-        dialog.SetTitle(&HSTRING::from(if picture.is_some() { words::pick("Obrazek agenta", "Picture of the agent") } else { words::pick("Folder z obrazkami agentów", "Folder with pictures of agents") }))?;
+        dialog.SetTitle(&HSTRING::from(title))?;
         if let Some(from) = picture {
             let name = HSTRING::from(words::pick("Obrazki", "Pictures"));
-            dialog.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: PCWSTR(name.as_ptr()), pszSpec: w!("*.png;*.jpg;*.jpeg;*.webp;*.gif;*.bmp;*.avif;*.svg") }])?;
+            dialog.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: PCWSTR(name.as_ptr()), pszSpec: w!("*.png;*.jpg;*.jpeg;*.webp;*.gif;*.bmp;*.avif;*.ico;*.svg") }])?;
             if let Some(from) = from.and_then(|from| SHCreateItemFromParsingName::<_, _, IShellItem>(&HSTRING::from(from.as_path()), None).ok()) {
                 let _ = dialog.SetFolder(&from);
             }
@@ -481,7 +481,7 @@ mod tests {
             assert_eq!(alive(&room.0.join(file)), Some(seen("Ada.png")), "{file}");
         }
         assert!(["Ewa.png", "Jan.eyes.png", "v1.2.png", "Nikt.png"].iter().all(|file| alive(&room.0.join(file)).is_none()));
-        // Strona rozpoznaje je po tym, że nie są samym napisem.
+        // Widok rozpoznaje je po tym, że nie są samym napisem.
         assert!(serde_json::to_value(seen("Ewa.png")).unwrap().is_string());
         assert_eq!(serde_json::to_value(seen("Ada.png")).unwrap()["at"], serde_json::json!([75, 25]));
     }

@@ -15,7 +15,7 @@ license = "GPL-3.0-only"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-# custom-protocol wbudowuje pliki z ui/ w exe, więc wystarcza zwykłe `cargo build --release`
+# custom-protocol: tryb wydania, bez serwera do podglądu; wystarcza zwykłe `cargo build --release`
 tauri = { version = "2", features = ["custom-protocol"] }
 tauri-plugin-autostart = "2"
 tauri-plugin-single-instance = "2"
@@ -26,10 +26,13 @@ png = "0.17"
 sha2 = "0.10"
 agent-api = { path = "crates/agent-api" }
 calendar = { path = "crates/calendar" }
+call = { path = "crates/call" }
+canvas = { path = "crates/canvas" }
 chat = { path = "crates/chat" }
 codex = { path = "crates/codex" }
 controls = { path = "crates/controls" }
 desktop = { path = "crates/desktop" }
+face = { path = "crates/face" }
 fans = { path = "crates/fans" }
 files = { path = "crates/files" }
 github = { path = "crates/github" }
@@ -41,7 +44,7 @@ windows-registry = "0.6"
 windows-collections = "0.2" # lista plików dla okienka udostępniania
 windows-future = "0.2" # postęp pobierania
 windows-core = "0.61" # wymaga go makro `implement`
-webview2-com = "0.39" # zgoda na mikrofon w oknie rozmowy na żywo
+webview2-com = "0.39" # okno odtwarzacza YouTube Music, jedyne z przeglądarką
 webview2-core = { package = "windows-core", version = "0.62" } # takiego windows-core używa webview2-com
 
 [dev-dependencies]

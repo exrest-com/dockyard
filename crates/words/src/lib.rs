@@ -1,5 +1,5 @@
 //! Język, w którym program mówi do człowieka. Oba zdania stoją obok siebie w miejscu, w którym się ich używa:
-//! `say!("Zapisano {name}", "Saved {name}")`, a dla stałych napisów `pick("Zamknij", "Close")`. Na stronach robi to `t` z ui/words.js.
+//! `say!("Zapisano {name}", "Saved {name}")`, a dla stałych napisów `pick("Zamknij", "Close")`.
 //!
 //! Dopóki nikt nie wywoła [`set`], jest po polsku. Tak jest w testach i w rolach bez okien.
 

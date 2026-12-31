@@ -1,36 +1,29 @@
-//! Rozmowa na żywo z OpenAI: przebieg jednej rozmowy, proces Codexa, okno `aura` i jego mikrofon.
+//! Rozmowa na żywo z OpenAI: przebieg jednej rozmowy, proces Codexa i połączenie (`crates/call`).
 //!
 //! [`Session`] to czysta logika bez sprzętu: mówi, co zrobić ([`Do`]). Wykonuje to [`Link`] w wątku
-//! głosu (patrz `voice.rs`). Dźwięk płynie wprost między stroną a OpenAI.
+//! głosu (patrz `voice.rs`). Dźwięk płynie wprost między tym komputerem a OpenAI.
 
 use crate::{
-    agent::Agent,
+    agent::{self, Agent},
     center,
     music::wish,
     voice::{tagged, Voice},
 };
+use call::Call;
 use codex::{Event, Live, Setup};
 use serde::Serialize;
 use serde_json::json;
 use std::{
     sync::{
-        atomic::{AtomicBool, AtomicU32, Ordering::SeqCst},
+        atomic::{AtomicBool, Ordering::SeqCst},
         Arc, Mutex,
     },
     thread,
     time::{Duration, Instant},
 };
-use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
-use webview2_com::{
-    take_pwstr, Microsoft::Web::WebView2::Win32::*, PermissionRequestedEventHandler,
-};
-use webview2_core::{Interface, PWSTR};
+use tauri::{AppHandle, Manager};
 
-/// Jedyne okno, które rozmawia: trzyma mikrofon i głośnik.
-pub const WINDOW: &str = "aura";
-/// Adres stron wbudowanych w program; tylko one dostają mikrofon.
-const OURS: &str = "http://tauri.localhost";
-/// Tyle czekamy na ofertę ze strony, a potem na połączenie (zimny Codex potrzebuje chwili).
+/// Tyle czekamy na ofertę, a potem na połączenie (zimny Codex potrzebuje chwili).
 const OFFER: Duration = Duration::from_secs(10);
 const CONNECT: Duration = Duration::from_secs(30);
 /// Po takiej ciszy z obu stron, bez pracy, rozmowa się kończy, a po tylu minutach w każdym razie.
@@ -59,8 +52,8 @@ fn no_window() -> &'static str {
     words::pick("Okno rozmowy nie jest jeszcze gotowe. Spróbuj za chwilę.", "The conversation window is not ready yet. Try again in a moment.")
 }
 
-fn silent_page() -> &'static str {
-    words::pick("Okno rozmowy nie odpowiada. Spróbuj jeszcze raz.", "The conversation window is not responding. Try again.")
+fn no_offer() -> &'static str {
+    words::pick("Rozmowa nie rusza. Sprawdź mikrofon i spróbuj jeszcze raz.", "The conversation does not start. Check the microphone and try again.")
 }
 
 fn no_link() -> &'static str {
@@ -71,19 +64,17 @@ fn sign_in() -> &'static str {
     words::pick("Zaloguj się w programie Codex kontem ChatGPT.", "Sign in to Codex with your ChatGPT account.")
 }
 
-/// Czy trwa rozmowa zaczęta przez człowieka; tylko wtedy strona dostaje mikrofon.
+/// Czy trwa rozmowa zaczęta przez człowieka.
 static TALKING: AtomicBool = AtomicBool::new(false);
-/// Numer tej rozmowy.
-static CALL: AtomicU32 = AtomicU32::new(0);
 
-/// Co zrobić z Codexem, oknem i rozmową pisaną. Liczba przy zdarzeniach strony to numer rozmowy.
+/// Co zrobić z Codexem, połączeniem i rozmową pisaną. Liczba to numer rozmowy.
 #[derive(Clone, PartialEq, Debug)]
 pub enum Do {
-    /// Strona ma wziąć mikrofon (wyciszony) i złożyć ofertę.
+    /// Wziąć mikrofon (wyciszony) i złożyć ofertę.
     Open(u32),
     Offer(String),
     Answer(u32, String),
-    /// Mikrofon strony: włączony albo wyciszony.
+    /// Mikrofon dla OpenAI: włączony albo wyciszony.
     Mic(bool),
     /// Ucisz głos asystenta do następnej odpowiedzi i cofnięcie tego.
     Hush,
@@ -95,7 +86,7 @@ pub enum Do {
     Own(u32, String),
     Interrupt,
     HangUp,
-    /// Strona ma zwolnić mikrofon i połączenie.
+    /// Zwolnić mikrofon i połączenie.
     Close,
     /// Człowiek zaczął nową wypowiedź, więc po „Stop” narzędzia znowu mogą działać.
     Listen,
@@ -123,7 +114,7 @@ pub enum Expired {
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Stage {
-    /// Czekamy na ofertę strony.
+    /// Czekamy na ofertę.
     Opening,
     Connecting,
     Ready,
@@ -155,7 +146,7 @@ pub struct Session {
     written: Option<String>,
     /// Trwa wypowiedź człowieka.
     hearing: bool,
-    /// Mikrofon strony słyszy mowę.
+    /// Mikrofon słyszy mowę.
     loud: bool,
     /// Człowieka było słychać, a zapisu jeszcze nie ma.
     unwritten: bool,
@@ -301,7 +292,7 @@ impl Session {
         vec![Do::Write(text)]
     }
 
-    /// `hearing` to mowa w mikrofonie strony, `speaking` w głosie asystenta.
+    /// `hearing` to mowa w mikrofonie, `speaking` w głosie asystenta.
     pub fn sound(&mut self, now: Instant, speaking: bool, hearing: bool) {
         if self.speaking || speaking || self.working {
             self.active = Some(now);
@@ -503,7 +494,7 @@ impl Session {
     pub fn expire(&mut self, now: Instant) -> Expired {
         if self.limit() <= now {
             return match self.stage {
-                Stage::Opening => Expired::Dead(silent_page()),
+                Stage::Opening => Expired::Dead(no_offer()),
                 Stage::Connecting => Expired::Dead(no_link()),
                 Stage::Ready => Expired::End,
             };
@@ -515,7 +506,7 @@ impl Session {
     }
 }
 
-/* ---- Codex i okno ---- */
+/* ---- Codex i połączenie ---- */
 
 /// Dlaczego Codex nie wystartował.
 pub enum Start {
@@ -529,6 +520,8 @@ pub enum Start {
 pub struct Link {
     process: Option<Live>,
     number: u64,
+    /// Połączenie trwającej rozmowy. Bez niej nic nie trzyma mikrofonu.
+    call: Option<Call>,
     /// Skrót poprzedniej rozmowy dla następnej, patrz `voice::Memory`.
     pub memory: String,
 }
@@ -567,9 +560,6 @@ impl Link {
 
     pub fn perform(&mut self, app: &AppHandle, act: Do) -> Result<(), String> {
         let agent = app.try_state::<Arc<Agent>>();
-        let tell = |event| {
-            let _ = app.emit_to(WINDOW, "live", event);
-        };
         let process = self.process.as_ref();
         // Polecenie albo nowe słowa człowieka zdejmują „Stop”.
         let resume = || {
@@ -578,21 +568,20 @@ impl Link {
         };
         match act {
             Do::Open(talk) => {
-                // Zapisane przed utworzeniem okna, bo strona, która dopiero się wczyta, sama o to zapyta.
-                CALL.store(talk, SeqCst);
                 TALKING.store(true, SeqCst);
-                crate::island::host_talk(app).map_err(|_| no_window())?;
-                tell(json!({ "kind": "open", "talk": talk }));
+                let app = app.clone();
+                self.call = Some(Call::open(move |event| hear(&app, talk, event)));
             }
             Do::Close => {
                 TALKING.store(false, SeqCst);
+                self.call = None;
                 let _ = agent.map(|agent| agent.renew());
-                tell(json!({ "kind": "close" }));
+                show(app, 0.0);
             }
-            Do::Answer(talk, sdp) => tell(json!({ "kind": "answer", "talk": talk, "sdp": sdp })),
-            Do::Mic(on) => tell(json!({ "kind": "mic", "on": on })),
-            Do::Hush => tell(json!({ "kind": "hush" })),
-            Do::Unhush => tell(json!({ "kind": "unhush" })),
+            Do::Answer(_, sdp) => self.call.iter().for_each(|call| call.answer(sdp.clone())),
+            Do::Mic(on) => self.call.iter().for_each(|call| call.mic(on)),
+            Do::Hush => self.call.iter().for_each(|call| call.hush(true)),
+            Do::Unhush => self.call.iter().for_each(|call| call.hush(false)),
             Do::Offer(sdp) => process.ok_or(no_link())?.connect(&sdp, &self.memory)?,
             Do::Write(text) => {
                 resume();
@@ -624,53 +613,9 @@ impl Link {
     }
 }
 
-/* ---- mikrofon w oknie ---- */
-
-/// Rozmowa, która zaczęła się, zanim strona zdążyła się wczytać.
-#[tauri::command]
-pub fn live_call() -> Option<u32> {
-    talking().then(|| CALL.load(SeqCst))
-}
-
 /// Czy trwa rozmowa na żywo.
 pub fn talking() -> bool {
     TALKING.load(SeqCst)
-}
-
-/// Mikrofon, tylko dla naszej strony i tylko w trakcie rozmowy.
-fn permitted(microphone: bool, uri: &str, talking: bool) -> bool {
-    let ours = uri.strip_prefix(OURS).is_some_and(|rest| rest.is_empty() || rest.starts_with('/'));
-    microphone && ours && talking
-}
-
-/// Sam WebView2 pytałby okienkiem, którego w przepuszczającej kliknięcia poświacie nie widać.
-/// Wołane tylko dla okna `aura`. Niczego nie zapamiętuje, więc każda prośba trafia tutaj.
-pub fn guard_microphone(window: &WebviewWindow) -> tauri::Result<()> {
-    window.with_webview(|webview| {
-        let decide = PermissionRequestedEventHandler::create(Box::new(|_, args| {
-            let Some(args) = args else { return Ok(()) };
-            unsafe {
-                // Najpierw to, żeby także odmowa nie została na stałe.
-                if let Ok(args) = args.cast::<ICoreWebView2PermissionRequestedEventArgs3>() {
-                    args.SetSavesInProfile(false)?;
-                }
-                let (mut kind, mut uri) = (COREWEBVIEW2_PERMISSION_KIND::default(), PWSTR::null());
-                args.PermissionKind(&mut kind)?;
-                args.Uri(&mut uri)?;
-                let microphone = kind == COREWEBVIEW2_PERMISSION_KIND_MICROPHONE;
-                let allow = permitted(microphone, &take_pwstr(uri), TALKING.load(SeqCst));
-                args.SetState(match allow {
-                    true => COREWEBVIEW2_PERMISSION_STATE_ALLOW,
-                    false => COREWEBVIEW2_PERMISSION_STATE_DENY,
-                })
-            }
-        }));
-        let mut token = 0;
-        let added = unsafe { webview.controller().CoreWebView2().and_then(|core| core.add_PermissionRequested(&decide, &mut token)) };
-        if let Err(e) = added {
-            eprintln!("mikrofon rozmowy: {e}");
-        }
-    })
 }
 
 /* ---- czy da się rozmawiać ---- */
@@ -735,9 +680,8 @@ pub fn info(app: &AppHandle) -> Option<Info> {
     info
 }
 
-/* ---- komendy strony ---- */
+/* ---- wieści od połączenia ---- */
 
-/// Co mówi strona okna `aura`.
 #[derive(Debug)]
 pub enum Page {
     Offer(String),
@@ -746,33 +690,21 @@ pub enum Page {
     Failed(String),
 }
 
+/// Głośność rysuje wyspa i okno asystenta.
+fn show(app: &AppHandle, level: f32) {
+    agent::panes::hear(app, &json!({ "kind": "level", "level": level }));
+}
+
 /// `talk` to numer rozmowy: spóźnione wieści z poprzedniej przepadają.
-fn page(window: &WebviewWindow, talk: u32, page: Page) -> crate::Reply<()> {
-    if window.label() != WINDOW {
-        return Err(words::pick("To polecenie jest tylko dla okna rozmowy na żywo.", "This command is only for the live conversation window.").into());
-    }
-    window.state::<Voice>().page(talk, page);
-    Ok(())
-}
-
-#[tauri::command]
-pub fn live_offer(window: WebviewWindow, talk: u32, sdp: String) -> crate::Reply<()> {
-    page(&window, talk, Page::Offer(sdp))
-}
-
-#[tauri::command]
-pub fn live_ready(window: WebviewWindow, talk: u32) -> crate::Reply<()> {
-    page(&window, talk, Page::Ready)
-}
-
-#[tauri::command]
-pub fn live_sound(window: WebviewWindow, talk: u32, speaking: bool, hearing: bool) -> crate::Reply<()> {
-    page(&window, talk, Page::Sound { speaking, hearing })
-}
-
-#[tauri::command]
-pub fn live_failed(window: WebviewWindow, talk: u32, message: String) -> crate::Reply<()> {
-    page(&window, talk, Page::Failed(message))
+fn hear(app: &AppHandle, talk: u32, event: call::Event) {
+    let page = match event {
+        call::Event::Level(level) => return show(app, level),
+        call::Event::Offer(sdp) => Page::Offer(sdp),
+        call::Event::Ready => Page::Ready,
+        call::Event::Sound { speaking, hearing } => Page::Sound { speaking, hearing },
+        call::Event::Failed(message) => Page::Failed(message),
+    };
+    app.state::<Voice>().page(talk, page);
 }
 
 #[cfg(test)]
@@ -807,7 +739,7 @@ mod tests {
         assert!(!session.ready(now), "bez oferty nie ma połączenia");
         assert_eq!(session.answer("o".into()), []);
         assert_eq!(session.expire(after(now, 9)), Expired::No);
-        assert_eq!(session.expire(after(now, 10)), Expired::Dead(silent_page()));
+        assert_eq!(session.expire(after(now, 10)), Expired::Dead(no_offer()));
         assert_eq!(session.offer(now, "oferta".into()), [Do::Offer("oferta".into())]);
         assert_eq!(session.offer(now, "druga".into()), []);
         assert_eq!(session.answer("o".into()), [Do::Answer(7, "o".into())]);
@@ -1048,17 +980,6 @@ mod tests {
         assert_eq!(session.expire(after(now, 207)), Expired::No);
         assert_eq!(session.expire(after(now, 208)), Expired::End);
         assert_eq!(session.nudge(now), [Do::Mic(true)]);
-    }
-
-    #[test]
-    fn microphone_only_for_our_page_during_a_talk() {
-        assert!(permitted(true, "http://tauri.localhost/", true));
-        assert!(permitted(true, "http://tauri.localhost", true));
-        assert!(!permitted(true, "http://tauri.localhost/", false));
-        assert!(!permitted(false, "http://tauri.localhost/", true));
-        for other in ["https://example.com/", "http://tauri.localhost.example.com/", ""] {
-            assert!(!permitted(true, other, true), "{other}");
-        }
     }
 
     #[test]

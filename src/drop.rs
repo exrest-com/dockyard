@@ -1,13 +1,11 @@
 //! Przyjmowanie plików przeciąganych z pulpitu i Eksploratora.
 //!
-//! OLE nie dostarcza upuszczanych plików do okna przykrytego przez WebView2 (jego okna potomne
-//! należą do innego procesu). Dlatego na czas przeciągania podkładamy pod kursor własne,
-//! praktycznie niewidoczne okno, które odbiera pliki i przekazuje zdarzenia półce.
+//! Półka przepuszcza kliknięcia obok ikon i bywa schowana, a pliki ma łapać też tuż przy krawędzi ekranu. Dlatego na czas
+//! przeciągania podkładamy pod kursor własne, praktycznie niewidoczne okno, które odbiera pliki i mówi o nich półce.
 
-use crate::{dock::Dock, win};
-use serde::Serialize;
+use crate::{bars::{self, Pull}, dock::Dock, win};
 use std::{cell::RefCell, sync::atomic::Ordering::Relaxed, thread};
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Manager};
 use windows::{
     core::{implement, w, Ref, Result},
     Win32::{
@@ -77,14 +75,6 @@ unsafe extern "system" fn on_message(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM)
     DefWindowProcW(hwnd, msg, w, l)
 }
 
-#[derive(Clone, Serialize)]
-struct Files {
-    paths: Vec<String>,
-    /// Położenie kursora w pikselach CSS, od lewego górnego rogu okna półki.
-    x: f64,
-    y: f64,
-}
-
 #[implement(IDropTarget)]
 struct Catcher {
     app: AppHandle,
@@ -97,23 +87,20 @@ struct Catcher {
 }
 
 impl Catcher {
-    fn send(&self, event: &str, at: &POINTL) {
+    fn send(&self, pull: Pull, at: &POINTL) {
         let (label, shelf) = self.app.state::<Dock>().catching.lock().unwrap().clone();
         let (mut rect, shelf) = (RECT::default(), HWND(shelf as _));
         let _ = unsafe { GetWindowRect(shelf, &mut rect) };
         let scale = win::screen_of(shelf).map_or(1.0, |s| s.scale);
         let place = |at: i32, from: i32| (at - from) as f64 / scale;
-        let files = Files { paths: self.paths.borrow().clone(), x: place(at.x, rect.left), y: place(at.y, rect.top) };
+        let at = (place(at.x, rect.left), place(at.y, rect.top));
         // Plik przeszedł prosto na półkę innego monitora. Okno łapiące jest to samo, więc system o tym nie powie,
         // a poprzednia półka trzymałaby otwarte miejsce.
         let before = self.told.replace(label.clone());
-        let event = if before.is_empty() || before == label || event == "files-enter" {
-            event
-        } else {
-            let _ = self.app.emit_to(before, "files-leave", files.clone());
-            if event == "files-over" { "files-enter" } else { event }
-        };
-        let _ = self.app.emit_to(label, event, files);
+        if !before.is_empty() && before != label {
+            bars::files(&self.app, &before, Pull::Leave, Vec::new(), at);
+        }
+        bars::files(&self.app, &label, pull, self.paths.borrow().clone(), at);
     }
 
     unsafe fn answer(&self, effect: *mut DROPEFFECT) -> DROPEFFECT {
@@ -156,7 +143,7 @@ impl IDropTarget_Impl for Catcher_Impl {
         }
         if chosen != DROPEFFECT_NONE {
             self.set_over(true);
-            self.send("files-enter", at);
+            self.send(Pull::Over, at);
         }
         Ok(())
     }
@@ -172,7 +159,7 @@ impl IDropTarget_Impl for Catcher_Impl {
             let _ = unsafe { helper.DragOver(&point(at), chosen) };
         }
         if chosen != DROPEFFECT_NONE {
-            self.send("files-over", at);
+            self.send(Pull::Over, at);
         }
         Ok(())
     }
@@ -182,7 +169,7 @@ impl IDropTarget_Impl for Catcher_Impl {
             let _ = unsafe { helper.DragLeave() };
         }
         self.set_over(false);
-        self.send("files-leave", &POINTL::default());
+        self.send(Pull::Leave, &POINTL::default());
         Ok(())
     }
 
@@ -198,7 +185,7 @@ impl IDropTarget_Impl for Catcher_Impl {
             let _ = unsafe { helper.Drop(data, &point(at), chosen) };
         }
         self.set_over(false);
-        self.send(if chosen == DROPEFFECT_NONE { "files-leave" } else { "files-drop" }, at);
+        self.send(if chosen == DROPEFFECT_NONE { Pull::Leave } else { Pull::Done }, at);
         Ok(())
     }
 }

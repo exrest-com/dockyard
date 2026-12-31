@@ -2,6 +2,7 @@
 
 use super::{tell, tell_view, Github};
 use crate::config::{lenient, Store};
+use face::github::GitHub;
 use github::{same, Account, Gh, Pinned, Pins, Repo, Trouble};
 use serde::{Deserialize, Deserializer, Serialize};
 use std::{collections::BTreeMap, time::Instant};
@@ -42,7 +43,7 @@ pub struct Shelf {
     turn: u64,
 }
 
-/// To samo dla strony.
+/// To samo dla widoku.
 #[derive(Clone, Serialize)]
 pub struct Known {
     lists: Lists,
@@ -142,13 +143,11 @@ pub struct Visit {
     repos: Vec<Repo>,
 }
 
-#[tauri::command]
 pub async fn github_visit(login: String) -> Result<Visit, Trouble> {
     aside(move || github::visit(&Gh::find()?, &login).map(|(account, repos)| Visit { account, repos })).await
 }
 
 /// Dodaje organizację albo osobę z tego, co człowiek wpisał lub wkleił.
-#[tauri::command]
 pub async fn github_add_owner(app: AppHandle, text: String) -> Result<Visit, Trouble> {
     aside(move || {
         let login = github::owner_in(&text).ok_or_else(|| Trouble::Other(words::pick("Wpisz nazwę organizacji albo wklej adres jej strony na GitHubie.", "Type the name of an organization or paste the address of its GitHub page.").into()))?;
@@ -167,7 +166,6 @@ pub async fn github_add_owner(app: AppHandle, text: String) -> Result<Visit, Tro
     .await
 }
 
-#[tauri::command]
 pub async fn github_remove_owner(app: AppHandle, login: String) -> Result<(), Trouble> {
     change(&app, |options| {
         options.remove(&login);
@@ -178,7 +176,6 @@ pub async fn github_remove_owner(app: AppHandle, login: String) -> Result<(), Tr
 }
 
 /// Przypięte u wszystkich naraz: jedno pytanie do GitHuba.
-#[tauri::command]
 pub async fn github_pinned(app: AppHandle) -> Result<Lists, Trouble> {
     aside(move || read_pins(&app).map(|(lists, _)| lists)).await
 }
@@ -199,13 +196,12 @@ fn read_pins(app: &AppHandle) -> Result<(Lists, bool), Trouble> {
 }
 
 /// Przypina albo odpina jedno repozytorium u jednego właściciela.
-#[tauri::command]
 pub async fn github_pin(app: AppHandle, owner: String, name: String, saved: String, on: bool) -> Result<(), Trouble> {
     change(&app, |options| options.pin(owner, name, saved, on))?;
     app.state::<Github>().board.lock().unwrap().pins.turn += 1;
     // Okno, w którym kliknięto, już to pokazuje. Odpowiedź jest dla drugiego i na następne otwarcie.
     spawn_blocking(move || match read_pins(&app) {
-        Ok((lists, true)) => drop(tell(&app, "github-pins", &lists)),
+        Ok((lists, true)) => drop(tell(&app, &lists, GitHub::pins)),
         Ok(_) => {}
         Err(trouble) => eprintln!("github: {trouble:?}"),
     });
@@ -213,7 +209,6 @@ pub async fn github_pin(app: AppHandle, owner: String, name: String, saved: Stri
 }
 
 /// Nowa kolejność organizacji po lewej.
-#[tauri::command]
 pub async fn github_arrange(app: AppHandle, owners: Vec<String>) -> Result<(), Trouble> {
     change(&app, |options| {
         arrange(&mut options.order, owners);
@@ -224,7 +219,6 @@ pub async fn github_arrange(app: AppHandle, owners: Vec<String>) -> Result<(), T
 }
 
 /// Nowa kolejność przypiętych u jednego właściciela.
-#[tauri::command]
 pub async fn github_arrange_pins(app: AppHandle, owner: String, names: Vec<String>) -> Result<(), Trouble> {
     let mut pins = Pins::default();
     change(&app, |options| {
@@ -243,12 +237,11 @@ pub async fn github_arrange_pins(app: AppHandle, owner: String, names: Vec<Strin
         }
         lists.clone()
     };
-    tell(&app, "github-pins", &lists);
+    tell(&app, &lists, GitHub::pins);
     Ok(())
 }
 
 /// Zwija albo rozwija przypięte pod organizacją.
-#[tauri::command]
 pub async fn github_fold(app: AppHandle, login: String, on: bool) -> Result<(), Trouble> {
     change(&app, |options| {
         options.fold(login, on);

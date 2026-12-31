@@ -339,7 +339,7 @@ fn view(app: &AppHandle) -> View {
 
 // bez tłumaczenia od tego miejsca
 /// Teksty pomocnika (osobnego programu wentylatorów) są po polsku i nie zmienią się bez nowej wersji.
-/// Zamieniamy je więc tutaj, przy wysyłaniu stanu do strony. Wzorzec z `{}` pasuje do dowolnego fragmentu.
+/// Zamieniamy je więc tutaj, przy wysyłaniu stanu do widoku. Wzorzec z `{}` pasuje do dowolnego fragmentu.
 /// Nieznany tekst przechodzi bez zmian.
 const WORDS: &[(&str, &str)] = &[
     ("Obrotów w tym gnieździe nie umiemy zmieniać.", "We cannot change the speed in this header."),
@@ -402,7 +402,7 @@ fn english_text(text: &str) -> Option<String> {
     })
 }
 
-/// Tekst dla strony: po angielsku zamieniony, po polsku bez zmian.
+/// Tekst dla widoku: po angielsku zamieniony, po polsku bez zmian.
 fn shown(text: String) -> String {
     match words::english() {
         true => english_text(&text).unwrap_or(text),
@@ -645,12 +645,10 @@ async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) 
     spawn_blocking(work).await.map_err(|e| e.to_string())
 }
 
-#[tauri::command]
 pub async fn fans_state(app: AppHandle) -> Reply<View> {
     blocking(move || view(&app)).await
 }
 
-#[tauri::command]
 pub async fn fans_switch(app: AppHandle, on: bool) -> Reply<View> {
     blocking(move || {
         let fans = app.state::<Fans>();
@@ -669,7 +667,6 @@ pub async fn fans_switch(app: AppHandle, on: bool) -> Reply<View> {
 }
 
 /// Odczyt płyty głównej i procesora.
-#[tauri::command]
 pub async fn fans_machine(app: AppHandle, on: bool) -> Reply<View> {
     blocking(move || {
         let fans = app.state::<Fans>();
@@ -699,7 +696,6 @@ fn prepare(fans: &Fans) -> Reply<()> {
 }
 
 /// Oddaje nam jedno gniazdo płyty albo zwraca je BIOS-owi.
-#[tauri::command]
 pub async fn fans_socket(app: AppHandle, fan: String, on: bool) -> Reply<View> {
     blocking(move || {
         let fans = app.state::<Fans>();
@@ -717,7 +713,6 @@ pub async fn fans_socket(app: AppHandle, fan: String, on: bool) -> Reply<View> {
 }
 
 /// Człowiek mówi, że w tym gnieździe jest pompka albo że jej tam nie ma.
-#[tauri::command]
 pub async fn fans_pump(app: AppHandle, fan: String, on: bool) -> Reply<View> {
     if !is_socket(&fan) || !is_name(&fan) {
         return Err(words::pick("Nie ma takiego gniazda.", "There is no such header.").into());
@@ -744,7 +739,6 @@ fn seize(options: &mut Options, fan: String, pump: bool, on: bool) {
 }
 
 /// Rozkręca na chwilę jedno gniazdo, żeby człowiek usłyszał, który to wentylator.
-#[tauri::command]
 pub async fn fans_spin(app: AppHandle, fan: String) -> Reply<View> {
     blocking(move || {
         let fans = app.state::<Fans>();
@@ -759,7 +753,6 @@ pub async fn fans_spin(app: AppHandle, fan: String) -> Reply<View> {
 }
 
 /// Usuwa usługę z komputera; krzywe zostają w ustawieniach.
-#[tauri::command]
 pub async fn fans_remove(app: AppHandle) -> Reply<View> {
     blocking(move || {
         let fans = app.state::<Fans>();
@@ -791,7 +784,6 @@ fn administer(fans: &Fans, work: fn() -> Reply<()>) -> Reply<()> {
 
 /// Krzywa i czujniki jednego wentylatora albo gniazda, a bez `fan` wspólne dla całej karty.
 /// Bez `points` wraca zwykła krzywa, a bez `sensors` czujniki zostają te same.
-#[tauri::command]
 pub async fn fans_rule(app: AppHandle, fan: Option<String>, points: Option<Curve>, sensors: Option<Vec<String>>) -> Reply<View> {
     if points.as_ref().is_some_and(|points| !points.is_sound()) {
         return Err(words::pick("Ta krzywa ma punkty w złej kolejności.", "This curve has its points in the wrong order.").into());
@@ -871,6 +863,47 @@ mod tests {
 
     fn flat(speed: u8) -> Curve {
         Curve(vec![(30, speed), (60, speed)])
+    }
+
+    /// Okno czyta pola po nazwach i brak każdej przyjmuje po cichu, więc tu żadna nie ma zwykłej wartości.
+    #[test]
+    fn the_window_reads_every_field() {
+        use ::fans::Hands;
+        use face::center::fans::state::{self as seen, Status as Stand};
+        let card = Seen { fan: Fan { speed: Some(41), rpm: Some(1200), hands: Some(Hands::Manual), ..fan("karta") }, driven: Some(Driven::Curve), wish: Some(46), curve: flat(33), sensors: vec!["karta".into()] };
+        let plug = Plug {
+            socket: Socket { fan: board::Fan { id: "board/x".into(), name: "Obudowa".into(), pump: true, known: true, speed: Some(35), rpm: Some(700), can: true, manual: Some(true), target: None }, min: 60, max: 90, driven: Some(Driven::Full), wish: Some(64) },
+            on: true, curve: flat(70), sensors: vec!["cpu/package".into()], spinning: true, marked: true,
+        };
+        let machine = Mainboard {
+            on: true, status: Status::Trouble, trouble: Some("a".into()), game: Some("b"), rival: Some("c"), missing: Some("d".into()), fans: vec![plug],
+            sensors: vec![board::Sensor { id: "cpu/package".into(), name: "Procesor".into(), heat: Some(55) }],
+        };
+        let view = View { on: true, status: Status::Works, trouble: Some("e".into()), installed: true, outdated: true, support: Some("f".into()), sensors: sensors(), fans: vec![card], machine };
+        let one = seen::Fan { max: 100, can: false, ..Default::default() };
+        let texts = |word: &str| Some(word.to_string());
+        assert_eq!(crate::bars::to::<seen::State>(&view).unwrap(), seen::State {
+            on: true, status: Stand::Works, trouble: texts("e"), installed: true, outdated: true, support: texts("f"),
+            sensors: ["karta", "procesor"].map(|id| seen::Sensor { id: id.into(), name: id.into(), heat: Some(50.0) }).into(),
+            fans: vec![seen::Fan {
+                id: "karta".into(), name: "karta".into(), device: "Karta".into(), min: 30, rest: true, speed: Some(41), rpm: Some(1200), hands: Some(seen::Hands::Manual), driven: Some(seen::Driven::Curve), wish: Some(46),
+                curve: vec![(30, 33), (60, 33)], sensors: vec!["karta".into()], ..one
+            }],
+            machine: seen::Board {
+                on: true, status: Stand::Trouble, trouble: texts("a"), game: texts("b"), rival: texts("c"), missing: texts("d"), sensors: vec![seen::Sensor { id: "cpu/package".into(), name: "Procesor".into(), heat: Some(55.0) }],
+                fans: vec![seen::Fan {
+                    id: "board/x".into(), name: "Obudowa".into(), pump: true, min: 60, max: 90, speed: Some(35), rpm: Some(700), driven: Some(seen::Driven::Full), wish: Some(64), curve: vec![(30, 70), (60, 70)],
+                    sensors: vec!["cpu/package".into()], can: true, manual: Some(true), marked: true, on: true, spinning: true, ..Default::default()
+                }],
+            },
+        });
+        for (own, theirs) in [(Status::Off, Stand::Off), (Status::Starting, Stand::Starting)] {
+            assert_eq!(crate::bars::to::<Stand>(&own), Some(theirs));
+        }
+        for (own, theirs) in [(Driven::Auto, seen::Driven::Auto), (Driven::Other, seen::Driven::Other)] {
+            assert_eq!(crate::bars::to::<seen::Driven>(&own), Some(theirs));
+        }
+        assert_eq!(crate::bars::to::<seen::Hands>(&Hands::Auto), Some(seen::Hands::Auto));
     }
 
     #[test]

@@ -2,7 +2,7 @@
 //! tylko do odczytu, w Menedżerze poświadczeń Windows. Kalendarze z konta stają na tej samej liście co te z adresów.
 //!
 //! Dockyard przedstawia się w Google plikiem google-client.json z folderu ustawień (docs/google-sign-in.md). Bez niego
-//! i bez klienta wpisanego przy budowaniu strona nie wspomina o logowaniu.
+//! i bez klienta wpisanego przy budowaniu widok nie wspomina o logowaniu.
 
 use super::{credential, free_id, free_tone, open, put_back, seconds, sorry, tell, tidy, wake, Board, Calendars, Entry, LIMIT, MOST};
 use crate::{config::Store, Reply};
@@ -54,7 +54,7 @@ struct Course {
     left: usize,
 }
 
-/// Dlaczego się nie udało. Słowa dobieramy dopiero dla strony, bo język może się w tym czasie zmienić.
+/// Dlaczego się nie udało. Słowa dobieramy dopiero dla widoku, bo język może się w tym czasie zmienić.
 #[derive(Debug, PartialEq)]
 enum Why {
     No(No),
@@ -63,7 +63,7 @@ enum Why {
     Settings(String),
 }
 
-/// To, co o koncie widzi strona. Nie ma tu nic, po czym dałoby się poznać, czyje jest.
+/// To, co o koncie widzi widok. Nie ma tu nic, po czym dałoby się poznać, czyje jest.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Seen {
     /// Czy Dockyard ma się czym przedstawić.
@@ -104,7 +104,7 @@ impl Desk {
         self.account().is_some_and(|account| !account.is_out())
     }
 
-    /// Czy na stronie jest teraz guzik logowania.
+    /// Czy w Centrum jest teraz guzik logowania.
     pub fn offered(&self, store: &Store) -> bool {
         client(store.folder()).is_some() && !self.works()
     }
@@ -182,7 +182,6 @@ fn why(why: &Why) -> String {
 }
 
 /// Otwiera stronę Google w przeglądarce. Dalej pilnuje tego osobny wątek, więc Centrum można w tym czasie zamknąć.
-#[tauri::command]
 pub async fn calendars_sign_in(app: AppHandle) -> Reply<()> {
     let client = client(app.state::<Store>().folder()).ok_or_else(|| sorry(Trouble::Stranger, true))?;
     let stop = Arc::new(AtomicBool::new(false));
@@ -203,7 +202,6 @@ pub async fn calendars_sign_in(app: AppHandle) -> Reply<()> {
     open(app.clone(), page).await.inspect_err(|_| call_off(&app))
 }
 
-#[tauri::command]
 pub async fn calendars_sign_in_cancel(app: AppHandle) {
     call_off(&app);
 }
@@ -252,7 +250,7 @@ fn plan(old: Vec<u8>, others: usize, same: bool, mut found: Vec<Listed>) -> Plan
     Plan { gone: old, new: found, left }
 }
 
-/// Wpisy dla nowych kalendarzy. Nazwa, która jest adresem e-mail, nie idzie do ustawień: strona dostanie ją z pamięci.
+/// Wpisy dla nowych kalendarzy. Nazwa, która jest adresem e-mail, nie idzie do ustawień: widok dostanie ją z pamięci.
 fn entries(kept: &[Entry], new: &[Listed]) -> Vec<Entry> {
     let mut list = kept.to_vec();
     for one in new {
@@ -309,7 +307,6 @@ fn settle(store: &Store, state: &Calendars, stop: &AtomicBool, account: &Arc<Acc
 }
 
 /// Wylogowuje i zabiera kalendarze z tego konta. `false`: tutaj wszystko zniknęło, ale nie wiadomo, czy zgoda zniknęła też w Google.
-#[tauri::command]
 pub async fn calendars_sign_out(app: AppHandle) -> Reply<bool> {
     spawn_blocking(move || {
         let left = leave(&app.state::<Store>(), &app.state::<Calendars>());
@@ -483,14 +480,11 @@ mod tests {
         fs::remove_dir_all(folder).unwrap();
     }
 
-    /// Tak czyta to ui/center-calendars.js.
     #[test]
-    fn the_page_knows_these_words() {
-        let seen = Seen { ready: true, account: Some(Stand::Out), step: Some(Step::Browser), trouble: None, left: 2 };
-        assert_eq!(serde_json::to_value(&seen).unwrap(), serde_json::json!({ "ready": true, "account": "out", "step": "browser", "trouble": null, "left": 2 }));
-        let page = include_str!("../../ui/center-calendars.js");
-        for word in ["\"in\"", "\"out\"", "\"browser\"", "calendars_sign_in", "calendars_sign_in_cancel", "calendars_sign_out"] {
-            assert!(page.contains(word), "{word}");
-        }
+    fn the_window_knows_these_words() {
+        use face::center::connections::calendars::{Google, Stand as Seat, Step as Pace};
+        let read = |seen: Seen| crate::bars::to::<Google>(&seen).unwrap();
+        assert_eq!(read(Seen { ready: true, account: Some(Stand::Out), step: Some(Step::Browser), trouble: None, left: 2 }), Google { ready: true, account: Some(Seat::Out), step: Some(Pace::Browser), trouble: None, left: 2 });
+        assert_eq!(read(Seen { ready: false, account: Some(Stand::In), step: None, trouble: Some("nie działa".into()), left: 0 }), Google { account: Some(Seat::In), trouble: Some("nie działa".into()), ..Google::default() });
     }
 }

@@ -1,5 +1,5 @@
-//! Znak asystenta: który z rysunków z ui/agent-sign.js stoi na pasku, w oknie rozmowy i na wyspie. Zamiast rysunku może
-//! to być obrazek człowieka albo ikona programu z tego komputera. Obraz robi z niej strona, a mała kopia zostaje w folderze ustawień.
+//! Znak asystenta: który z rysunków z `face::sign` stoi na pasku, w oknie rozmowy i na wyspie. Zamiast rysunku może
+//! to być obrazek człowieka albo ikona programu z tego komputera. Na koło kładzie ją Centrum, a mała kopia zostaje w folderze ustawień.
 
 use crate::{
     config::{lenient, Item, Store},
@@ -46,7 +46,7 @@ impl Mark {
 #[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Picture {
-    /// Rośnie z każdą zmianą obrazków, żeby strony wiedziały, kiedy wczytać je od nowa.
+    /// Rośnie z każdą zmianą obrazków, żeby widoki wiedziały, kiedy wczytać je od nowa.
     pub stamp: u32,
     /// Z którego programu jest ikona.
     pub app: String,
@@ -112,7 +112,6 @@ pub struct Assistant {
 }
 
 /// Asystenci zainstalowani na tym komputerze razem z ikonami. Czyta je sam Windows, tak jak dla półki.
-#[tauri::command]
 pub async fn agent_apps() -> Reply<Vec<Assistant>> {
     let read = || {
         let apps = assistants(shell::list_apps().map_err(|e| e.message())?);
@@ -127,7 +126,6 @@ fn put(app: &AppHandle, change: impl FnOnce(&mut Mark, &mut Picture)) -> Reply<(
     Ok(())
 }
 
-#[tauri::command]
 pub async fn agent_sign(app: AppHandle, mark: Mark) -> Reply<()> {
     let work = move || {
         if mark.file().is_some_and(|name| !start_icon::file(&app, name).exists()) {
@@ -139,7 +137,6 @@ pub async fn agent_sign(app: AppHandle, mark: Mark) -> Reply<()> {
 }
 
 /// Zapisuje obrazek i od razu go stawia; `source` to program, z którego jest. Bez `image` usuwa obrazek człowieka.
-#[tauri::command]
 pub async fn agent_own(app: AppHandle, image: Option<String>, source: Option<String>) -> Reply<()> {
     static WRITING: Mutex<()> = Mutex::new(()); // dwa szybkie wybory mogą zapisywać naraz
     let work = move || {
@@ -169,8 +166,7 @@ fn settle(sign: &mut Mark, picture: &mut Picture, mark: Mark, there: bool, sourc
     }
 }
 
-/// Zapisany obrazek. Brak pliku i plik zepsuty to dla strony to samo: rysuje domyślny znak.
-#[tauri::command]
+/// Zapisany obrazek. Brak pliku i plik zepsuty to dla widoku to samo: rysuje domyślny znak.
 pub async fn agent_picture(app: AppHandle, mark: Mark) -> Option<String> {
     let read = move || start_icon::kept(&app, mark.file()?).filter(|uri| start_icon::picture(uri).is_ok());
     spawn_blocking(read).await.ok().flatten()
@@ -202,15 +198,12 @@ mod tests {
         }
     }
 
-    /// Strona rysuje to, co tu jest do wyboru, i w obu miejscach domyślny jest ten sam.
+    /// Widoki rysują to, co tu jest do wyboru, i w obu miejscach domyślny jest ten sam.
     #[test]
-    fn the_page_draws_every_mark() {
-        let page = include_str!("../ui/agent-sign.js");
-        let drawn: Vec<_> = page.lines().filter_map(|line| line.strip_prefix("  [\"")?.split('"').next()).collect();
-        let known: Vec<Mark> = drawn.iter().map(|name| serde_json::from_value(serde_json::json!(name)).expect(name)).collect();
-        assert_eq!(known.len(), Mark::Ball as usize + 1);
-        assert!(known.iter().enumerate().all(|(at, mark)| *mark as usize == at) && known[0] == Mark::default());
-        assert!(page.contains(r#"const PICTURES = ["own", "app"];"#));
+    fn every_mark_has_its_drawing() {
+        let drawn = face::sign::AgentMark::ALL.map(|mark| serde_json::from_value::<Mark>(mark.name().into()).expect(mark.name()));
+        assert_eq!(drawn.len(), Mark::App as usize + 1);
+        assert!(drawn.iter().enumerate().all(|(at, mark)| *mark as usize == at) && drawn[0] == Mark::default());
     }
 
     #[test]

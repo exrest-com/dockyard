@@ -3,9 +3,11 @@
 pub mod accounts;
 pub mod owners;
 
-use crate::{config::Store, dock::Dock, github_window, hide_popup, report, shell, taskbar::Taskbar, Popup, Reply};
+use crate::{bars, config::Store, dock::Dock, github_window, hide_popup, report, shell, taskbar::Taskbar, Popup, Reply};
 use github::{now, Account, Change, Found, Gh, Look, RepoView, Snapshot, Trouble, Watch};
-use serde::Serialize;
+use canvas::stage::Cx;
+use face::github::GitHub;
+use serde::{de::DeserializeOwned, Serialize};
 use std::{
     sync::{
         mpsc::{channel, Sender},
@@ -14,7 +16,8 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-use tauri::{async_runtime::spawn_blocking, AppHandle, Emitter, Manager};
+use crate::events::Emitter;
+use tauri::{async_runtime::spawn_blocking, AppHandle, Manager};
 
 const LABEL: &str = "github";
 const EVERY: Duration = Duration::from_secs(60);
@@ -189,20 +192,19 @@ fn check(app: &AppHandle, watch: &mut Option<(u64, Watch)>) {
 }
 
 /// Mówi coś otwartym oknom; `false`, gdy żadnego nie ma. Schowane okienko nie może dostać nowości, bo od razu uznałoby je za obejrzane.
-fn tell<T: Serialize + Clone>(app: &AppHandle, event: &str, what: &T) -> bool {
-    let mut heard = false;
-    for (label, open) in [(LABEL, popup_open(app)), (github_window::WINDOW.label, github_window::WINDOW.exists())] {
-        if open {
-            let _ = app.emit_to(label, event, what);
-            heard = true;
-        }
+fn tell<T: DeserializeOwned + Clone + Send + 'static>(app: &AppHandle, what: &impl Serialize, put: fn(&mut GitHub, T, &mut Cx)) -> bool {
+    let windows = [(LABEL, popup_open(app)), (github_window::WINDOW.label, github_window::WINDOW.exists())];
+    let (Some(what), true) = (bars::to::<T>(what), windows.iter().any(|(_, open)| *open)) else { return false };
+    for (label, _) in windows.into_iter().filter(|(_, open)| *open) {
+        let what = what.clone();
+        github_window::put(app, label, move |view, cx| put(view, what, cx));
     }
-    heard
+    true
 }
 
 fn tell_view(app: &AppHandle) {
     let view = app.state::<Github>().board.lock().unwrap().view(app);
-    tell(app, "github", &view);
+    tell(app, &view, GitHub::set);
 }
 
 /// Konto się zmieniło: zaczynamy od nowa, a jego dotychczasowa historia to nie nowości.
@@ -230,12 +232,10 @@ pub fn switched(app: &AppHandle) {
     let _ = app.emit("github-news", github_news(app.clone()));
 }
 
-#[tauri::command]
 pub fn github_news(app: AppHandle) -> News {
     app.state::<Github>().board.lock().unwrap().news(on(&app), &[])
 }
 
-#[tauri::command]
 pub fn github_state(app: AppHandle) -> View {
     let state = app.state::<Github>();
     let board = state.board.lock().unwrap();
@@ -245,13 +245,11 @@ pub fn github_state(app: AppHandle) -> View {
     board.view(&app)
 }
 
-#[tauri::command]
 pub fn github_refresh(app: AppHandle) {
     let _ = app.state::<Github>().wake.send(());
 }
 
 /// Człowiek zobaczył nowości w okienku.
-#[tauri::command]
 pub async fn github_seen(app: AppHandle) {
     let news = {
         let state = app.state::<Github>();
@@ -265,14 +263,12 @@ pub async fn github_seen(app: AppHandle) {
     let _ = app.emit("github-news", news);
 }
 
-#[tauri::command]
 pub async fn github_repo(name: String) -> Result<RepoView, Trouble> {
     let look = move || github::view(&Gh::find()?, &name);
     spawn_blocking(look).await.map_err(|e| Trouble::Other(e.to_string()))?
 }
 
 /// Wnętrze repozytorium: kod, prośby, zgłoszenia, testy. Czytane na żądanie okienka.
-#[tauri::command]
 pub async fn github_look(look: Look) -> Result<Found, Trouble> {
     let look = move || github::look(&Gh::find()?, &look);
     spawn_blocking(look).await.map_err(|e| Trouble::Other(e.to_string()))?
@@ -280,7 +276,6 @@ pub async fn github_look(look: Look) -> Result<Found, Trouble> {
 
 /// Otwiera stronę w przeglądarce. Adres może prowadzić poza GitHuba, bo człowiek klika też odnośniki
 /// z opisów.
-#[tauri::command]
 pub async fn github_open(app: AppHandle, url: String) -> Reply<()> {
     if !page(&url) {
         return Err(words::pick("To nie jest adres strony.", "This is not a page address.").into());
@@ -302,6 +297,17 @@ pub fn page(url: &str) -> bool {
 mod tests {
     use super::*;
     use github::Kind;
+
+    #[test]
+    fn the_bar_understands_every_word_about_changes() {
+        for (kind, trouble) in [(Kind::Merged, Trouble::Missing), (Kind::Commit, Trouble::SignedOut), (Kind::Opened, Trouble::Offline), (Kind::Release, Trouble::Other("Nie teraz".into())), (Kind::Broken, Trouble::Offline), (Kind::Fixed, Trouble::Offline)] {
+            let told = Told { change: Change { kind, number: Some(4), ..change("a", "2026-12-25T09:00:00Z") }, avatar: "obrazek".into() };
+            let heard = crate::bars::to::<face::news::Data>(&News { on: true, ready: true, trouble: Some(trouble), latest: Some(told.clone()), unread: 2, arrived: vec![told] }).unwrap();
+            let latest = heard.latest.unwrap();
+            assert_eq!((latest.number, latest.avatar.as_str(), heard.arrived.len()), (Some(4), "obrazek", 1));
+            assert_eq!(serde_json::to_value(kind).unwrap(), format!("{:?}", latest.kind).to_lowercase());
+        }
+    }
 
     fn change(id: &str, when: &str) -> Change {
         let [title, who, url] = [""; 3].map(String::from);

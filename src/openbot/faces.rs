@@ -11,7 +11,6 @@ use crate::{
     config::{read_patiently, Store},
     shell, start_icon, Reply,
 };
-use base64::{engine::general_purpose::STANDARD, Engine};
 use std::{
     collections::BTreeMap,
     fs,
@@ -19,7 +18,8 @@ use std::{
     path::PathBuf,
     sync::Mutex,
 };
-use tauri::{async_runtime::spawn_blocking, AppHandle, Emitter, Manager, WebviewWindow};
+use crate::events::Emitter;
+use tauri::{async_runtime::spawn_blocking, AppHandle, Manager};
 use windows::Win32::Foundation::HWND;
 
 /// Numer agenta i jego obrazek.
@@ -28,7 +28,7 @@ type Faces = BTreeMap<String, Look>;
 const MOST: usize = 200;
 /// Dwa szybkie wybory mogą zapisywać naraz.
 static WRITING: Mutex<()> = Mutex::new(());
-/// Skrót ostatniej odpowiedzi dla stron.
+/// Skrót ostatniej odpowiedzi dla widoków.
 static TOLD: Mutex<Option<u64>> = Mutex::new(None);
 
 fn file(app: &AppHandle) -> PathBuf {
@@ -53,7 +53,7 @@ fn put(faces: &mut Faces, id: String, look: Option<Look>) -> Reply<()> {
     Ok(())
 }
 
-/// Każe wszystkim stronom zapytać o obrazki jeszcze raz. Pierwsza odpowiedź jest wtedy nowa dla każdej, więc nie trzeba o niej mówić drugi raz.
+/// Każe wszystkim widokom zapytać o obrazki jeszcze raz. Pierwsza odpowiedź jest wtedy nowa dla każdego, więc nie trzeba o niej mówić drugi raz.
 pub fn changed(app: &AppHandle) {
     *TOLD.lock().unwrap() = None;
     let _ = app.emit("openbot-faces", ());
@@ -64,7 +64,6 @@ fn own(app: &AppHandle) -> Faces {
 }
 
 /// Obrazki wszystkich agentów: wybrane przez człowieka, a dla reszty z folderu.
-#[tauri::command]
 pub async fn openbot_faces(app: AppHandle) -> BTreeMap<String, Look> {
     let read = move || {
         let own = own(&app);
@@ -74,7 +73,7 @@ pub async fn openbot_faces(app: AppHandle) -> BTreeMap<String, Look> {
         let crew: Vec<_> = agents.into_iter().take(MOST).map(|agent| (agent.id, agent.name)).collect();
         let mut faces = if crew.is_empty() { BTreeMap::new() } else { folder::deal(&from, &crew) };
         faces.extend(own);
-        // W folderze mogło się coś zmienić, a pozostałe strony, na przykład pasek, tego nie widzą.
+        // W folderze mogło się coś zmienić, a pozostałe widoki, na przykład pasek, tego nie widzą.
         let mark = { let mut sum = DefaultHasher::new(); faces.hash(&mut sum); sum.finish() };
         if TOLD.lock().unwrap().replace(mark).is_some_and(|before| before != mark) {
             let _ = app.emit("openbot-faces", ());
@@ -85,7 +84,6 @@ pub async fn openbot_faces(app: AppHandle) -> BTreeMap<String, Look> {
 }
 
 /// Kto ma obrazek wybrany przez człowieka: tylko taki da się usunąć.
-#[tauri::command]
 pub async fn openbot_faces_own(app: AppHandle) -> Vec<String> {
     spawn_blocking(move || own(&app).into_keys().collect()).await.unwrap_or_default()
 }
@@ -109,23 +107,18 @@ fn save(app: &AppHandle, id: String, look: Option<Look>) -> Reply<()> {
 }
 
 /// Zapisuje obrazek agenta, a bez `image` go usuwa.
-#[tauri::command]
 pub async fn openbot_face(app: AppHandle, id: String, image: Option<String>) -> Reply<()> {
     let work = move || save(&app, id, image.map(|image| start_icon::picture(&image).map(|png| Look::Plain(shell::data_uri(&png)))).transpose()?);
     spawn_blocking(work).await.map_err(|e| e.to_string())?
 }
 
-/// Pyta o plik z obrazkiem agenta. Postać z warstwami zapisuje od razu, a zwykły obrazek oddaje stronie (base64), żeby zdjęła z niego tło.
-#[tauri::command]
-pub async fn openbot_face_pick(window: WebviewWindow, id: String) -> Reply<Option<String>> {
-    let app = window.app_handle().clone();
-    let owner = window.hwnd().map_err(|e| e.to_string())?.0 as isize;
-    let work = move || match folder::pick_one(&app, HWND(owner as _))? {
-        Some(Picked::Alive(look)) => save(&app, id, Some(look)).map(|()| None),
-        Some(Picked::Still(bytes)) => Ok(Some(STANDARD.encode(bytes))),
+/// Pyta o plik z obrazkiem agenta. Postać z warstwami zapisuje od razu, a zwykły obrazek oddaje oknu, żeby zdjęło z niego tło.
+pub fn openbot_face_pick(app: &AppHandle, owner: HWND, id: String) -> Reply<Option<Vec<u8>>> {
+    match folder::pick_one(app, owner)? {
+        Some(Picked::Alive(look)) => save(app, id, Some(look)).map(|()| None),
+        Some(Picked::Still(bytes)) => Ok(Some(bytes)),
         None => Ok(None),
-    };
-    spawn_blocking(work).await.map_err(|e| e.to_string())?
+    }
 }
 
 #[cfg(test)]

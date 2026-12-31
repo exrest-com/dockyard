@@ -3,13 +3,24 @@
 
 use windows::Win32::{
     Media::Audio::*,
-    System::Com::{CoCreateInstance, CLSCTX_ALL},
+    System::Com::{CoCreateInstance, CoTaskMemFree, CLSCTX_ALL},
 };
 
 const PCM: u16 = 1;
 
+/// Który głośnik jest teraz domyślny.
+pub fn default_id() -> Option<String> {
+    unsafe {
+        let devices: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok()?;
+        let raw = devices.GetDefaultAudioEndpoint(eRender, eConsole).ok()?.GetId().ok()?;
+        let id = raw.to_string().ok();
+        CoTaskMemFree(Some(raw.0 as *const _));
+        id
+    }
+}
+
 /// Otwarty głośnik. Zwolnienie natychmiast ucisza.
-pub(crate) struct Output {
+pub struct Output {
     client: IAudioClient,
     render: IAudioRenderClient,
     size: u32,

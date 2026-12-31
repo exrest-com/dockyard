@@ -18,7 +18,7 @@ use windows::{
 use windows_future::AsyncStatus;
 
 const FRESH: Duration = Duration::from_secs(4 * 60); // krócej niż przerwa między pytaniami paska
-/// Zaraz po zmianie wyglądu wszystkie strony pytają o prognozę od nowa. Tak długo dostają tę, która już jest, i dopóki nie jest starsza niż `ENOUGH`.
+/// Zaraz po zmianie wyglądu wszystkie widoki pytają o prognozę od nowa. Tak długo dostają tę, która już jest, i dopóki nie jest starsza niż `ENOUGH`.
 const REDRAW: Duration = Duration::from_secs(5);
 const ENOUGH: Duration = Duration::from_secs(10 * 60);
 /// Po tylu godzinach prognozy nie pokazujemy nawet bez internetu: jej „teraz” dawno minęło.
@@ -38,7 +38,7 @@ pub struct Place {
     pub auto: bool,
 }
 
-/// Stopnie i wiatr. Prognoza przychodzi zawsze w stopniach Celsjusza i km/h, a przelicza ją strona (ui/sky.js).
+/// Stopnie i wiatr. Prognoza przychodzi zawsze w stopniach Celsjusza i km/h, a przelicza ją widok.
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Unit {
@@ -197,7 +197,7 @@ pub struct Cache {
 }
 
 impl Cache {
-    /// Zmienia się tylko wygląd, więc strony, które zaraz zapytają, mają dostać tę samą prognozę.
+    /// Zmienia się tylko wygląd, więc widoki, które zaraz zapytają, mają dostać tę samą prognozę.
     pub fn redraw(&self) {
         *self.redrawn.lock().unwrap() = Some(Instant::now());
     }

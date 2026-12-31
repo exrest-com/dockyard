@@ -8,16 +8,17 @@
 //! nie chowa się pod oknami i ma na to własne, zarezerwowane miejsce.
 
 use crate::{
+    bars,
     config::Store,
     edge::{Side, Strip},
-    look, native, page,
+    look, native,
     taskbar::Taskbar,
     win::{self, contains, Cover, Screen},
     Line, Popup,
 };
 use serde::Serialize;
 use std::{
-    collections::{HashMap, HashSet},
+    collections::HashMap,
     sync::{
         atomic::{AtomicBool, Ordering::Relaxed},
         Mutex,
@@ -25,7 +26,7 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Manager};
 use windows::Win32::{
     Foundation::{HWND, POINT, RECT},
     UI::{
@@ -34,8 +35,8 @@ use windows::Win32::{
     },
 };
 
-// Wymiary w pikselach CSS; te same wartości są w ui/bar.css.
-const ENDS: f64 = 90.0; // margines na podpis skrajnej ikony; w ui/bar.js to SIDE
+// Wymiary w pikselach logicznych; te same wartości są w `face::dock`.
+const ENDS: f64 = 90.0; // margines na podpis skrajnej ikony; to samo `ENDS` w `face::dock`
 const HEAD: f64 = 110.0; // miejsce na podpis i na ikonę ściąganą z półki
 const BESIDE: f64 = 340.0; // to samo z boku ekranu, gdzie podpis stoi obok ikony i ma do 300 px
 const GAP: f64 = 8.0; // odstęp od paska zadań albo od krawędzi ekranu
@@ -52,7 +53,7 @@ const AWAY_DELAY: Duration = Duration::from_millis(150);
 
 #[derive(Default)]
 pub struct Dock {
-    /// Rozmiar półki zgłoszony przez stronę każdego okna. Dopóki go nie ma, okno pozostaje ukryte.
+    /// Rozmiar, który podała każda półka. Dopóki go nie ma, okno pozostaje ukryte.
     pub size: Mutex<HashMap<String, (f64, f64)>>,
     pub menu_open: AtomicBool,
     /// Otwarte okienko. Naraz może być tylko jedno.
@@ -63,13 +64,11 @@ pub struct Dock {
     pub catching: Mutex<(String, isize)>,
     /// Nad paskiem są właśnie przeciągane pliki.
     pub files_over: AtomicBool,
-    /// Strony półek, które dopiero wstały, także po awarii, i nie wiedzą, jak mają wyglądać.
-    pub unaware: Mutex<HashSet<String>>,
     /// Miejsce każdej półki na ekranie (po HWND), razem z tym, o ile wystają powiększone ikony.
     bars: Mutex<HashMap<isize, RECT>>,
     /// Do kiedy półka ma być odsłonięta, żeby było widać, co się na niej zmienia.
     shown_until: Mutex<Option<Instant>>,
-    /// Krawędź, przy której dok teraz stoi. Styl zmienia ją od razu, a dok rusza dopiero, gdy jego strona zjedzie z ekranu.
+    /// Krawędź, przy której dok teraz stoi. Styl zmienia ją od razu, a dok rusza dopiero, gdy zjedzie z ekranu.
     side: Mutex<Side>,
 }
 
@@ -103,7 +102,7 @@ enum Mode {
     Hidden,
 }
 
-#[derive(Clone, Copy, PartialEq, Serialize)]
+#[derive(Clone, Copy, PartialEq)]
 struct View {
     mode: Mode,
     /// Kursor jest nad paskiem i pasek przyjmuje kliknięcia.
@@ -187,7 +186,7 @@ impl Layout {
         // Długość rośnie skokami: zmiana rozmiaru okna przy każdej ikonie szarpałaby animacją.
         let mut window = px(((long + 2.0 * ENDS) / STEP).ceil() * STEP);
         if upright {
-            window = window.min(work.bottom - work.top); // środek zostaje środkiem, bo strona ustawia dok na środku okna
+            window = window.min(work.bottom - work.top); // środek zostaje środkiem, bo dok rysuje się na środku okna
         }
         let (gap, inner) = (px(GAP), px(GAP) + px(thick));
         let mut layout = Layout {
@@ -225,7 +224,7 @@ fn stand(app: &AppHandle) -> Option<Side> {
 }
 
 /// Póki naszego paska nie ma na ekranie, dok na dole jest zwykłą półką nad paskiem Windows. Z boku nic mu nie zawadza,
-/// a strona rysuje go pionowo od samego początku, więc stoi tam od razu.
+/// a okno rysuje go pionowo od samego początku, więc stoi tam od razu.
 fn standing(raised: bool, side: Side) -> Option<Side> {
     (raised || matches!(side, Side::Left | Side::Right)).then_some(side)
 }
@@ -296,43 +295,35 @@ struct Shelf {
     last_hot: Option<Instant>,
     /// Miejsce, na które nie wchodzą okna, gdy półka jest dokiem.
     strip: Strip,
+    /// Obszar roboczy i skala, które półka już zna.
+    room: Option<(RECT, f64)>,
 }
 
 /// HWND nie jest Send, a okno półki powstaje na innym wątku niż ten, który nią rusza.
 unsafe impl Send for Shelf {}
 
 impl Shelf {
-    fn create(app: &AppHandle, index: usize) -> tauri::Result<Self> {
+    fn create(app: &AppHandle, index: usize) -> Option<Self> {
         let label = if index == 0 { FIRST.to_owned() } else { format!("{FIRST}-{index}") };
-        let window = page::window(app, &label, "bar.html")
-            .title(words::pick("Półka", "Shelf"))
-            .inner_size(400.0, 108.0)
-            .decorations(false)
-            .transparent(true)
-            .shadow(false)
-            .resizable(false)
-            .focusable(false)
-            .focused(false)
-            .skip_taskbar(true)
-            .always_on_top(true)
-            .visible(false)
-            .build()?;
-        let hwnd = HWND(window.hwnd()?.0);
-        win::make_overlay(hwnd, true);
-        win::make_bare(&window)?;
+        let hwnd = bars::open_dock(app, &label)?;
         let view = View { mode: Mode::Hidden, over: false };
-        Ok(Self { label, hwnd, view, cover: Cover::Free, hover_since: None, last_hot: None, strip: Strip::new(Side::Bottom) })
+        Some(Self { label, hwnd, view, cover: Cover::Free, hover_since: None, last_hot: None, strip: Strip::new(Side::Bottom), room: None })
+    }
+
+    /// Od miejsca na ekranie zależy, ile ikon się zmieści.
+    fn know(&mut self, app: &AppHandle, screen: &Screen) {
+        let now = Some((screen.work, screen.scale));
+        if self.room != now {
+            self.room = now;
+            bars::room(app, &self.label, screen);
+        }
     }
 
     fn show(&mut self, app: &AppHandle, next: View) {
         let changed = next != self.view;
         if changed {
-            win::set_click_through(self.hwnd, !next.over);
-            win::set_visible(self.hwnd, next.mode != Mode::Hidden);
             self.view = next;
-        }
-        if app.state::<Dock>().unaware.lock().unwrap().remove(&self.label) || changed {
-            let _ = app.emit_to(&self.label, "dock", self.view);
+            bars::mode(app, &self.label, &next.mode, next.over, next.mode != Mode::Hidden);
         }
     }
 
@@ -344,8 +335,8 @@ impl Shelf {
     }
 }
 
-pub fn start(app: &AppHandle) -> tauri::Result<()> {
-    let first = Shelf::create(app, 0)?;
+pub fn start(app: &AppHandle) -> Result<(), &'static str> {
+    let first = Shelf::create(app, 0).ok_or("nie udało się zrobić półki")?; // bez tłumaczenia
     *app.state::<Dock>().catching.lock().unwrap() = (first.label.clone(), first.hwnd.0 as isize);
     let app = app.clone();
     thread::spawn(move || run(app, first));
@@ -353,7 +344,7 @@ pub fn start(app: &AppHandle) -> tauri::Result<()> {
 }
 
 /// Zamyka okienko po kliknięciu gdzie indziej. Patrzymy na okno pierwszoplanowe,
-/// a nie na zdarzenia fokusu, bo te przychodzą też przy przejściu fokusu do wnętrza WebView.
+/// a nie na zdarzenia fokusu, bo te przychodzą też przy przejściu fokusu między naszymi oknami.
 #[derive(Default)]
 struct PopupWatch {
     seen: bool,
@@ -363,7 +354,7 @@ struct PopupWatch {
 impl PopupWatch {
     fn check(&mut self, app: &AppHandle) {
         let front = unsafe { GetForegroundWindow() };
-        // Lista albo paleta kolorów należy do procesu stron, ale jej właścicielem jest nasze okienko.
+        // Lista albo paleta kolorów należy do innego okna, ale jej właścicielem jest nasze okienko.
         let windows = [front, unsafe { GetAncestor(front, GA_ROOTOWNER) }];
         let ours = windows.iter().any(|hwnd| win::pid(*hwnd) == std::process::id());
         if ours && !windows.iter().any(|hwnd| crate::agent::is_window(app, *hwnd) || crate::is_app_window(*hwnd)) {
@@ -436,6 +427,7 @@ fn run(app: AppHandle, first: Shelf) {
                 shelf.leave(&app);
                 continue;
             };
+            shelf.know(&app, &screen);
             let Some(size) = dock.size.lock().unwrap().get(&shelf.label).copied() else { continue };
             let px = |v: f64| (v * screen.scale).round() as i32;
             let layout = lay(&app, &screen, size, stand);
@@ -538,11 +530,8 @@ fn run(app: AppHandle, first: Shelf) {
         // Na końcu, bo tworzenie okna trwa, a dok, który już jest, ma najpierw stanąć na swoim miejscu.
         while raised && shelves.len() < natives.len() {
             match Shelf::create(&app, shelves.len()) {
-                Ok(shelf) => shelves.push(shelf),
-                Err(e) => {
-                    eprintln!("dok: {e}");
-                    break;
-                }
+                Some(shelf) => shelves.push(shelf),
+                None => break,
             }
         }
     }
@@ -555,14 +544,6 @@ mod tests {
     fn screen() -> Screen {
         let rect = |bottom| RECT { left: 0, top: 0, right: 2560, bottom };
         Screen { monitor: rect(1440), work: rect(1392), scale: 1.0 }
-    }
-
-    /// Bez uprawnienia strona nie usłyszy zdarzeń, a wtedy dok na tym monitorze w ogóle się nie pokaże.
-    #[test]
-    fn every_shelf_may_listen() {
-        let file: serde_json::Value = serde_json::from_str(include_str!("../capabilities/default.json")).unwrap();
-        let allowed = |label: &str| file["windows"].as_array().unwrap().iter().any(|name| name == label);
-        assert!(allowed(FIRST) && allowed(&format!("{FIRST}-*")));
     }
 
     #[test]
@@ -602,7 +583,7 @@ mod tests {
         Screen { monitor, work: RECT { top: px(32.0), bottom: px(1392.0), ..monitor }, scale }
     }
 
-    /// Strona rysuje dok pionowo według samych ustawień, więc okno nie może wtedy stać na dole.
+    /// Widok rysuje dok pionowo według samych ustawień, więc okno nie może wtedy stać na dole.
     #[test]
     fn a_side_dock_stands_at_its_side_before_the_bar_is_up() {
         assert_eq!(standing(false, Side::Bottom), None);
@@ -664,7 +645,7 @@ mod tests {
                 for part in [dock.window, dock.bar, dock.hot, dock.drop_strip, dock.drop_free, dock.drop_covered, dock.drop_active] {
                     assert!(part.top >= 32 && part.bottom <= 1440, "{long}");
                 }
-                // Strona stawia dok na środku okna, więc oba środki muszą być w tym samym miejscu.
+                // Widok stawia dok na środku okna, więc oba środki muszą być w tym samym miejscu.
                 assert_eq!(dock.window.top + dock.window.bottom, dock.bar.top + dock.bar.bottom, "{long}");
             }
         }

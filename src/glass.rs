@@ -4,7 +4,6 @@
 //! Za paskiem i tak widać wyłącznie tapetę, więc rozmywamy ją sami.
 
 use crate::{shell, win};
-use serde::Serialize;
 use std::{fs, time::SystemTime};
 use windows::{
     core::{Result, HSTRING, PCWSTR, PWSTR},
@@ -14,12 +13,6 @@ use windows::{
         UI::Shell::{DesktopWallpaper, IDesktopWallpaper, DWPOS_STRETCH},
     },
 };
-
-#[derive(Serialize, Default)]
-pub struct Backdrop {
-    image: Option<String>,
-    stretch: bool,
-}
 
 /// Po czym poznajemy, że tapeta się zmieniła.
 #[derive(PartialEq, Default)]
@@ -63,16 +56,20 @@ pub fn signature() -> Signature {
     Signature(paths.map(|p| (p.clone(), fs::metadata(p).and_then(|m| m.modified()).ok())).collect())
 }
 
-/// Pomniejszona tapeta monitora, na którym leży okno. Brak obrazu oznacza jednolity kolor.
-pub fn read(hwnd: HWND) -> Backdrop {
+/// Pomniejszone tapety wszystkich monitorów, które jakąś mają: położenie, plik PNG i czy obraz jest rozciągnięty.
+/// Wymaga COM na bieżącym wątku.
+pub fn papers() -> Vec<(RECT, Vec<u8>, bool)> {
+    let Ok(wallpaper) = open() else { return Vec::new() };
+    let stretch = unsafe { wallpaper.GetPosition() }.is_ok_and(|p| p == DWPOS_STRETCH);
+    let png = |id: &HSTRING| shell::thumbnail_png(&path_for(&wallpaper, id)?).ok();
+    monitors(&wallpaper).into_iter().filter_map(|(id, monitor)| Some((monitor, png(&id)?, stretch))).collect()
+}
+
+/// To samo jako plik PNG.
+pub fn behind(hwnd: HWND) -> Option<Vec<u8>> {
     let _com = shell::Com::new();
-    let find = || {
-        let wallpaper = open().ok()?;
-        let screen = win::screen_of(hwnd)?;
-        let (id, _) = monitors(&wallpaper).into_iter().find(|(_, r)| *r == screen.monitor)?;
-        let png = shell::thumbnail_png(&path_for(&wallpaper, &id)?).ok()?;
-        let stretch = unsafe { wallpaper.GetPosition() }.is_ok_and(|p| p == DWPOS_STRETCH);
-        Some(Backdrop { image: Some(shell::data_uri(&png)), stretch })
-    };
-    find().unwrap_or_default()
+    let wallpaper = open().ok()?;
+    let screen = win::screen_of(hwnd)?;
+    let (id, _) = monitors(&wallpaper).into_iter().find(|(_, r)| *r == screen.monitor)?;
+    shell::thumbnail_png(&path_for(&wallpaper, &id)?).ok()
 }

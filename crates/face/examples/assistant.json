@@ -1,0 +1,24 @@
+[
+  { "name": "welcome", "voice": "waiting", "events": [] },
+  { "name": "thinking", "events": [{ "kind": "user", "text": "Otwórz Kalkulator i policz 23% z 1450" }] },
+  { "name": "working", "events": [
+    { "kind": "user", "text": "Otwórz Kalkulator i policz 23% z 1450" }, { "kind": "step", "text": "Otwieram „Kalkulator”" }, { "kind": "step", "text": "Piszę „1450 × 23%”" },
+    { "kind": "step", "text": "Czytam „https://www.example.com/cennik?strona=1” w przeglądarce, żeby sprawdzić cenę" }, { "kind": "step", "text": "Klikam „Oblicz”" }] },
+  { "name": "idle", "events": [
+    { "kind": "user", "text": "Ustaw okna obok siebie" }, { "kind": "step", "text": "Sprawdzam okna" }, { "kind": "think" }] },
+  { "name": "answer", "wait": 1700, "events": [
+    { "kind": "user", "text": "Co jest w tym raporcie? Napisz krótko i podaj najważniejsze liczby, bo mam za chwilę spotkanie." }, { "kind": "step", "text": "Otwieram „Raport.pdf”" }, { "kind": "step", "text": "Czytam „Raport.pdf”" },
+    { "kind": "text", "delta": "Raport opisuje **trzeci kwartał**. Najważniejsze liczby:\n\n- sprzedaż wzrosła o 12%\n- koszty spadły o 3%, głównie dzięki nowej umowie na energię, która działa od lipca\n\nCałość leży w `C:\\Raporty`.\n\n```\nsuma = 1450\n```" },
+    { "kind": "done", "ms": 4200 }] },
+  { "name": "ask", "events": [
+    { "kind": "user", "text": "Zainstaluj Notion" }, { "kind": "step", "text": "Otwieram „Terminal”" }, { "kind": "ask", "id": 3, "question": "Czy zainstalować program Notion? Pobierze się około 90 MB i Windows zapyta o zgodę administratora." }] },
+  { "name": "problem", "problem": "Konto Claude nie jest zalogowane na tym komputerze.", "events": [] },
+  { "name": "error", "wait": 1700, "events": [
+    { "kind": "user", "text": "Wyłącz sieć" }, { "kind": "step", "text": "Sprawdzam sieć" }, { "kind": "error", "message": "Nie udało się połączyć z usługą. Sprawdź internet.", "login": false }] },
+  { "name": "listening", "voice": "listening", "level": 0.6, "events": [] },
+  { "name": "speaking", "voice": "speaking", "level": 0.5, "events": [{ "kind": "user", "text": "Jaka jutro pogoda?" }, { "kind": "text", "delta": "Jutro będzie słonecznie, do czterech stopni." }] },
+  { "name": "talk-think", "voice": "thinking", "events": [{ "kind": "user", "text": "Jaka jutro pogoda?" }] },
+  { "name": "dictating", "voice": "dictating", "level": 0.7, "events": [{ "kind": "user", "text": "Cześć" }, { "kind": "done", "ms": 900 }, { "kind": "heard", "text": "zapisz spotkanie z Anią na jutro o dziesiątej i przypomnij mi godzinę wcześniej", "done": false }] },
+  { "name": "unheard", "voice": "off", "unheard": "Nie słychać mikrofonu.", "events": [{ "kind": "user", "text": "Cześć" }, { "kind": "text", "delta": "Cześć! W czym pomóc?" }, { "kind": "done", "ms": 900 }] },
+  { "name": "outside", "events": [{ "kind": "outside", "on": true, "name": "Codex" }, { "kind": "step", "text": "Przewijam stronę", "by": "Codex" }] }
+]

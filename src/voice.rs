@@ -6,7 +6,7 @@
 //! Rozmowę na żywo z OpenAI prowadzi `live.rs`; tutaj jest z niej tylko stan.
 
 use crate::{
-    agent::{Agent, LABEL},
+    agent::{panes, Agent},
     center,
     config::Config,
     live::{self, Do, Expired, Page, Session},
@@ -30,7 +30,8 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-use tauri::{async_runtime::spawn_blocking, AppHandle, Emitter, Manager, WebviewWindow};
+use crate::events::Emitter;
+use tauri::{async_runtime::spawn_blocking, AppHandle, Manager};
 use windows::{
     core::PWSTR,
     Win32::{
@@ -94,9 +95,6 @@ const RECALL: usize = 12;
 const RECALL_CHARS: usize = 200;
 const RECALL_AGE: Duration = Duration::from_secs(30 * 60);
 /// Częstszych zmian postępu pobierania i tak nie widać.
-fn lost_page() -> &'static str {
-    words::pick("Rozmowę przerwał błąd programu. Spróbuj jeszcze raz.", "The conversation was stopped by a program error. Try again.")
-}
 const LOAD_EVERY: Duration = Duration::from_millis(150);
 fn sample() -> &'static str {
     words::pick("Cześć, tak brzmię.", "Hello, this is how I sound.")
@@ -683,7 +681,7 @@ impl Mind {
 
     fn page(&mut self, talk: u32, page: Page) -> Vec<Act> {
         let Some(live) = &mut self.live else {
-            // Spóźniona strona ma puścić mikrofon.
+            // Spóźnione połączenie ma puścić mikrofon.
             return match page {
                 Page::Offer(_) | Page::Ready => vec![Act::Live(Do::Close)],
                 Page::Sound { .. } | Page::Failed(_) => vec![],
@@ -715,13 +713,6 @@ impl Mind {
                 self.live_problem = Some(message);
                 self.finish(false)
             }
-        }
-    }
-
-    fn page_lost(&mut self) -> Vec<Act> {
-        match &self.live {
-            Some(live) => self.page(live.number(), Page::Failed(lost_page().into())),
-            None => vec![],
         }
     }
 
@@ -1281,7 +1272,6 @@ enum Note {
     Owned(u32, Option<String>),
     Page(u32, Page),
     /// Padła strona, która prowadziła rozmowę na żywo.
-    PageLost,
     /// Wpisane w trakcie rozmowy na żywo.
     Typed(String),
     Quit(Sender<()>),
@@ -1521,7 +1511,6 @@ impl Conductor {
                 self.mind.codex(event)
             }
             Note::Page(talk, page) => self.mind.page(talk, page),
-            Note::PageLost => self.mind.page_lost(),
             // Rozmowa mogła się właśnie skończyć; wtedy to zwykła wiadomość dla asystenta.
             Note::Typed(text) => match self.mind.typed(text.clone()) {
                 Some(acts) => acts,
@@ -1573,12 +1562,9 @@ impl Conductor {
             }
             Act::Flush => self.listener.iter().for_each(Listener::flush),
             Act::Field { text, done } => {
-                let _ = self.app.emit_to(LABEL, "agent", json!({ "kind": "heard", "text": text, "done": done }));
+                panes::hear(&self.app, &json!({ "kind": "heard", "text": text, "done": done }));
             }
-            // Jedno zdarzenie: strony słuchają wszystkich, więc osobne dla okien docierałyby po kilka razy.
-            Act::Level(level) => {
-                let _ = self.app.emit("agent", json!({ "kind": "level", "level": level }));
-            }
+            Act::Level(level) => panes::hear(&self.app, &json!({ "kind": "level", "level": level })),
             Act::Live(act) => {
                 if matches!(act, Do::Open(_)) && !self.link.running() {
                     if let Err(live::Start::NotYet(message) | live::Start::Failed(message)) = self.connect() {
@@ -1674,7 +1660,7 @@ impl Conductor {
             }
             let event = tagged("voice", &status);
             let _ = self.app.emit("agent", &event);
-            crate::island::hear(&self.app, &event);
+            panes::hear(&self.app, &event);
         }
     }
 
@@ -1755,23 +1741,9 @@ impl Voice {
         lock(&self.status).clone()
     }
 
-    /// Czy coś może się zaraz zacząć: czekamy na hasło albo już słuchamy.
-    pub fn is_on(&self) -> bool {
-        lock(&self.status).phase != Phase::Off
-    }
-
-    pub fn is_talking(&self) -> bool {
-        matches!(lock(&self.status).phase, Phase::Connecting | Phase::Listening | Phase::Thinking | Phase::Speaking)
-    }
-
-    /// To, co mówi strona okna rozmowy na żywo.
+    /// To, co mówi połączenie rozmowy na żywo.
     pub fn page(&self, talk: u32, page: Page) {
         let _ = self.inbox.send(Note::Page(talk, page));
-    }
-
-    /// Strona po awarii wczytuje się od nowa i nie pamięta rozmowy, więc sama nie powie, że to koniec.
-    pub fn page_lost(&self) {
-        let _ = self.inbox.send(Note::PageLost);
     }
 
     /// Tekst wpisany w trakcie rozmowy na żywo. Nie czeka.
@@ -1891,7 +1863,6 @@ async fn with<T: Send + 'static>(app: AppHandle, job: impl FnOnce(&Voice, &AppHa
     spawn_blocking(move || job(&app.state::<Voice>(), &app)).await.map_err(|e| e.to_string())?
 }
 
-#[tauri::command]
 pub async fn voice_state(app: AppHandle) -> Reply<Value> {
     with(app, |voice, app| {
         let package = models::package();
@@ -1916,7 +1887,6 @@ pub async fn voice_state(app: AppHandle) -> Reply<Value> {
     .await
 }
 
-#[tauri::command]
 pub async fn voice_set(app: AppHandle, options: Options) -> Reply<()> {
     let options = Options {
         phrase: options.phrase.trim().into(),
@@ -1929,25 +1899,21 @@ pub async fn voice_set(app: AppHandle, options: Options) -> Reply<()> {
 }
 
 /// Kończy się po instalacji albo przerwaniu. Pół gigabajta pobieramy tylko na wyraźne kliknięcie.
-#[tauri::command]
-pub async fn voice_download(app: AppHandle, window: WebviewWindow) -> Reply<()> {
-    let done = with(app, |voice, app| voice.download(app)).await;
-    done.inspect_err(|reason| center::failed(&window, json!({ "failure": reason })))
+pub async fn voice_download(app: AppHandle) -> Reply<()> {
+    let done = with(app.clone(), |voice, app| voice.download(app)).await;
+    done.inspect_err(|reason| center::failed(&app, json!({ "failure": reason })))
 }
 
-#[tauri::command]
 pub fn voice_cancel(app: AppHandle) {
     if let Some(load) = lock(&app.state::<Voice>().load).as_ref() {
         load.cancel.store(true, Relaxed);
     }
 }
 
-#[tauri::command]
 pub async fn voice_remove(app: AppHandle) -> Reply<()> {
     with(app, |voice, app| voice.remove(app)).await
 }
 
-#[tauri::command]
 pub async fn voice_dictate(app: AppHandle, on: bool, keep: Option<bool>) -> Reply<()> {
     if on {
         crate::agent::awake(&app)?;
@@ -1956,7 +1922,6 @@ pub async fn voice_dictate(app: AppHandle, on: bool, keep: Option<bool>) -> Repl
 }
 
 /// Kliknięcie w kulę asystenta: rozmowa bez hasła.
-#[tauri::command]
 pub async fn voice_talk(app: AppHandle, on: bool) -> Reply<()> {
     if on {
         crate::agent::awake(&app)?;
@@ -2734,16 +2699,6 @@ mod tests {
         }
         assert_eq!((scene.0.live.as_ref().unwrap().number(), scene.0.live_problem.clone()), (2, None));
         assert_eq!(scene.act(|mind| mind.page(2, Page::Offer("o".into()))), [live(Do::Offer("o".into()))]);
-    }
-
-    #[test]
-    fn talk_ends_when_its_page_falls() {
-        let mut scene = Scene::online();
-        assert_eq!(scene.act(|mind| mind.page_lost()), []);
-        scene.connected();
-        scene.act(|mind| mind.page_lost());
-        assert_eq!((scene.phase(), scene.0.status().problem), (Phase::Waiting, Some(lost_page().into())));
-        assert!(scene.0.live.is_none());
     }
 
     #[test]

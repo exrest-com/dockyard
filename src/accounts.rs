@@ -5,7 +5,7 @@
 
 mod homes;
 
-use crate::{agent, center, center_window, github, limits, shell, Reply};
+use crate::{agent, center, github, limits, shell, Reply};
 use chat::account as claude;
 use codex::Page;
 pub use homes::Homes;
@@ -21,9 +21,10 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-use tauri::{async_runtime::spawn_blocking, AppHandle, Emitter, Manager};
+use crate::events::Emitter;
+use tauri::{async_runtime::spawn_blocking, AppHandle, Manager};
 
-/// Programy, które pozwalają na kilka kont. Te nazwy zna też strona i ustawienia (`claude-2`, `codex-1`).
+/// Programy, które pozwalają na kilka kont. Te nazwy zna też widok i ustawienia (`claude-2`, `codex-1`).
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Maker {
@@ -66,7 +67,7 @@ const RECENT: Duration = Duration::from_secs(10 * 60);
 #[derive(Default)]
 pub struct Accounts(Mutex<Desk>);
 
-/// Logowania zaczęte w limitach, najwyżej jedno na program. Trwają też wtedy, gdy nikt na nie nie patrzy, więc strona pyta o nie,
+/// Logowania zaczęte w limitach, najwyżej jedno na program. Trwają też wtedy, gdy nikt na nie nie patrzy, więc widok pyta o nie,
 /// gdy się otwiera.
 #[derive(Default)]
 struct Desk {
@@ -82,7 +83,7 @@ struct Course {
     end: Option<(Instant, Reply<u32>)>,
 }
 
-/// Jak stoi logowanie, dla strony.
+/// Jak stoi logowanie, dla widoku.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 struct Step {
     on: bool,
@@ -243,7 +244,7 @@ fn view(app: &AppHandle) -> View {
 
 /// Mówi Centrum, jak stoją logowania.
 pub fn tell(app: &AppHandle) {
-    let _ = app.emit_to(center_window::LABEL, "accounts", view(app));
+    let _ = app.emit("accounts", view(app));
 }
 
 fn add(app: &AppHandle, maker: Maker, stop: &AtomicBool) -> Reply<Option<u32>> {
@@ -314,19 +315,17 @@ fn forget_codex(app: &AppHandle, number: u32) -> Reply<()> {
     done
 }
 
-/* ---- komendy strony ---- */
+/* ---- polecenia widoku ---- */
 
 async fn aside<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Reply<T> {
     spawn_blocking(work).await.map_err(|e| e.to_string())
 }
 
-#[tauri::command]
 pub async fn accounts_state(app: AppHandle) -> Reply<View> {
     aside(move || view(&app)).await
 }
 
-/// Zaczyna logowanie. O stronie, o kodzie i o tym, jak się skończyło, mówi zdarzenie `accounts`, bo Centrum można w tym czasie zamknąć.
-#[tauri::command]
+/// Zaczyna logowanie. O stronie logowania, o kodzie i o tym, jak się skończyło, mówi zdarzenie `accounts`, bo Centrum można w tym czasie zamknąć.
 pub async fn accounts_add(app: AppHandle, kind: Maker) -> Reply<()> {
     aside(move || {
         if kind == Maker::Claude && agent::signing(&app).is_some() {
@@ -349,7 +348,6 @@ pub async fn accounts_add(app: AppHandle, kind: Maker) -> Reply<()> {
 }
 
 /// Przerywa logowanie albo chowa wiadomość o tym, jak się skończyło.
-#[tauri::command]
 pub async fn accounts_cancel(app: AppHandle, kind: Maker) -> Reply<()> {
     aside(move || {
         app.state::<Accounts>().0.lock().unwrap().stop(kind);
@@ -362,13 +360,11 @@ pub async fn accounts_cancel(app: AppHandle, kind: Maker) -> Reply<()> {
 }
 
 /// Jeszcze raz otwiera stronę logowania, gdy ktoś ją zamknął.
-#[tauri::command]
 pub async fn accounts_open(app: AppHandle, kind: Maker) -> Reply<()> {
     aside(move || view(&app).courses.get(&kind).and_then(|step| step.link.clone()).map_or(Ok(()), |link| open(&link))).await?
 }
 
 /// Wylogowuje dodane konto i usuwa jego katalog.
-#[tauri::command]
 pub async fn accounts_forget(app: AppHandle, id: String) -> Reply<()> {
     aside(move || {
         let (maker, number) = Maker::read(&id).ok_or_else(unknown)?;
@@ -461,7 +457,7 @@ mod tests {
         assert!(desk.view(Some(link)).courses[&Maker::Claude].leaving);
     }
 
-    /// Te słowa czyta ui/center-accounts.js.
+    /// Te słowa czyta `face::center::widgets::accounts`.
     #[test]
     fn the_page_gets_plain_names() {
         let mut desk = Desk::default();

@@ -1,0 +1,726 @@
+[
+ {
+  "look": {
+   "what": "files",
+   "repo": "acme/panel",
+   "path": ""
+  },
+  "data": {
+   "folder": true,
+   "branch": "main",
+   "branches": [
+    "main",
+    "faster",
+    "poprawki"
+   ],
+   "path": "",
+   "url": "https://github.com/acme/panel/tree/main",
+   "entries": [
+    {
+     "name": "docs",
+     "path": "docs",
+     "folder": true,
+     "size": null
+    },
+    {
+     "name": "src",
+     "path": "src",
+     "folder": true,
+     "size": null
+    },
+    {
+     "name": "Cargo.toml",
+     "path": "Cargo.toml",
+     "folder": false,
+     "size": 812
+    },
+    {
+     "name": "README.md",
+     "path": "README.md",
+     "folder": false,
+     "size": 4300
+    }
+   ]
+  }
+ },
+ {
+  "look": {
+   "what": "files",
+   "repo": "acme/panel",
+   "path": "README.md"
+  },
+  "data": {
+   "folder": false,
+   "branch": "main",
+   "branches": [
+    "main",
+    "faster"
+   ],
+   "path": "README.md",
+   "url": "https://github.com/acme/panel/blob/main/README.md",
+   "size": 4300,
+   "binary": false,
+   "text": "# Panel\n\nA small **panel**.\n",
+   "html": "<h1>Panel</h1>\n<p>A small <strong>panel</strong> for the shop, written in <em>Rust</em> with <code>canvas</code> and <a href=\"https://github.com/acme/shop\">another repository</a>. It stays <del>big</del> light and starts in a moment, also on a slow computer.</p>\n<h2>Building</h2>\n<div class=\"highlight highlight-source-shell\"><pre><span class=\"pl-c\"><span class=\"pl-c\">#</span> once</span>\ncargo build --release\n<span class=\"pl-k\">export</span> NAME=<span class=\"pl-s\"><span class=\"pl-pds\">\"</span>panel<span class=\"pl-pds\">\"</span></span></pre></div>\n<ul>\n<li>first thing</li>\n<li>second thing with <kbd>Ctrl</kbd>\n<ul>\n<li>inside it</li>\n</ul>\n</li>\n</ul>\n<ol start=\"3\">\n<li>third</li>\n<li>fourth</li>\n</ol>\n<ul class=\"contains-task-list\">\n<li class=\"task-list-item\"><input type=\"checkbox\" checked disabled> done</li>\n<li class=\"task-list-item\"><input type=\"checkbox\" disabled> to do</li>\n</ul>\n<blockquote>\n<p>Said by somebody.</p>\n</blockquote>\n<div class=\"markdown-alert markdown-alert-warning\"><p class=\"markdown-alert-title\"><svg></svg>Warning</p><p>Do not press this button twice.</p></div>\n<table>\n<thead><tr><th>Name</th><th align=\"right\">Size</th><th align=\"center\">State</th></tr></thead>\n<tbody><tr><td>panel</td><td align=\"right\">12</td><td align=\"center\">good</td></tr><tr><td>a longer name of a thing</td><td align=\"right\">3</td><td align=\"center\">bad</td></tr></tbody>\n</table>\n<hr>\n<details><summary>More</summary><p>Hidden words.</p></details>\n<p><img src=\"picture.png\" alt=\"A picture of the panel\"></p>",
+   "image": null,
+   "cut": false
+  }
+ },
+ {
+  "look": {
+   "what": "files",
+   "repo": "acme/panel",
+   "path": "src/panel.rs"
+  },
+  "data": {
+   "folder": false,
+   "branch": "main",
+   "branches": [
+    "main",
+    "faster"
+   ],
+   "path": "src/panel.rs",
+   "url": "https://github.com/acme/panel/blob/main/src/panel.rs",
+   "size": 1534,
+   "binary": false,
+   "text": "//! A small file.\nuse std::fmt;\n\n/// Says hello to everyone.\npub fn hello(name: &str) -> String {\n    let count = 42;\n    if name.is_empty() {\n        return \"nobody\".into();\n    }\n    format!(\"Hello, {name} {count}\")\n}\n\nstruct Point<'a> {\n\tname: &'a str,\n    sign: char, // one sign: 'x'\n}\n",
+   "html": null,
+   "image": null,
+   "cut": false
+  }
+ },
+ {
+  "look": {
+   "what": "pulls",
+   "repo": "acme/panel",
+   "state": "open"
+  },
+  "data": {
+   "items": [
+    {
+     "number": 41,
+     "title": "Draw the panel twice as fast",
+     "who": "ada",
+     "face": "",
+     "when": "2026-12-25T07:35:07Z",
+     "state": "open",
+     "ci": "good",
+     "approved": true,
+     "labels": [
+      {
+       "name": "speed",
+       "color": "0e8a16"
+      },
+      {
+       "name": "good first issue",
+       "color": "7057ff"
+      }
+     ],
+     "comments": 3,
+     "from": "faster",
+     "into": "main",
+     "url": "https://github.com/acme/panel/pull/41"
+    },
+    {
+     "number": 40,
+     "title": "Mend the shadow",
+     "who": "ada",
+     "face": "",
+     "when": "2026-12-25T07:35:07Z",
+     "state": "open",
+     "ci": "bad",
+     "approved": false,
+     "labels": [],
+     "comments": 1,
+     "from": "faster",
+     "into": "main",
+     "url": "https://github.com/acme/panel/pull/40"
+    },
+    {
+     "number": 39,
+     "title": "An idea",
+     "who": "ada",
+     "face": "",
+     "when": "2026-12-25T07:35:07Z",
+     "state": "draft",
+     "ci": null,
+     "approved": null,
+     "labels": [],
+     "comments": 0,
+     "from": "faster",
+     "into": "main",
+     "url": "https://github.com/acme/panel/pull/39"
+    }
+   ],
+   "next": "x",
+   "total": 40
+  }
+ },
+ {
+  "look": {
+   "what": "pull",
+   "repo": "acme/panel",
+   "number": 41
+  },
+  "data": {
+   "number": 41,
+   "title": "Draw the panel twice as fast",
+   "who": "ada",
+   "face": "",
+   "when": "2026-12-25T07:35:07Z",
+   "state": "open",
+   "ci": "good",
+   "approved": true,
+   "labels": [
+    {
+     "name": "speed",
+     "color": "0e8a16"
+    },
+    {
+     "name": "good first issue",
+     "color": "7057ff"
+    }
+   ],
+   "comments": 3,
+   "from": "faster",
+   "into": "main",
+   "url": "https://github.com/acme/panel/pull/41",
+   "html": "<p>It is <code>twice</code> as fast now.</p>",
+   "ended": null,
+   "ender": null,
+   "added": 3,
+   "removed": 3,
+   "commits": [
+    {
+     "sha": "0123456789abcdef0123456789abcdef01234560",
+     "title": "Draw the panel twice as fast",
+     "who": "someone",
+     "face": "",
+     "when": "2026-12-25T08:05:07Z",
+     "ci": "good",
+     "url": "https://github.com/acme/panel/commit/0"
+    },
+    {
+     "sha": "0123456789abcdef0123456789abcdef01234561",
+     "title": "Mend the shadow under the card",
+     "who": "ada",
+     "face": "",
+     "when": "2026-12-24T20:25:07Z",
+     "ci": "bad",
+     "url": "https://github.com/acme/panel/commit/1"
+    }
+   ],
+   "talk": [
+    {
+     "kind": "review",
+     "who": "someone",
+     "face": "",
+     "when": "2026-12-25T08:15:07Z",
+     "html": "<p>Looks good to me.</p>",
+     "url": "",
+     "verdict": "approved",
+     "path": null,
+     "line": null,
+     "solved": null
+    },
+    {
+     "kind": "line",
+     "who": "bob",
+     "face": "",
+     "when": "2026-12-25T08:15:07Z",
+     "html": "<p>And this line?</p>",
+     "url": "",
+     "verdict": null,
+     "path": "src/panel.rs",
+     "line": 4,
+     "solved": true
+    },
+    {
+     "kind": "review",
+     "who": "bob",
+     "face": "",
+     "when": "2026-12-25T08:15:07Z",
+     "html": "",
+     "url": "",
+     "verdict": "changes",
+     "path": null,
+     "line": null,
+     "solved": null
+    }
+   ],
+   "older": false,
+   "files": [
+    {
+     "path": "src/panel.rs",
+     "was": null,
+     "kind": "changed",
+     "added": 3,
+     "removed": 2,
+     "patch": "@@ -1,6 +1,8 @@ pub fn hello\n use std::fmt;\n \n-let count = 41;\n+let count = 42;\n+let name = \"Ada\"; // new\n if name.is_empty() {\n     return None;\n }\n@@ -20,3 +22,3 @@\n fn last() {\n-    old();\n+    fresh();\n }\n\\ No newline at end of file"
+    },
+    {
+     "path": "src/new/name.rs",
+     "was": "src/old.rs",
+     "kind": "renamed",
+     "added": 0,
+     "removed": 0,
+     "patch": null
+    },
+    {
+     "path": "docs/picture.png",
+     "was": null,
+     "kind": "added",
+     "added": 0,
+     "removed": 0,
+     "patch": null
+    },
+    {
+     "path": "gone.txt",
+     "was": null,
+     "kind": "removed",
+     "added": 0,
+     "removed": 1,
+     "patch": "@@ -1 +0,0 @@\n-bye"
+    }
+   ],
+   "more": 2,
+   "checks": [
+    {
+     "name": "test",
+     "ci": "good",
+     "about": "Build",
+     "seconds": 75,
+     "job": 11,
+     "url": "https://github.com/acme/panel/actions"
+    },
+    {
+     "name": "build",
+     "ci": "bad",
+     "about": "Build",
+     "seconds": 3725,
+     "job": 12,
+     "url": "https://github.com/acme/panel/actions"
+    },
+    {
+     "name": "lint",
+     "ci": "busy",
+     "about": "Build",
+     "seconds": null,
+     "job": null,
+     "url": "https://github.com/acme/panel/actions"
+    },
+    {
+     "name": "deploy",
+     "ci": "skipped",
+     "about": "",
+     "seconds": 0,
+     "job": null,
+     "url": "https://github.com/acme/panel/actions"
+    }
+   ]
+  }
+ },
+ {
+  "look": {
+   "what": "issues",
+   "repo": "acme/panel",
+   "state": "open"
+  },
+  "data": {
+   "items": [
+    {
+     "number": 12,
+     "title": "The panel is late",
+     "who": "bob",
+     "face": "",
+     "when": "2026-12-23T07:05:07Z",
+     "state": "open",
+     "labels": [
+      {
+       "name": "bug",
+       "color": "d73a4a"
+      }
+     ],
+     "comments": 5,
+     "url": ""
+    },
+    {
+     "number": 9,
+     "title": "A wish",
+     "who": "ada",
+     "face": "",
+     "when": "2026-12-11T11:45:07Z",
+     "state": "closed",
+     "labels": [],
+     "comments": 0,
+     "url": ""
+    }
+   ],
+   "next": null,
+   "total": 2
+  }
+ },
+ {
+  "look": {
+   "what": "issue",
+   "repo": "acme/panel",
+   "number": 12
+  },
+  "data": {
+   "number": 12,
+   "title": "The panel is late",
+   "who": "bob",
+   "face": "",
+   "when": "2026-12-23T07:05:07Z",
+   "state": "open",
+   "labels": [
+    {
+     "name": "bug",
+     "color": "d73a4a"
+    }
+   ],
+   "comments": 1,
+   "url": "",
+   "html": "",
+   "ended": null,
+   "older": true,
+   "talk": [
+    {
+     "kind": "comment",
+     "who": "ada",
+     "face": "",
+     "when": "2026-12-25T08:15:07Z",
+     "html": "<p>Seen here too.</p>",
+     "url": "",
+     "verdict": null,
+     "path": null,
+     "line": null,
+     "solved": null
+    }
+   ]
+  }
+ },
+ {
+  "look": {
+   "what": "commits",
+   "repo": "acme/panel"
+  },
+  "data": {
+   "items": [
+    {
+     "sha": "0123456789abcdef0123456789abcdef01234560",
+     "title": "Draw the panel twice as fast",
+     "who": "someone",
+     "face": "",
+     "when": "2026-12-25T08:05:07Z",
+     "ci": "good",
+     "url": "https://github.com/acme/panel/commit/0"
+    },
+    {
+     "sha": "0123456789abcdef0123456789abcdef01234561",
+     "title": "Mend the shadow under the card",
+     "who": "ada",
+     "face": "",
+     "when": "2026-12-24T20:25:07Z",
+     "ci": "bad",
+     "url": "https://github.com/acme/panel/commit/1"
+    },
+    {
+     "sha": "0123456789abcdef0123456789abcdef01234562",
+     "title": "Let the clock show seconds",
+     "who": "",
+     "face": "",
+     "when": "2026-12-24T08:45:07Z",
+     "ci": null,
+     "url": "https://github.com/acme/panel/commit/2"
+    }
+   ],
+   "next": null,
+   "total": 3
+  }
+ },
+ {
+  "look": {
+   "what": "commit",
+   "repo": "acme/panel",
+   "sha": "0123456789abcdef0123456789abcdef01234560"
+  },
+  "data": {
+   "sha": "0123456789abcdef0123456789abcdef01234560",
+   "title": "Draw the panel twice as fast",
+   "who": "someone",
+   "face": "",
+   "when": "2026-12-25T08:05:07Z",
+   "ci": "good",
+   "url": "https://github.com/acme/panel/commit/0",
+   "text": "It was slow, because everything\nwas drawn twice.",
+   "added": 3,
+   "removed": 3,
+   "files": [
+    {
+     "path": "src/panel.rs",
+     "was": null,
+     "kind": "changed",
+     "added": 3,
+     "removed": 2,
+     "patch": "@@ -1,6 +1,8 @@ pub fn hello\n use std::fmt;\n \n-let count = 41;\n+let count = 42;\n+let name = \"Ada\"; // new\n if name.is_empty() {\n     return None;\n }\n@@ -20,3 +22,3 @@\n fn last() {\n-    old();\n+    fresh();\n }\n\\ No newline at end of file"
+    },
+    {
+     "path": "src/new/name.rs",
+     "was": "src/old.rs",
+     "kind": "renamed",
+     "added": 0,
+     "removed": 0,
+     "patch": null
+    },
+    {
+     "path": "docs/picture.png",
+     "was": null,
+     "kind": "added",
+     "added": 0,
+     "removed": 0,
+     "patch": null
+    },
+    {
+     "path": "gone.txt",
+     "was": null,
+     "kind": "removed",
+     "added": 0,
+     "removed": 1,
+     "patch": "@@ -1 +0,0 @@\n-bye"
+    }
+   ],
+   "more": 0,
+   "checks": [
+    {
+     "name": "test",
+     "ci": "good",
+     "about": "Build",
+     "seconds": 75,
+     "job": 11,
+     "url": "https://github.com/acme/panel/actions"
+    },
+    {
+     "name": "build",
+     "ci": "bad",
+     "about": "Build",
+     "seconds": 3725,
+     "job": 12,
+     "url": "https://github.com/acme/panel/actions"
+    },
+    {
+     "name": "lint",
+     "ci": "busy",
+     "about": "Build",
+     "seconds": null,
+     "job": null,
+     "url": "https://github.com/acme/panel/actions"
+    },
+    {
+     "name": "deploy",
+     "ci": "skipped",
+     "about": "",
+     "seconds": 0,
+     "job": null,
+     "url": "https://github.com/acme/panel/actions"
+    }
+   ],
+   "pulls": [
+    {
+     "number": 41,
+     "title": "Draw the panel"
+    }
+   ]
+  }
+ },
+ {
+  "look": {
+   "what": "runs",
+   "repo": "acme/panel"
+  },
+  "data": {
+   "items": [
+    {
+     "id": 1,
+     "title": "Draw the panel twice as fast",
+     "name": "Checks",
+     "branch": "main",
+     "who": "someone",
+     "face": "",
+     "when": "2026-12-25T07:45:07Z",
+     "event": "push",
+     "ci": "good",
+     "seconds": 134,
+     "number": 101,
+     "url": "https://github.com/acme/panel/actions/runs/1"
+    },
+    {
+     "id": 2,
+     "title": "Draw the panel twice as fast",
+     "name": "Checks",
+     "branch": "main",
+     "who": "someone",
+     "face": "",
+     "when": "2026-12-25T07:45:07Z",
+     "event": "pull_request",
+     "ci": "bad",
+     "seconds": 134,
+     "number": 102,
+     "url": "https://github.com/acme/panel/actions/runs/2"
+    },
+    {
+     "id": 3,
+     "title": "Draw the panel twice as fast",
+     "name": "Checks",
+     "branch": "main",
+     "who": "someone",
+     "face": "",
+     "when": "2026-12-25T07:45:07Z",
+     "event": "push",
+     "ci": "busy",
+     "seconds": null,
+     "number": 103,
+     "url": "https://github.com/acme/panel/actions/runs/3"
+    },
+    {
+     "id": 4,
+     "title": "Draw the panel twice as fast",
+     "name": "Checks",
+     "branch": "main",
+     "who": "someone",
+     "face": "",
+     "when": "2026-12-25T07:45:07Z",
+     "event": "schedule",
+     "ci": null,
+     "seconds": 134,
+     "number": 104,
+     "url": "https://github.com/acme/panel/actions/runs/4"
+    }
+   ],
+   "next": null,
+   "total": 4
+  }
+ },
+ {
+  "look": {
+   "what": "run",
+   "repo": "acme/panel",
+   "id": 2
+  },
+  "data": {
+   "id": 2,
+   "title": "Draw the panel twice as fast",
+   "name": "Checks",
+   "branch": "main",
+   "who": "someone",
+   "face": "",
+   "when": "2026-12-25T07:45:07Z",
+   "event": "push",
+   "ci": "bad",
+   "seconds": 134,
+   "number": 102,
+   "url": "https://github.com/acme/panel/actions/runs/2",
+   "sha": "0123456789abcdef0123456789abcdef01234560",
+   "jobs": [
+    {
+     "id": 11,
+     "name": "test",
+     "ci": "good",
+     "when": "2026-12-25T07:45:07Z",
+     "seconds": 75,
+     "url": "",
+     "steps": [
+      {
+       "name": "Set up",
+       "ci": "good",
+       "seconds": 2
+      }
+     ]
+    },
+    {
+     "id": 12,
+     "name": "build",
+     "ci": "bad",
+     "when": "2026-12-25T07:45:07Z",
+     "seconds": 50,
+     "url": "",
+     "steps": [
+      {
+       "name": "Set up",
+       "ci": "good",
+       "seconds": 2
+      },
+      {
+       "name": "Build",
+       "ci": "bad",
+       "seconds": 40
+      },
+      {
+       "name": "Save",
+       "ci": "skipped",
+       "seconds": null
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "look": {
+   "what": "log",
+   "repo": "acme/panel",
+   "job": 12,
+   "title": "build",
+   "url": "https://github.com/acme/panel/actions"
+  },
+  "data": {
+   "text": "##[group]Run cargo build\ncargo build --release\n##[endgroup]\n   Compiling panel v0.1.0\n##[warning]unused variable: count\n##[error]expected one of the signs, found nothing\nProcess completed with exit code 101.",
+   "cut": true
+  }
+ },
+ {
+  "look": {
+   "what": "releases",
+   "repo": "acme/panel"
+  },
+  "data": {
+   "items": [
+    {
+     "tag": "v1.2.0",
+     "name": "Faster",
+     "who": "someone",
+     "face": "",
+     "when": "2026-12-25T02:25:07Z",
+     "html": "<ul><li>twice as fast</li></ul>",
+     "draft": false,
+     "pre": false,
+     "latest": true,
+     "url": "",
+     "assets": [
+      {
+       "name": "panel.exe",
+       "size": 8400000,
+       "downloads": 21,
+       "url": "https://github.com/x"
+      }
+     ]
+    },
+    {
+     "tag": "v1.1.0",
+     "name": "v1.1.0",
+     "who": "someone",
+     "face": "",
+     "when": "2026-12-19T03:05:07Z",
+     "html": "",
+     "draft": false,
+     "pre": true,
+     "latest": false,
+     "url": "",
+     "assets": []
+    }
+   ],
+   "next": null,
+   "total": 2
+  }
+ }
+]

@@ -6,7 +6,7 @@ mod nurse;
 mod swap;
 mod version;
 
-use crate::{center_window, dock::Dock, spare, win::{self, Cover}, Reply};
+use crate::{center_window, dock::Dock, win::{self, Cover}, Reply};
 use github::{Bounds, Gh, Release, Trouble};
 use serde::Serialize;
 use std::{
@@ -22,7 +22,8 @@ use std::{
 use notes::Note;
 pub use nurse::alive;
 use swap::{explain, Place};
-use tauri::{async_runtime::spawn_blocking, AppHandle, Emitter, Manager};
+use crate::events::Emitter;
+use tauri::{async_runtime::spawn_blocking, AppHandle, Manager};
 use version::Version;
 
 const REPO: &str = "exrest-com/dockyard";
@@ -158,9 +159,9 @@ impl Board {
 /// Po aktualizacji samo otwiera się Centrum z listą zmian. W trakcie gry na pełnym ekranie, także na drugim monitorze,
 /// niczego nie zasłania i nie zabiera klawiatury: lista czeka wtedy na następne otwarcie.
 fn welcome(app: &AppHandle) {
-    /// Pierwsza strona pokazuje się zwykle po sekundzie.
+    /// Pierwszy widok pokazuje się zwykle po sekundzie.
     const PATIENCE: Duration = Duration::from_secs(20);
-    spare::note(app, center_window::LABEL, serde_json::json!({ "news": true }));
+    center_window::note(app, serde_json::json!({ "news": true }));
     let app = app.clone();
     thread::spawn(move || {
         let since = Instant::now();
@@ -215,7 +216,7 @@ fn change<T>(app: &AppHandle, how: impl FnOnce(&mut Board) -> T) -> T {
 
 /// Dostaje stan spod blokady, więc wiadomości idą w kolejności zmian.
 fn tell(app: &AppHandle, board: &Board) {
-    let _ = app.emit_to(center_window::LABEL, "update", board.view());
+    let _ = app.emit("update", board.view());
 }
 
 fn look() -> Reply<Option<Found>> {
@@ -299,7 +300,6 @@ fn say(trouble: Trouble) -> String {
     }
 }
 
-#[tauri::command]
 pub async fn update_state(app: AppHandle) -> View {
     let state = app.state::<Update>();
     let board = state.board.lock().unwrap();
@@ -310,17 +310,14 @@ pub async fn update_state(app: AppHandle) -> View {
 }
 
 /// Co jest w tej wersji i we wcześniejszych. Bez sieci.
-#[tauri::command]
 pub async fn update_history() -> Vec<Note> {
     notes::kept(VERSION)
 }
 
-#[tauri::command]
 pub async fn update_check(app: AppHandle) -> Reply<()> {
     spawn_blocking(move || check(&app, true)).await.map(drop).map_err(|e| e.to_string())
 }
 
-#[tauri::command]
 pub async fn update_install(app: AppHandle) -> Reply<()> {
     if cfg!(debug_assertions) {
         return Err(words::pick("Wersja do prób się nie aktualizuje.", "A test version does not update.").into());

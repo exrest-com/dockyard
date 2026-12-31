@@ -10,7 +10,8 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-use tauri::{AppHandle, Emitter, Listener, Manager};
+use crate::events::Emitter;
+use tauri::{AppHandle, Listener, Manager};
 
 /// Zmiana, o którą prosi człowiek. Bez wartości: następna z kolei.
 #[derive(Clone, Copy)]
@@ -85,7 +86,7 @@ fn popup_open(app: &AppHandle) -> bool {
     *app.state::<Dock>().popup.lock().unwrap() == Some(Popup::Music)
 }
 
-/// O otwarciu i zamknięciu okienka mówią zdarzenia, które i tak dostają strony.
+/// O otwarciu i zamknięciu okienka mówią zdarzenia.
 pub(super) fn start(shared: &Arc<Shared>) {
     for event in ["open", "close"] {
         let shared = shared.clone();
@@ -125,7 +126,7 @@ impl Shared {
         let now = self.modes();
         if *told != now {
             *told = now.clone();
-            let _ = self.app.emit_to(Popup::Music.shape().0, "music-modes", now);
+            let _ = self.app.emit("music-modes", now);
         }
     }
 
@@ -164,7 +165,6 @@ impl Shared {
 
 /// Losowa kolejność i powtarzanie w tym, co pokazuje okienko. Zmiany przychodzą zdarzeniem `music-modes`.
 /// Strona pyta, gdy człowiek wraca do okienka, więc to też chwila na kolejną próbę z Aeri.
-#[tauri::command]
 pub async fn music_modes(app: AppHandle) -> View {
     let shared = app.state::<Music>().shared.clone();
     let heard = shared.clone();
@@ -233,5 +233,15 @@ mod tests {
         assert_eq!(Change::Repeat(Some(Repeat::All)).goal(now), Some(Goal::Repeat(Repeat::All)));
         assert_eq!(Change::Shuffle(None).goal(Modes::default()), None, "nie wiadomo, co przełączyć");
         assert_eq!(Change::Shuffle(Some(true)).goal(Modes::default()), Some(Goal::Shuffle(true)));
+    }
+
+    #[test]
+    fn the_popup_reads_the_modes() {
+        for stage in [Stage::Waiting, Stage::Ready, Stage::Off, Stage::Strange] {
+            let view = View { id: Some("a".into()), can: Can { shuffle: true, repeat: false }, modes: Modes { shuffle: Some(true), repeat: Some(Repeat::One) }, remote: Some(stage) };
+            let read = crate::bars::to::<face::music::card::Modes>(&view).unwrap();
+            assert!(read.id.as_deref() == Some("a") && read.can.shuffle && !read.can.repeat && read.shuffle == Some(true) && read.repeat == Some(face::music::card::Again::One));
+            assert_eq!(read.remote, Some(format!("{stage:?}").to_lowercase()));
+        }
     }
 }

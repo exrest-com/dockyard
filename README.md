@@ -2,7 +2,7 @@
 
 <p align="center">
   Replaces the taskbar and adds what Windows is missing.<br>
-  One file, 7 MB, written in Rust.
+  One file, 20 MB, written in Rust.
 </p>
 
 <p align="center">
