@@ -2,7 +2,7 @@
 
 <p align="center">
   Zastępuje pasek zadań i dokłada to, czego w Windows brakuje.<br>
-  Jeden plik, 7 MB, napisany w Ruście.
+  Jeden plik, 20 MB, napisany w Ruście.
 </p>
 
 <p align="center">

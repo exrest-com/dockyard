@@ -2,10 +2,10 @@
 //! lista otwartych okien pogrupowana według aplikacji i stan dźwięku, sieci i baterii.
 
 use crate::{
-    autohide, browsers,
+    autohide, bars, browsers,
     config::{Item, Store},
     edge::{self, Strip},
-    glass, limits, look, music, native, notices, openbot, own, page,
+    glass, limits, look, music, native, notices, openbot, own,
     pill::{self, Pills},
     shell::{self, Com},
     style::Edge,
@@ -21,7 +21,8 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-use tauri::{AppHandle, Emitter, Manager};
+use crate::events::Emitter;
+use tauri::{AppHandle, Manager};
 use windows::{
     core::{w, BOOL, PWSTR},
     Networking::Connectivity::NetworkInformation,
@@ -55,7 +56,7 @@ use windows::{
 const HEIGHT: f64 = 48.0; // gdy system nie rezerwuje miejsca na pasek
 const TICK: Duration = Duration::from_millis(50);
 const PING_EVERY: u32 = 20; // co sekundę
-const GREET_EVERY: u32 = 3; // nową stronę pytamy częściej, bo na nią czeka cały pasek
+const GREET_EVERY: u32 = 3; // nowe okno pytamy częściej, bo na nie czeka cały pasek
 const MISSED_LIMIT: u32 = 6; // po tylu sekundach ciszy wraca pasek systemowy
 const GIVE_UP: u32 = 120;
 
@@ -113,7 +114,7 @@ impl Taskbar {
         shift.number
     }
 
-    /// Pasek rusza za `leave`, żeby jego strona zdążyła zjechać z ekranu. Starsza zmiana nie popędza nowszej.
+    /// Pasek rusza za `leave`, żeby zdążył zjechać z ekranu. Starsza zmiana nie popędza nowszej.
     pub fn depart(&self, number: u32, leave: Duration) {
         let mut shift = self.shift.lock().unwrap();
         if shift.number == number {
@@ -130,7 +131,7 @@ impl Taskbar {
         (false, shift.from.take().map(|_| shift.number))
     }
 
-    /// Czy ogłoszona zmiana układu jeszcze czeka, aż strony zjadą z ekranu.
+    /// Czy ogłoszona zmiana układu jeszcze czeka, aż pasek i dok zjadą z ekranu.
     pub fn waits(&self) -> bool {
         self.shift.lock().unwrap().from.is_some()
     }
@@ -152,14 +153,14 @@ pub fn start(app: AppHandle) {
     thread::spawn(move || run(app));
 }
 
-/// Okno paska na jednym monitorze wraz z informacją, czy jego strona odpowiada.
+/// Okno paska na jednym monitorze wraz z informacją, czy odpowiada.
 struct Panel {
     hwnd: HWND,
     label: String,
     ready: bool,
     /// Ile kolejnych pytań „żyjesz?” zostało bez odpowiedzi.
     missed: u32,
-    /// Czy pasek jest na ekranie. Strona sama tego nie wie, a schowana nie powinna niczym ruszać.
+    /// Czy pasek jest na ekranie. Schowany niczym nie rusza.
     shown: bool,
     /// Miejsce u góry ekranu; na dole wystarcza to po pasku systemowym.
     strip: Strip,
@@ -167,7 +168,6 @@ struct Panel {
 
 impl Panel {
     fn show(&mut self, app: &AppHandle, on: bool) {
-        win::set_visible(self.hwnd, on);
         {
             let bar = app.state::<Taskbar>();
             let mut shown = bar.shown.lock().unwrap();
@@ -178,7 +178,7 @@ impl Panel {
             }
         }
         if std::mem::replace(&mut self.shown, on) != on {
-            let _ = app.emit_to(&self.label, "shown", on);
+            bars::show_panel(app, &self.label, on);
             limits::look(app);
             openbot::look(app);
             notices::look(app);
@@ -189,7 +189,7 @@ impl Panel {
         self.ready && self.missed < MISSED_LIMIT
     }
 
-    /// Odpowiedź na „żyjesz?” albo jej brak. `held` znaczy, że zdarzenia do stron teraz czekają i cisza nic nie mówi.
+    /// Odpowiedź na „żyjesz?” albo jej brak. `held` znaczy, że na odpowiedź jest jeszcze za wcześnie.
     fn hear(&mut self, answered: bool, held: bool) {
         if answered {
             (self.ready, self.missed) = (true, 0);
@@ -199,7 +199,7 @@ impl Panel {
     }
 }
 
-/// Na których monitorach stoi nasz pasek. Każdy liczy się osobno: nowy monitor albo zawieszona strona nie zabiera pasków z pozostałych.
+/// Na których monitorach stoi nasz pasek. Każdy liczy się osobno: nowy monitor albo milczące okno nie zabiera pasków z pozostałych.
 fn stands(ready: impl IntoIterator<Item = bool>, natives: usize, allowed: bool) -> Vec<bool> {
     let mut ready = ready.into_iter();
     (0..natives).map(|_| ready.next().unwrap_or(false) && allowed).collect()
@@ -225,8 +225,8 @@ fn run(app: AppHandle) {
         let natives = native::bars();
         while panels.len() < natives.len() {
             match create_panel(&app, panels.len()) {
-                Ok(panel) => panels.push(panel),
-                Err(_) => break,
+                Some(panel) => panels.push(panel),
+                None => break,
             }
         }
 
@@ -236,11 +236,11 @@ fn run(app: AppHandle) {
                 continue;
             }
             let answered = bar.alive.lock().unwrap().remove(&panel.label);
-            panel.hear(answered, !round || crate::files::is_dragging() || crate::menu_open());
-            let _ = app.emit_to(&panel.label, "ping", ()); // tylko paski, a nie wszystkie okna
+            panel.hear(answered, !round);
+            bars::ping(&app, &panel.label);
         }
         if round {
-            // Strona padła na dobre. Oddajemy pasek systemowy i kończymy, żeby dało się program normalnie uruchomić od nowa.
+            // Wątek okien padł na dobre. Oddajemy pasek systemowy i kończymy, żeby dało się program normalnie uruchomić od nowa.
             // Paski odłączonych monitorów się nie liczą, a kopiowanie plików i instalowanie mają się najpierw skończyć.
             let silent = panels.iter().take(natives.len()).any(|p| p.ready && p.missed > GIVE_UP);
             if silent && crate::files::finished().and_then(|_| crate::install::idle(&app)).is_ok() {
@@ -305,7 +305,7 @@ fn run(app: AppHandle) {
                     covers[i] = win::cover(&spot, &screen.monitor);
                     let covered = island && covers[i] == Cover::Window;
                     if pills.cover(&panel.label, covered) {
-                        let _ = app.emit_to(&panel.label, "covered", covered);
+                        bars::cover(&app, &panel.label, covered);
                     }
                 }
                 // Start wychodzi na wierzch po kliknięciu, a pigułka ma leżeć na jego dole.
@@ -361,24 +361,10 @@ fn drain_messages() {
     }
 }
 
-fn create_panel(app: &AppHandle, index: usize) -> tauri::Result<Panel> {
+fn create_panel(app: &AppHandle, index: usize) -> Option<Panel> {
     let label = format!("panel-{index}");
-    let window = page::window(app, &label, "panel.html")
-        .title(words::pick("Pasek", "Bar"))
-        .decorations(false)
-        .transparent(true)
-        .shadow(false)
-        .resizable(false)
-        .focusable(false)
-        .focused(false)
-        .skip_taskbar(true)
-        .always_on_top(true)
-        .visible(false)
-        .build()?;
-    let hwnd = HWND(window.hwnd()?.0);
-    win::make_overlay(hwnd, false);
-    win::make_bare(&window)?;
-    Ok(Panel { hwnd, label, ready: false, missed: 0, shown: false, strip: Strip::new(edge::Side::Top) })
+    let hwnd = bars::open_panel(app, &label)?;
+    Some(Panel { hwnd, label, ready: false, missed: 0, shown: false, strip: Strip::new(edge::Side::Top) })
 }
 
 /// Pas ekranu zarezerwowany na pasek systemowy o wysokości `system`. Na dole może stać coś jeszcze, choćby nasz dok,
@@ -600,7 +586,17 @@ fn read_network() -> &'static str {
 mod tests {
     use super::*;
 
-    /// Nowy monitor albo zawieszona strona nie zdejmuje paska z pozostałych.
+    #[test]
+    fn the_bar_and_the_dock_understand_what_is_open() {
+        let group = Group { target: "a.exe".into(), name: "A".into(), windows: vec![Win { id: 5, title: "Okno".into() }], active: true };
+        let status = Status { volume: Some(40), muted: true, network: "wifi", battery: Some(80), charging: true };
+        let (bar, dock) = (bars::to::<face::panel::Group>(&group).unwrap(), bars::to::<face::dock::Group>(&group).unwrap());
+        assert!(bar.windows[0].title == "Okno" && bar.active && dock.target == "a.exe" && dock.active);
+        let heard = bars::to::<face::panel::Status>(&Some(status)).unwrap();
+        assert_eq!((heard.volume, heard.muted, heard.network.as_str(), heard.battery, heard.charging), (Some(40), true, "wifi", Some(80), true));
+    }
+
+    /// Nowy monitor albo milczące okno nie zdejmuje paska z pozostałych.
     #[test]
     fn every_monitor_counts_on_its_own() {
         assert_eq!(stands([true, false], 2, true), [true, false]);
@@ -610,9 +606,9 @@ mod tests {
         assert!(stands([true], 0, true).is_empty());
     }
 
-    /// Otwarte menu i przeciąganie plików wstrzymują zdarzenia, więc strona nie ma jak odpowiedzieć.
+    /// Między pytaniami nie ma jeszcze na co odpowiadać.
     #[test]
-    fn silence_counts_only_when_the_page_could_answer() {
+    fn silence_counts_only_when_the_bar_could_answer() {
         let mut panel = Panel { hwnd: HWND::default(), label: "panel-0".into(), ready: false, missed: 0, shown: false, strip: Strip::new(edge::Side::Top) };
         assert!(!panel.healthy());
         panel.hear(true, false);

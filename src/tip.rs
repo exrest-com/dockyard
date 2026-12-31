@@ -1,85 +1,64 @@
-//! Podpowiedzi przy pasku, półce i doku. Te okna są za niskie, żeby zmieścić dymek, więc rysuje go osobne okno:
-//! nie zabiera klawiatury, przepuszcza kliknięcia, powstaje przy pierwszej podpowiedzi i znika, gdy długo żadnej nie ma.
-//! W pozostałych oknach dymek rysuje sama strona (ui/tips.js), która decyduje też, kiedy go pokazać.
+//! Podpowiedzi okien, które rysujemy sami. Dymek jest osobnym oknem, bo pasek i dok są za niskie, żeby go zmieścić:
+//! nie zabiera klawiatury i przepuszcza kliknięcia. Kiedy go pokazać, decyduje to okno, nad którym stoi kursor
+//! (`crates/canvas/src/stage.rs`).
 
 use crate::{
     dock::Dock,
     edge::Side,
-    overlay,
+    faces,
     preview::{self, Area, Place},
-    spare,
     win::{self, contains, Screen},
-    PopupTurn,
+    Popup,
 };
-use serde::Serialize;
+use canvas::host::Spec;
+use face::tip::{size, Bubble, ROOM};
 use std::{
-    sync::{
-        mpsc::{channel, Receiver, RecvTimeoutError, Sender},
-        Mutex,
-    },
+    sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender},
     thread,
     time::Duration,
 };
-use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
-use windows::Win32::Foundation::{HWND, RECT};
+use tauri::{AppHandle, Manager};
+use windows::Win32::{
+    Foundation::{HWND, POINT, RECT},
+    UI::WindowsAndMessaging::GetWindowRect,
+};
 
-/// Tak nazywa się też strona: ui/tip.html.
-pub const LABEL: &str = "tip";
-/// Miejsce na dymek, w pikselach CSS. Okno przycinamy potem do samego dymku.
-const SIZE: (f64, f64) = (340.0, 260.0);
-/// Tyle dookoła dymku zajmuje jego cień.
-const SHADOW: i32 = 14;
-/// Co tyle sprawdzamy, czy kursor nie odszedł. Strona zwykle powie o tym pierwsza.
+const LABEL: &str = "tip";
+/// Między paskiem a dymkiem i od brzegu ekranu, w pikselach CSS.
+const GAP: f64 = 8.0;
+const EDGE: f64 = 6.0;
+/// To samo w okienku i w oknie: od elementu i od brzegu karty.
+const NEAR: f64 = 7.0;
+const RIM: f64 = 5.0;
+/// Przy szerszym elemencie dymek trzyma się kursora.
+const WIDE: f64 = 220.0;
+/// Co tyle sprawdzamy, czy kursor nie odszedł. Okno pod nim zwykle powie o tym pierwsze.
 const TICK: Duration = Duration::from_millis(200);
 /// Dłuższych podpowiedzi nie ma, a tytuł okna może być dowolny.
 const LONGEST: usize = 600;
 
-#[derive(Clone, Debug, PartialEq, Serialize)]
-pub struct View {
-    number: u32,
-    text: String,
-    side: Side,
-    /// Środek przycisku, liczony od rogu okna podpowiedzi, i rozmiar tego okna; w pikselach CSS.
-    x: f64,
-    y: f64,
-    width: f64,
-    height: f64,
-}
-
 enum Event {
     Show { panel: isize, area: Area, text: String },
-    Drawn { number: u32, frame: Area },
     Hide,
 }
 
-pub struct Tips {
-    events: Sender<Event>,
-    /// Dla strony, która dopiero się wczytała.
-    view: Mutex<Option<View>>,
-}
-
-struct Open {
-    number: u32,
-    panel: HWND,
-    area: RECT,
-    scale: f64,
-}
+pub struct Tips(Sender<Event>);
 
 struct Host {
     app: AppHandle,
-    number: u32,
-    open: Option<Open>,
+    /// Okno i jego przycisk, nad którym jest dymek.
+    open: Option<(HWND, RECT)>,
 }
 
 pub fn start(app: AppHandle) {
     let (sender, events) = channel();
-    app.manage(Tips { events: sender, view: Mutex::default() });
-    thread::spawn(move || Host { app, number: 0, open: None }.run(events));
+    app.manage(Tips(sender));
+    thread::spawn(move || Host { app, open: None }.run(events));
 }
 
 fn send(app: &AppHandle, event: Event) {
     if let Some(tips) = app.try_state::<Tips>() {
-        let _ = tips.events.send(event);
+        let _ = tips.0.send(event);
     }
 }
 
@@ -87,27 +66,9 @@ pub fn hide(app: &AppHandle) {
     send(app, Event::Hide);
 }
 
-#[tauri::command]
-pub fn tip_show(window: WebviewWindow, text: String, area: Area) {
-    if let Ok(panel) = window.hwnd() {
-        send(window.app_handle(), Event::Show { panel: panel.0 as isize, area, text: text.chars().take(LONGEST).collect() });
-    }
-}
-
-#[tauri::command]
-pub fn tip_hide(app: AppHandle) {
-    hide(&app);
-}
-
-#[tauri::command]
-pub fn tip_state(tips: State<Tips>) -> Option<View> {
-    tips.view.lock().unwrap().clone()
-}
-
-/// Strona narysowała dymek w tym miejscu okna.
-#[tauri::command]
-pub fn tip_drawn(app: AppHandle, number: u32, frame: Area) {
-    send(&app, Event::Drawn { number, frame });
+/// Podpowiedź do miejsca w oknie paska albo doku.
+pub fn over(app: &AppHandle, panel: HWND, area: impl Into<Area>, text: String) {
+    send(app, Event::Show { panel: panel.0 as isize, area: area.into(), text: text.chars().take(LONGEST).collect() });
 }
 
 impl Host {
@@ -126,93 +87,112 @@ impl Host {
             };
             match event {
                 Some(Event::Show { panel, area, text }) => self.show(panel, area, text),
-                Some(Event::Drawn { number, frame }) => self.reveal(number, frame),
                 Some(Event::Hide) => self.close(),
                 // Pasek chowa się pod filmem albo grą także wtedy, gdy mysz stoi w miejscu.
-                None if self.open.as_ref().is_some_and(|open| !win::is_visible(open.panel) || !preview::cursor().is_some_and(|at| contains(&open.area, at))) => self.close(),
+                None if self.open.as_ref().is_some_and(|(panel, area)| !win::is_visible(*panel) || !preview::cursor().is_some_and(|at| contains(area, at))) => self.close(),
                 None => {}
             }
         }
     }
 
-    fn window(&self) -> Option<HWND> {
-        self.app.get_webview_window(LABEL)?.hwnd().ok().map(|hwnd| HWND(hwnd.0))
-    }
-
     fn show(&mut self, panel: isize, area: Area, text: String) {
+        if let Some(card) = card(&self.app, HWND(panel as _)) {
+            let area = area.at((card.window.left, card.window.top), card.screen.scale);
+            let at = preview::cursor();
+            return self.put(panel, area, text, move |size| inside(size, &area, at, &card));
+        }
         // Otwarte okienko albo podgląd okien mówi więcej, a dymek by je zasłaniał.
-        let busy = self.app.state::<Dock>().popup.lock().unwrap().is_some() || self.app.get_webview_window(preview::LABEL).and_then(|window| window.hwnd().ok()).is_some_and(|hwnd| win::is_visible(HWND(hwnd.0)));
+        let busy = self.app.state::<Dock>().popup.lock().unwrap().is_some() || faces::hwnd(&self.app, preview::LABEL).is_some_and(win::is_visible);
         let Some(Place { area, bar, side, screen }) = preview::locate(&self.app, panel, area).filter(|_| !busy) else { return self.close() };
-        let made = {
-            let turn = self.app.state::<PopupTurn>();
-            let _turn = turn.0.lock().unwrap();
-            spare::unused(&self.app, LABEL);
-            match self.app.get_webview_window(LABEL) {
-                Some(_) => Ok(()),
-                None => overlay(&self.app, LABEL, words::pick("Podpowiedź", "Tooltip"), SIZE, true).map(drop),
-            }
-        };
-        if let Err(e) = made {
-            return eprintln!("podpowiedź: {e}");
-        }
-        let Some(hwnd) = self.window() else { return };
-        self.number = self.number.wrapping_add(1);
-        let place = place(side, &area, &bar, &screen);
-        if self.open.is_none() {
-            win::set_visible(hwnd, false);
-        }
-        // Na monitorze o innej skali Windows sam zmienia rozmiar przenoszonego okna, stąd drugi raz.
-        win::place(hwnd, &place);
-        win::place(hwnd, &place);
-        let css = |px: i32| px as f64 / screen.scale;
-        let view = View {
-            number: self.number,
-            text,
-            side,
-            x: css((area.left + area.right) / 2 - place.left),
-            y: css((area.top + area.bottom) / 2 - place.top),
-            width: css(place.right - place.left),
-            height: css(place.bottom - place.top),
-        };
-        self.open = Some(Open { number: self.number, panel: HWND(panel as _), area, scale: screen.scale });
-        *self.app.state::<Tips>().view.lock().unwrap() = Some(view.clone());
-        let _ = self.app.emit_to(LABEL, "tip", view);
+        self.put(panel, area, text, move |size| place(side, size, &area, &bar, &screen));
     }
 
-    fn reveal(&mut self, number: u32, frame: Area) {
-        let (Some(open), Some(hwnd)) = (self.open.as_ref().filter(|open| open.number == number), self.window()) else { return };
-        let (r, room) = (frame.at((0, 0), open.scale), (SHADOW as f64 * open.scale).round() as i32);
-        win::clip(hwnd, &RECT { left: r.left - room, top: r.top - room, right: r.right + room, bottom: r.bottom + room });
-        if !win::is_visible(hwnd) {
-            win::raise(hwnd);
-        }
+    fn put(&mut self, panel: isize, area: RECT, text: String, place: impl FnOnce((f64, f64)) -> RECT + Send + 'static) {
+        let spec = Spec { ghost: true, ..Spec::overlay(LABEL, words::pick("Podpowiedź", "Tooltip"), RECT::default()) };
+        let Some(hwnd) = faces::open(&self.app, spec, Bubble::default) else { return };
+        self.open = Some((HWND(panel as _), area));
+        let hwnd = hwnd.0 as isize;
+        faces::post(&self.app, move |host| {
+            let size = size(&text, &host.gfx.words);
+            let place = place((size.w.into(), size.h.into()));
+            let now = host.now();
+            // Na monitorze o innej skali Windows sam zmienia rozmiar przenoszonego okna, stąd drugi raz.
+            win::place(HWND(hwnd as _), &place);
+            win::place(HWND(hwnd as _), &place);
+            host.with::<Bubble, _>(LABEL, |stage| stage.view.say(&text, now));
+            host.show(LABEL, true);
+            win::raise(HWND(hwnd as _));
+        });
     }
 
     fn close(&mut self) {
-        self.app.state::<Tips>().view.lock().unwrap().take();
-        if self.open.take().is_none() {
-            return;
+        if self.open.take().is_some() {
+            faces::post(&self.app, |host| host.show(LABEL, false));
         }
-        if let Some(hwnd) = self.window() {
-            win::set_visible(hwnd, false);
-        }
-        spare::unused(&self.app, LABEL);
     }
 }
 
-/// Okno stoi przy pasku i nie wychodzi poza monitor. Dymek na środek przycisku ustawia w nim strona.
-fn place(side: Side, area: &RECT, bar: &RECT, Screen { monitor, scale, .. }: &Screen) -> RECT {
+/// Okienko albo okno, w którym jest element z podpowiedzią.
+struct Card {
+    window: RECT,
+    /// To, co z niego widać.
+    seen: RECT,
+    screen: Screen,
+}
+
+/// `None` dla paska, półki i doku: tam dymek staje obok okna, a nie w nim.
+fn card(app: &AppHandle, hwnd: HWND) -> Option<Card> {
+    let label = faces::label(app, hwnd)?;
+    if label.starts_with("panel-") || label == "bar" || label.starts_with("bar-") {
+        return None;
+    }
+    let mut window = RECT::default();
+    unsafe { GetWindowRect(hwnd, &mut window) }.ok()?;
+    let screen = win::screen_of(hwnd)?;
+    let popup = Popup::ALL.iter().any(|popup| popup.shape().0 == label && *popup != Popup::Launchpad);
+    let (x, y) = if popup { Popup::ROOM } else { (0.0, 0.0) };
+    let px = |v: f64| (v * screen.scale).round() as i32;
+    let seen = RECT { left: window.left + px(x), top: window.top + px(y), right: window.right - px(x), bottom: window.bottom - px(y) };
+    Some(Card { window, seen, screen })
+}
+
+/// Dymek stoi nad elementem, a gdy nie ma tam miejsca, pod nim. `size` to rozmiar okna, razem z miejscem na cień.
+fn inside(size: (f64, f64), area: &RECT, cursor: Option<POINT>, Card { seen, screen, .. }: &Card) -> RECT {
+    let px = |v: f64| (v * screen.scale).round() as i32;
+    let room = px(ROOM.into());
+    let (width, height) = (px(size.0) - 2 * room, px(size.1) - 2 * room);
+    let (left, right, top, bottom) = (seen.left + px(RIM), seen.right - px(RIM), seen.top + px(RIM), seen.bottom - px(RIM));
+    let cursor = cursor.filter(|at| contains(area, *at));
+    let middle = cursor.filter(|_| area.right - area.left > px(WIDE)).map_or((area.left + area.right) / 2, |at| at.x);
+    let (above, below) = (area.top - px(NEAR) - height, area.bottom + px(NEAR));
+    let y = cursor.map_or(area.top, |at| at.y);
+    let y = if above >= top {
+        above
+    } else if below + height <= bottom {
+        below
+    } else if y + px(20.0) + height <= bottom {
+        y + px(20.0)
+    } else {
+        (y - px(12.0) - height).max(top)
+    };
+    let x = (middle - width / 2).min(right - width).max(left);
+    RECT { left: x - room, top: y - room, right: x + width + room, bottom: y + height + room }
+}
+
+/// Dymek stoi przy pasku, na środku przycisku, i nie wychodzi poza monitor. `size` to rozmiar okna, razem z miejscem na cień.
+fn place(side: Side, size: (f64, f64), area: &RECT, bar: &RECT, Screen { monitor, scale, .. }: &Screen) -> RECT {
     let px = |v: f64| (v * scale).round() as i32;
-    let (width, height) = (px(SIZE.0), px(SIZE.1));
-    let along = |middle: i32, size: i32, from: i32, to: i32| (middle - size / 2).min(to - size).max(from);
+    let (width, height, room) = (px(size.0), px(size.1), px(ROOM.into()));
+    let near = room - px(GAP); // cień wchodzi na pasek
+    let along = |middle: i32, size: i32, from: i32, to: i32| (middle - size / 2).min(to - px(EDGE) + room - size).max(from + px(EDGE) - room);
     let left = match side {
-        Side::Left => bar.right,
-        Side::Right => bar.left - width,
+        Side::Left => bar.right - near,
+        Side::Right => bar.left + near - width,
         _ => along((area.left + area.right) / 2, width, monitor.left, monitor.right),
     };
     let top = match side {
-        Side::Top => bar.bottom,
-        Side::Bottom => bar.top - height,
+        Side::Top => bar.bottom - near,
+        Side::Bottom => bar.top + near - height,
         _ => along((area.top + area.bottom) / 2, height, monitor.top, monitor.bottom),
     };
     RECT { left, top, right: left + width, bottom: top + height }
@@ -223,20 +203,44 @@ mod tests {
     use super::*;
 
     #[test]
+    fn stands_over_an_element_of_a_card_and_stays_in_it() {
+        let monitor = RECT { left: 0, top: 0, right: 2560, bottom: 1440 };
+        let window = RECT { left: 100, top: 100, right: 516, bottom: 720 };
+        let seen = RECT { left: 108, top: 110, right: 508, bottom: 710 };
+        let card = Card { window, seen, screen: Screen { monitor, work: monitor, scale: 1.0 } };
+        let size = (100.0 + 2.0 * f64::from(ROOM), 30.0 + 2.0 * f64::from(ROOM));
+        let room = ROOM as i32;
+        let bubble = |area: RECT, at: Option<POINT>| {
+            let r = inside(size, &area, at, &card);
+            (r.left + room, r.top + room, r.right - room, r.bottom - room)
+        };
+        assert_eq!(bubble(RECT { left: 300, top: 400, right: 340, bottom: 440 }, None), (270, 363, 370, 393), "nad elementem");
+        assert_eq!(bubble(RECT { left: 460, top: 120, right: 500, bottom: 160 }, None), (403, 167, 503, 197), "u góry pod nim, ale nie poza kartą");
+        let whole = RECT { left: 118, top: 120, right: 498, bottom: 700 };
+        assert_eq!(bubble(whole, Some(POINT { x: 200, y: 300 })), (150, 320, 250, 350), "przy dużym trzyma się kursora");
+        assert_eq!(bubble(whole, Some(POINT { x: 200, y: 690 })).1, 690 - 12 - 30);
+    }
+
+    #[test]
     fn stands_by_the_bar_and_never_leaves_the_monitor() {
         let monitor = RECT { left: 1920, top: 0, right: 1920 + 2560, bottom: 1440 };
         let screen = |scale| Screen { monitor, work: monitor, scale };
         let (top, low) = (RECT { bottom: 48, ..monitor }, RECT { top: 1392, ..monitor });
         let tile = |left: i32, bar: &RECT| RECT { left, right: left + 40, ..*bar };
-        let r = place(Side::Top, &tile(3000, &top), &top, &screen(1.0));
-        assert_eq!((r.left, r.top, r.right - r.left, r.bottom - r.top), (3020 - 170, 48, 340, 260));
-        let r = place(Side::Bottom, &tile(1920, &low), &low, &screen(1.5));
-        assert_eq!((r.left, r.bottom, r.right - r.left), (1920, 1392, 510));
-        assert_eq!(place(Side::Top, &tile(monitor.right - 40, &top), &top, &screen(1.0)).right, monitor.right);
+        // Sam dymek ma tu 100 na 30, a reszta to cień.
+        let size = (100.0 + 2.0 * f64::from(ROOM), 30.0 + 2.0 * f64::from(ROOM));
+        let bubble = |side, area: &RECT, bar: &RECT, scale: f64| {
+            let r = place(side, size, area, bar, &screen(scale));
+            let room = (f64::from(ROOM) * scale).round() as i32;
+            (r.left + room, r.top + room, r.right - room, r.bottom - room)
+        };
+        assert_eq!(bubble(Side::Top, &tile(3000, &top), &top, 1.0), (2970, 56, 3070, 86));
+        assert_eq!(bubble(Side::Bottom, &tile(1920, &low), &low, 1.5), (1929, 1335, 2079, 1380));
+        assert_eq!(bubble(Side::Top, &tile(monitor.right - 40, &top), &top, 1.0).2, monitor.right - 6);
         let dock = RECT { left: 1920, top: 300, right: 1990, bottom: 1100 };
-        let r = place(Side::Left, &RECT { top: 310, bottom: 360, ..dock }, &dock, &screen(1.0));
-        assert_eq!((r.left, r.top), (1990, 335 - 130));
+        assert_eq!(bubble(Side::Left, &RECT { top: 310, bottom: 360, ..dock }, &dock, 1.0), (1998, 320, 2098, 350));
         let dock = RECT { left: monitor.right - 70, right: monitor.right, ..dock };
-        assert_eq!(place(Side::Right, &RECT { top: 0, bottom: 40, ..dock }, &dock, &screen(1.0)).right, monitor.right - 70);
+        let r = bubble(Side::Right, &RECT { top: 0, bottom: 40, ..dock }, &dock, 1.0);
+        assert_eq!((r.1, r.2), (6, monitor.right - 78));
     }
 }

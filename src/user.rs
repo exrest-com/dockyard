@@ -1,7 +1,5 @@
 //! Nazwa i zdjęcie konta Windows. Ścieżki do zdjęcia trzyma rejestr pod identyfikatorem użytkownika.
 
-use base64::{prelude::BASE64_STANDARD, Engine};
-use serde::Serialize;
 use std::{fs, mem::size_of_val, path::PathBuf};
 use windows::{
     core::{w, Owned, Result, HSTRING, PWSTR},
@@ -15,26 +13,18 @@ use windows::{
     },
 };
 
-#[derive(Serialize)]
 pub struct User {
-    name: String,
-    /// Obrazek jako adres `data:`; brak oznacza, że konto nie ma zdjęcia.
-    picture: Option<String>,
+    pub name: String,
+    /// Plik ze zdjęciem; brak oznacza, że konto go nie ma.
+    pub picture: Option<Vec<u8>>,
 }
 
-#[tauri::command]
-pub async fn user() -> User {
+pub fn user() -> User {
     User { name: std::env::var("USERNAME").unwrap_or_default(), picture: picture() }
 }
 
-fn picture() -> Option<String> {
-    let path = picture_path().ok()?;
-    let kind = match path.extension()?.to_str()?.to_lowercase().as_str() {
-        "png" => "png",
-        "bmp" => "bmp",
-        _ => "jpeg",
-    };
-    Some(format!("data:image/{kind};base64,{}", BASE64_STANDARD.encode(fs::read(path).ok()?)))
+fn picture() -> Option<Vec<u8>> {
+    fs::read(picture_path().ok()?).ok()
 }
 
 fn picture_path() -> Result<PathBuf> {

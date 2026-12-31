@@ -7,7 +7,7 @@
 //! Klawisza możemy nie usłyszeć: Windows nie czeka na zajęty program, a nad oknem administratora w ogóle nas nie pyta.
 //! Otwiera wtedy swoje menu, więc patrzymy też, czy nie wyszło na wierzch, i stawiamy w jego miejscu nasze.
 
-use crate::{center::{self, Part}, dock::Dock, files, launchpad, native, report, show_popup, taskbar, win, Popup};
+use crate::{center::{self, Part}, dock::Dock, files, launchpad, native, popups, report, show_popup, taskbar, win};
 use std::{
     cell::Cell,
     sync::{
@@ -138,7 +138,7 @@ fn listen(app: &AppHandle) -> Option<u32> {
         // Osobny wątek, bo Windows czeka na odpowiedź o klawiszu, a gdy długo jej nie ma, przestaje nas pytać.
         thread::spawn(move || {
             for order in orders {
-                let menu = if launchpad::is_on(&app) { Popup::Launchpad } else { Popup::Start };
+                let menu = popups::menu(&app);
                 let opened = match order {
                     // Tam, gdzie człowiek teraz pracuje.
                     Order::Menu => show_popup(&app, menu, win::screen_of(win::front()), None).map_err(|e| e.to_string()),

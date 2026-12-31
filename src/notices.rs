@@ -1,10 +1,10 @@
 //! Powiadomienia Windows w naszym okienku. Ich treść jest prywatna: trzymamy ją tylko w pamięci i tylko wtedy, gdy
-//! widać dzwonek albo okienko. Dostaje ją wyłącznie strona `notices`, a pasek i ustawienia znają same liczby.
+//! widać dzwonek albo okienko. Dostaje ją wyłącznie okienko, a pasek i ustawienia znają same liczby.
 //! Żadne narzędzie asystenta jej nie podaje. Wyskakujące dymki dalej pokazuje sam Windows.
 
 mod source;
 
-use crate::{config::{lenient, Store}, dock::Dock, hide_popup, launch_on, pins, report, taskbar::{self, Taskbar}, win, Popup, Reply};
+use crate::{config::{lenient, Store}, dock::Dock, hide_popup, launch_on, pane::Pane, pins, report, taskbar::{self, Taskbar}, win, Popup, Reply};
 use serde::{Deserializer, Serialize};
 use source::{Access, App, Apps, Signal};
 use std::{
@@ -16,18 +16,16 @@ use std::{
     thread,
     time::{Duration, Instant, SystemTime},
 };
-use tauri::{async_runtime::spawn_blocking, AppHandle, Emitter, Manager, WebviewWindow};
-use windows::Win32::Foundation::HWND;
+use crate::events::Emitter;
+use tauri::{async_runtime::spawn_blocking, AppHandle, Manager};
 
-/// Okienko, jedyne miejsce, do którego trafia treść.
-const LABEL: &str = "notices";
 /// Programy lubią odzywać się seriami, więc chwilę zbieramy.
 const GATHER: Duration = Duration::from_millis(600);
 /// Nie pytamy Windows częściej niż co tyle.
 const PAUSE: Duration = Duration::from_secs(3);
 /// Tyle po usunięciu sprawdzamy, czy Windows naprawdę je usunął.
 const CHECK: Duration = Duration::from_secs(2);
-/// Tyle wpisów trafia na stronę.
+/// Tyle wpisów trafia do okienka.
 const MOST: usize = 200;
 const NAME: usize = 60;
 const TITLE: usize = 140;
@@ -95,7 +93,7 @@ struct Note {
 pub struct Sign {
     fresh: usize,
     total: usize,
-    number: bool,
+    pub number: bool,
 }
 
 enum Order {
@@ -105,7 +103,7 @@ enum Order {
     /// Windows zapisał, że coś przyszło.
     Changed,
     Remove(Vec<u32>),
-    /// Te, które człowiek widział, i starsze od nich, które nie zmieściły się na stronie.
+    /// Te, które człowiek widział, i starsze od nich, które nie zmieściły się w okienku.
     Clear(Vec<u32>),
     Closed,
 }
@@ -166,7 +164,7 @@ struct Board {
     seen: i64,
     /// To samo sprzed tego otwarcia, żeby okienko mogło pokazać, co jest nowe.
     marked: i64,
-    /// Strona okienka zgłosiła, że jest otwarta. Wcześniej nikt jeszcze niczego nie zobaczył.
+    /// Widok okienka zgłosił, że jest otwarty. Wcześniej nikt jeszcze niczego nie zobaczył.
     open: bool,
     asked: Option<Instant>,
 }
@@ -202,7 +200,7 @@ impl Board {
         }
     }
 
-    /// Co znika razem z tymi, które były na stronie: starsze, o których mówiła tylko liczba. Nowsze przyszło już po kliknięciu.
+    /// Co znika razem z tymi, które były w okienku: starsze, o których mówiła tylko liczba. Nowsze przyszło już po kliknięciu.
     fn up_to(&self, seen: &[u32]) -> Vec<u32> {
         let at = |toast: &Toast| (toast.when, toast.id);
         let oldest = self.left().filter(|toast| seen.contains(&toast.id)).map(at).min();
@@ -318,7 +316,7 @@ fn show(app: &AppHandle, board: &mut Board) {
         *known != view && { known.clone_from(&view); true }
     };
     if changed {
-        let _ = app.emit_to(LABEL, "notices", view);
+        let _ = app.emit("notices", view);
     }
     let (fresh, total) = (board.fresh(), board.left().count());
     tell(app, |sign| Sign { fresh, total, ..sign });
@@ -358,39 +356,29 @@ pub fn closed(app: &AppHandle) {
     send(app, Order::Closed);
 }
 
-/// Lista dla świeżo wczytanego okienka. Inne okno jej nie dostanie.
-#[tauri::command]
-pub fn notices_state(window: WebviewWindow) -> Option<View> {
-    (window.label() == LABEL).then(|| window.state::<Notices>().view.lock().unwrap().clone())
+/// To, co już wiadomo. Tylko dla okienka z powiadomieniami.
+pub fn known(app: &AppHandle) -> View {
+    app.state::<Notices>().view.lock().unwrap().clone()
 }
 
-#[tauri::command]
+pub fn remove(app: &AppHandle, ids: Vec<u32>) {
+    send(app, Order::Remove(ids));
+}
+
+pub fn clear(app: &AppHandle, ids: Vec<u32>) {
+    send(app, Order::Clear(ids));
+}
+
 pub fn notices_sign(app: AppHandle) -> Sign {
     *app.state::<Notices>().sign.lock().unwrap()
 }
 
 /// Okienko się otworzyło.
-#[tauri::command]
 pub fn notices_check(app: AppHandle) {
     send(&app, Order::Opened);
 }
 
-#[tauri::command]
-pub fn notices_remove(window: WebviewWindow, ids: Vec<u32>) {
-    if window.label() == LABEL {
-        send(window.app_handle(), Order::Remove(ids));
-    }
-}
-
-#[tauri::command]
-pub fn notices_clear(window: WebviewWindow, ids: Vec<u32>) {
-    if window.label() == LABEL {
-        send(window.app_handle(), Order::Clear(ids));
-    }
-}
-
 /// Windows zapyta człowieka o zgodę. Czekanie na nią nie może zatrzymać niczego innego.
-#[tauri::command]
 pub async fn notices_allow(app: AppHandle) -> Reply<()> {
     let (sender, asked) = channel();
     app.run_on_main_thread(move || drop(sender.send(source::ask()))).map_err(|e| e.to_string())?;
@@ -407,7 +395,6 @@ pub async fn notices_allow(app: AppHandle) -> Reply<()> {
 }
 
 /// Liczba zamiast kropki na dzwonku.
-#[tauri::command]
 pub async fn notices_number(app: AppHandle, on: bool) -> Reply<()> {
     app.state::<Store>().update(|config| config.notices.number = on)?;
     tell(&app, |sign| Sign { number: on, ..sign });
@@ -416,12 +403,11 @@ pub async fn notices_number(app: AppHandle, on: bool) -> Reply<()> {
 
 /// Otwiera program, od którego jest powiadomienie. Samego powiadomienia nie da się „kliknąć” z zewnątrz, więc nie wiadomo,
 /// co program pokaże. Działający wychodzi na wierzch, zamiast uruchamiać się drugi raz.
-#[tauri::command]
-pub async fn notices_open(window: WebviewWindow, group: String) {
-    let app = window.app_handle();
+pub async fn launch(pane: Pane, group: String) {
+    let app = pane.app();
     let target = app.state::<Notices>().view.lock().unwrap().groups.iter().find(|one| one.id == group).and_then(|one| one.target.clone());
     let Some(target) = target else { return };
-    let screen = window.hwnd().ok().and_then(|h| win::screen_of(HWND(h.0)));
+    let screen = pane.screen();
     hide_popup(app);
     let running = spawn_blocking({
         let (app, target) = (app.clone(), target.clone());
@@ -564,8 +550,14 @@ mod tests {
     }
 
     #[test]
-    fn the_page_listens_where_we_talk() {
-        assert_eq!(Popup::Notices.shape().0, LABEL);
-        assert!(include_str!("../capabilities/default.json").contains(&format!("\"{LABEL}\"")));
+    fn the_popup_reads_the_list() {
+        for (access, read) in [(Access::Unknown, face::notices::Access::Unknown), (Access::Allowed, face::notices::Access::Allowed), (Access::Denied, face::notices::Access::Denied), (Access::Unasked, face::notices::Access::Unasked)] {
+            let note = Note { id: 7, when: 1_700_000_000_000, title: "tytuł".into(), text: "treść".into(), fresh: true };
+            let group = Group { id: "a".into(), name: "Ada".into(), target: None, notes: vec![note] };
+            let news = crate::bars::to::<face::notices::News>(&View { access, trouble: true, total: 9, groups: vec![group] }).unwrap();
+            let one = &news.groups[0].notes[0];
+            assert!(news.access == read && news.trouble && news.total == 9 && news.groups[0].name == "Ada" && news.groups[0].target.is_none());
+            assert!(one.id == 7 && one.when == 1_700_000_000_000 && one.fresh && one.title == "tytuł" && one.text == "treść");
+        }
     }
 }

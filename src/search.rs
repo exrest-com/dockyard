@@ -172,6 +172,13 @@ mod tests {
     use super::*;
 
     #[test]
+    fn our_windows_read_what_was_found() {
+        let found = Found { name: "umowa.pdf".into(), target: r"C:\a\umowa.pdf".into(), place: "Dokumenty".into() };
+        let read = crate::bars::to::<face::find::File>(&found).unwrap();
+        assert_eq!((read.name, read.target, read.place), (found.name, found.target, found.place));
+    }
+
+    #[test]
     fn condition_keeps_every_word_and_drops_quotes() {
         assert_eq!(condition("  \" ", ANYWHERE), None);
         assert_eq!(

@@ -4,7 +4,8 @@
 use crate::{config::{Config, Item, Store}, launchpad, own, shell::{Com, APPS_FOLDER}, taskbar::{Group, Taskbar}};
 use serde::Serialize;
 use std::{collections::HashMap, ffi::c_void, sync::Mutex, thread};
-use tauri::{AppHandle, Emitter, Manager};
+use crate::events::Emitter;
+use tauri::{AppHandle, Manager};
 use windows::{
     core::{HSTRING, PWSTR},
     Win32::{
@@ -19,7 +20,7 @@ pub struct Pin {
     #[serde(flatten)]
     item: Item,
     /// Małymi literami adresy grup, które ta pozycja zastępuje. `\*\` w adresie to dowolny folder z numerem wersji.
-    /// Te adresy czyta też `stands` w ui/common.js.
+    /// Te adresy czyta też `face::dock`.
     also: Vec<String>,
 }
 

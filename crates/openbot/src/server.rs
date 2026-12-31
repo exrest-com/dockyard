@@ -157,7 +157,7 @@ fn content(answer: &Value) -> Result<Value, No> {
     Some(&result["structuredContent"]).filter(|content| content.is_object()).cloned().ok_or(No::Trouble(Trouble::Unclear))
 }
 
-/// Kto napisał wiadomość. Te słowa czyta ui/openbot-talk.js.
+/// Kto napisał wiadomość. Te słowa czyta `face::openbot::talk`.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum By {

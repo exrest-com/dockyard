@@ -1,15 +1,15 @@
 //! Wspólne operacje na oknach i monitorach.
 
 use serde::{Deserialize, Serialize};
-use std::{mem::size_of, thread, time::Duration};
+use std::{mem::size_of, sync::Mutex, thread, time::Duration};
 use windows::{
-    core::BOOL,
+    core::{BOOL, HSTRING},
     Win32::{
-        Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, TRUE, WPARAM},
+        Foundation::{HWND, LPARAM, POINT, RECT, TRUE, WPARAM},
         Graphics::{
             Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS},
             Gdi::{
-                ClientToScreen, CombineRgn, CreateRectRgn, DeleteObject, EnumDisplayMonitors, GetMonitorInfoW, MonitorFromPoint, MonitorFromWindow, HDC, HMONITOR, MONITORINFO,
+                CombineRgn, CreateRectRgn, DeleteObject, EnumDisplayMonitors, GetMonitorInfoW, MonitorFromPoint, MonitorFromWindow, HDC, HMONITOR, MONITORINFO,
                 MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTOPRIMARY, RGN_OR, SetWindowRgn,
             },
         },
@@ -19,14 +19,13 @@ use windows::{
                 SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT,
                 KEYEVENTF_KEYUP, VIRTUAL_KEY,
             },
-            Shell::{DefSubclassProc, SetWindowSubclass},
             WindowsAndMessaging::{
-                EnumWindows, GetAncestor, GetClassNameW, GetForegroundWindow, GetWindow, GetWindowLongPtrW, GetWindowPlacement, GetWindowRect,
+                CreateIconFromResourceEx, EnumWindows, GetAncestor, GetClassNameW, GetForegroundWindow, GetSystemMetrics, GetWindow, GetWindowLongPtrW, GetWindowPlacement, GetWindowRect,
                 GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, IsZoomed,
-                SetForegroundWindow, SetWindowLongPtrW, SetWindowPlacement, SetWindowPos, ShowWindowAsync,
+                SendMessageW, SetForegroundWindow, SetWindowLongPtrW, SetWindowPlacement, SetWindowPos, SetWindowTextW, ShowWindowAsync,
                 GA_ROOTOWNER, GW_HWNDPREV, GWL_EXSTYLE, GWL_STYLE, HWND_TOPMOST, SWP_ASYNCWINDOWPOS,
-                SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, WM_NCACTIVATE, SW_HIDE, WindowFromPoint, SW_RESTORE,
-                SW_SHOWMAXIMIZED, SW_SHOWMINIMIZED, SW_SHOWNOACTIVATE, WINDOWPLACEMENT, WPF_RESTORETOMAXIMIZED, WS_CAPTION, WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+                SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SW_HIDE, WindowFromPoint, SW_RESTORE,
+                SW_SHOWMAXIMIZED, SW_SHOWMINIMIZED, SW_SHOWNOACTIVATE, WINDOWPLACEMENT, WPF_RESTORETOMAXIMIZED, ICON_BIG, ICON_SMALL, LR_DEFAULTCOLOR, SM_CXICON, SM_CXSMICON, WM_SETICON, WS_CAPTION, WS_EX_LAYERED, WS_EX_NOACTIVATE,
                 WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
             },
         },
@@ -60,12 +59,6 @@ pub fn monitors() -> Vec<RECT> {
     let mut found: Vec<RECT> = Vec::new();
     let _ = unsafe { EnumDisplayMonitors(None, None, Some(collect), LPARAM(&mut found as *mut _ as isize)) };
     found
-}
-
-/// Lewy górny róg wnętrza okna na ekranie. Zewnętrzna krawędź to nie to samo: Windows dolicza do niej niewidoczną ramkę.
-pub fn corner(hwnd: HWND) -> Option<POINT> {
-    let mut corner = POINT::default();
-    unsafe { !IsIconic(hwnd).as_bool() && ClientToScreen(hwnd, &mut corner).as_bool() }.then_some(corner)
 }
 
 fn screen(handle: HMONITOR) -> Option<Screen> {
@@ -139,39 +132,6 @@ pub fn cloak(hwnd: HWND) -> u32 {
     cloaked
 }
 
-/// Robi z okna nakładkę: nie zabiera fokusu i nie pokazuje się w Alt+Tab.
-/// Style zmieniamy tylko tędy, bo `tao` trzyma własną kopię i by je nadpisywało.
-pub fn make_overlay(hwnd: HWND, click_through: bool) {
-    let mut style = ex_style(hwnd) | (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE).0;
-    if click_through {
-        style |= (WS_EX_LAYERED | WS_EX_TRANSPARENT).0;
-    }
-    style &= !WS_EX_APPWINDOW.0;
-    unsafe { SetWindowLongPtrW(hwnd, GWL_EXSTYLE, style as isize) };
-}
-
-/// Okno bez ramki, które się przycina (`clip`), Windows uznaje za takie w starym stylu i przy każdej aktywacji
-/// maluje na nim pasek tytułu z przyciskami, a widać go pod naszym przezroczystym tłem.
-pub fn make_bare(window: &tauri::WebviewWindow) -> tauri::Result<()> {
-    let hwnd = window.hwnd()?.0 as isize;
-    window.run_on_main_thread(move || bare(HWND(hwnd as _))) // wolno tylko z wątku okna
-}
-
-fn bare(hwnd: HWND) {
-    let _ = unsafe { SetWindowSubclass(hwnd, Some(keep_bare), 1, 0) };
-}
-
-unsafe extern "system" fn keep_bare(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM, _: usize, _: usize) -> LRESULT {
-    // Tak Windows sam sobie każe odmalować pasek tytułu i ramkę, np. po zmianie tytułu. Nie ma tego w dokumentacji.
-    const DRAW_CAPTION: u32 = 0xAE;
-    const DRAW_FRAME: u32 = 0xAF;
-    match message {
-        WM_NCACTIVATE => DefSubclassProc(hwnd, message, wparam, LPARAM(-1)), // -1: aktywuj, ale niczego nie maluj
-        DRAW_CAPTION | DRAW_FRAME => LRESULT(0),
-        _ => DefSubclassProc(hwnd, message, wparam, lparam),
-    }
-}
-
 /// Przepuszczanie kliknięć wymaga obu flag naraz. Samo `LAYERED` też by je przepuszczało,
 /// więc trzeba zdejmować je razem.
 pub fn set_click_through(hwnd: HWND, on: bool) {
@@ -214,12 +174,6 @@ pub fn is_under_own(hwnd: HWND, monitor: &RECT) -> bool {
     };
     // Kolejność okien może się zmienić w trakcie, więc liczba kroków ma granicę.
     std::iter::successors(above(&hwnd), above).take(500).any(covers)
-}
-
-/// Kwadratowe okno ze środkiem w tym punkcie, nad wszystkimi innymi i bez zabierania fokusu.
-pub fn show_at(hwnd: HWND, (x, y): (i32, i32), side: i32) {
-    let flags = SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_ASYNCWINDOWPOS;
-    let _ = unsafe { SetWindowPos(hwnd, Some(HWND_TOPMOST), x - side / 2, y - side / 2, side, side, flags) };
 }
 
 /// Czy pod tym punktem jest okno naszego programu.
@@ -272,14 +226,6 @@ pub fn place(hwnd: HWND, want: &RECT) {
     }
 }
 
-/// Schowanemu oknu zostawia jeden piksel, żeby jego strona nie trzymała w pamięci całego obrazu.
-pub fn shrink(hwnd: HWND) {
-    let mut have = RECT::default();
-    if unsafe { GetWindowRect(hwnd, &mut have) }.is_ok() {
-        place(hwnd, &RECT { right: have.left + 1, bottom: have.top + 1, ..have });
-    }
-}
-
 /// Gdzie stoi zwykłe okno i czy zajmuje cały ekran.
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Frame {
@@ -300,6 +246,31 @@ pub fn frame(hwnd: HWND) -> Option<Frame> {
     Some(Frame { left, top, right, bottom, maximized: shown == SW_SHOWMAXIMIZED.0 || returns })
 }
 
+/// Tu powstaje okno, które dopiero dostanie swoje miejsce. Leży poza wszystkimi monitorami.
+pub const AWAY: RECT = RECT { left: -20000, top: -20000, right: -19000, bottom: -19400 };
+
+pub fn set_title(hwnd: HWND, title: &str) {
+    let _ = unsafe { SetWindowTextW(hwnd, &HSTRING::from(title)) };
+}
+
+/// Ikona okna w Alt+Tab i na pasku Windows. Zostaje do końca programu, bo okno może po nią sięgnąć w każdej chwili, więc każda powstaje raz.
+pub fn set_icon(hwnd: HWND, png: &'static [u8]) {
+    static MADE: Mutex<Vec<(usize, i32, isize)>> = Mutex::new(Vec::new());
+    for (kind, metric) in [(ICON_BIG, SM_CXICON), (ICON_SMALL, SM_CXSMICON)] {
+        let (side, mut made) = (unsafe { GetSystemMetrics(metric) }, MADE.lock().unwrap());
+        let known = made.iter().find(|(from, size, _)| (*from, *size) == (png.as_ptr() as usize, side)).map(|(.., icon)| *icon);
+        let icon = known.or_else(|| {
+            let icon = unsafe { CreateIconFromResourceEx(png, true, 0x0003_0000, side, side, LR_DEFAULTCOLOR) }.ok()?.0 as isize;
+            made.push((png.as_ptr() as usize, side, icon));
+            Some(icon)
+        });
+        drop(made);
+        if let Some(icon) = icon {
+            unsafe { SendMessageW(hwnd, WM_SETICON, Some(WPARAM(kind as usize)), Some(LPARAM(icon))) };
+        }
+    }
+}
+
 /// Ustawia schowane okno. Gdy monitora już nie ma, Windows sam przesuwa je na widoczny.
 pub fn set_frame(hwnd: HWND, frame: &Frame) {
     let place = WINDOWPLACEMENT {
@@ -315,7 +286,7 @@ pub fn set_frame(hwnd: HWND, frame: &Frame) {
 }
 
 /// Windows pozwala zmieniać okno pierwszoplanowe tylko procesowi, który ostatnio dostał wejście.
-/// Kliknięcie trafia do procesu WebView2, więc puste zdarzenie myszy przenosi to prawo na nas.
+/// Program robi to także bez kliknięcia w nasze okno, na przykład po klawiszu, więc puste zdarzenie myszy przenosi to prawo na nas.
 pub fn claim_foreground() {
     if cfg!(test) {
         return; // próby nie zabierają człowiekowi klawiatury
@@ -440,10 +411,10 @@ fn app_window_rect(hwnd: HWND) -> Option<RECT> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::cell::RefCell;
+    
     use windows::{
         core::w,
-        Win32::UI::WindowsAndMessaging::{CreateWindowExW, DefWindowProcW, DestroyWindow, RegisterClassW, SendMessageW, ShowWindow, WINDOW_EX_STYLE, WM_NCPAINT, WNDCLASSW, WS_POPUP},
+        Win32::UI::WindowsAndMessaging::{CreateWindowExW, DestroyWindow, ShowWindow, WS_POPUP},
     };
 
     /// Okna stoją poza ekranem i nie biorą fokusu.
@@ -463,33 +434,6 @@ mod tests {
         assert!(!is_under_own(full, &monitor));
         for hwnd in [dock, small, full] {
             unsafe { DestroyWindow(hwnd) }.unwrap();
-        }
-    }
-
-    thread_local!(static HEARD: RefCell<Vec<(u32, usize, isize)>> = const { RefCell::new(Vec::new()) });
-
-    unsafe extern "system" fn listener(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
-        HEARD.with_borrow_mut(|heard| heard.push((message, wparam.0, lparam.0)));
-        DefWindowProcW(hwnd, message, wparam, lparam)
-    }
-
-    /// To te wiadomości malują pasek tytułu. Zwykłe odmalowanie musi przejść: bez niego Windows
-    /// maluje pasek także na oknie, którego nikt nie przyciął.
-    #[test]
-    fn windows_is_never_asked_to_draw_a_title_bar() {
-        unsafe {
-            let class = WNDCLASSW { lpfnWndProc: Some(listener), lpszClassName: w!("DockyardFrameTest"), ..Default::default() };
-            RegisterClassW(&class);
-            let hwnd = CreateWindowExW(WINDOW_EX_STYLE(0), class.lpszClassName, w!(""), WS_CAPTION, 0, 0, 300, 200, None, None, None, None).unwrap();
-            bare(hwnd);
-            HEARD.take();
-            for (message, wparam) in [(WM_NCACTIVATE, 1), (0xAE, 8), (0xAF, 0), (WM_NCPAINT, 1), (WM_NCACTIVATE, 0)] {
-                SendMessageW(hwnd, message, Some(WPARAM(wparam)), Some(LPARAM(0)));
-            }
-            let ours = |(message, ..): &(u32, usize, isize)| [WM_NCACTIVATE, 0xAE, 0xAF, WM_NCPAINT].contains(message);
-            let heard: Vec<_> = HEARD.take().into_iter().filter(ours).collect();
-            let _ = DestroyWindow(hwnd);
-            assert_eq!(heard, [(WM_NCACTIVATE, 1, -1), (WM_NCPAINT, 1, 0), (WM_NCACTIVATE, 0, -1)]);
         }
     }
 }

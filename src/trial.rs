@@ -1,237 +1,397 @@
-//! Próba stron Pliki i Launchpad w prawdziwych oknach, poza ekranem i bez uruchamiania programu. Steruje nią i ogląda
-//! ją `tools/preview/real.mjs`, bo strona podgląda się tak samo jak w przeglądarce bez okna.
+//! Pasek i dok w prawdziwych oknach poza ekranem, z danymi na niby. Sprawdza, czy widać je w Windows, czy odpowiadają i ile kosztują.
+//! `cargo test -p dockyard -- --ignored --exact trial::bars_work_in_real_windows --nocapture`, około pół minuty.
 //! Ma własny folder na ustawienia, więc nie zagląda do ustawień człowieka. Nie słucha klawiatury i nie rusza paska.
 
-use crate::{files, *};
-use std::time::Instant;
-use tauri::{generate_handler, webview::Color, WebviewUrl, WebviewWindowBuilder};
+use crate::{*, bars, faces, openbot::OpenBot, pill::Pills, popups, trash, FADE};
+use canvas::{geom::pt, gfx::Picture, stage::Pointer};
+use serde_json::json;
+use std::{path::Path, time::Instant};
+use windows::Win32::{
+    Foundation::FILETIME,
+    Graphics::Gdi::{CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, SelectObject, BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS, HDC},
+    System::Threading::{GetCurrentProcess, GetProcessTimes},
+    UI::WindowsAndMessaging::{GetWindowLongPtrW, GetWindowRect, IsWindowVisible, GWL_EXSTYLE, WS_EX_TRANSPARENT},
+};
 
-/// Asystenta tu nie ma, a okienka pytają o niego przy szukaniu.
-#[tauri::command]
-fn agent_state() -> Value {
-    serde_json::json!({ "problem": "próba" })
+mod agent;
+mod windows_own;
+
+#[link(name = "user32")]
+extern "system" {
+    fn PrintWindow(hwnd: HWND, dc: HDC, flags: u32) -> windows::core::BOOL;
 }
 
-/// Stawia ukryte okno poza ekranem i dopiero tam je pokazuje. Samo `position` nie wystarcza: położenie, którego nie ma na żadnym
-/// monitorze, biblioteka okien pomija, więc okno stanęłoby człowiekowi na pulpicie i łapało jego mysz.
-fn away(window: &WebviewWindow, (width, height): (f64, f64)) {
-    let hwnd = HWND(window.hwnd().unwrap().0);
-    let scale = window.scale_factor().unwrap();
-    win::place(hwnd, &RECT { left: -20000, top: -20000, right: -20000 + (width * scale) as i32, bottom: -20000 + (height * scale) as i32 });
-    win::set_visible(hwnd, true);
+/// `PROCESS_MEMORY_COUNTERS_EX`: rozmiar, liczba błędów strony i dziewięć liczb, z których ostatnia to pamięć tylko nasza.
+#[repr(C)]
+#[derive(Default)]
+struct Counters {
+    size: u32,
+    faults: u32,
+    sizes: [usize; 9],
 }
 
-/// To samo co „Pokaż w folderze” przy otwartym oknie, tylko bez wyciągania okna na wierzch.
-#[tauri::command]
-fn trial_go(app: AppHandle, path: String, select: String) {
-    files::go(&app, Some(path), Some(select));
+#[link(name = "kernel32")]
+extern "system" {
+    fn K32GetProcessMemoryInfo(process: windows::Win32::Foundation::HANDLE, counters: *mut Counters, size: u32) -> windows::core::BOOL;
 }
 
-/// Przesuwa okno tak jak mysz, po pikselu co kilka milisekund, i mówi, kiedy gdzie stanęło (milisekundy od 1970 roku).
-#[tauri::command]
-async fn trial_slide(window: WebviewWindow, steps: i32) -> Vec<(f64, f64)> {
-    let start = window.outer_position().unwrap();
-    let step = |by: i32| {
-        window.set_position(tauri::PhysicalPosition::new(start.x + by, start.y)).unwrap();
-        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs_f64() * 1000.0;
-        std::thread::sleep(Duration::from_millis(6));
-        (f64::from(by), now)
-    };
-    (1..=steps).map(step).collect()
+/// Obraz okna wzięty od Windows, a nie od nas: to, co naprawdę trafiłoby na ekran.
+fn seen(hwnd: HWND) -> Picture {
+    unsafe {
+        let mut area = RECT::default();
+        GetWindowRect(hwnd, &mut area).unwrap();
+        let (w, h) = (area.right - area.left, area.bottom - area.top);
+        let info = BITMAPINFO { bmiHeader: BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: w, biHeight: -h, biPlanes: 1, biBitCount: 32, ..Default::default() }, ..Default::default() };
+        let dc = CreateCompatibleDC(None);
+        let mut bits = std::ptr::null_mut();
+        let bitmap = CreateDIBSection(Some(dc), &info, DIB_RGB_COLORS, &mut bits, None, 0).unwrap();
+        let before = SelectObject(dc, bitmap.into());
+        assert!(PrintWindow(hwnd, dc, 2).as_bool(), "Windows nie oddał obrazu okna"); // 2 to całe okno, także to, co składa karta graficzna
+        let data = std::slice::from_raw_parts(bits as *const u8, (w * h * 4) as usize).to_vec();
+        SelectObject(dc, before);
+        let _ = (DeleteObject(bitmap.into()), DeleteDC(dc));
+        Picture::new(w as u32, h as u32, data)
+    }
 }
 
-#[tauri::command]
-fn trial_end(app: AppHandle) {
-    app.exit(0);
+/// Ile punktów coś pokazuje.
+fn painted(picture: &Picture) -> usize {
+    picture.data.chunks_exact(4).filter(|dot| dot[..3] != [0, 0, 0]).count()
+}
+
+/// Czas procesora całego procesu, w milisekundach.
+fn spent() -> f64 {
+    let [mut a, mut b, mut kernel, mut user] = [FILETIME::default(); 4];
+    unsafe { GetProcessTimes(GetCurrentProcess(), &mut a, &mut b, &mut kernel, &mut user) }.unwrap();
+    [kernel, user].map(|t| ((t.dwHighDateTime as u64) << 32 | t.dwLowDateTime as u64) as f64 / 10_000.0).iter().sum()
+}
+
+/// Ile klatek na sekundę i ile milisekund pracy nad każdą od tamtej chwili.
+fn frames(app: &AppHandle, before: canvas::host::Spent, since: Instant) -> String {
+    let now = faces::ask(app, |host| host.spent).unwrap_or(before);
+    let (frames, paints, ms, pixels) = (now.frames - before.frames, now.paints - before.paints, now.ms - before.ms, now.pixels - before.pixels);
+    format!("klatek {:.0}/s, malowań {:.0}/s, {:.2} ms na klatkę, {:.2} Mpx/s", frames as f64 / since.elapsed().as_secs_f64(), paints as f64 / since.elapsed().as_secs_f64(), ms / frames.max(1) as f64, pixels as f64 / 1e6 / since.elapsed().as_secs_f64())
+}
+
+/// Pamięć tylko naszego procesu, w MB.
+fn weight() -> f64 {
+    let mut now = Counters::default();
+    assert!(unsafe { K32GetProcessMemoryInfo(GetCurrentProcess(), &mut now, size_of::<Counters>() as u32) }.as_bool());
+    now.sizes[8] as f64 / f64::from(1 << 20)
+}
+
+fn feed(app: &AppHandle, playing: bool) {
+    let giga = 1u64 << 30;
+    let group = |name: &str, active: bool| json!({ "target": format!("C:\\Windows\\{name}.exe"), "name": name, "windows": [{ "title": "Okno" }], "active": active });
+    let parts = json!({ "weather": true, "music": true, "meters": true, "notices": true, "assistant": true, "preview": true, "limits": false, "openbot": false });
+    app.emit("parts", parts).unwrap();
+    app.emit("groups", [group("explorer", false), group("notepad", true), group("regedit", false)]).unwrap();
+    app.emit("status", json!({ "volume": 60, "muted": false, "network": "wifi", "battery": null, "charging": false })).unwrap();
+    app.emit("items", [json!({ "name": "Eksplorator", "target": "C:\\Windows\\explorer.exe" }), json!({ "name": "Notatnik", "target": "C:\\Windows\\notepad.exe" })]).unwrap();
+    app.emit("notices-sign", json!({ "fresh": 3, "total": 5, "number": true })).unwrap();
+    app.emit("music", json!({ "starting": false, "track": { "id": "t", "title": "Nocny kurs przez całe miasto", "artist": "Zespół", "cover": null, "playing": playing, "position": 60000, "duration": 200000, "rate": u8::from(playing), "can": { "play": true, "pause": true, "next": true, "previous": true } } })).unwrap();
+    let load = json!({ "cpu": 16.0, "memory": { "used": 18 * giga, "total": 32 * giga }, "disks": [{ "letter": "C", "used": 500 * giga, "total": 1000 * giga }], "cpu_heat": 61.0, "gpu": { "name": "Karta", "heat": 53.0 } });
+    let sky = json!({ "place": { "name": "Przykładowo" }, "show_place": true, "options": { "unit": "celsius", "beside": "text" },
+        "data": { "current": { "temperature_2m": 3.4, "apparent_temperature": 1.0, "weather_code": 2, "is_day": 1 }, "daily": { "temperature_2m_min": [-3.0], "temperature_2m_max": [5.4], "precipitation_probability_max": [20.0] } } });
+    faces::post(app, move |host| {
+        host.each::<face::panel::Panel>(|_, bar| {
+            bar.view.meters.set(serde_json::from_value(load.clone()).unwrap());
+            bar.view.weather(Ok(serde_json::from_value(sky.clone()).unwrap()));
+        });
+    });
+}
+
+/// Bez tego próba, która się wywróciła, czekałaby na swój koniec bez końca.
+struct Leave(AppHandle);
+
+impl Drop for Leave {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            self.0.exit(3);
+        }
+    }
+}
+
+/// Wbudowany styl z innym żywym tłem.
+fn dressed(base: &str, life: &str) -> style::Choice {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("styles");
+    let mut one: Value = serde_json::from_str(&fs::read_to_string(folder.join(format!("{base}.json"))).unwrap()).unwrap();
+    one["life"] = life.into();
+    style::Choice::new(base, style::parse(&one.to_string()).unwrap())
 }
 
 #[test]
 #[ignore]
-fn pages_work_in_real_windows() {
-    let want = |name: &str| std::env::var(name).unwrap_or_else(|_| panic!("brakuje {name}; uruchom to przez tools/preview/real.mjs"));
-    let (port, room, style) = (want("TRIAL_PORT"), PathBuf::from(want("TRIAL_ROOM")), want("TRIAL_STYLE"));
+fn bars_work_in_real_windows() {
+    let style = std::env::var("TRIAL_STYLE").unwrap_or_else(|_| "macos".into());
+    let room = std::env::temp_dir().join(format!("dockyard-native-{}", std::process::id()));
+    let shots = Path::new(env!("CARGO_MANIFEST_DIR")).join(".preview/native");
     fs::create_dir_all(&room).unwrap();
-    fs::write(room.join("config.json"), serde_json::json!({ "look": { "base": style }, "replace_taskbar": true }).to_string()).unwrap();
-
-    let browser = room.join("przegladarka");
-    let app = tauri::Builder::default()
-        .any_thread()
-        .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec![AUTOSTART]))) // strona pyta, czy jest włączony
-        .invoke_handler(generate_handler![
-            crate::pill::pill_seed,
-            agent_state, trial_go, trial_slide, trial_end, own::own_spot, icon, big_icon, list_apps, backdrop, popup_corner, current_popup, find_files, recent_files,
-            look::look, center::center_state, launchpad::launchpad_state, launchpad::launchpad_save,
-            files::files_start, files::files_options, files::files_places, files::files_list, files::files_info, files::files_text,
-            files::files_image, files::files_find, files::files_watch, files::files_act, files::files_clipboard, files::files_run,
-            files::files_pinned, files::files_maximized
-        ])
-        .setup(move |app| {
-            app.manage(Store::open(room.clone()));
-            app.manage(Dock::default());
-            app.manage(Icons::default());
-            app.manage(Pins::default());
-            app.manage(Taskbar::default());
-            app.manage(crate::pill::Pills::default());
-            app.manage(files::Files::quiet());
-            *app.state::<Dock>().popup.lock().unwrap() = Some(Popup::Launchpad);
-            for (label, page, size) in [("files", "files.html", (1180.0, 760.0)), ("launchpad", "launchpad.html", (1920.0, 1080.0))] {
-                let window = WebviewWindowBuilder::new(app, label, WebviewUrl::App(page.into()))
-                    .additional_browser_args(&format!("--remote-debugging-port={port} --disable-features=CalculateNativeWinOcclusion"))
-                    .data_directory(browser.clone())
-                    .disable_drag_drop_handler()
-                    .browser_accelerator_keys(false)
-                    .background_color(Color(28, 28, 30, 255))
-                    .decorations(false)
-                    .focused(false)
-                    .skip_taskbar(true)
-                    .inner_size(size.0, size.1)
-                    .visible(false)
-                    .build()?;
-                away(&window, size);
-                if label == "files" {
-                    files::WINDOW.adopt(HWND(window.hwnd()?.0));
-                    files::WINDOW.follow(&window);
-                    files::catch_drops(&window);
-                    files::hear_drives(&window);
-                }
-            }
-            let app = app.handle().clone();
-            std::thread::spawn(move || {
-                std::thread::sleep(Duration::from_secs(55)); // skrypt mógł paść po drodze
-                app.exit(1);
-            });
-            Ok(())
-        })
-        .build(tauri::generate_context!())
-        .unwrap();
-    assert_eq!(app.run_return(|_, _| {}), 0);
-}
-
-/// Ile pamięci zajmują strony. `TRIAL_PAGES` wymienia okna, które mają powstać, tak jak robi to program: okienka zasypiają
-/// ukryte, a pasek i dok są pokazane, tylko poza ekranem. Mierzy `tools/preview/weigh.mjs`.
-/// Wyspa na niby: prawdziwa stanęłaby u góry ekranu człowieka.
-static SHAPES: Mutex<Vec<(f64, f64)>> = Mutex::new(Vec::new());
-
-#[tauri::command]
-fn island_shape(width: f64, height: f64) {
-    SHAPES.lock().unwrap().push((width, height));
-}
-
-#[tauri::command]
-fn aura(mood: Option<String>) {
-    println!("poświata: {mood:?}");
-}
-
-/// Prawdziwe okienka, nigdy nie pokazane: powstają na zapowiedź, znikają nieużywane i wracają, a menu zostaje.
-#[test]
-#[ignore]
-fn unused_popups_leave_and_come_back() {
-    let room = std::env::temp_dir().join(format!("dockyard-real-{}", std::process::id()));
-    fs::create_dir_all(&room).unwrap();
-    fs::write(room.join("config.json"), r#"{ "look": { "base": "macos" }, "replace_taskbar": true }"#).unwrap();
-    std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", room.join("przegladarka"));
-    static LOADED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+    fs::create_dir_all(&shots).unwrap();
+    fs::write(room.join("config.json"), json!({ "look": { "base": style }, "replace_taskbar": true }).to_string()).unwrap();
     let home = room.clone();
     let app = tauri::Builder::default()
         .any_thread()
-        .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec![AUTOSTART])))
-        .invoke_handler(generate_handler![
-            crate::pill::pill_seed,
-            agent_state, icon, big_icon, list_apps, backdrop, popup_corner, current_popup, recent_files, look::look, center::center_state,
-            launchpad::launchpad_state, launchpad::launchpad_grid_kept, spare::leave_note, spare::left_note, island::island_ready, island::aura_ready, island::touch_ready, live::live_call,
-            island_shape, aura
-        ])
-        .on_page_load(|page, load| {
-            if load.event() == PageLoadEvent::Finished {
-                LOADED.lock().unwrap().push(page.label().to_owned());
-            }
-        })
         .setup(move |app| {
             app.manage(Store::open(home.clone()));
             app.manage(Dock::default());
             app.manage(Icons::default());
             app.manage(Pins::default());
             app.manage(Taskbar::default());
-            app.manage(crate::pill::Pills::default());
+            app.manage(Pills::default());
             app.manage(PopupTurn::default());
-            app.manage(spare::Spare::default());
+            app.manage(Icons::default());
             app.manage(files::Files::quiet());
+            app.manage(trash::Trash::default());
+            app.manage(load::Meter::default());
+            app.manage(crate::preview::deaf());
             let app = app.handle().clone();
+            let bare = weight();
+            faces::start(&app).unwrap();
+            bars::start(&app)();
             std::thread::spawn(move || {
-                let wait = |what: &str, done: &dyn Fn() -> bool| {
-                    let since = Instant::now();
-                    while !done() {
-                        if since.elapsed() > Duration::from_secs(15) {
-                            eprintln!("nie doczekało się: {what}");
-                            app.exit(2);
-                            return;
-                        }
-                        std::thread::sleep(Duration::from_millis(5));
-                    }
-                    println!("{what}: {} ms", since.elapsed().as_millis());
+                let _leave = Leave(app.clone());
+                let (panel, dock) = (bars::make_panel(&app, "panel-0").unwrap(), bars::open_dock(&app, "bar").unwrap());
+                let tall = app.state::<Store>().peek(|config| config.look.style().bar.height);
+                win::place(panel, &RECT { left: -20000, top: -20000, right: -17440, bottom: -20000 + tall as i32 });
+                feed(&app, false);
+                std::thread::sleep(Duration::from_millis(1500));
+                let size = app.state::<Dock>().size.lock().unwrap().get("bar").copied();
+                assert_or_leave(&app, size.is_some(), &format!("dok podał swój rozmiar: {size:?}"));
+                let (w, h) = size.unwrap_or((400.0, 108.0));
+                win::place(dock, &RECT { left: -20000, top: -19000, right: -20000 + w as i32 + 40, bottom: -19000 + h as i32 + 60 });
+                let shown = |hwnd: HWND| unsafe { IsWindowVisible(hwnd) }.as_bool();
+                assert_or_leave(&app, !shown(panel) && !shown(dock), "nowe okna są ukryte");
+
+                bars::show_panel(&app, "panel-0", true);
+                bars::mode(&app, "bar", &json!("open"), true, true);
+                std::thread::sleep(Duration::from_millis(1200));
+                let click = |hwnd: HWND| unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) } as u32 & WS_EX_TRANSPARENT.0 == 0;
+                assert_or_leave(&app, shown(panel) && shown(dock) && click(dock), "pokazane, dok przyjmuje kliknięcia");
+                for (name, hwnd) in [("pasek", panel), ("dok", dock)] {
+                    let picture = seen(hwnd);
+                    fs::write(shots.join(format!("real-{style}-{name}.png")), picture.png()).unwrap();
+                    assert_or_leave(&app, painted(&picture) > 1000, &format!("{name} widać w Windows: {} punktów", painted(&picture)));
+                }
+                bars::mode(&app, "bar", &json!("open"), false, true);
+                std::thread::sleep(Duration::from_millis(400));
+                let picture = seen(dock);
+                assert_or_leave(&app, !click(dock) && painted(&picture) > 1000, "przepuszcza kliknięcia i dalej go widać");
+
+                bars::ping(&app, "panel-0");
+                std::thread::sleep(Duration::from_millis(100));
+                assert_or_leave(&app, app.state::<Taskbar>().alive.lock().unwrap().contains("panel-0"), "odpowiada");
+                let icons = faces::ask(&app, |host| host.roles("panel-0").len()).unwrap_or_default();
+                assert_or_leave(&app, icons >= 3, &format!("czytnik ekranu widzi {icons} rzeczy"));
+
+                let cost = |what: &str, seconds: f64| {
+                    let (from, since) = (spent(), Instant::now());
+                    std::thread::sleep(Duration::from_secs_f64(seconds));
+                    println!("{style} {what}: {:.1}% rdzenia", (spent() - from) / since.elapsed().as_secs_f64() / 10.0);
                 };
-                let here = |label: &str| app.get_webview_window(label).is_some();
-                // Zdarzenia sprzed wczytania wyspy nie giną, a bez pracy nie ma ani jej, ani poświaty.
-                let shown = || SHAPES.lock().unwrap().iter().any(|(width, _)| *width > 0.0);
-                for turn in 1..=2 {
-                    island::hear(&app, &serde_json::json!({ "kind": "voice", "phase": "off" }));
-                    std::thread::sleep(Duration::from_millis(300));
-                    assert_or_leave(&app, !here("island") && !here("aura"), "bez pracy nie ma wyspy");
-                    SHAPES.lock().unwrap().clear();
-                    for event in [serde_json::json!({ "kind": "user", "text": "Otwórz notatnik" }), serde_json::json!({ "kind": "step", "text": "Klikam Notatnik" })] {
-                        island::hear(&app, &event);
-                    }
-                    wait(&format!("{turn}. wyspa widoczna"), &shown);
-                    wait("poświata i krąg razem z nią", &|| here("aura") && here("touch"));
-                    wait(&format!("{turn}. wyspa zniknęła"), &|| !here("island") && !here("aura") && !here("touch"));
+                std::thread::sleep(Duration::from_secs(2));
+                cost("w spoczynku", 4.0);
+                feed(&app, true);
+                std::thread::sleep(Duration::from_secs(1));
+                cost("gra muzyka", 4.0);
+                feed(&app, false);
+                for life in ["wave", "aurora", "light", "weather"] {
+                    app.state::<Store>().update(|config| config.look = dressed(&style, life)).unwrap();
+                    look::repaint(&app);
+                    std::thread::sleep(Duration::from_millis(1200));
+                    cost(life, 3.0);
+                    fs::write(shots.join(format!("real-{style}-{life}.png")), seen(panel).png()).unwrap();
                 }
-                let ready = |label: &str| LOADED.lock().unwrap().iter().any(|one| one == label);
-                spare::settle(&app);
-                wait("menu", &|| ready("launchpad"));
-                for turn in 1..=2 {
-                    for label in ["weather", "calendar", "quick", "tray"] {
-                        LOADED.lock().unwrap().clear();
-                        let since = Instant::now();
-                        spare::warm(&app, label).unwrap();
-                        println!("{turn}. {label}: okno po {} ms", since.elapsed().as_millis());
-                        wait(&format!("{turn}. {label} gotowe"), &|| here(label) && ready(label));
-                    }
-                    // Otwarte nie może zniknąć, choćby stało długo.
-                    *app.state::<Dock>().popup.lock().unwrap() = Some(Popup::Tray);
-                    wait(&format!("{turn}. nieużywane zniknęły"), &|| !here("weather") && !here("calendar") && !here("quick"));
-                    std::thread::sleep(Duration::from_secs(4));
-                    assert_or_leave(&app, here("tray") && here("launchpad"), "otwarte okienko i menu zostają");
-                    *app.state::<Dock>().popup.lock().unwrap() = None;
-                    spare::put_away(&app, Popup::Tray);
-                    wait(&format!("{turn}. zamknięte zniknęło"), &|| !here("tray"));
-                    let size = app.get_webview_window("launchpad").unwrap().outer_size().unwrap();
-                    assert_or_leave(&app, size.width <= 1 && size.height <= 1, "uśpiony Launchpad jest mały");
+                // Kursor jeździ po ikonach.
+                let (from, since) = (spent(), Instant::now());
+                for i in 0..250 {
+                    let at = pt(20.0 + (i * 9 % (w as i32)) as f32, h as f32 / 2.0);
+                    faces::post(&app, move |host| host.poke("bar", Pointer::Move(at)));
+                    std::thread::sleep(Duration::from_millis(8));
                 }
-                // To, co człowiek otwiera, czeka gotowe. Duże okno powstaje na zapas, nikt go nie widzi i znika nieotwarte.
-                spare::used(&app, Popup::Weather);
-                for label in ["weather", "calendar", "center-window"] {
-                    spare::warm(&app, label).unwrap();
-                }
-                let hidden = |label: &str| !app.get_webview_window(label).unwrap().is_visible().unwrap();
-                assert_or_leave(&app, here("center-window") && hidden("center-window") && !center_window::WINDOW.exists(), "Centrum na zapas jest ukryte i się nie liczy");
-                wait("nieużywane zniknęły, a z nimi Centrum", &|| !here("calendar") && !here("center-window"));
-                std::thread::sleep(Duration::from_secs(4));
-                assert_or_leave(&app, here("weather"), "używane czeka gotowe");
-                assert_or_leave(&app, app.state::<Store>().peek(|config| config.ready == [Popup::Weather]), "i jest w ustawieniach");
-                app.get_webview_window("weather").unwrap().destroy().unwrap();
-                wait("pogoda zamknięta", &|| !here("weather"));
-                spare::start(&app);
-                assert_or_leave(&app, here("weather") && hidden("weather"), "po starcie też");
+                println!("{style} kursor nad dokiem: {:.1}% rdzenia", (spent() - from) / since.elapsed().as_secs_f64() / 10.0);
+                faces::post(&app, |host| host.poke("bar", Pointer::Leave));
+                std::thread::sleep(Duration::from_millis(500));
+                app.state::<Store>().update(|config| config.look = style::Choice::new(&style, config.look.style().clone())).unwrap();
+                bars::show_panel(&app, "panel-0", false);
+                bars::mode(&app, "bar", &json!("hidden"), false, false);
+                std::thread::sleep(Duration::from_millis(500));
+                assert_or_leave(&app, !shown(panel) && !shown(dock), "schowane");
+                cost("schowane", 3.0);
+                println!("{style} pamięć: {:.0} MB przed oknami, {:.0} MB z nimi", bare, weight());
                 app.exit(0);
             });
             Ok(())
         })
         .build(tauri::generate_context!())
         .unwrap();
-    let code = app.run_return(|_, event| outlive(&event));
-    // Przeglądarka jeszcze chwilę trzyma swój folder.
-    let _ = (0..40).find(|_| fs::remove_dir_all(&room).is_ok() || (std::thread::sleep(Duration::from_millis(100)), false).1);
+    let code = app.run_return(|_, _| {});
+    let _ = fs::remove_dir_all(&room);
     assert_eq!(code, 0);
+}
+
+/// Okienka w prawdziwych oknach poza ekranem: jak szybko się otwierają, czy widać je w Windows i czy schowane oddają pamięć.
+/// To, o co proszą program, nigdzie nie trafia, więc nic się tu nie włączy ani nie skasuje. Około pół minuty.
+#[test]
+#[ignore]
+fn popups_work_in_real_windows() {
+    let style = std::env::var("TRIAL_STYLE").unwrap_or_else(|_| "macos".into());
+    let room = std::env::temp_dir().join(format!("dockyard-popups-{}", std::process::id()));
+    let shots = Path::new(env!("CARGO_MANIFEST_DIR")).join(".preview/native");
+    fs::create_dir_all(&room).unwrap();
+    fs::create_dir_all(&shots).unwrap();
+    fs::write(room.join("config.json"), json!({ "look": { "base": style }, "replace_taskbar": true }).to_string()).unwrap();
+    let home = room.clone();
+    let app = tauri::Builder::default()
+        .any_thread()
+        .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec![AUTOSTART])))
+        .setup(move |app| {
+            app.manage(Store::open(home.clone()));
+            app.manage(Dock::default());
+            app.manage(Taskbar::default());
+            app.manage(Pills::default());
+            app.manage(PopupTurn::default());
+            app.manage(Icons::default());
+            app.manage(OpenBot::new(std::sync::mpsc::channel().0, None));
+            app.manage(github_window::Desk::default()); // prośby do GitHuba nigdzie nie trafiają
+            let app = app.handle().clone();
+            faces::start(&app).unwrap();
+            bars::start(&app)();
+            let asked = popups::listen(&app);
+            std::thread::spawn(move || {
+                let _leave = Leave(app.clone());
+                std::thread::sleep(Duration::from_millis(1500)); // tapeta
+                let bare = weight();
+                let native: Vec<Popup> = Popup::ALL.to_vec();
+                // Menu spod klawisza Windows czeka gotowe, zanim ktoś je otworzy.
+                popups::prepare(&app);
+                let (menu, since) = (popups::menu(&app).shape().0, Instant::now());
+                while faces::hwnd(&app, menu).is_none() && since.elapsed() < Duration::from_secs(3) {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                std::thread::sleep(Duration::from_millis(1200)); // programy z tego komputera
+                let known = faces::ask(&app, move |host| {
+                    let start = host.with::<face::start::Start, _>(menu, |stage| stage.view.programs());
+                    start.or_else(|| host.with::<face::launchpad::Launchpad, _>(menu, |stage| stage.view.programs()))
+                }).flatten().unwrap_or(0);
+                let hidden = faces::hwnd(&app, menu).is_some_and(|hwnd| !unsafe { IsWindowVisible(hwnd) }.as_bool());
+                assert_or_leave(&app, hidden && known > 5, &format!("{menu} czeka ukryte, zna programów: {known}"));
+                let shown = |hwnd: HWND| unsafe { IsWindowVisible(hwnd) }.as_bool();
+                let mut requests = 0;
+                let rounds = std::env::var("TRIAL_ROUNDS").ok().and_then(|rounds| rounds.parse().ok()).unwrap_or(2);
+                let only = std::env::var("TRIAL_ONLY").unwrap_or_default();
+                for turn in 1..=rounds {
+                    for popup in native.iter().copied().filter(|popup| popup.shape().0.contains(&only)) {
+                        let (label, _, _) = popup.shape();
+                        let (w, h) = if popup == Popup::Launchpad { (1920.0, 1080.0) } else { popup.size(&app) };
+                        let area = RECT { left: -20000, top: -20000, right: -20000 + w as i32 + 16, bottom: -20000 + h as i32 + 20 };
+                        *app.state::<Dock>().popup.lock().unwrap() = Some(popup);
+                        let since = Instant::now();
+                        let hwnd = popups::open(&app, popup, area, None).unwrap();
+                        let opened = since.elapsed();
+                        sample(&app);
+                        for order in asked.try_iter() {
+                            requests += 1;
+                            match order {
+                                popups::Order::Start(face::start::Act::Find(face::find::Act::Apps)) => {
+                                    faces::post(&app, |host| host.with::<face::start::Start, _>("start", |stage| stage.view.apps(programs(), &mut stage.cx)).unwrap_or_default());
+                                }
+                                popups::Order::Picker(face::picker::Act::Apps) => {
+                                    faces::post(&app, |host| host.with::<face::picker::Picker, _>("picker", |stage| stage.view.apps(Ok(programs()), &mut stage.cx)).unwrap_or_default());
+                                }
+                                popups::Order::Launchpad(face::launchpad::Act::Apps) => {
+                                    faces::post(&app, |host| host.with::<face::launchpad::Launchpad, _>("launchpad", |stage| {
+                                        stage.view.apps(Ok(programs()), &mut stage.cx);
+                                        stage.view.state(Ok(Default::default()), &mut stage.cx);
+                                    }).unwrap_or_default());
+                                }
+                                popups::Order::Weather(face::weather::Act::Weather(turn)) => {
+                                    faces::post(&app, move |host| host.with::<face::weather::Card, _>("weather", |stage| stage.view.set(turn, Ok(ahead()), &mut stage.cx)).unwrap_or_default());
+                                }
+                                popups::Order::Tray(face::tray::Act::Icons) => {
+                                    let icons = ["Pierwszy", "Drugi"].map(|name| face::tray::Icon { id: name.into(), tip: name.into(), image: None }).to_vec();
+                                    faces::post(&app, move |host| host.with::<face::tray::Card, _>("tray", |stage| stage.view.set(icons, &mut stage.cx)).unwrap_or_default());
+                                }
+                                _ => {}
+                            }
+                        }
+                        std::thread::sleep(Duration::from_millis(700));
+                        let picture = seen(hwnd);
+                        fs::write(shots.join(format!("popup-{style}-{label}.png")), picture.png()).unwrap();
+                        let named = faces::ask(&app, move |host| host.roles(label).len()).unwrap_or_default();
+                        assert_or_leave(&app, shown(hwnd) && painted(&picture) > 5000 && named > 0, &format!("{turn}. {label}: otwarte po {:.1} ms, punktów {}, dla czytnika {named}", opened.as_secs_f64() * 1000.0, painted(&picture)));
+                        *app.state::<Dock>().popup.lock().unwrap() = None;
+                        popups::close(&app, popup);
+                        std::thread::sleep(FADE);
+                        popups::put_away(&app, popup);
+                        let _ = faces::ask(&app, |_| ());
+                        assert_or_leave(&app, !shown(hwnd), &format!("{turn}. {label}: schowane"));
+                    }
+                    std::thread::sleep(Duration::from_millis(300));
+                    println!("{style} pamięć po {turn}. rundzie: {:.0} MB, przed okienkami {bare:.0} MB", weight());
+                }
+                assert_or_leave(&app, !only.is_empty() || requests + asked.try_iter().count() >= 2 * native.len(), "każde okienko poprosiło o swoje dane");
+                // Zamykane w połowie otwierania, a zaraz otwarte ponownie, ma zostać na ekranie.
+                let area = RECT { left: -20000, top: -20000, right: -19600, bottom: -19400 };
+                for _ in 0..10 {
+                    *app.state::<Dock>().popup.lock().unwrap() = Some(Popup::Weather);
+                    popups::open(&app, Popup::Weather, area, None).unwrap();
+                    *app.state::<Dock>().popup.lock().unwrap() = None;
+                    popups::close(&app, Popup::Weather);
+                    let app = app.clone();
+                    std::thread::spawn(move || {
+                        std::thread::sleep(Duration::from_millis(20));
+                        popups::put_away(&app, Popup::Weather);
+                    });
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                *app.state::<Dock>().popup.lock().unwrap() = Some(Popup::Weather);
+                let hwnd = popups::open(&app, Popup::Weather, area, None).unwrap();
+                std::thread::sleep(Duration::from_millis(500));
+                assert_or_leave(&app, shown(hwnd) && painted(&seen(hwnd)) > 5000, "szybkie zamykanie i otwieranie zostawia je na ekranie");
+                let (from, before, since) = (spent(), faces::ask(&app, |host| host.spent).unwrap(), Instant::now());
+                std::thread::sleep(Duration::from_secs(3));
+                println!("{style} otwarte i nieruszane: {:.1}% rdzenia, {}", (spent() - from) / since.elapsed().as_secs_f64() / 10.0, frames(&app, before, since));
+                app.exit(0);
+            });
+            Ok(())
+        })
+        .build(tauri::generate_context!())
+        .unwrap();
+    let code = app.run_return(|_, _| {});
+    let _ = fs::remove_dir_all(&room);
+    assert_eq!(code, 0);
+}
+
+/// Programy na niby.
+fn programs() -> Vec<face::find::App> {
+    (1..=45).map(|n| face::find::App { name: format!("Program {n}"), target: format!("C:\\na niby\\{n}.exe"), used: n }).collect()
+}
+
+/// Tydzień pogody na niby.
+fn ahead() -> face::sky::Weather {
+    let days = |of: fn(usize) -> Value| (0..7).map(of).collect::<Vec<_>>();
+    serde_json::from_value(json!({ "place": { "name": "Przykładowo" }, "show_place": true, "options": { "unit": "celsius", "beside": "text" }, "data": {
+        "current": { "time": "2026-12-27T14:15", "temperature_2m": 3.4, "apparent_temperature": 1.0, "relative_humidity_2m": 71, "weather_code": 61, "wind_speed_10m": 12.0, "is_day": 1 },
+        "hourly": { "time": (0..12).map(|h| format!("2026-12-27T{:02}:00", 12 + h)).collect::<Vec<_>>(), "temperature_2m": vec![3.0; 12], "weather_code": vec![61; 12], "precipitation_probability": vec![40; 12], "is_day": vec![1; 12] },
+        "daily": { "time": days(|d| format!("2026-12-{}", 27 + d).into()), "weather_code": days(|_| 61.into()), "temperature_2m_min": days(|_| (-1.0).into()), "temperature_2m_max": days(|_| 5.0.into()), "precipitation_probability_max": days(|_| 40.into()), "sunrise": days(|d| format!("2026-12-{}T07:43", 27 + d).into()), "sunset": days(|d| format!("2026-12-{}T15:31", 27 + d).into()) } } })).unwrap()
+}
+
+/// Dane na niby dla otwartego okienka, tymi samymi zdarzeniami, którymi przychodzą prawdziwe.
+fn sample(app: &AppHandle) {
+    let volume = json!({ "level": 40, "muted": false });
+    let device = |name: &str, current: bool| json!({ "id": name, "name": name, "adapter": "Karta", "current": current });
+    app.emit("sound", json!({ "output": volume, "input": volume, "outputs": [device("Głośniki", true), device("Słuchawki", false)], "inputs": [], "apps": [] })).unwrap();
+    app.emit("network", json!({ "kind": "wired", "name": "Sieć", "access": "internet", "vpn": null, "wifi": null })).unwrap();
+    app.emit("bluetooth", json!({ "on": true, "devices": [{ "name": "Słuchawki", "connected": true }] })).unwrap();
+    app.emit("screens", json!([{ "id": "e", "name": "Ekran", "level": 70 }])).unwrap();
+    app.emit("music", json!({ "player": true, "starting": false, "track": { "id": "t", "title": "Nocny kurs", "artist": "Zespół", "cover": null, "playing": true, "position": 60000, "duration": 200000, "rate": 1, "can": { "play": true, "pause": true, "next": true, "previous": true, "seek": true } } })).unwrap();
+    app.emit("music-volume", json!({ "player": "t", "level": 40, "muted": false })).unwrap();
+    app.emit("notices", json!({ "access": "allowed", "trouble": false, "total": 1, "groups": [{ "id": "a", "name": "Program", "target": null, "notes": [{ "id": 1, "when": 1_798_000_000_000i64, "title": "Tytuł na niby", "text": "Treść na niby", "fresh": true }] }] })).unwrap();
+    app.emit("calendars", json!({ "calendars": [] })).unwrap();
+    github_window::put(app, "github", |view, cx| view.set(serde_json::from_value(agent::repositories()).unwrap(), cx));
+    app.emit("openbot", json!({ "installed": true, "version": "0.96.7", "running": true, "scripts": true, "server": false, "trouble": null, "agents": [{ "id": "a", "name": "Ada", "status": "working", "since": 1, "routines": [], "unsure": false }] })).unwrap();
+    app.emit("limits", json!({ "sources": [{ "id": "claude", "kind": "claude", "on": true, "chosen": false, "who": null, "usage": null, "trouble": "missing", "seen": null, "busy": false }], "options": {}, "about": null })).unwrap();
 }
 
 fn assert_or_leave(app: &AppHandle, fine: bool, what: &str) {
@@ -239,216 +399,4 @@ fn assert_or_leave(app: &AppHandle, fine: bool, what: &str) {
     if !fine {
         app.exit(2);
     }
-}
-
-#[test]
-#[ignore]
-fn pages_wait_to_be_weighed() {
-    let want = |name: &str| std::env::var(name).unwrap_or_else(|_| panic!("brakuje {name}; uruchom to przez tools/preview/weigh.mjs"));
-    let (room, pages) = (PathBuf::from(want("TRIAL_ROOM")), want("TRIAL_PAGES"));
-    fs::create_dir_all(&room).unwrap();
-    fs::write(room.join("config.json"), serde_json::json!({ "look": { "base": want("TRIAL_STYLE") }, "replace_taskbar": true }).to_string()).unwrap();
-    let app = tauri::Builder::default()
-        .any_thread()
-        .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec![AUTOSTART])))
-        .invoke_handler(generate_handler![
-            crate::pill::pill_seed,
-            agent_state, trial_end, items, groups, icon, big_icon, list_apps, backdrop, popup_corner, current_popup, recent_files, set_layout, dock_ready, trash::trash_state,
-            user::user, look::look, look::styles_state, center::center_state, launchpad::launchpad_state, launchpad::launchpad_grid_kept,
-            files::files_start, files::files_options, files::files_places, files::files_list, files::files_watch, spare::leave_note, spare::left_note
-        ])
-        .setup(move |app| {
-            app.manage(Store::open(room.clone()));
-            app.manage(Dock::default());
-            app.manage(Icons::default());
-            app.manage(Pins::default());
-            app.manage(Taskbar::default());
-            app.manage(crate::pill::Pills::default());
-            app.manage(PopupTurn::default());
-            app.manage(spare::Spare::default());
-            app.manage(files::Files::quiet());
-            app.manage(trash::Trash::default());
-            let app = app.handle().clone();
-            std::thread::spawn(move || {
-                for name in pages.split(',').filter(|name| !name.is_empty()) {
-                    println!("start {name} {}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis());
-                    if let Some(popup) = Popup::ALL.into_iter().find(|popup| popup.shape().0 == name) {
-                        popup.window(&app).unwrap();
-                        continue;
-                    }
-                    let (page, size) = match name {
-                        "bar" | "bar-1" => ("bar.html", (960.0, 188.0)),
-                        "panel-0" | "panel-1" if want("TRIAL_STYLE") == "island" => ("panel.html", crate::pill::SIZE),
-                        "panel-0" | "panel-1" => ("panel.html", (2560.0, 32.0)),
-                        "center-window" => ("center.html", (1180.0, 800.0)),
-                        _ => {
-                            overlay(&app, name, name, (1.0, 1.0), true).unwrap();
-                            continue;
-                        }
-                    };
-                    let window = page::window(&app, name, page).inner_size(size.0, size.1).visible(false);
-                    away(&window.decorations(false).transparent(true).shadow(false).focused(false).skip_taskbar(true).build().unwrap(), size);
-                }
-                std::thread::sleep(Duration::from_secs(4));
-                for popup in Popup::ALL {
-                    if spare::kept(&app) == Some(popup) {
-                        spare::put_away(&app, popup);
-                    } else if std::env::var("TRIAL_SMALL").is_ok() && app.get_webview_window(popup.shape().0).is_some() {
-                        let window = app.get_webview_window(popup.shape().0).unwrap();
-                        win::shrink(HWND(window.hwnd().unwrap().0));
-                        std::thread::sleep(Duration::from_millis(300));
-                        page::sleep(&window, true);
-                    } else if let Some(window) = app.get_webview_window(popup.shape().0) {
-                        page::sleep(&window, true); // uśpione, ale nie zamknięte, bo chcemy znać ich wagę
-                    }
-                }
-                std::thread::sleep(Duration::from_secs(80)); // skrypt mógł paść po drodze
-                app.exit(1);
-            });
-            Ok(())
-        })
-        .build(tauri::generate_context!())
-        .unwrap();
-    assert_eq!(app.run_return(|_, _| {}), 0);
-}
-
-/// Co strona zdążyła zrobić i kiedy, w milisekundach od 1970 roku.
-static SEEN: Mutex<Vec<(String, String, f64)>> = Mutex::new(Vec::new());
-
-#[tauri::command]
-fn trial_mark(window: WebviewWindow, what: String, at: f64) {
-    SEEN.lock().unwrap().push((window.label().to_owned(), what, at));
-}
-
-fn clock() -> f64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs_f64() * 1000.0
-}
-
-/// Mówi, kiedy strona się zaczęła, kiedy zaczęła wjeżdżać i kiedy naprawdę ją narysowano.
-const WATCH: &str = r#"(() => {
-  const mark = (what, at = performance.now()) => window.__TAURI_INTERNALS__.invoke("trial_mark", { what, at: performance.timeOrigin + at });
-  mark("skrypt");
-  addEventListener("DOMContentLoaded", () => mark(document.hidden ? "strona (schowana)" : "strona"));
-  const animate = Element.prototype.animate;
-  Element.prototype.animate = function (frames, ...rest) {
-    if (this === document.body && frames.length === 2) { mark("otwiera"); requestAnimationFrame(() => requestAnimationFrame(() => mark("widać"))); }
-    return animate.call(this, frames, ...rest);
-  };
-  const set = CSSStyleDeclaration.prototype.setProperty;
-  CSSStyleDeclaration.prototype.setProperty = function (name, ...rest) { if (name === "--wall") mark("tapeta"); return set.call(this, name, ...rest); };
-})()"#;
-
-/// Jak szybko okienko jest gotowe po kliknięciu: świeże, uśpione i zaraz po poprzednim. Okna stoją poza ekranem i nie biorą klawiatury.
-#[test]
-#[ignore]
-fn how_soon_a_popup_is_there() {
-    let room = std::env::temp_dir().join(format!("dockyard-soon-{}", std::process::id()));
-    fs::create_dir_all(&room).unwrap();
-    fs::write(room.join("config.json"), r#"{ "look": { "base": "macos" }, "replace_taskbar": true }"#).unwrap();
-    std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", room.join("przegladarka"));
-    std::env::set_var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,CalculateNativeWinOcclusion");
-    let home = room.clone();
-    let app = tauri::Builder::default()
-        .any_thread()
-        .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec![AUTOSTART])))
-        .plugin(tauri::plugin::Builder::<Wry>::new("zegar").js_init_script(WATCH.to_owned()).build())
-        .invoke_handler(generate_handler![
-            crate::pill::pill_seed,
-            agent_state, trial_mark, icon, big_icon, list_apps, backdrop, popup_corner, current_popup, recent_files, look::look, center::center_state, user::user, weather,
-            launchpad::launchpad_state, launchpad::launchpad_grid_kept, spare::leave_note, spare::left_note, tray_icons, close_popup, start_icon::start_sign, agent_sign::agent_sign
-        ])
-        .setup(move |app| {
-            app.manage(Store::open(home.clone()));
-            app.manage(Dock::default());
-            app.manage(Icons::default());
-            app.manage(Pins::default());
-            app.manage(Taskbar::default());
-            app.manage(crate::pill::Pills::default());
-            app.manage(Tray::default());
-            app.manage(Cache::default());
-            app.manage(Located::default());
-            app.manage(PopupTurn::default());
-            app.manage(spare::Spare::default());
-            app.manage(files::Files::quiet());
-            let app = app.handle().clone();
-            std::thread::spawn(move || {
-                let open = |popup: Popup, how: &str| {
-                    SEEN.lock().unwrap().clear();
-                    let label = popup.shape().0;
-                    let start = clock();
-                    let window = make_for_trial(&app, popup);
-                    let made = clock() - start;
-                    *app.state::<Dock>().popup.lock().unwrap() = Some(popup);
-                    page::sleep(&window, false);
-                    let _ = app.emit_to(label, "open", popup);
-                    win::set_visible(HWND(window.hwnd().unwrap().0), true);
-                    let since = Instant::now();
-                    while since.elapsed() < Duration::from_secs(6) && !SEEN.lock().unwrap().iter().any(|(who, what, _)| who == label && what == "widać") {
-                        std::thread::sleep(Duration::from_millis(3));
-                    }
-                    std::thread::sleep(Duration::from_millis(250));
-                    let seen: Vec<_> = SEEN.lock().unwrap().iter().filter(|(who, ..)| who == label).map(|(_, what, at)| format!("{what} {:.0}", at - start)).collect();
-                    println!("{how:<8} {label:<10} okno {made:.0}  {}", seen.join("  "));
-                    let _ = app.emit_to(label, "close", ());
-                    *app.state::<Dock>().popup.lock().unwrap() = None;
-                    std::thread::sleep(FADE);
-                    let _ = window.hide();
-                    page::sleep(&window, true);
-                };
-                let all = [Popup::Start, Popup::Calendar, Popup::Weather, Popup::Tray];
-                open(Popup::Search, "rozgrzewka");
-                for _ in 0..3 {
-                    for popup in all {
-                        open(popup, "świeże");
-                    }
-                    std::thread::sleep(Duration::from_millis(600));
-                    for popup in all {
-                        open(popup, "uśpione");
-                    }
-                    for popup in all {
-                        app.get_webview_window(popup.shape().0).unwrap().destroy().unwrap();
-                    }
-                    std::thread::sleep(Duration::from_millis(300));
-                }
-                // Zrobione na zapas od początku wie, że nikt go nie widzi.
-                SEEN.lock().unwrap().clear();
-                center_window::prepare(&app).unwrap();
-                std::thread::sleep(Duration::from_millis(1500));
-                let seen: Vec<_> = SEEN.lock().unwrap().iter().filter(|(who, ..)| who == center_window::LABEL).map(|(_, what, _)| what.clone()).collect();
-                assert_or_leave(&app, seen.iter().any(|what| what == "strona (schowana)") && !center_window::WINDOW.exists(), &format!("Centrum na zapas: {seen:?}"));
-                center_window::WINDOW.give_up(&app, |window| window.destroy().unwrap());
-                std::thread::sleep(Duration::from_millis(400));
-                // Duże okna mają najwięcej plików, a te idą przez wątek okien.
-                for turn in 1..=3 {
-                    for (label, file) in [("center-window", "center.html"), ("files", "files.html"), ("github-window", "github.html")] {
-                        SEEN.lock().unwrap().clear();
-                        let start = clock();
-                        let window = page::window(&app, label, file).inner_size(1180.0, 800.0).visible(false).decorations(false).focused(false).skip_taskbar(true).build().unwrap();
-                        away(&window, (1180.0, 800.0));
-                        let made = clock() - start;
-                        let since = Instant::now();
-                        while since.elapsed() < Duration::from_secs(6) && !SEEN.lock().unwrap().iter().any(|(who, what, _)| who == label && what == "strona") {
-                            std::thread::sleep(Duration::from_millis(3));
-                        }
-                        let seen: Vec<_> = SEEN.lock().unwrap().iter().filter(|(who, ..)| who == label).map(|(_, what, at)| format!("{what} {:.0}", at - start)).collect();
-                        println!("{turn}. {label:<14} okno {made:.0}  {}", seen.join("  "));
-                        window.destroy().unwrap();
-                        std::thread::sleep(Duration::from_millis(400));
-                    }
-                }
-                app.exit(0);
-            });
-            Ok(())
-        })
-        .build(tauri::generate_context!())
-        .unwrap();
-    let code = app.run_return(|_, event| outlive(&event));
-    let _ = (0..40).find(|_| fs::remove_dir_all(&room).is_ok() || (std::thread::sleep(Duration::from_millis(100)), false).1);
-    assert_eq!(code, 0);
-}
-
-fn make_for_trial(app: &AppHandle, popup: Popup) -> WebviewWindow {
-    let window = popup.window(app).unwrap();
-    win::place(HWND(window.hwnd().unwrap().0), &RECT { left: -20000, top: -20000, right: -19560, bottom: -19300 });
-    window
 }

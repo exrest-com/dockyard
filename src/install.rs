@@ -2,9 +2,9 @@
 //!
 //! Programy agentów stawia winget (firmowy menedżer Windows, który sprawdza sumę pliku), a już zainstalowane odświeżają się
 //! własnym poleceniem. Aeri nie ma w winget, więc bierzemy je z wydań autorów na GitHubie i sprawdzamy sumę podaną tam.
-//! Lista jest zamknięta: żadna strona ani styl nie poda tu własnej nazwy ani adresu.
+//! Lista jest zamknięta: żaden widok ani styl nie poda tu własnej nazwy ani adresu.
 //!
-//! Strony dowiadują się, na jakim etapie jest instalacja i ile już pobrano, ale tylko wtedy, gdy naprawdę to wiadomo.
+//! Widoki dowiadują się, na jakim etapie jest instalacja i ile już pobrano, ale tylko wtedy, gdy naprawdę to wiadomo.
 
 mod terminal;
 
@@ -29,7 +29,8 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-use tauri::{AppHandle, Emitter, Manager};
+use crate::events::Emitter;
+use tauri::{AppHandle, Manager};
 use windows::{
     core::HSTRING,
     Foundation::Uri,
@@ -50,7 +51,7 @@ const INSTALLING: Duration = Duration::from_secs(20 * 60);
 const DOWNLOADING: Duration = Duration::from_secs(15 * 60);
 /// Większy plik na pewno nie jest instalatorem Aeri.
 const LARGEST: u64 = 150 * 1024 * 1024;
-/// Postęp zmienia się bez przerwy, a stronom wystarczy tyle.
+/// Postęp zmienia się bez przerwy, a widokom wystarczy tyle.
 const OFTEN: Duration = Duration::from_millis(200);
 /// Tyle po udanej instalacji stoi przy programie, że się udało.
 const FRESH: Duration = Duration::from_secs(2 * 60);
@@ -126,7 +127,7 @@ struct State {
     version: Option<String>,
     /// Od kiedy wolno znowu zapytać o najnowszą.
     next: Option<Instant>,
-    /// Co się teraz dzieje i co z tego wiedzą już strony.
+    /// Co się teraz dzieje i co z tego wiedzą już widoki.
     step: Option<Step>,
     sent: Option<(Instant, Step)>,
     ended: Option<(Instant, Ended)>,
@@ -220,7 +221,7 @@ fn newer(state: &State, enough: Option<&String>) -> Option<String> {
     (enough != Some(newest) && numbers(newest) > numbers(version)).then(|| newest.clone())
 }
 
-/// Czy jest co robić. Bez tego przypadkowe polecenie strony uruchomiłoby instalator bez powodu.
+/// Czy jest co robić. Bez tego przypadkowe polecenie widoku uruchomiłoby instalator bez powodu.
 /// `stale`: ze starą wersją nie da się odczytać limitów, choć o nowszej nic nie wiadomo.
 fn wanted(there: bool, can: bool, newer: bool, stale: bool) -> bool {
     !there || (can && (newer || stale))
@@ -249,12 +250,12 @@ fn seen(step: Step) -> Step {
     Step { share: step.share.map(|share| (share * 100.0).floor() / 100.0), done: step.done.map(less), all: step.all.map(|all| (all * size).round() / size), ..step }
 }
 
-/// Nowy etap strony widzą od razu, a same liczby najwyżej co `OFTEN`.
+/// Nowy etap widoki widzą od razu, a same liczby najwyżej co `OFTEN`.
 fn due(sent: Option<(Instant, Step)>, step: Step, now: Instant) -> bool {
     sent.is_none_or(|(at, last)| last != step && (last.stage != step.stage || now.duration_since(at) >= OFTEN))
 }
 
-/// Coś się ruszyło. Wołane często, a stronom mówi tylko o tym, co widać.
+/// Coś się ruszyło. Wołane często, a widokom mówi tylko o tym, co widać.
 fn advance(app: &AppHandle, tool: Tool, step: Step) {
     let (step, now) = (seen(step), Instant::now());
     let go = change(app, tool, |state| {
@@ -512,7 +513,7 @@ fn held(path: &Path, setup: &Setup) -> io::Result<Option<fs::File>> {
 }
 
 /// `limit` obejmuje całość: połączenie i pobranie do końca. `heard` dostaje co chwilę liczbę pobranych bajtów.
-fn fetch(url: &str, limit: Duration, heard: &dyn Fn(u64)) -> windows::core::Result<Vec<u8>> {
+pub fn fetch(url: &str, limit: Duration, heard: &dyn Fn(u64)) -> windows::core::Result<Vec<u8>> {
     let _com = Com::new();
     let client = HttpClient::new()?;
     client.DefaultRequestHeaders()?.UserAgent()?.TryParseAdd(&HSTRING::from("Dockyard"))?; // bez tego GitHub odmawia
@@ -566,15 +567,13 @@ fn aeri_from_github(app: &AppHandle, late: &dyn Fn(), heard: &dyn Fn(Step)) -> R
     ended(said?.code, aeri::path().is_some())
 }
 
-/* ---- polecenia stron ---- */
+/* ---- polecenia widoków ---- */
 
-#[tauri::command]
 pub async fn install_state(app: AppHandle) -> Reply<Vec<View>> {
     tauri::async_runtime::spawn_blocking(move || view(&app)).await.map_err(|e| e.to_string())
 }
 
 /// Ktoś otworzył okienko albo Centrum: raz na dobę sprawdzamy, czy jest coś nowszego.
-#[tauri::command]
 pub fn install_check(app: AppHandle) {
     if cfg!(debug_assertions) {
         return;
@@ -586,14 +585,13 @@ pub fn install_check(app: AppHandle) {
     });
 }
 
-/// Zmienia to, co stoi przy programie, i od razu mówi o tym stronom.
+/// Zmienia to, co stoi przy programie, i od razu mówi o tym widokom.
 fn note(app: &AppHandle, tool: Tool, text: Option<&str>) {
     change(app, tool, |state| state.trouble = text.map(str::to_owned));
     tell(app);
 }
 
 /// Szukanie programów trwa, więc wszystko poza sprawdzeniem, czy już się nie instaluje, dzieje się poza wątkiem okien.
-#[tauri::command]
 pub fn install_start(app: AppHandle, id: Tool, stale: bool) -> Reply<()> {
     if cfg!(debug_assertions) {
         return Err(words::pick("Wersja do prób niczego nie instaluje.", "A test version does not install anything.").into());
@@ -886,5 +884,18 @@ mod tests {
         }
         let release = serde_json::from_slice(&fetch(&format!("https://api.github.com/repos/{AERI}/releases/latest"), ASKING, &|_| {}).unwrap()).unwrap();
         println!("Aeri: {}", setup_in(&release, false).unwrap().url);
+    }
+
+    #[test]
+    fn the_popup_reads_programs_and_asks_for_them() {
+        for tool in ALL {
+            let view = View { id: tool, there: true, can: true, newer: Some("2".into()), busy: true, trouble: None, stage: Some("download"), share: Some(0.5), done: Some(1.0), all: Some(2.0), ended: Some(Ended { what: What::Same, version: Some("1".into()) }), left: Some(9) };
+            let read = crate::bars::to::<face::install::Program>(&view).unwrap();
+            assert_eq!(crate::bars::to::<Tool>(&read.id), Some(tool));
+            assert!(read.there && read.can && read.busy && read.stage.as_deref() == Some("download") && read.share == Some(0.5) && read.left == Some(9.0) && read.ended.unwrap().what == face::install::What::Same);
+        }
+        for what in [What::Installed, What::Updated, What::Same, What::Done] {
+            assert_eq!(format!("{:?}", crate::bars::to::<face::install::What>(&what).unwrap()), format!("{what:?}"));
+        }
     }
 }

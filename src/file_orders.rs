@@ -288,7 +288,7 @@ impl Orders {
         state
     }
 
-    /// Wyniki, których ta strona jeszcze nie słyszała. Obcy program nie dowiaduje się, co zmieniał nasz asystent, i odwrotnie.
+    /// Wyniki, których ten widok jeszcze nie słyszał. Obcy program nie dowiaduje się, co zmieniał nasz asystent, i odwrotnie.
     fn report(&self, ours: bool) -> String {
         let mut state = self.state();
         let (told, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut state.finished).into_iter().partition(|(whose, _)| *whose == ours);
@@ -630,7 +630,7 @@ struct Real(AppHandle);
 impl Disk for Real {
     fn start(&self, act: Act) -> Receiver<Reply<Done>> {
         // W próbach nic: to pliki kogoś, kto właśnie pracuje na tym komputerze.
-        if cfg!(test) { mpsc::channel().1 } else { files::start(&self.0, 0, act) }
+        if cfg!(test) { mpsc::channel().1 } else { files::act(&self.0, 0, act) }
     }
 
     fn undoes(&self) -> Option<Vec<Vec<String>>> {

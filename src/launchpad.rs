@@ -5,7 +5,8 @@ use crate::{center::{self, Part}, config::{Config, Item, Store}, dock::{self, In
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 use std::sync::Mutex;
-use tauri::{AppHandle, Emitter, Manager};
+use crate::events::Emitter;
+use tauri::{AppHandle, Manager};
 use windows::Win32::Foundation::RECT;
 
 /// Tak Launchpad nazywa się na półce.
@@ -19,7 +20,7 @@ pub fn icon() -> Vec<u8> {
     include_bytes!("../icons/launchpad.png").to_vec()
 }
 
-/// Miejsce w siatce. Kolejność ustala człowiek, a programy, których w niej nie ma, strona dokłada na końcu.
+/// Miejsce w siatce. Kolejność ustala człowiek, a programy, których w niej nie ma, widok dokłada na końcu.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum Slot {
@@ -33,18 +34,18 @@ pub fn slots_from_file<'de, D: Deserializer<'de>>(from: D) -> Result<Vec<Slot>, 
     Ok(slots.into_iter().filter_map(|slot| serde_json::from_value(slot).ok()).collect())
 }
 
-/// Siatka i wielkość ikon. `None` to „automatycznie”: stronę układa wtedy wielkość ekranu.
+/// Siatka i wielkość ikon. `None` to „automatycznie”: widok układa wtedy wielkość ekranu.
 #[derive(Clone, Copy, Default, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(from = "Value")]
 pub struct Grid {
-    /// W pikselach CSS. Strona zmniejsza ikony, które nie zmieściłyby się w siatce.
+    /// W pikselach logicznych. Widok zmniejsza ikony, które nie zmieściłyby się w siatce.
     icon: Option<u16>,
     cols: Option<u8>,
     rows: Option<u8>,
 }
 
-/// Każda liczba, z pliku i od strony, przechodzi przez te granice, a to, co liczbą nie jest, znaczy „automatycznie”.
-/// Granice zna też ui/launchpad-grid.js.
+/// Każda liczba, z pliku i od widoku, przechodzi przez te granice, a to, co liczbą nie jest, znaczy „automatycznie”.
+/// Granice zna też `face::launchpad::grid`.
 impl From<Value> for Grid {
     fn from(from: Value) -> Self {
         let within = |name: &str, low: f64, high: f64| from[name].as_f64().map(|value| value.round().clamp(low, high));
@@ -91,19 +92,16 @@ pub struct State {
     room: Room,
 }
 
-#[tauri::command]
 pub fn launchpad_state(app: AppHandle) -> State {
     State { slots: app.state::<Store>().peek(|config| config.launchpad.clone()), room: launchpad_grid_kept(app) }
 }
 
-#[tauri::command]
 pub fn launchpad_grid_kept(app: AppHandle) -> Room {
     let dock = if center::is_on(&app, Part::Shelf) { dock::insets(&app) } else { Insets::default() };
     Room { grid: app.state::<Store>().peek(|config| config.launchpad_grid), top: 0.0, dock }
 }
 
 /// Zapisuje siatkę i rozsyła ją, żeby Launchpad i centrum pokazywały to samo.
-#[tauri::command]
 pub async fn launchpad_grid(app: AppHandle, grid: Grid) -> Reply<Grid> {
     static TURN: Mutex<()> = Mutex::new(()); // jako ostatnia ma się rozejść ta, która została zapisana
     let _turn = TURN.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -112,7 +110,6 @@ pub async fn launchpad_grid(app: AppHandle, grid: Grid) -> Reply<Grid> {
     Ok(grid)
 }
 
-#[tauri::command]
 pub async fn launchpad_save(app: AppHandle, slots: Vec<Slot>) -> Reply<()> {
     app.state::<Store>().update(|config| config.launchpad = slots).map(drop)
 }
@@ -159,7 +156,18 @@ mod tests {
         assert_eq!(read(saved).launchpad_grid, grid);
     }
 
-    /// Te nazwy czyta strona.
+    #[test]
+    fn our_window_reads_the_layout_and_gives_it_back() {
+        let slots = vec![Slot::App { target: "a".into() }, Slot::Folder { name: "Gry".into(), items: vec!["b".into()] }];
+        let grid = Grid { icon: Some(72), cols: None, rows: Some(4) };
+        let state = State { slots: slots.clone(), room: Room { grid, top: 1.0, dock: Insets { bottom: 76.0, left: 2.0, right: 3.0 } } };
+        let read = crate::bars::to::<face::launchpad::State>(&state).unwrap();
+        assert_eq!((read.top, read.bottom, read.left, read.right), (1.0, 76.0, 2.0, 3.0));
+        assert_eq!(crate::bars::to::<Vec<Slot>>(&read.slots), Some(slots));
+        assert_eq!(crate::bars::to::<Grid>(&read.grid), Some(grid));
+    }
+
+    /// Te nazwy czyta widok.
     #[test]
     fn the_page_gets_the_grid_next_to_the_slots() {
         let room = Room { grid: Grid { cols: Some(6), ..Grid::default() }, top: 0.0, dock: Insets { bottom: 76.0, ..Insets::default() } };

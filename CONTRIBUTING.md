@@ -11,7 +11,7 @@ You can write in English or in Polish.
 | Bug fixes | New features and widgets |
 | Small improvements that do not change how something looks or works | Changes in how something looks or works |
 | Documentation and translations | New dependencies and large refactors |
-| Tests and previews | Fans, deleting files, updates, what the assistant may do, the style file format and the checks on GitHub |
+| Tests | Fans, deleting files, updates, what the assistant may do, the style file format and the checks on GitHub |
 
 The label means that the idea fits Dockyard and that your work will not go to waste. Without it we may have to decline even a good pull request.
 
@@ -30,7 +30,7 @@ Some things need no code at all:
 
 ## Setting up
 
-You need Windows 11, Rust, Visual Studio Build Tools (C++) and, for the previews, Node 22 or newer. Edge is already in Windows.
+You need Windows 11, Rust, Visual Studio Build Tools (C++) and, for the scripts in `tools`, Node 22 or newer.
 
 ```powershell
 git clone https://github.com/exrest-com/dockyard.git
@@ -45,15 +45,14 @@ Where things are is described in [docs/architecture.md](docs/architecture.md). [
 ## Making a change
 
 1. Start a branch from the current `main`. One branch, one change.
-2. For a bug, first write a test or a preview check that fails because of it.
+2. For a bug, first write a test that fails because of it.
 3. Run the checks:
 
    ```powershell
    cargo test --workspace
-   node tools\preview\all.mjs
    ```
 
-   The second one opens every page in a windowless Edge with a made-up computer behind it. It takes about five minutes. `node tools\preview\all.mjs dock files` runs only what you name.
+   The tests also check how the views look and what a click on them does, without opening a window. For a change in how something looks, draw pictures of the views with `node tools\looks.mjs` (`node tools\looks.mjs center files` for only some) and look at them in `.preview/looks`.
 4. If a person using Dockyard will notice the change, describe it in `changelog.d`. How is in [changelog.d/README.md](changelog.d/README.md).
 5. Open a pull request and fill in the template. **Say plainly what you did not check.** That is not a reason to reject it, and it tells us where to look.
 
@@ -70,7 +69,7 @@ GitHub runs the same checks. When they pass and the review is done, a maintainer
 ## Languages
 
 The interface is in English and Polish, the comments in the code are in Polish, and documentation and commits are in English.
-Every text a person sees needs both languages, next to each other: `t("Zamknij", "Close")` in `ui`, `say!("Zapisano {name}", "Saved {name}")` in Rust. `node tools/words.mjs` finds those with only the Polish one.
+Every text a person sees needs both languages, next to each other: `pick("Zamknij", "Close")` or `say!("Zapisano {name}", "Saved {name}")`. `node tools/words.mjs` finds those with only the Polish one.
 An issue or a pull request can be in Polish. We will translate its title before merging.
 If you do not speak Polish, write the texts and comments in English, also in the Polish place. We will translate them during the review.
 

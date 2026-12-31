@@ -16,7 +16,8 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-use tauri::{AppHandle, Emitter, Manager};
+use crate::events::Emitter;
+use tauri::{AppHandle, Manager};
 use windows::{
     core::{w, PCWSTR},
     Win32::{
@@ -54,9 +55,9 @@ struct TrayIcon {
 
 #[derive(Clone, Serialize)]
 pub struct TrayView {
-    id: String,
-    tip: String,
-    image: String,
+    pub id: String,
+    pub tip: String,
+    pub image: String,
 }
 
 #[derive(Default)]

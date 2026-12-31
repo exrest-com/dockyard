@@ -1,4 +1,4 @@
-//! Znak na przycisku Start: jeden z tych, które rysuje strona (ui/start-icon.js), albo własny obrazek człowieka.
+//! Znak na przycisku Start: jeden z tych, które rysuje widok, albo własny obrazek człowieka.
 
 use crate::{
     config::{lenient, read_patiently, Store},
@@ -8,7 +8,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use std::{fs, io, path::PathBuf};
 use tauri::{async_runtime::spawn_blocking, AppHandle, Manager};
 
-/// Strona zmniejsza obrazek przed wysłaniem, więc większy nie pochodzi od niej.
+/// Widok zmniejsza obrazek przed wysłaniem, więc większy nie pochodzi od niego.
 const SIDE: u32 = 256;
 const LIMIT: usize = 512 * 1024;
 
@@ -30,7 +30,7 @@ pub enum Mark {
 #[serde(default)]
 pub struct Sign {
     pub mark: Mark,
-    /// Rośnie z każdym nowym obrazkiem, żeby strony wiedziały, kiedy wczytać go od nowa.
+    /// Rośnie z każdym nowym obrazkiem, żeby widoki wiedziały, kiedy wczytać go od nowa.
     pub stamp: u32,
 }
 
@@ -46,14 +46,14 @@ pub fn file(app: &AppHandle, name: &str) -> PathBuf {
     app.state::<Store>().folder().join(name)
 }
 
-/// Obrazek od strony: PNG rozsądnej wielkości, który naprawdę da się odczytać.
+/// Obrazek od widoku: PNG rozsądnej wielkości, który naprawdę da się odczytać.
 pub fn picture(uri: &str) -> Reply<Vec<u8>> {
     let png = shell::from_data_uri(uri);
     let good = png.len() <= LIMIT && shell::window_icon(&png).is_some_and(|image| image.width() <= SIDE && image.height() <= SIDE);
     good.then_some(png).ok_or_else(|| words::pick("Nie udało się odczytać tego obrazka.", "This picture could not be read.").into())
 }
 
-/// Zapisuje obrazek od strony pod `name` w folderze ustawień.
+/// Zapisuje obrazek od widoku pod `name` w folderze ustawień.
 pub fn keep(app: &AppHandle, name: &str, image: &str) -> Reply<()> {
     let (png, to) = (picture(image)?, file(app, name));
     let draft = to.with_extension("tmp");
@@ -76,7 +76,6 @@ fn put(app: &AppHandle, change: impl FnOnce(&mut Sign)) -> Reply<()> {
     Ok(())
 }
 
-#[tauri::command]
 pub async fn start_sign(app: AppHandle, mark: Mark) -> Reply<()> {
     if mark == Mark::Own && !file(&app, FILE).exists() {
         return Err(words::pick("Najpierw wybierz obrazek z dysku.", "First choose a picture from the disk.").into());
@@ -85,7 +84,6 @@ pub async fn start_sign(app: AppHandle, mark: Mark) -> Reply<()> {
 }
 
 /// Zapisuje własny obrazek i od razu go stawia.
-#[tauri::command]
 pub async fn start_own(app: AppHandle, image: String) -> Reply<()> {
     let work = move || {
         keep(&app, FILE, &image)?;
@@ -94,7 +92,6 @@ pub async fn start_own(app: AppHandle, image: String) -> Reply<()> {
     spawn_blocking(work).await.map_err(|e| e.to_string())?
 }
 
-#[tauri::command]
 pub async fn start_picture(app: AppHandle) -> Option<String> {
     spawn_blocking(move || kept(&app, FILE)).await.ok().flatten()
 }

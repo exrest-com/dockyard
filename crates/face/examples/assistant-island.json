@@ -1,0 +1,16 @@
+[
+  { "name": "thinking", "events": [{ "kind": "user", "text": "a" }] },
+  { "name": "step", "events": [{ "kind": "user", "text": "a" }, { "kind": "step", "text": "Czytam „https://www.example.com/cennik?strona=1” w przeglądarce, żeby sprawdzić cenę" }] },
+  { "name": "outside", "events": [{ "kind": "outside", "on": true, "name": "Codex" }, { "kind": "step", "text": "Klikam „Dalej”", "by": "Codex" }] },
+  { "name": "open", "open": true, "events": [{ "kind": "user", "text": "a" }, { "kind": "step", "text": "Otwieram „Kalkulator”" }, { "kind": "step", "text": "Piszę „1450 × 23%”" }, { "kind": "step", "text": "Klikam „Oblicz”" }] },
+  { "name": "result", "events": [{ "kind": "user", "text": "a" }, { "kind": "step", "text": "Klikam „Oblicz”" }, { "kind": "text", "delta": "Wynik to **333,5**." }, { "kind": "done", "ms": 10 }] },
+  { "name": "answer", "open": true, "events": [{ "kind": "user", "text": "a" }, { "kind": "text", "delta": "Raport opisuje trzeci kwartał. Sprzedaż wzrosła o 12%, a koszty spadły o 3%, głównie dzięki nowej umowie na energię." }, { "kind": "done", "ms": 10 }] },
+  { "name": "error", "events": [{ "kind": "user", "text": "a" }, { "kind": "error", "message": "Nie udało się połączyć.", "login": false }] },
+  { "name": "stopped", "events": [{ "kind": "user", "text": "a" }, { "kind": "step", "text": "Klikam" }, { "kind": "stopped" }, { "kind": "done", "ms": 10 }] },
+  { "name": "listening", "events": [{ "kind": "voice", "phase": "listening", "problem": null }, { "kind": "level", "level": 0.6 }] },
+  { "name": "speaking", "events": [{ "kind": "user", "text": "a" }, { "kind": "say", "text": "Jutro będzie słonecznie, do czterech stopni, a wieczorem możliwe są przelotne opady śniegu." }, { "kind": "voice", "phase": "speaking", "problem": null }, { "kind": "level", "level": 0.5 }] },
+  { "name": "talk-open", "open": true, "events": [{ "kind": "voice", "phase": "listening", "problem": null }, { "kind": "user", "text": "a" }, { "kind": "step", "text": "Otwieram „Notatnik”" }, { "kind": "voice", "phase": "thinking", "problem": null }] },
+  { "name": "coming", "wait": 20, "events": [{ "kind": "user", "text": "a" }] },
+  { "name": "rolling", "wait": 40, "events": [{ "kind": "user", "text": "a" }, { "kind": "step", "text": "Otwieram „Kalkulator”" }] },
+  { "name": "growing", "wait": 60, "open": true, "events": [{ "kind": "user", "text": "a" }, { "kind": "step", "text": "Otwieram „Kalkulator”" }] }
+]

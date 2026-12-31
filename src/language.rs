@@ -1,14 +1,10 @@
-//! Zmiana języka w działającym programie. Napisy strony są w niej od początku, więc każda wczytuje się od nowa.
+//! Zmiana języka w działającym programie. Napisy powstają razem z widokiem, więc każdy robi się od nowa.
 
-use crate::{config::Store, files, island, music, own, pins, Reply};
+use crate::{center_window, config::Store, faces, files, own, pins, popups, win, Reply};
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager};
+use crate::events::Emitter;
+use tauri::{AppHandle, Manager};
 use words::Language;
-
-/// Rusza przed stroną. Po zmianie języka okno zostaje, a jego skrypt ma w sobie poprzedni, więc nowy leży w pamięci okna.
-pub fn script() -> String {
-    format!("try {{ window.LANGUAGE = sessionStorage.getItem('language') ?? '{0}' }} catch {{ window.LANGUAGE = '{0}' }}", words::code())
-}
 
 /// Od tego zaczyna się program, zanim powstanie pierwsze okno.
 pub fn start(app: &AppHandle) {
@@ -22,33 +18,22 @@ pub struct View {
     now: &'static str,
 }
 
-#[tauri::command]
 pub async fn language_state(app: AppHandle) -> View {
     View { chosen: app.state::<Store>().peek(|config| config.language), now: words::code() }
 }
 
-#[tauri::command]
 pub async fn language_set(app: AppHandle, language: Language) -> Reply<()> {
-    files::finished()?; // wynik kopiowania i przycisk „Cofnij” czekają na stronie, która zaraz wczyta się od nowa
     app.state::<Store>().update(|config| config.language = language)?;
     let before = words::code();
     words::set(language);
     if words::code() == before {
         return Ok(());
     }
-    let again = format!("sessionStorage.setItem('language', '{}'); location.reload()", words::code());
-    for (label, window) in app.webview_windows() {
-        // Odtwarzacz to cudza strona, a poświata trzyma mikrofon rozmowy i nie ma napisów.
-        if label == music::PLAYER || label == island::AURA {
-            continue;
-        }
-        if let Some(own) = own::labeled(&label) {
-            let _ = window.set_title(own.name());
-        }
-        if let Err(e) = window.eval(&again) {
-            eprintln!("język okna {label}: {e}");
-        }
-    }
+    own::ALL.iter().filter(|own| own.exists()).for_each(|own| win::set_title(own.hwnd(), own.name()));
+    files::renew(&app); // nazywa się tak jak otwarty folder
+    center_window::renew(&app);
+    popups::renew(&app);
+    faces::redress(&app);
     let _ = app.emit("items", pins::list(&app)); // nazwy naszych okien na półce
     Ok(())
 }

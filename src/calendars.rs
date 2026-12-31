@@ -2,7 +2,7 @@
 //! a wydarzenia widać w okienku pod zegarem i w dymku zegara. Tylko do odczytu i bez cudzych haseł.
 //!
 //! Adres otwiera cały kalendarz każdemu, kto go zna. Leży więc w Menedżerze poświadczeń Windows i stąd nie wychodzi:
-//! ustawienia, strony i zdarzenia znają tylko nazwę kalendarza i komputer, z którego jest. Asystent i MCP nie mają tu dostępu.
+//! ustawienia, widoki i zdarzenia znają tylko nazwę kalendarza i komputer, z którego jest. Asystent i MCP nie mają tu dostępu.
 
 pub mod google;
 
@@ -22,7 +22,8 @@ use std::{
     thread,
     time::{Duration, Instant, SystemTime},
 };
-use tauri::{async_runtime::spawn_blocking, AppHandle, Emitter, Manager};
+use crate::events::Emitter;
+use tauri::{async_runtime::spawn_blocking, AppHandle, Manager};
 
 pub const MOST: usize = 8;
 /// Co tyle pytamy o każdy włączony kalendarz.
@@ -33,12 +34,12 @@ const FRESH: Duration = Duration::from_secs(5 * 60);
 const AGAIN: Duration = Duration::from_secs(60);
 const LIMIT: Duration = Duration::from_secs(60);
 const NAME: usize = 60;
-/// Tyle wydarzeń jednego kalendarza dostaje strona.
+/// Tyle wydarzeń jednego kalendarza dostaje widok.
 const SHOWN: usize = 2000;
 /// Tu Google pokazuje adresy kalendarzy.
 const GOOGLE: &str = "https://calendar.google.com/calendar/r/settings";
 
-/// Kolory do wyboru. Jak wyglądają, wie ui/calendar-tones.css.
+/// Kolory do wyboru. Jak wyglądają, wie `face::calendar`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Tone {
@@ -177,9 +178,9 @@ impl Board {
 
 pub struct Calendars {
     boards: Mutex<BTreeMap<u8, Board>>,
-    /// `true`: otworzyło się okienko albo strona z kalendarzami.
+    /// `true`: otworzyło się okienko albo widok z kalendarzami.
     wake: Sender<bool>,
-    /// To, co strony już wiedzą.
+    /// To, co widoki już wiedzą.
     told: Mutex<Option<View>>,
     /// Zmiany listy idą po kolei, żeby dwa kalendarze nie dostały tego samego numeru.
     turn: Mutex<()>,
@@ -193,7 +194,7 @@ impl Calendars {
     }
 }
 
-/// To, co widzą strony.
+/// To, co widzą widoki.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct View {
     calendars: Vec<Seen>,
@@ -219,7 +220,19 @@ pub struct Event {
     one: Occurrence,
 }
 
-/// Zmiana jednego kalendarza, tak jak wysyła ją ui/center-calendars.js.
+impl Event {
+    /// Początek i koniec w sekundach od 1970 roku, czy trwa cały dzień, i tytuł.
+    pub fn when(&self) -> Option<(i64, i64, bool, String)> {
+        // Bez „Z” na końcu to czas z zegara na ścianie, taki sam w każdej strefie.
+        let read = |text: &str| {
+            let at = face::time::read(text)? / 1000;
+            Some(if text.ends_with('Z') { at } else { crate::bars::moment(at) })
+        };
+        Some((read(&self.one.start)?, read(&self.one.end)?, self.one.whole, self.one.title.as_deref().unwrap_or_default().into()))
+    }
+}
+
+/// Zmiana jednego kalendarza, tak jak prosi o nią Centrum.
 #[derive(Debug, PartialEq, Deserialize)]
 #[serde(rename_all = "lowercase", tag = "option", content = "value")]
 pub enum Change {
@@ -361,7 +374,7 @@ fn view(app: &AppHandle) -> View {
     View { calendars: calendars.collect(), most: MOST, google: seen }
 }
 
-/// Strony dowiadują się tylko o zmianach.
+/// Widoki dowiadują się tylko o zmianach.
 fn tell(app: &AppHandle) {
     let state = app.state::<Calendars>();
     let mut told = state.told.lock().unwrap();
@@ -418,19 +431,16 @@ fn refusal(trouble: Trouble, kind: Kind, sign_in: bool) -> String {
     .into()
 }
 
-#[tauri::command]
 pub fn calendars_state(app: AppHandle) -> View {
     view(&app)
 }
 
-/// Otworzyło się okienko albo strona z kalendarzami.
-#[tauri::command]
+/// Otworzyło się okienko albo widok z kalendarzami.
 pub fn calendars_check(app: AppHandle) {
     wake(&app, true);
 }
 
 /// Sprawdza wklejony adres i zapamiętuje go dopiero wtedy, gdy naprawdę jest pod nim kalendarz.
-#[tauri::command]
 pub async fn calendars_add(app: AppHandle, address: String) -> Reply<u8> {
     let link = Link::new(&address).ok_or_else(|| words::pick("To nie jest adres kalendarza. Powinien zaczynać się od https:// albo webcal://", "This is not a calendar address. It should start with https:// or webcal://").to_owned())?;
     let kind = link.kind();
@@ -481,7 +491,6 @@ fn free_tone(entries: &[Entry]) -> Tone {
     Tone::ALL.into_iter().find(|tone| entries.iter().all(|entry| entry.color != *tone)).unwrap_or_default()
 }
 
-#[tauri::command]
 pub async fn calendars_change(app: AppHandle, id: u8, change: Change) -> Reply<()> {
     let state = app.state::<Calendars>();
     let _turn = state.turn.lock().unwrap();
@@ -508,7 +517,6 @@ pub async fn calendars_change(app: AppHandle, id: u8, change: Change) -> Reply<(
 }
 
 /// Zapomina adres i wydarzenia. W Google adres działa dalej, dopóki człowiek go tam nie zresetuje, a zgoda, dopóki się nie wyloguje.
-#[tauri::command]
 pub async fn calendars_remove(app: AppHandle, id: u8) -> Reply<()> {
     let state = app.state::<Calendars>();
     let _turn = state.turn.lock().unwrap();
@@ -522,7 +530,6 @@ pub async fn calendars_remove(app: AppHandle, id: u8) -> Reply<()> {
 }
 
 /// Wydarzenia włączonych kalendarzy między tymi chwilami (sekundy od 1970 roku), z zapasem na godziny bez strefy.
-#[tauri::command]
 pub async fn calendar_events(app: AppHandle, from: f64, to: f64) -> Reply<Vec<Event>> {
     let on: Vec<_> = app.state::<Store>().peek(|config| config.calendars.iter().filter(|entry| entry.on).map(|entry| entry.id).collect());
     let calendars: Vec<_> = {
@@ -535,7 +542,6 @@ pub async fn calendar_events(app: AppHandle, from: f64, to: f64) -> Reply<Vec<Ev
 }
 
 /// Otwiera spotkanie w przeglądarce.
-#[tauri::command]
 pub async fn calendar_join(app: AppHandle, address: String) -> Reply<()> {
     if !is_meeting(&address) {
         return Err(words::pick("To nie jest adres spotkania w Google Meet.", "This is not the address of a Google Meet call.").into());
@@ -544,7 +550,6 @@ pub async fn calendar_join(app: AppHandle, address: String) -> Reply<()> {
 }
 
 /// Ustawienia Kalendarza Google, w których jest tajny adres.
-#[tauri::command]
 pub async fn calendars_google(app: AppHandle) -> Reply<()> {
     open(app, GOOGLE.into()).await
 }
@@ -592,7 +597,7 @@ mod tests {
         assert!(config.calendars.is_empty() && config.always_visible);
     }
 
-    /// Adres nie może trafić ani do ustawień, ani na stronę, ani do komunikatu.
+    /// Adres nie może trafić ani do ustawień, ani do widoku, ani do komunikatu.
     #[test]
     fn a_wrong_address_of_google_is_named() {
         let page = Link::new("https://calendar.google.com/calendar/u/0/r/settings").unwrap();
@@ -681,19 +686,17 @@ mod tests {
         assert_eq!(left_behind(&(20..27).map(|id| entry(id, Tone::Pink)).collect::<Vec<_>>(), kept).len(), 1, "nie więcej, niż się mieści");
     }
 
-    /// Tak wysyła to ui/center-calendars.js, a kolory zna ui/calendar-tones.css.
+    /// Kolory po obu stronach porównuje `center_window::links`.
     #[test]
-    fn the_page_and_the_program_know_the_same_words() {
+    fn a_change_is_read_by_its_name() {
         let read = |text: &str| serde_json::from_str::<Change>(text).ok();
         assert_eq!(read(r#"{ "option": "name", "value": "Dom" }"#), Some(Change::Name("Dom".into())));
         assert_eq!(read(r#"{ "option": "on", "value": false }"#), Some(Change::On(false)));
         assert_eq!(read(r#"{ "option": "address", "value": "x" }"#), None);
-        let (page, style) = (include_str!("../ui/center-calendars.js"), include_str!("../ui/calendar-tones.css"));
         for tone in Tone::ALL {
             let name = serde_json::to_value(tone).unwrap();
             let name = name.as_str().unwrap();
             assert_eq!(read(&format!(r#"{{ "option": "color", "value": "{name}" }}"#)), Some(Change::Color(tone)));
-            assert!(page.contains(&format!("[\"{name}\", ")) && style.contains(&format!(".tone-{name} ")), "{name}");
         }
     }
 
@@ -703,5 +706,18 @@ mod tests {
         let text = serde_json::to_value(Event { calendar: 3, one: found[0].clone() }).unwrap();
         assert_eq!(text, serde_json::json!({ "calendar": 3, "title": "Rozmowa", "place": null, "meeting": null, "start": "2026-12-27T09:00:00Z", "end": "2026-12-27T09:00:00Z", "whole": false }));
         assert!(github::page(GOOGLE));
+    }
+
+    #[test]
+    fn the_popup_reads_calendars_and_their_events() {
+        for color in Tone::ALL {
+            let seen = Seen { entry: entry(3, color), host: "example.org".into(), seen: Some(5), busy: true, trouble: Some("nie działa".into()) };
+            let read = crate::bars::to::<face::calendar::Calendar>(&seen).unwrap();
+            assert!(read.id == 3 && read.on && read.busy && read.seen == Some(5) && read.trouble.is_some());
+            assert_eq!(format!("{:?}", read.color), format!("{color:?}"));
+        }
+        let one = |start: &str, end: &str, whole| Event { calendar: 3, one: Occurrence { title: Some("Rozmowa".into()), place: None, meeting: Some("https://meet.google.com/abc".into()), start: start.into(), end: end.into(), whole } };
+        let read = crate::bars::to::<Vec<face::calendar::Event>>(&[one("2026-12-27T09:00:00", "2026-12-27T10:00:00", false), one("2026-12-27T00:00:00", "2026-12-28T00:00:00", true)]).unwrap();
+        assert!(read[0].end - read[0].start == 3_600 && read[1].end - read[1].start == 86_400 && read[1].whole && read[0].meeting.is_some());
     }
 }

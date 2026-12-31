@@ -24,12 +24,13 @@ use std::{
     thread,
     time::{Duration, Instant, SystemTime},
 };
-use tauri::{async_runtime::spawn_blocking, AppHandle, Emitter, Manager};
+use crate::events::Emitter;
+use tauri::{async_runtime::spawn_blocking, AppHandle, Manager};
 
 /// Tyle wymian pamiętamy na agenta i tyle znaków jednej odpowiedzi. Całość jest zawsze w OpenBocie.
 const KEPT: usize = 40;
 const LONGEST: usize = 20_000;
-/// Dłuższego polecenia nie da się tu wpisać. To samo wie ui/openbot-talk.js.
+/// Dłuższego polecenia nie da się tu wpisać. To samo wie `face::openbot::talk`.
 const ORDER: usize = 8_000;
 /// Tak długo serwer sam czeka z nami na odpowiedź. Potem pytamy rzadko, bo każde pytanie zostaje na liście „Recent activity”.
 const EAGER: u64 = 10 * 60;
@@ -62,7 +63,7 @@ pub struct Talks {
     followed: Mutex<HashSet<String>>,
     /// Do jednego agenta idzie naraz jedno polecenie, żeby drugie trafiło do tego samego zadania i po pierwszym.
     turns: Mutex<HashMap<String, Arc<Mutex<()>>>>,
-    /// Kto mówi stronom o zmianie. Bez tego starsza lista mogłaby dotrzeć po nowszej.
+    /// Kto mówi widokom o zmianie. Bez tego starsza lista mogłaby dotrzeć po nowszej.
     telling: Mutex<()>,
 }
 
@@ -103,7 +104,7 @@ struct Said {
     answer: Option<String>,
     #[serde(default)]
     ended: Option<u64>,
-    /// Powód kłopotu, jednym słowem. Na zdanie zamienia go strona.
+    /// Powód kłopotu, jednym słowem. Na zdanie zamienia go widok.
     #[serde(default)]
     why: Option<String>,
 }
@@ -285,7 +286,7 @@ fn all(app: &AppHandle) -> MutexGuard<'_, Option<BTreeMap<String, Talk>>> {
     all
 }
 
-/// Zmienia rozmowę z jednym agentem, zapisuje i mówi o tym stronom.
+/// Zmienia rozmowę z jednym agentem, zapisuje i mówi o tym widokom.
 fn change<T>(app: &AppHandle, agent: &str, act: impl FnOnce(&mut Talk) -> T) -> T {
     let result = {
         let mut all = all(app);
@@ -520,7 +521,6 @@ pub struct Whole {
 }
 
 /// Rozmowa z agentem. `seen`: człowiek właśnie na nią patrzy.
-#[tauri::command]
 pub async fn openbot_talk(app: AppHandle, agent: String, seen: bool) -> Whole {
     let read = move || {
         if seen && all(&app).as_ref().and_then(|all| all.get(&agent)).is_some_and(|talk| talk.unread) {
@@ -536,13 +536,11 @@ pub async fn openbot_talk(app: AppHandle, agent: String, seen: bool) -> Whole {
     spawn_blocking(read).await.unwrap_or_default()
 }
 
-#[tauri::command]
 pub async fn openbot_unread(app: AppHandle) -> Vec<String> {
     spawn_blocking(move || all(&app).as_ref().map(unread).unwrap_or_default()).await.unwrap_or_default()
 }
 
 /// Polecenie człowieka dla agenta. Asystent i inne aplikacje nie mają do tego drogi.
-#[tauri::command]
 pub async fn openbot_say(app: AppHandle, agent: String, text: String) -> Reply<()> {
     let text = text.trim().to_owned();
     if text.is_empty() || text.chars().count() > ORDER {
@@ -562,7 +560,6 @@ pub async fn openbot_say(app: AppHandle, agent: String, text: String) -> Reply<(
 }
 
 /// To samo polecenie jeszcze raz. OpenBot pozna je po numerze i nie wykona dwa razy.
-#[tauri::command]
 pub async fn openbot_say_again(app: AppHandle, agent: String, request: String) -> Reply<()> {
     let link = link(&app).ok_or_else(|| words::pick("Nie ma połączenia z serwerem OpenBota.", "There is no connection with an OpenBot server.").to_string())?;
     spawn_blocking(move || {
@@ -580,7 +577,6 @@ pub async fn openbot_say_again(app: AppHandle, agent: String, request: String) -
 }
 
 /// Zaczyna od nowa: następne polecenie będzie osobnym zadaniem. W OpenBocie poprzednie zostaje.
-#[tauri::command]
 pub async fn openbot_talk_end(app: AppHandle, agent: String) {
     let _ = spawn_blocking(move || change(&app, &agent, Talk::fresh)).await;
 }
@@ -593,6 +589,22 @@ mod tests {
         let mut talk = Talk::default();
         talk.add("q".into(), "Zrób to".into(), 100);
         talk
+    }
+
+    #[test]
+    fn the_popup_reads_every_state_of_an_order() {
+        let mut talk = Talk::default();
+        for (number, state) in [State::Sending, State::Unsent, State::Going, State::NeedsPerson, State::Done, State::Failed].into_iter().enumerate() {
+            talk.add(number.to_string(), "Zrób to".into(), 100);
+            let said = talk.said.last_mut().unwrap();
+            (said.state, said.answer, said.ended, said.why) = (state, Some("Gotowe".into()), Some(105), Some("away".into()));
+        }
+        let states: Vec<_> = talk.said.iter().map(|said| format!("{:?}", said.state)).collect();
+        let read = crate::bars::to::<face::openbot::talk::Whole>(&Whole { talk, allowed: Some(false), chat: None }).unwrap();
+        assert_eq!(read.said.iter().map(|said| format!("{:?}", said.state)).collect::<Vec<_>>(), states);
+        let said = &read.said[4];
+        assert!(said.request == "4" && said.text == "Zrób to" && said.at == 100 && said.answer.as_deref() == Some("Gotowe") && said.ended == Some(105) && said.why.as_deref() == Some("away"));
+        assert!(read.allowed == Some(false) && read.chat.is_none());
     }
 
     /// „Nowa rozmowa” w trakcie pracy agenta gubiła jego odpowiedź.
@@ -780,7 +792,7 @@ mod tests {
         assert!(numbers.len() == 50 && numbers.iter().all(|one| one.len() < 100));
     }
 
-    /// Te słowa czyta ui/openbot-talk.js.
+    /// Te słowa czyta `face::openbot::talk`.
     #[test]
     fn the_page_gets_plain_names() {
         let states = [State::Sending, State::Unsent, State::Going, State::NeedsPerson, State::Done, State::Failed].map(|one| serde_json::to_value(one).unwrap());

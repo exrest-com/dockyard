@@ -8,7 +8,7 @@ pub mod folder;
 pub mod notice;
 pub mod talks;
 
-use crate::{config::Store, dock::Dock, hide_popup, launch_on, report, taskbar::Taskbar, win, Popup, Reply};
+use crate::{config::Store, dock::Dock, hide_popup, launch_on, pane::Pane, report, taskbar::Taskbar, Popup, Reply};
 use ::openbot::{
     secret,
     server::{self, Link, Wrong},
@@ -26,8 +26,8 @@ use std::{
     thread,
     time::{Duration, Instant, SystemTime},
 };
-use tauri::{async_runtime::spawn_blocking, AppHandle, Emitter, Manager, WebviewWindow};
-use windows::Win32::Foundation::HWND;
+use crate::events::Emitter;
+use tauri::{async_runtime::spawn_blocking, AppHandle, Manager};
 
 /// Co tyle sprawdzamy listę procesów. Trwa to około milisekundy.
 const LOOK: Duration = Duration::from_secs(15);
@@ -185,9 +185,16 @@ fn left(since: Option<Instant>, gap: Duration) -> Duration {
     since.map_or(Duration::ZERO, |at| gap.saturating_sub(at.elapsed()))
 }
 
+impl OpenBot {
+    /// Próby robią go bez wątku, który pyta, i bez klucza.
+    pub fn new(wake: Sender<bool>, link: Option<Link>) -> Self {
+        Self { view: Mutex::default(), wake, link: Mutex::new(link), talks: talks::Talks::default(), chats: chats::Chats::default(), about: Mutex::default() }
+    }
+}
+
 pub fn start(app: &AppHandle) {
     let (wake, asked) = channel();
-    app.manage(OpenBot { view: Mutex::default(), wake, link: Mutex::new(secret::read(secret::NAME)), talks: talks::Talks::default(), chats: chats::Chats::default(), about: Mutex::default() });
+    app.manage(OpenBot::new(wake, secret::read(secret::NAME)));
     talks::resume(app);
     let app = app.clone();
     // Pyta tylko ten wątek, więc nigdy nie działają dwa polecenia naraz.
@@ -259,7 +266,7 @@ fn is_open(app: &AppHandle) -> bool {
     *app.state::<Dock>().popup.lock().unwrap() == Some(Popup::Openbot)
 }
 
-/// Strony dowiadują się tylko o zmianach.
+/// Widoki dowiadują się tylko o zmianach.
 fn tell(app: &AppHandle, view: &View) {
     let state = app.state::<OpenBot>();
     let before = state.view.lock().unwrap().replace(view.clone());
@@ -292,13 +299,11 @@ pub fn aim(app: &AppHandle, about: Option<String>) -> bool {
     other
 }
 
-/// Strona przeszła do innego agenta albo wróciła do listy.
-#[tauri::command]
+/// Widok przeszedł do innego agenta albo wrócił do listy.
 pub fn openbot_turn(app: AppHandle, agent: Option<String>) {
     aim(&app, agent);
 }
 
-#[tauri::command]
 pub fn openbot_about(app: AppHandle) -> Option<String> {
     app.state::<OpenBot>().about.lock().unwrap().clone()
 }
@@ -314,7 +319,6 @@ pub fn look(app: &AppHandle) {
     wake(app, false);
 }
 
-#[tauri::command]
 pub fn openbot_state(app: AppHandle) -> Option<View> {
     let state = app.state::<OpenBot>();
     let view = state.view.lock().unwrap();
@@ -322,13 +326,11 @@ pub fn openbot_state(app: AppHandle) -> Option<View> {
 }
 
 /// Okienko się otworzyło.
-#[tauri::command]
 pub fn openbot_check(app: AppHandle) {
     wake(&app, true);
 }
 
 /// Z którym serwerem jest połączenie: sama nazwa komputera, bez klucza.
-#[tauri::command]
 pub fn openbot_server(app: AppHandle) -> Option<String> {
     let state = app.state::<OpenBot>();
     let link = state.link.lock().unwrap();
@@ -336,7 +338,6 @@ pub fn openbot_server(app: AppHandle) -> Option<String> {
 }
 
 /// Sprawdza wklejony adres i klucz i zapamiętuje je dopiero wtedy, gdy serwer odpowiedział.
-#[tauri::command]
 pub async fn openbot_connect(app: AppHandle, address: String, key: String) -> Reply<()> {
     let link = Link::new(&address, &key).map_err(wrong)?;
     spawn_blocking(move || {
@@ -350,7 +351,6 @@ pub async fn openbot_connect(app: AppHandle, address: String, key: String) -> Re
 }
 
 /// Zapomina adres i klucz. W OpenBocie klucz działa dalej, dopóki człowiek go tam nie unieważni.
-#[tauri::command]
 pub fn openbot_disconnect(app: AppHandle) -> Reply<()> {
     secret::forget(secret::NAME).map_err(|e| words::say!("Windows nie usunął klucza: {}", "Windows did not remove the key: {}", e.message()))?;
     change(&app, None);
@@ -394,17 +394,13 @@ fn refusal(trouble: Trouble) -> String {
 }
 
 /// Ikona OpenBota zainstalowanego na tym komputerze. Czyta ją sam Windows, a w projekcie jej nie ma.
-#[tauri::command]
-pub async fn openbot_icon() -> Option<String> {
-    let read = || crate::shell::icon_png(&::openbot::find()?.to_string_lossy(), 96).ok().map(|png| crate::shell::data_uri(&png));
-    spawn_blocking(read).await.ok().flatten()
+pub async fn icon() -> Option<Vec<u8>> {
+    spawn_blocking(|| crate::shell::icon_png(&::openbot::find()?.to_string_lossy(), 96).ok()).await.ok().flatten()
 }
 
 /// Uruchamia OpenBota. Działający jest tylko jeden, więc drugie uruchomienie wyciąga jego okno na wierzch.
-#[tauri::command]
-pub async fn openbot_open(window: WebviewWindow) {
-    let app = window.app_handle();
-    let screen = window.hwnd().ok().and_then(|h| win::screen_of(HWND(h.0)));
+pub async fn openbot_open(pane: Pane) {
+    let (app, screen) = (pane.app(), pane.screen());
     hide_popup(app);
     let opened = match ::openbot::find() {
         Some(exe) => launch_on(app, exe.to_string_lossy().into_owned(), screen).await,
@@ -419,6 +415,18 @@ pub async fn openbot_open(window: WebviewWindow) {
 mod tests {
     use super::*;
     use ::openbot::{Routine, Status};
+
+    /// Pasek czyta te same słowa, które mówi program. Nieznane słowo zabrałoby mu całą wiadomość.
+    #[test]
+    fn the_bar_understands_every_word_about_agents() {
+        for status in [Status::NeedsPerson, Status::Working, Status::Queued, Status::Ready] {
+            for trouble in [Trouble::NoNode, Trouble::Closed, Trouble::NotAllowed, Trouble::Silent, Trouble::Refused, Trouble::Away, Trouble::Unclear] {
+                let agents = agents().into_iter().map(|agent| Agent { status: Some(status), since: Some(5), ..agent }).collect();
+                let heard = crate::bars::to::<face::openbot::Bot>(&View { installed: true, server: true, agents: Some(agents), trouble: Some(trouble), ..View::default() }).unwrap();
+                assert!(heard.server && heard.agents()[0].routines[0].next == Some(7) && heard.trouble.is_some() && heard.agents()[0].status.is_some());
+            }
+        }
+    }
 
     const EXE: &str = r"C:\OpenBot\OpenBot.exe";
 
@@ -557,7 +565,7 @@ mod tests {
         assert_eq!((board.view.trouble, board.failures), (None, 0));
     }
 
-    /// Te słowa czyta ui/openbot.js.
+    /// Te słowa czyta `face::openbot`.
     #[test]
     fn the_page_gets_plain_names() {
         let mut board = Board::default();

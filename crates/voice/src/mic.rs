@@ -14,7 +14,7 @@ use windows::{
     core::{Interface, HRESULT},
     Win32::{
         Foundation::{CloseHandle, E_ACCESSDENIED, HANDLE},
-        Media::Audio::*,
+        Media::{Audio::*, KernelStreaming::AUDIO_EFFECT_TYPE_ACOUSTIC_ECHO_CANCELLATION},
         System::{
             Com::{CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_ALL, COINIT_MULTITHREADED},
             Threading::{CreateEventW, SetEvent, WaitForSingleObject},
@@ -30,7 +30,7 @@ const NOT_FOUND: HRESULT = HRESULT(0x8007_0490_u32 as i32);
 const FLOAT: u16 = 3;
 
 /// Zdarzenie Windows: budzi wątek, gdy jest dźwięk albo coś się zmieniło.
-pub(crate) struct Signal(HANDLE);
+pub struct Signal(HANDLE);
 
 // SAFETY: uchwyt zdarzenia można ustawiać i czekać na niego z dowolnego wątku.
 unsafe impl Send for Signal {}
@@ -46,7 +46,7 @@ impl Signal {
         let _ = unsafe { SetEvent(self.0) };
     }
 
-    fn wait(&self, limit: Duration) {
+    pub fn wait(&self, limit: Duration) {
         unsafe { WaitForSingleObject(self.0, limit.as_millis() as u32) };
     }
 }
@@ -120,7 +120,8 @@ fn capture(ears: &mut Ears, events: &Events<Event>, stop: &AtomicBool, signal: &
     }
 }
 
-struct Mic {
+/// Otwarty mikrofon. Wątek musi mieć zainicjowany COM.
+pub struct Mic {
     client: IAudioClient,
     capture: IAudioCaptureClient,
     id: String,
@@ -145,6 +146,30 @@ fn default_id(devices: &IMMDeviceEnumerator) -> windows::core::Result<String> {
 }
 
 impl Mic {
+    /// Domyślny mikrofon. Powód kłopotu jest od razu dla człowieka.
+    pub fn default(signal: &Signal) -> Result<Self, String> {
+        let open = || Self::open(&unsafe { CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_ALL) }?, signal);
+        open().map_err(|error| explain(error.code()))
+    }
+
+    /// Czy to nadal domyślny mikrofon.
+    pub fn is_default(&self) -> bool {
+        let id = || default_id(&unsafe { CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_ALL) }?);
+        id().is_ok_and(|id| id == self.id)
+    }
+
+    /// Czy Windows usuwa z tego mikrofonu to, co gra z głośników.
+    pub fn is_echo_free(&self) -> bool {
+        let effects = || unsafe {
+            let (mut list, mut count) = (std::ptr::null_mut::<AUDIO_EFFECT>(), 0);
+            self.client.GetService::<IAudioEffectsManager>()?.GetAudioEffects(&mut list, &mut count)?;
+            let found = !list.is_null() && std::slice::from_raw_parts(list, count as usize).iter().any(|effect| effect.id == AUDIO_EFFECT_TYPE_ACOUSTIC_ECHO_CANCELLATION && effect.state == AUDIO_EFFECT_STATE_ON);
+            CoTaskMemFree(Some(list as *const _));
+            windows::core::Result::Ok(found)
+        };
+        effects().unwrap_or(false)
+    }
+
     fn open(devices: &IMMDeviceEnumerator, signal: &Signal) -> windows::core::Result<Self> {
         let device = default_device(devices)?;
         let id = id_of(&device)?;
@@ -178,7 +203,7 @@ impl Mic {
         }
     }
 
-    fn read(&self, samples: &mut Vec<f32>) -> windows::core::Result<()> {
+    pub fn read(&self, samples: &mut Vec<f32>) -> windows::core::Result<()> {
         unsafe {
             while self.capture.GetNextPacketSize()? > 0 {
                 let (mut data, mut frames, mut flags) = (std::ptr::null_mut(), 0, 0);

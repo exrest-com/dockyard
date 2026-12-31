@@ -19,7 +19,7 @@ pub struct Signing {
     code: Option<String>,
 }
 
-/// Jak stoi logowanie, dla strony.
+/// Jak stoi logowanie, dla widoku.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Step {
     on: bool,
@@ -80,12 +80,10 @@ impl Desk {
     }
 }
 
-#[tauri::command]
 pub async fn github_accounts() -> Result<Vec<Login>, Trouble> {
     spawn_blocking(|| Gh::find()?.logins()).await.map_err(|e| Trouble::Other(e.to_string()))?
 }
 
-#[tauri::command]
 pub async fn github_switch(app: AppHandle, login: String) -> Result<(), Trouble> {
     spawn_blocking(move || {
         Gh::find()?.switch(&login)?;
@@ -96,8 +94,7 @@ pub async fn github_switch(app: AppHandle, login: String) -> Result<(), Trouble>
     .map_err(|e| Trouble::Other(e.to_string()))?
 }
 
-/// Pyta o to strona, która właśnie się otworzyła. Kłopot, o którym nikt nie słyszał, mówimy raz.
-#[tauri::command]
+/// Pyta o to widok, który właśnie się otworzył. Kłopot, o którym nikt nie słyszał, mówimy raz.
 pub fn github_signing(app: AppHandle) -> Step {
     let state = app.state::<Github>();
     let mut desk = state.signing.lock().unwrap();
@@ -109,14 +106,13 @@ pub fn github_signing(app: AppHandle) -> Step {
 fn tell_step(app: &AppHandle) {
     let state = app.state::<Github>();
     let step = state.signing.lock().unwrap().step();
-    if tell(app, "github-signing", &step) && step.trouble.is_some() {
+    if tell(app, &step, |view, step, cx| view.signing(Some(step), cx)) && step.trouble.is_some() {
         state.signing.lock().unwrap().untold = None;
     }
 }
 
-/// Zaczyna logowanie i mówi, jak stoi; gdy już trwa, razem z kodem. O kodzie i o końcu strona dowiaduje się ze zdarzenia,
+/// Zaczyna logowanie i mówi, jak stoi; gdy już trwa, razem z kodem. O kodzie i o końcu widok dowiaduje się ze zdarzenia,
 /// bo okienko można w tym czasie zamknąć.
-#[tauri::command]
 pub async fn github_sign_in(app: AppHandle) -> Result<Step, Trouble> {
     let gh = Gh::find()?;
     let (begun, step) = {
@@ -143,7 +139,6 @@ pub async fn github_sign_in(app: AppHandle) -> Result<Step, Trouble> {
     Ok(step)
 }
 
-#[tauri::command]
 pub fn github_sign_in_stop(app: AppHandle) {
     app.state::<Github>().signing.lock().unwrap().stop();
     tell_step(&app);

@@ -1,13 +1,15 @@
 //! Centrum Dockyard: jedno miejsce, w którym włącza się i wyłącza każdą część programu.
 //! Tych samych przełączników używają okno centrum, menu paska i asystent.
 
-use crate::{agent, autostart, center_window, config::{Config, Store}, github, keys, limits, look, notices, openbot, report, spare, trash, Reply};
+use crate::{agent, autostart, center_window, config::{Config, Store}, github, keys, limits, look, notices, openbot, popups, report, trash, Reply};
+use face::center::Chapter;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use std::sync::Mutex;
-use tauri::{async_runtime::spawn_blocking, AppHandle, Emitter, Manager, WebviewWindow};
+use crate::events::Emitter;
+use tauri::{async_runtime::spawn_blocking, AppHandle, Manager};
 
-/// To, co da się włączyć i wyłączyć. Nazwy zna też ui/center.js.
+/// To, co da się włączyć i wyłączyć. Nazwy zna też `face::center::parts`.
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Part {
@@ -127,13 +129,11 @@ pub fn set(app: &AppHandle, part: Part, on: bool) -> Reply<()> {
         Part::Assistant => agent::switched(app, on)?,
         // Od tych dwóch zależy, gdzie stoją otwarte programy i z której strony otwierają się okienka.
         Part::Bar | Part::Shelf | Part::Launchpad => look::announce(app),
-        _ => {
+        Part::Start => {
             keys::settle(app);
-            spare::settle(app);
+            popups::prepare(app);
         }
-    }
-    if matches!(part, Part::Github | Part::Limits | Part::Openbot | Part::Notices) {
-        spare::settle(app); // okienko wyłączonego widgetu nie musi już czekać gotowe
+        _ => keys::settle(app),
     }
     if matches!(part, Part::Shelf | Part::Trash) {
         trash::settle(app);
@@ -141,19 +141,19 @@ pub fn set(app: &AppHandle, part: Part, on: bool) -> Reply<()> {
     app.emit("parts", state(app)).map_err(|e| e.to_string())
 }
 
-/// Które z kolei w menu są te działy. Kolejność ustala `SECTIONS` w ui/center.js.
-pub const ASSISTANT: usize = 5;
-pub const WIDGETS: usize = 2;
-pub const CONNECTIONS: usize = 3;
+/// Które z kolei w menu są te działy.
+pub const ASSISTANT: usize = Chapter::Assistant as usize;
+pub const WIDGETS: usize = Chapter::Widgets as usize;
+pub const CONNECTIONS: usize = Chapter::Connections as usize;
 
-/// Otwiera Centrum w tym dziale. `at` to miejsce w dziale, do którego strona ma się przewinąć.
+/// Otwiera Centrum w tym dziale. `at` to miejsce w dziale, do którego widok ma się przewinąć.
 /// Wołane poza wątkiem okien, bo na niego czeka.
 pub fn open_at(app: &AppHandle, section: usize, at: Option<&str>) -> Reply<()> {
-    spare::note(app, center_window::LABEL, json!({ "at": at }));
+    center_window::note(app, json!({ "at": at }));
     center_window::open(app, Some(section))
 }
 
-/// To, czego okienko ma zębatkę. Nazwy znają też `gear` w ui/gear.js i `SPOTS` w ui/center.js.
+/// To, czego okienko ma zębatkę. Nazwy zna też `Chapter::home` w `face::center`.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Widget {
@@ -185,7 +185,6 @@ impl Widget {
 }
 
 /// Zębatka w okienku: od razu jego ustawienia. Okienko chowa się przy tym, więc o kłopocie mówi program.
-#[tauri::command]
 pub async fn widget_settings(app: AppHandle, widget: Widget) -> Reply<()> {
     let own = app.clone();
     let opened = spawn_blocking(move || open_at(&own, widget.section(), Some(widget.at()))).await.map_err(|e| e.to_string())?;
@@ -194,24 +193,14 @@ pub async fn widget_settings(app: AppHandle, widget: Widget) -> Reply<()> {
 
 /// Wieści o asystencie dla jego ustawień. Osobno od `agent`, bo tam lecą też słowa i głośność, po kilkanaście razy na sekundę.
 pub fn tell(app: &AppHandle, event: Value) {
-    let _ = app.emit_to(center_window::LABEL, "assistant", event);
+    let _ = app.emit("assistant", event);
 }
 
-/// Co się nie udało w tym oknie. Logowanie i pobieranie trwają długo, więc stronę, która je zaczęła, mogła już zastąpić nowa:
-/// powód czeka w notatce, a otwarta strona dowiaduje się, żeby po niego sięgnąć.
-pub fn failed(window: &WebviewWindow, note: Value) {
-    spare::note(window.app_handle(), window.label(), note);
-    let _ = window.app_handle().emit_to(window.label(), "assistant", json!({ "kind": "trouble" }));
-}
-
-#[tauri::command]
-pub async fn center_state(app: AppHandle) -> Map<String, Value> {
-    state(&app)
-}
-
-#[tauri::command]
-pub async fn center_set(app: AppHandle, part: Part, on: bool) -> Reply<()> {
-    set(&app, part, on)
+/// Co się nie udało w tym oknie. Logowanie i pobieranie trwają długo, więc okno, które je zaczęło, mogło już zastąpić nowe:
+/// powód czeka w notatce, a otwarte okno dowiaduje się, żeby po niego sięgnąć.
+pub fn failed(app: &AppHandle, note: Value) {
+    center_window::note(app, note);
+    tell(app, json!({ "kind": "trouble" }));
 }
 
 #[cfg(test)]
@@ -235,25 +224,11 @@ mod tests {
         }
     }
 
-    /// Numer działu zna strona i program, a rozjechałyby się po cichu.
+    /// Nazwa, której okno nie zna, otworzyłaby dział, ale nie pokazała miejsca.
     #[test]
-    fn sections_have_their_places_in_the_menu() {
-        let page = include_str!("../ui/center.js");
-        let menu = page.split_once("const SECTIONS = [").unwrap().1.split_once("\n];").unwrap().0;
-        let names: Vec<_> = menu.lines().filter_map(|line| line.trim().strip_prefix("{ name: t(\"")?.split('"').next()).collect();
-        assert_eq!(names, ["Wygląd", "Nakładki", "Widgety", "Połączenia", "Wentylatory", "Asystent", "Program"]);
-        assert_eq!((names[ASSISTANT], names[WIDGETS], names[CONNECTIONS]), ("Asystent", "Widgety", "Połączenia"));
-    }
-
-    /// Nazwa, której strona nie zna, otworzyłaby dział, ale nie pokazała miejsca.
-    #[test]
-    fn the_page_knows_where_every_gear_leads() {
-        let page = include_str!("../ui/center.js");
-        let spots = page.split_once("const SPOTS = {").unwrap().1.split_once("\n};").unwrap().0;
-        let names: Vec<_> = spots.lines().filter_map(|line| line.trim().split_once(": ").map(|(name, _)| name)).collect();
-        let all = [Widget::Music, Widget::Limits, Widget::Openbot, Widget::Notices, Widget::Calendar];
-        for widget in all {
-            assert!(names.contains(&widget.at()), "{}", widget.at()); // strona sama prowadzi też w inne miejsca
+    fn the_window_knows_where_every_gear_leads() {
+        for widget in [Widget::Music, Widget::Limits, Widget::Openbot, Widget::Notices, Widget::Calendar] {
+            assert_eq!(Chapter::home(widget.at()).map(|chapter| chapter as usize), Some(widget.section()), "{}", widget.at());
             assert_eq!(json!(widget), widget.at());
         }
     }

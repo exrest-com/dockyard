@@ -42,7 +42,7 @@ pub struct Agent {
     pub unsure: bool,
 }
 
-/// Te słowa czyta ui/openbot-words.js.
+/// Te słowa czyta `face::openbot`.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Status {
@@ -63,7 +63,7 @@ pub struct Routine {
     pub next: Option<u64>,
 }
 
-/// Dlaczego nie ma listy. Te słowa czyta ui/openbot.js.
+/// Dlaczego nie ma listy. Te słowa czyta `face::openbot`.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Trouble {

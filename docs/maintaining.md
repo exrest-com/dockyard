@@ -37,7 +37,7 @@ A person who sent a good change and hears nothing will not come back. So other p
 
 1. The checks have to pass. A pull request from someone outside needs a click before they start: look at the changes first, above all in `.github`, `tools` and `build.rs`.
 2. Read the change against the list in [CONTRIBUTING.md](../CONTRIBUTING.md#what-we-look-at-in-a-review). Fans, deleting files, updates, the assistant's permissions and the checks themselves get a second pair of eyes.
-3. Try visible changes on a real screen. The previews do not see the real Windows.
+3. Try visible changes on a real screen. The tests and the pictures from `tools\looks.mjs` do not see the real Windows.
 4. Fix small things yourself instead of sending the person round again, and say what you changed.
 5. **Squash and merge.** The title becomes the commit message, so correct it if needed. The person who sent the change stays its author. Take out the co-author lines that GitHub adds for us or for AI tools.
 

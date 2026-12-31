@@ -28,7 +28,7 @@ const BACK: &str = "--wrocila";
 
 /// Tyle stara wersja ma na zapisanie swoich rzeczy. Otwarte menu potrafi trzymać ją bez końca.
 const FAREWELL: Duration = Duration::from_secs(30);
-/// Tyle nowa wersja ma na pokazanie pierwszej strony.
+/// Tyle nowa wersja ma na pokazanie pierwszego widoku.
 const FIRST_PAGE: Duration = Duration::from_secs(180);
 /// Przeglądarka po starej wersji zamyka się chwilę po niej i potrafi przeszkodzić nowej, stąd druga próba.
 const BREATH: Duration = Duration::from_secs(4);
@@ -134,7 +134,7 @@ impl Drop for Sign {
 
 static ALIVE: AtomicBool = AtomicBool::new(false);
 
-/// Pierwsza strona jest gotowa, więc ta wersja działa.
+/// Pierwszy widok jest gotowy, więc ta wersja działa.
 pub fn alive() -> bool {
     let first = !ALIVE.swap(true, SeqCst);
     if let Some(nurse) = told(env::args().skip(1), AFTER).filter(|_| first).and_then(|pid| pid.parse().ok()) {

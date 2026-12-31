@@ -4,9 +4,8 @@ use crate::{
     accounts::{self, Homes, Maker},
     center::{self, Part},
     control::Tools,
-    bar_line, place_popup,
     voice::{tagged, Status, Voice, Work},
-    island, limits, spare, win, Popup, PopupTurn, Reply, Side, Store,
+    limits, pane::Pane, win, PopupTurn, Reply, Store,
 };
 use agent_api::{Host, Output};
 use chat::{account::{self, Account}, Chat, Event, Setup};
@@ -26,14 +25,16 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
+use crate::events::Emitter;
 use tauri::{
-    async_runtime::spawn_blocking, AppHandle, Emitter, Manager, WebviewWindow,
+    async_runtime::spawn_blocking, AppHandle, Manager,
 };
 use win::Screen;
 use windows::Win32::Foundation::HWND;
 
+pub mod panes;
+
 pub const LABEL: &str = "assistant";
-const SIZE: (f64, f64) = (400.0, 720.0);
 /// Klikanie to proste, krótkie decyzje; dłuższe namysły tylko by je opóźniały.
 const EFFORT: &str = "low";
 /// Tyle czekamy na odpowiedź człowieka. Potem krok uznajemy za odrzucony.
@@ -140,6 +141,9 @@ pub fn start(app: &AppHandle) {
     });
     app.manage(agent.clone());
     thread::spawn(move || {
+        if awake(&agent.app).is_ok() {
+            panes::talk(&agent.app); // od początku, żeby niczego nie przegapiło
+        }
         let server = agent.serve();
         *agent.server.lock().unwrap() = server;
     });
@@ -164,7 +168,7 @@ impl Agent {
     }
 
     fn options(&self) -> Options {
-        self.app.state::<Store>().get().agent
+        kept(&self.app)
     }
 
     fn talk(&self) -> MutexGuard<'_, Talk> {
@@ -173,7 +177,7 @@ impl Agent {
 
     fn emit(&self, event: Value) {
         let _ = self.app.emit("agent", &event);
-        island::hear(&self.app, &event);
+        panes::hear(&self.app, &event);
     }
 
     /// Wołane pod blokadą rozmowy, żeby głos dowiadywał się o wszystkim po kolei; samo nie czeka.
@@ -613,60 +617,36 @@ impl Agent {
 
     /* ---- okno ---- */
 
-    pub fn window(&self) -> tauri::Result<WebviewWindow> {
-        if let Some(window) = self.app.get_webview_window(LABEL) {
-            return Ok(window);
-        }
-        let window = crate::page::window(&self.app, LABEL, "assistant.html")
-            .title(words::pick("Asystent", "Assistant"))
-            .inner_size(SIZE.0 + 2.0 * Popup::ROOM.0, SIZE.1 + 2.0 * Popup::ROOM.1)
-            .decorations(false)
-            .resizable(false)
-            .skip_taskbar(true)
-            .always_on_top(true)
-            .transparent(true)
-            .shadow(false)
-            .visible(false)
-            .focused(false) // powstaje po najechaniu na przycisk, a człowiek może właśnie pisać w innym naszym oknie
-            .build()?;
-        win::make_bare(&window)?;
-        Ok(window)
-    }
-
     /// Okno zostaje otwarte, gdy asystent pracuje w innych programach. Pytanie o zgodę pokazujemy
     /// bez `focus`, żeby nie przejąć tego, co człowiek właśnie pisze gdzie indziej.
     pub fn show(self: &Arc<Self>, screen: Option<Screen>, focus: bool) -> tauri::Result<()> {
         let turn = self.app.state::<PopupTurn>();
         let _turn = turn.0.lock().unwrap();
-        let window = self.window()?;
-        self.hwnd.store(window.hwnd()?.0 as isize, Relaxed);
-        if !self.shown.swap(true, Relaxed) {
+        let hwnd = panes::talk(&self.app).ok_or(tauri::Error::WindowNotFound)?;
+        self.hwnd.store(hwnd.0 as isize, Relaxed);
+        if !self.is_shown() {
             let screen = screen.or_else(win::primary_screen).ok_or(tauri::Error::WindowNotFound)?;
-            place_popup(&window, &screen, SIZE, Side::Right, bar_line(&self.app, &screen))?;
-            crate::page::sleep(&window, false);
-            self.app.emit_to(LABEL, "open", LABEL)?;
+            self.shown.store(true, Relaxed);
+            panes::settle(&self.app, hwnd, &screen);
+            panes::appear(&self.app);
             self.emit(json!({ "kind": "window", "shown": true }));
-            island::rouse(&self.app, &[crate::live::WINDOW]); // stąd zaczyna się rozmowa głosem
-            win::raise(HWND(window.hwnd()?.0));
+            win::raise(hwnd);
             // Wyłączony otwiera okno tylko po to, żeby zapytać o zgodę dla innej aplikacji.
             if awake(&self.app).is_ok() {
                 self.warm_up();
             }
         }
         if focus {
-            window.show()?;
-            win::activate(HWND(window.hwnd()?.0));
-            window.set_focus()?;
+            win::activate(hwnd);
         }
         Ok(())
     }
 
     /// Pasek zmienił miejsce, a okno ma stać przy nim.
     pub fn settle(self: &Arc<Self>) {
-        let Some(window) = self.app.get_webview_window(LABEL).filter(|_| self.is_shown()) else { return };
-        let Some(screen) = win::screen_of(HWND(self.hwnd.load(Relaxed) as _)) else { return };
-        if let Err(e) = place_popup(&window, &screen, SIZE, Side::Right, bar_line(&self.app, &screen)) {
-            eprintln!("asystent: {e}");
+        let hwnd = HWND(self.hwnd.load(Relaxed) as _);
+        if let Some(screen) = win::screen_of(hwnd).filter(|_| self.is_shown()) {
+            panes::settle(&self.app, hwnd, &screen);
         }
     }
 
@@ -675,23 +655,17 @@ impl Agent {
             return;
         }
         self.tell(Work::Closed);
-        let _ = self.app.emit_to(LABEL, "close", ());
+        panes::vanish(&self.app);
         self.emit(json!({ "kind": "window", "shown": false }));
         let agent = self.clone();
         thread::spawn(move || {
             thread::sleep(crate::FADE);
             let turn = agent.app.state::<PopupTurn>();
             let _turn = turn.0.lock().unwrap();
-            if let Some(window) = agent.app.get_webview_window(LABEL).filter(|_| !agent.is_shown()) {
-                let _ = window.hide();
-                crate::page::sleep(&window, true);
-                spare::unused(&agent.app, LABEL);
+            if !agent.is_shown() {
+                panes::put_away(&agent.app);
             }
         });
-    }
-
-    pub fn is_busy(&self) -> bool {
-        self.talk().busy
     }
 
     pub fn is_shown(&self) -> bool {
@@ -867,7 +841,7 @@ impl Host for Person {
     }
 
     fn touch(&self, place: [i32; 4]) {
-        crate::island::touch(&self.agent.app, place);
+        panes::touch(&self.agent.app, place);
     }
 
     fn confirm(&self, question: &str) -> bool {
@@ -948,7 +922,11 @@ pub struct View {
     voice: Status,
 }
 
-#[tauri::command]
+/// Ustawienia asystenta.
+pub fn kept(app: &AppHandle) -> Options {
+    app.state::<Store>().get().agent
+}
+
 pub fn agent_state(app: AppHandle) -> View {
     let agent = agent(&app);
     let options = agent.options();
@@ -966,13 +944,16 @@ pub fn agent_state(app: AppHandle) -> View {
     }
 }
 
-#[tauri::command]
 pub async fn agent_send(app: AppHandle, text: String) -> Reply<()> {
     spawn_blocking(move || agent(&app).send(&text)).await.map_err(|e| e.to_string())?
 }
 
 /// Polecenie z wyszukiwarki: otwiera rozmowę i od razu je zleca.
-#[tauri::command]
+/// Dlaczego asystent nie może teraz niczego przyjąć.
+pub fn problem(app: &AppHandle) -> Option<String> {
+    agent(app).talk().problem.clone()
+}
+
 pub async fn ask_assistant(app: AppHandle, text: String) -> Reply<()> {
     awake(&app)?;
     crate::hide_popup(&app);
@@ -980,17 +961,15 @@ pub async fn ask_assistant(app: AppHandle, text: String) -> Reply<()> {
     agent_send(app, text).await
 }
 
-#[tauri::command]
-pub async fn toggle_assistant(window: WebviewWindow) -> Reply<()> {
-    let agent = agent(window.app_handle());
+pub async fn toggle_assistant(pane: Pane) -> Reply<()> {
+    let agent = agent(pane.app());
     if agent.is_shown() {
         agent.hide();
         return Ok(());
     }
-    awake(window.app_handle())?;
-    crate::hide_popup(window.app_handle());
-    let screen = window.hwnd().ok().and_then(|h| win::screen_of(HWND(h.0)));
-    agent.show(screen, true).map_err(|e| e.to_string())
+    awake(pane.app())?;
+    crate::hide_popup(pane.app());
+    agent.show(pane.screen(), true).map_err(|e| e.to_string())
 }
 
 /// Wyłączonego w centrum nie da się obudzić ani tekstem, ani głosem, ani z innej aplikacji.
@@ -1014,23 +993,19 @@ pub fn switched(app: &AppHandle, on: bool) -> Reply<()> {
 }
 
 /// Ustawienia asystenta są w Centrum. `voice`: od razu przy rozmowie głosowej. Okno rozmowy zostaje otwarte obok.
-#[tauri::command]
 pub async fn assistant_settings(app: AppHandle, voice: Option<bool>) -> Reply<()> {
     let at = voice.unwrap_or(false).then_some("voice");
     spawn_blocking(move || center::open_at(&app, center::ASSISTANT, at)).await.map_err(|e| e.to_string())?
 }
 
-#[tauri::command]
 pub async fn agent_stop(app: AppHandle) {
     agent(&app).stop();
 }
 
-#[tauri::command]
 pub async fn agent_reset(app: AppHandle) {
     agent(&app).reset();
 }
 
-#[tauri::command]
 pub fn agent_answer(app: AppHandle, id: u64, yes: bool) {
     let agent = agent(&app);
     let mut talk = agent.talk();
@@ -1040,7 +1015,6 @@ pub fn agent_answer(app: AppHandle, id: u64, yes: bool) {
     }
 }
 
-#[tauri::command]
 pub async fn agent_set(app: AppHandle, options: Options) -> Reply<()> {
     let model = options.model.clone();
     // Konto zmienia tylko `agent_use_account`, bo wymaga ono nowego procesu.
@@ -1062,7 +1036,6 @@ pub struct AccountView {
 }
 
 /// Konto z Claude Code i konta dodane w Dockyard.
-#[tauri::command]
 pub async fn agent_accounts(app: AppHandle) -> Reply<Vec<AccountView>> {
     let agent = agent(&app);
     let list = move || {
@@ -1092,35 +1065,31 @@ pub async fn agent_accounts(app: AppHandle) -> Reply<Vec<AccountView>> {
     spawn_blocking(list).await.map_err(|e| e.to_string())?
 }
 
-#[tauri::command]
 pub async fn agent_use_account(app: AppHandle, name: String) -> Reply<()> {
     spawn_blocking(move || agent(&app).use_account(&name)).await.map_err(|e| e.to_string())?
 }
 
-#[tauri::command]
-pub async fn agent_add_account(app: AppHandle, window: WebviewWindow, console: bool) -> Reply<()> {
+pub async fn agent_add_account(app: AppHandle, console: bool) -> Reply<()> {
+    let owner = app.clone();
     let work = move || {
         let agent = agent(&app);
         // Kto dodaje konto asystentowi, chce od razu na nim rozmawiać.
         agent.add_account(console, &AtomicBool::new(false))?.map_or(Ok(()), |number| agent.use_account(&number.to_string()))
     };
     let done = spawn_blocking(work).await.map_err(|e| e.to_string())?;
-    done.inspect_err(|reason| center::failed(&window, json!({ "trouble": reason })))
+    done.inspect_err(|reason| center::failed(&owner, json!({ "trouble": reason })))
 }
 
-/// O trwające logowanie pyta każda strona, która się otwiera: zaczęło się może w poprzednim oknie.
-#[tauri::command]
+/// O trwające logowanie pyta każdy widok, który się otwiera: zaczęło się może w poprzednim oknie.
 pub async fn agent_login(app: AppHandle) -> Reply<Value> {
     // Blokada czeka, aż ruszy Claude Code, a wątek okien nie może stać.
     spawn_blocking(move || agent(&app).login()).await.map_err(|e| e.to_string())
 }
 
-#[tauri::command]
 pub fn agent_cancel_login(app: AppHandle) {
     stop_signing(&app);
 }
 
-#[tauri::command]
 pub async fn agent_forget_account(app: AppHandle, name: String) -> Reply<()> {
     spawn_blocking(move || agent(&app).forget_account(&name)).await.map_err(|e| e.to_string())?
 }
@@ -1134,7 +1103,6 @@ pub struct Link {
     detail: String,
 }
 
-#[tauri::command]
 pub async fn agent_connections() -> Reply<Vec<Link>> {
     let exe = exe()?;
     let describe = |c: connect::Connection| {
@@ -1149,7 +1117,6 @@ pub async fn agent_connections() -> Reply<Vec<Link>> {
 }
 
 /// Podłączenie jest wyraźną zgodą, więc od razu pozwala tej aplikacji sterować.
-#[tauri::command]
 pub async fn agent_connect(app_handle: AppHandle, app: String, on: bool) -> Reply<()> {
     let target = match app.as_str() {
         "code" => App::ClaudeCode,

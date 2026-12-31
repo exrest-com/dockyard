@@ -17,7 +17,8 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-use tauri::{async_runtime::spawn_blocking, AppHandle, Emitter, Manager};
+use crate::events::Emitter;
+use tauri::{async_runtime::spawn_blocking, AppHandle, Manager};
 
 const LETTERS: [&str; 5] = ["a", "e", "i", "o", "r"];
 const PAGE: u32 = 20;
@@ -75,7 +76,7 @@ struct Part {
     oldest: Option<String>,
 }
 
-/// To, co widzi strona rozmowy.
+/// To, co widzi widok rozmowy.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct View {
     lines: Vec<Line>,
@@ -399,7 +400,6 @@ fn judge(app: &AppHandle, agent: &str, ended: bool, before: Option<&str>) {
 }
 
 /// Czy widać rozmowy z OpenBota i kto co ostatnio powiedział.
-#[tauri::command]
 pub async fn openbot_chats(app: AppHandle) -> Overview {
     if let Some(link) = talks::link(&app).filter(|_| known(&app).is_none()) {
         let app = app.clone();
@@ -409,7 +409,6 @@ pub async fn openbot_chats(app: AppHandle) -> Overview {
 }
 
 /// Wcześniejsze wiadomości z otwartej rozmowy.
-#[tauri::command]
 pub async fn openbot_older(app: AppHandle, agent: String) -> Reply<()> {
     let work = move || {
         let Some(link) = talks::link(&app) else { return Ok(()) };
@@ -458,6 +457,17 @@ mod tests {
         let mut pages = vec![one, other];
         pages.resize(LETTERS.len(), Page::default());
         pages
+    }
+
+    #[test]
+    fn the_popup_reads_every_word_about_conversations() {
+        let lines = [By::Person, By::Agent, By::Other, By::System].map(|by| line(7, by)).to_vec();
+        let view = View { lines, more: true, loading: false, trouble: Some("away".into()) };
+        let read = crate::bars::to::<face::openbot::talk::Chat>(&view).unwrap();
+        assert!(read.lines.len() == 4 && read.lines[0].at == 7 && read.lines[1].by == face::openbot::talk::By::Agent && read.more && read.trouble.as_deref() == Some("away"));
+        let last = Last { by: By::Other, text: "Gotowe".into(), at: 9 };
+        let read = crate::bars::to::<face::openbot::card::Chats>(&Overview { allowed: Some(true), lasts: [("a".into(), last)].into() }).unwrap();
+        assert!(read.allowed == Some(true) && read.lasts["a"].text == "Gotowe" && read.lasts["a"].at == 9);
     }
 
     #[test]
@@ -521,7 +531,7 @@ mod tests {
         assert_eq!(checks(3601, 24 * 3600), 23);
     }
 
-    /// Te słowa czytają ui/openbot-talk.js i ui/openbot.js.
+    /// Te słowa czyta `face::openbot`.
     #[test]
     fn the_page_gets_plain_names() {
         let mut chat = Chat::default();

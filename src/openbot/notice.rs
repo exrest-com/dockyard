@@ -1,50 +1,26 @@
-//! Karteczki przy pasku: agent OpenBota odpowiedział, czeka na człowieka albo skończył pracę. Okno powstaje dopiero
-//! z pierwszą karteczką, nie zabiera klawiatury i znika, gdy długo nie jest potrzebne (`spare`).
+//! Karteczki przy pasku: agent OpenBota odpowiedział, czeka na człowieka albo skończył pracę. Rysuje je `face::openbot::notice`.
+//! Okno powstaje dopiero z pierwszą karteczką i nie zabiera klawiatury.
 
 use super::{chats, is_open, name_of, talks, OpenBot};
-use crate::{bar_line, config::Store, middle_of, overlay, pill, preview::Area, show_popup_about, spare, win::{self, Screen}, Line, Popup, PopupTurn, Reply};
+use crate::{bar_line, config::Store, faces, middle_of, pane::Pane, pill, popups::{self, Order}, preview::Area, show_popup_about, win::{self, Screen}, Line, Popup, Reply};
 use ::openbot::{server::Stage, Agent, Status};
-use serde::Serialize;
-use std::{sync::Mutex, thread};
-use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
+use canvas::host::Spec;
+use face::openbot::notice::{Act, Kind, Note, Notice, ROOM, WIDE, WIDTH};
+use std::{rc::Rc, sync::Mutex};
+use tauri::{async_runtime::spawn, AppHandle, Manager};
 use windows::Win32::{
     Foundation::{HWND, RECT},
     UI::Shell::{SHQueryUserNotificationState, QUNS_ACCEPTS_NOTIFICATIONS},
 };
 
-/// Tak nazywa się też strona: ui/openbot-notice.html.
-pub const LABEL: &str = "openbot-notice";
+const LABEL: &str = "openbot-notice";
 /// Miejsce na wszystkie karteczki naraz, w wyspie każda z przyciskiem do odpowiedzi.
-const SIZE: (f64, f64) = (340.0, 500.0);
-/// Pod pigułką karteczka jest szersza, bo da się z niej odpisać.
-const WIDE: f64 = 470.0;
+const HEIGHT: f64 = 500.0;
 const MOST: usize = 3;
 /// Tyle liter wystarcza na trzy wiersze.
 const SHORT: usize = 220;
 
 static NOTES: Mutex<Vec<Note>> = Mutex::new(Vec::new());
-/// Wysokość wszystkich karteczek, ostatnio podana przez stronę.
-static HEIGHT: Mutex<f64> = Mutex::new(0.0);
-
-#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-enum Kind {
-    Answer,
-    NeedsPerson,
-    Failed,
-    Finished,
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize)]
-pub struct Note {
-    /// Nowsza karteczka tego samego agenta zastępuje starszą.
-    id: String,
-    name: Option<String>,
-    kind: Kind,
-    text: Option<String>,
-    number: u32,
-}
-
 /// Odpowiedź na polecenie wysłane stąd.
 pub fn answered(app: &AppHandle, agent: &str, stage: &Stage) {
     let (kind, text) = match stage {
@@ -108,19 +84,12 @@ fn show(app: &AppHandle, agent: &str, kind: Kind, text: Option<String>) {
         *next
     };
     put(&mut NOTES.lock().unwrap(), Note { id: agent.into(), name: name_of(app, agent), kind, text, number });
-    let app = app.clone();
-    thread::spawn(move || {
-        spare::unused(&app, LABEL);
-        let made = {
-            let turn = app.state::<PopupTurn>();
-            let _turn = turn.0.lock().unwrap();
-            app.get_webview_window(LABEL).map_or_else(|| overlay(&app, LABEL, words::pick("Wiadomości od agentów", "Messages from agents"), SIZE, false).map(drop), |_| Ok(()))
-        };
-        match made {
-            Ok(()) => tell(&app), // świeża strona i tak zapyta sama
-            Err(e) => eprintln!("karteczka: {e}"),
-        }
-    });
+    let owner = app.clone();
+    let spec = Spec::overlay(LABEL, words::pick("Wiadomości od agentów", "Messages from agents"), RECT { right: 400, bottom: 400, ..Default::default() });
+    if faces::open(app, spec, move || Notice::new(Rc::new(move |act| popups::order(&owner, Order::Notice(act))))).is_some() {
+        stand(app);
+        tell(app);
+    }
 }
 
 fn put(notes: &mut Vec<Note>, note: Note) {
@@ -131,8 +100,16 @@ fn put(notes: &mut Vec<Note>, note: Note) {
 }
 
 fn tell(app: &AppHandle) {
-    let notes = NOTES.lock().unwrap().clone();
-    let _ = app.emit_to(LABEL, "openbot-notes", notes);
+    let notes = NOTES.lock().unwrap(); // do końca, żeby starsza lista nie przyszła po nowszej
+    let list = notes.clone();
+    faces::post(app, move |host| {
+        let some = !list.is_empty();
+        host.with::<Notice, _>(LABEL, |stage| stage.view.set(list));
+        if let Some(hwnd) = host.hwnd(LABEL).filter(|_| some) {
+            host.show(LABEL, true);
+            win::raise(hwnd);
+        }
+    });
 }
 
 /// Otwarte okienko pokazuje to samo, a karteczki by je zasłaniały.
@@ -148,84 +125,67 @@ fn accepts() -> bool {
     unsafe { SHQueryUserNotificationState() }.map_or(true, |state| state == QUNS_ACCEPTS_NOTIFICATIONS)
 }
 
-#[tauri::command]
-pub fn openbot_notes() -> Vec<Note> {
-    NOTES.lock().unwrap().clone()
-}
-
-/// Karteczka zniknęła: sama albo zamknął ją człowiek.
-#[tauri::command]
-pub fn openbot_note_gone(app: AppHandle, number: u32) {
-    NOTES.lock().unwrap().retain(|note| note.number != number);
-    tell(&app);
-}
-
-/// Strona podaje wysokość wszystkich karteczek, a zero, gdy żadnej nie ma.
-#[tauri::command]
-pub fn openbot_notes_shape(window: WebviewWindow, height: f64) {
-    let app = window.app_handle();
-    *HEIGHT.lock().unwrap() = height;
-    if height > 0.0 {
-        return stand(app);
-    }
-    if let Ok(hwnd) = window.hwnd() {
-        win::set_visible(HWND(hwnd.0), false);
-        spare::unused(app, LABEL);
-    }
-}
-
-/// Ustawia karteczki od nowa, o ile jakieś są. W wyspie wychodzą spod pigułki, a gdy urosło z niej okienko albo stoi tam wyspa
-/// asystenta, ustępują mu miejsca. Zawsze na wątku okien: wysokość trzeba czytać tam, gdzie znikające karteczki ją zerują.
-pub fn stand(app: &AppHandle) {
-    let here = app.clone();
-    let _ = app.run_on_main_thread(move || {
-        let (app, height) = (&here, *HEIGHT.lock().unwrap());
-        if height <= 0.0 {
-            return;
+/// O co proszą karteczki.
+pub fn take(app: &AppHandle, act: Act) {
+    match act {
+        Act::Open { agent, area } => {
+            if let Some(pane) = Pane::of(app, LABEL) {
+                spawn(async move {
+                    if let Err(e) = open(&pane, agent, area.into()) {
+                        eprintln!("okienko: {e}");
+                    }
+                });
+            }
         }
-        let (Some(window), Some(screen)) = (app.get_webview_window(LABEL), win::primary_screen()) else { return };
-        let Ok(hwnd) = window.hwnd() else { return };
-        let hwnd = HWND(hwnd.0);
-        let middle = pill::is_alone(app) && !crate::island::is_seen(app);
-        let (area, seen) = spot(&screen, bar_line(app, &screen), middle, height);
-        win::place(hwnd, &area);
-        win::clip(hwnd, &seen);
-        win::raise(hwnd);
-    });
+        Act::Gone(number) => {
+            NOTES.lock().unwrap().retain(|note| note.number != number);
+            tell(app);
+        }
+        // Tymczasem mogła przyjść następna.
+        Act::Empty if NOTES.lock().unwrap().is_empty() => faces::post(app, |host| host.show(LABEL, false)),
+        Act::Empty => {}
+    }
 }
 
-/// Miejsce okna i to, co z niego widać: przy pasku z prawej strony ekranu albo na środku pod pigułką.
-fn spot(screen: &Screen, line: Line, middle: bool, height: f64) -> (RECT, RECT) {
+/// Ustawia karteczki od nowa. W wyspie wychodzą spod pigułki, a gdy urosło z niej okienko albo stoi tam wyspa asystenta,
+/// ustępują mu miejsca.
+pub fn stand(app: &AppHandle) {
+    static TURN: Mutex<()> = Mutex::new(());
+    let _turn = TURN.lock().unwrap(); // ostatnie wołanie widzi najnowszy układ i ma też być ostatnie w kolejce
+    let (Some(hwnd), Some(screen)) = (faces::hwnd(app, LABEL), win::primary_screen()) else { return };
+    let area = spot(&screen, bar_line(app, &screen), pill::is_alone(app) && !crate::agent::panes::is_seen());
+    let raw = hwnd.0 as isize;
+    faces::post(app, move |_| (0..2).for_each(|_| win::place(HWND(raw as _), &area))); // drugi raz, bo skala mogła się zmienić
+}
+
+/// Miejsce okna: przy pasku z prawej strony ekranu albo na środku pod pigułką.
+fn spot(screen: &Screen, line: Line, middle: bool) -> RECT {
     let px = |v: f64| (v * screen.scale).round() as i32;
-    let (width, whole) = (px(if middle { WIDE } else { SIZE.0 } + 2.0 * Popup::ROOM.0), px(SIZE.1 + 2.0 * Popup::ROOM.1));
-    let height = px(height + 2.0 * Popup::ROOM.1).min(whole);
-    let (top, from) = match line {
-        Line::Above(floor) => (floor - whole, whole - height),
-        Line::Below(ceiling) => (ceiling, 0),
+    let (width, height) = (px(f64::from(if middle { WIDE } else { WIDTH } + 2.0 * ROOM.w)), px(HEIGHT + 2.0 * f64::from(ROOM.h)));
+    let top = match line {
+        Line::Above(floor) => floor - height,
+        Line::Below(ceiling) => ceiling,
     };
     let left = if middle { (screen.monitor.left + screen.monitor.right - width) / 2 } else { screen.work.right - width };
-    (RECT { left, top, right: left + width, bottom: top + whole }, RECT { left: 0, top: from, right: width, bottom: from + height })
+    RECT { left, top, right: left + width, bottom: top + height }
 }
 
 /// Otwiera okienko OpenBota od razu na rozmowie z tym agentem, w miejscu klikniętej karteczki (`area`).
-#[tauri::command]
-pub async fn openbot_show(window: WebviewWindow, agent: String, area: Area) -> Reply<()> {
-    let app = window.app_handle().clone();
+fn open(pane: &Pane, agent: String, area: Area) -> tauri::Result<()> {
+    let app = pane.app();
     // Z agentem na tym komputerze nie da się tu rozmawiać, więc okienko pokazuje listę i jest o nikim.
     let about = app.state::<OpenBot>().link.lock().unwrap().is_some().then_some(agent);
-    if is_open(&app) && *app.state::<OpenBot>().about.lock().unwrap() == about {
+    if is_open(app) && *app.state::<OpenBot>().about.lock().unwrap() == about {
         return Ok(()); // drugie otwarcie by je zamknęło
     }
-    let (screen, center) = middle_of(&window, Some(area));
-    show_popup_about(&app, Popup::Openbot, about, screen, center).map_err(|e| e.to_string())
+    let (screen, center) = middle_of(pane, Some(area));
+    show_popup_about(app, Popup::Openbot, about, screen, center)
 }
 
-#[tauri::command]
 pub fn openbot_notices_state(app: AppHandle) -> bool {
     app.state::<Store>().peek(|config| config.openbot_notices)
 }
 
-#[tauri::command]
 pub fn openbot_notices_set(app: AppHandle, on: bool) -> Reply<()> {
     app.state::<Store>().update(|config| config.openbot_notices = on).map(drop)
 }
@@ -251,12 +211,10 @@ mod tests {
     fn notes_stand_at_the_side_or_under_the_pill() {
         let monitor = RECT { left: 0, top: 0, right: 2560, bottom: 1440 };
         let screen = Screen { monitor, work: RECT { top: 48, ..monitor }, scale: 1.0 };
-        let (side, seen) = spot(&screen, Line::Above(1360), false, 80.0);
-        assert_eq!((side.right, side.bottom, seen.bottom - seen.top), (2560, 1360, 100));
-        assert_eq!(seen.bottom, side.bottom - side.top, "przy dolnym pasku widać dół okna");
-        let (middle, seen) = spot(&screen, Line::Below(50), true, 80.0);
-        assert_eq!((middle.left + middle.right, middle.top, seen.top), (2560, 50, 0));
-        assert_eq!(f64::from(middle.right - middle.left), WIDE + 2.0 * Popup::ROOM.0);
+        let side = spot(&screen, Line::Above(1360), false);
+        assert_eq!((side.right, side.bottom), (2560, 1360));
+        let middle = spot(&screen, Line::Below(50), true);
+        assert_eq!((middle.left + middle.right, middle.top, middle.right - middle.left), (2560, 50, 486));
     }
 
     #[test]
